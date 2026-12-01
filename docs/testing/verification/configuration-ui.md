@@ -675,13 +675,17 @@ nothing, an off-stop stored integer, an off-stop float and an integer beyond
 the UI maximum keep their own label and model value while the handle projects
 to the nearest stop or the nearer endpoint, an exact integer midpoint rounds
 up, a full integer range still projects to the correct endpoint, an explicit
-movement updates only the selected stop and invokes one save callback; this
-observes the callback count, not a file write. The float codec carries the
-actual value range rather than the internal stop indices. These
-are computed-geometry, headless native-widget/list, helper and codec seams with
-injected measurements, not a complete rendered screen, font fit, text-entry
-dispatch, footer traversal, live permission transition, networking or
-persistence.
+movement updates only the selected stop and invokes one save callback; on the
+integer slider, same-stop keyboard input invokes neither the setter nor the
+native save callback, and keyboard movement across a stop boundary and back
+commits each selected stop. A direct integer option edit invokes its setter
+without a widget save or change notification. These checks count callbacks,
+not file writes. The integer and float codecs accept values in the setting's
+range rather than the internal stop indices.
+These are computed-geometry, headless native-widget/list, helper and codec
+seams with injected measurements, not a complete rendered screen, font fit,
+text-entry dispatch, footer traversal, live permission transition, networking
+or persistence.
 
 `ClientConfigLocalizationTest` covers the eight bundled locale files and the
 settings, category entrance, server-status, entity-block-mode and target-gone

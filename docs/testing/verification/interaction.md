@@ -563,6 +563,9 @@ stroke, and a sample that lands exactly on the screen edge at a subunit
 multiplier gains no invented extrapolation: it carries no Back focus, still
 permits a direct row release, and only further outward input crosses the
 deadzone.
+At a sensitivity above 1×, the same release and Back-focus checks compare
+single and split native callbacks at the screen edge, with a split that ends
+one GUI pixel inside the screen as an unclipped control.
 
 `NativeSelectorContentTest` feeds mixed-lane packets through the production
 content bridge and selector session: an unrelated fold or lane-baseline

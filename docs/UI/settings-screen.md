@@ -190,7 +190,11 @@ Configuration catalogues remain the owners of detailed value meanings.
 For a client numeric slider, a hand-written value between stops remains the
 displayed and effective value; the handle occupies the nearest selectable
 stop. A value outside the track but accepted by the configuration model places
-the handle at the nearer endpoint. Opening, rebuilding, or leaving a slider
+the handle at the nearer endpoint. For an ordinary client stepped integer
+control such as Wheel Opacity, mouse or keyboard adjustment that stays within
+the occupied stop preserves an off-stop exact value; crossing into a different
+stop selects that stop's value. The virtual-pointer sensitivity row follows
+the same handling at its own stops. Opening, rebuilding, or leaving a slider
 without input does not change its in-memory value. Disk persistence follows
 [Client configuration loading, edits, and close](#client-configuration-loading-edits-and-close).
 
@@ -209,8 +213,6 @@ shared controls for radial and inventory-side gestures; there is no separate
 inventory-only pointer or vertical mouse-sensitivity control. The sensitivity
 row uses the shared
 [client slider display and editing](#client-slider-display-and-editing) rule.
-For this sensitivity slider, input on the occupied stop leaves the in-memory
-multiplier unchanged; selecting a different stop sets it to that stop's value.
 These shared controls' value semantics and persisted form are owned
 by [client configuration](../config/client.md#spatial-selector-interaction).
 
