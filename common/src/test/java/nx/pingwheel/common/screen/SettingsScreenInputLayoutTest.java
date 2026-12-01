@@ -82,7 +82,8 @@ import static org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT;
 class SettingsScreenInputLayoutTest {
 	private static final String SENSITIVITY_ID = "spatial_selector.virtual_pointer_sensitivity";
 	private static final BigDecimal OFF_STOP_SENSITIVITY = new BigDecimal("0.63");
-	private static final int NEAREST_SENSITIVITY_STOP = 18; // 0.65 in the agreed zero-based table
+	private static final BigDecimal PROJECTED_SENSITIVITY_STOP = new BigDecimal("0.65");
+	private static final BigDecimal DRAGGED_SENSITIVITY_STOP = new BigDecimal("1.2");
 	private static final String OFF_STOP_SENSITIVITY_CONFIG = """
 		{"pingforit-version":"0.5.0-pfi-beta1","spatialSelector":{"virtualPointerSensitivity":0.63}}
 		""";
@@ -519,10 +520,14 @@ class SettingsScreenInputLayoutTest {
 			double trackStart = slider.getX() + 4;
 			int trackWidth = slider.getWidth() - 8;
 			double y = slider.getY() + slider.getHeight() / 2.0;
-			double sameStopX = trackStart + trackWidth * sensitivityStopPosition(NEAREST_SENSITIVITY_STOP) + 1;
-			double draggedX = trackStart + trackWidth * sensitivityStopPosition(28); // 1.2
-			var draggedValue = new BigDecimal("1.2");
-			var keyedValue = new BigDecimal("1.25");
+			int projectedStop = sensitivityStopIndex(PROJECTED_SENSITIVITY_STOP);
+			int draggedStop = sensitivityStopIndex(DRAGGED_SENSITIVITY_STOP);
+			assertTrue(draggedStop < VirtualPointerSensitivityScale.LAST_INDEX, "the dragged stop needs a higher neighbour");
+			double quarterStopWidth = 0.25 * trackWidth / (VirtualPointerSensitivityScale.LAST_INDEX + 1);
+			double sameStopX = trackStart + trackWidth * sensitivityStopPosition(projectedStop) + quarterStopWidth;
+			double draggedX = trackStart + trackWidth * sensitivityStopPosition(draggedStop);
+			var draggedValue = VirtualPointerSensitivityScale.valueAt(draggedStop);
+			var keyedValue = VirtualPointerSensitivityScale.valueAt(draggedStop + 1);
 
 			assertTrue(screen.mouseClicked(sameStopX, y, 0));
 			screen.mouseReleased(sameStopX, y, 0);
@@ -530,12 +535,13 @@ class SettingsScreenInputLayoutTest {
 			assertTrue(screen.mouseClicked(sameStopX, y, 0));
 			assertTrue(screen.mouseDragged(draggedX, y, 0, draggedX - sameStopX, 0));
 			screen.mouseReleased(draggedX, y, 0);
-			assertSensitivity(handler, draggedValue, "dragging to stop 28 must select its table value");
+			assertSensitivity(handler, draggedValue,
+				"dragging to the " + draggedValue.toPlainString() + " stop must select its table value");
 
 			keyboardFocus(screen, pageWidget(screen, SENSITIVITY_ID, AbstractSliderButton.class));
 			client.setLastInputType(InputType.KEYBOARD_ARROW);
-			// A vanilla arrow press can move by one pixel before crossing a stop.
-			for (int press = 0; press < 8 && draggedValue.compareTo(sensitivity(handler)) == 0; press++) {
+			// A vanilla arrow press moves one track pixel, so the track width bounds crossing a stop.
+			for (int press = 0; press < trackWidth && draggedValue.compareTo(sensitivity(handler)) == 0; press++) {
 				assertTrue(screen.keyPressed(GLFW_KEY_RIGHT, 0, 0));
 				screen.keyReleased(GLFW_KEY_RIGHT, 0, 0);
 			}
@@ -917,9 +923,17 @@ class SettingsScreenInputLayoutTest {
 		assertEquals(Component.translatable("settings.pingforit." + SENSITIVITY_ID, "0.63×").getString(),
 			slider.getMessage().getString(), phase);
 		// Vanilla renders its handle from this normalized field; observe it without rendering.
-		assertEquals(sensitivityStopPosition(NEAREST_SENSITIVITY_STOP),
+		assertEquals(sensitivityStopPosition(sensitivityStopIndex(PROJECTED_SENSITIVITY_STOP)),
 			assertInstanceOf(Double.class, getField(AbstractSliderButton.class, slider, "value")), 1e-12, phase);
 		assertSensitivity(handler, OFF_STOP_SENSITIVITY, phase);
+	}
+
+	/** Locates a confirmed stop by its value so a table insertion or reordering does not move the oracle. */
+	private static int sensitivityStopIndex(BigDecimal stop) {
+		for (int index = 0; index <= VirtualPointerSensitivityScale.LAST_INDEX; index++) {
+			if (VirtualPointerSensitivityScale.valueAt(index).compareTo(stop) == 0) return index;
+		}
+		throw new AssertionError("the confirmed scale does not contain the " + stop.toPlainString() + " stop");
 	}
 
 	private static double sensitivityStopPosition(int interiorIndex) {
