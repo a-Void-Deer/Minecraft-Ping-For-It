@@ -21,6 +21,9 @@ public final class InventoryGesture {
 	private final boolean backHoverEnabled;
 	private double backSign;
 	private double horizontalProgress;
+	private double lastPointerX = Double.NaN;
+	private double coordinateRoundoff;
+	private double progressRoundoff;
 	private double wheelRemainder;
 	private double wheelUnlockTravel;
 	private boolean wheelLocked;
@@ -42,6 +45,9 @@ public final class InventoryGesture {
 	/** A surface handoff is not physical movement and never releases held Back. */
 	public void rebase() {
 		horizontalProgress = 0;
+		lastPointerX = Double.NaN;
+		coordinateRoundoff = 0;
+		progressRoundoff = 0;
 		wheelRemainder = 0;
 		wheelUnlockTravel = 0;
 		wheelLocked = false;
@@ -66,7 +72,14 @@ public final class InventoryGesture {
 	 */
 	Action moveHorizontal(double rawDx, double requestedDx, double beforeX, double afterX,
 		double panelLeft, double panelRight, @Nullable SpatialController.Viewport viewport, double pointerSensitivity) {
-		if (!Double.isFinite(rawDx) || requestedDx == 0) return Action.NONE;
+		boolean scaled = pointerSensitivity != 1.0;
+		if (scaled && beforeX != lastPointerX) {
+			// Observe a system X correction without crediting its displacement or clearing earned progress.
+			lastPointerX = beforeX;
+			coordinateRoundoff = 0;
+			progressRoundoff = 0;
+		}
+		if (!Double.isFinite(rawDx) || rawDx == 0) return Action.NONE;
 		// Mirror leftward samples so both sides use the same increasing coordinate.
 		boolean rightward = rawDx > 0;
 		double direction = rightward ? 1 : -1;
@@ -74,15 +87,28 @@ public final class InventoryGesture {
 		double near = rightward ? panelLeft : -panelRight;
 		double far = rightward ? panelRight : -panelLeft;
 		double requestedTravel = Math.abs(requestedDx);
-		double availableTravel = Double.POSITIVE_INFINITY;
+		double screenFar = 0;
 		if (viewport != null) {
 			double screenLeft = -viewport.centerX() - viewport.viewX();
 			double screenRight = viewport.width() - 1.0 - viewport.centerX() - viewport.viewX();
 			double screenNear = rightward ? screenLeft : -screenRight;
-			double screenFar = rightward ? screenRight : -screenLeft;
+			screenFar = rightward ? screenRight : -screenLeft;
 			near = Math.clamp(near, screenNear, screenFar);
 			far = Math.clamp(far, screenNear, screenFar);
-			availableTravel = screenFar - before;
+		}
+
+		boolean atScreenEdge = scaled && viewport != null && after == screenFar;
+		if (requestedDx == 0 && !atScreenEdge) return Action.NONE;
+		double coordinateBudget = 0;
+		if (scaled) {
+			lastPointerX = afterX;
+			if (after != before) {
+				// Bound delta conversion and pointer addition roundoff across accepted X updates, even inside the panel.
+				coordinateBudget = coordinateRoundoff + 4 * Math.ulp(requestedTravel);
+				if (!atScreenEdge) coordinateBudget += Math.ulp(after);
+			}
+			if (atScreenEdge) coordinateRoundoff = 0;
+			else if (after != before) coordinateRoundoff = coordinateBudget;
 		}
 
 		double previous = horizontalProgress;
@@ -91,18 +117,30 @@ public final class InventoryGesture {
 			// Still on the opposite side: the screen edge ahead cannot have clipped this sample.
 			progress = Math.min(0, progress + requestedTravel);
 		} else {
-			double exterior;
-			if (requestedTravel > availableTravel && pointerSensitivity != 1.0) {
-				// Spend raw input across the whole visible segment before extrapolating.
-				double unspentRaw = Math.max(0, Math.abs(rawDx) - availableTravel / pointerSensitivity);
-				exterior = Math.max(0, after - Math.max(far, before)) + unspentRaw;
-			} else {
-				// Use the request, not subtraction of rounded pointer positions. At 1x
-				// the visible and raw portions add up to that same request even if clipped.
-				exterior = Math.max(0, requestedTravel - Math.max(0, far - before));
+			// Away from contact (or at 1x), preserve fractional request-based accounting.
+			double exterior = atScreenEdge ? Math.max(0, after - Math.max(far, before))
+				: Math.max(0, requestedTravel - Math.max(0, far - before));
+			double earned = Math.max(0, progress) + exterior;
+			if (scaled && viewport != null && after > before && exterior > 0 && screenFar - after <= coordinateBudget) {
+				double visibleSpan = Math.max(0, after - far);
+				double difference = earned - visibleSpan;
+				// Progress summation error is relevant to visible credit only, not edge or raw input detection.
+				double budget = coordinateBudget + progressRoundoff + Math.ulp(earned) + Math.ulp(visibleSpan);
+				if ((atScreenEdge || difference > 0) && Math.abs(difference) <= budget) {
+					earned = visibleSpan;
+					progressRoundoff = 0;
+				}
 			}
-			progress = exterior > 0 ? Math.min(stroke, Math.max(0, progress) + exterior) : 0;
+			double unspentRaw = 0;
+			if (atScreenEdge) {
+				double available = after - before;
+				if (available == 0) unspentRaw = Math.abs(rawDx); // Fresh input while pinned spends nothing on the pointer.
+				else if (requestedTravel - available > coordinateBudget + Math.ulp(available))
+					unspentRaw = Math.max(0, Math.abs(rawDx) - available / pointerSensitivity);
+			}
+			progress = exterior > 0 || unspentRaw > 0 ? Math.min(stroke, earned + unspentRaw) : 0;
 		}
+		if (scaled) progressRoundoff = progress == 0 || Math.abs(progress) == stroke ? 0 : progressRoundoff + Math.ulp(progress);
 		horizontalProgress = progress == 0 ? 0 : direction * progress;
 		if (horizontalProgress == previous) return Action.NONE;
 		if (horizontalProgress * backSign >= stroke) return backHoverEnabled ? Action.NONE : Action.BACK;

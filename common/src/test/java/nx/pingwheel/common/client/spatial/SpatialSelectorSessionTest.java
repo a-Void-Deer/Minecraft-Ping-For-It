@@ -5,10 +5,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
+import org.jetbrains.annotations.Unmodifiable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import nx.pingwheel.common.config.SpatialSelectorSettings;
@@ -36,6 +41,10 @@ class SpatialSelectorSessionTest {
 		new SpatialSelectorSession.ListGeometry(4, 180, 17, 23, 19, 85);
 	private static final NativeSelectorInput.Frame ONE_THIRD_GUI_FRAME =
 		new NativeSelectorInput.Frame(1, 1203, 603, 401, 201, true, false);
+	private static final NativeSelectorInput.Frame ONE_THIRD_WIDE_GUI_FRAME =
+		new NativeSelectorInput.Frame(1, 960, 603, 320, 201, true, false);
+	/** Visual identity for 1/3-scale accumulation, far below one GUI pixel. */
+	private static final double SUBPIXEL_TOLERANCE = 1e-6;
 
 	@Test void finiteRadialInputThatOverflowsWhenScaledStillClampsWithoutReversalDebt() {
 		var target = target("ordinary", "block", true);
@@ -162,6 +171,21 @@ class SpatialSelectorSessionTest {
 			var selected = assertInstanceOf(SelectorIntent.SelectInventory.class, session.releaseIntent(413));
 			assertEquals("opaque:a", selected.reference(), "the exact edge landing still permits direct row release");
 		}
+	}
+
+	@ParameterizedTest(name = "{0}")
+	@MethodSource("screenEdgeNativeStreams")
+	void nativeStreamsEndingAtTheDeadzoneBoundaryKeepDirectReleaseAndFreshOutwardBackFocus(
+		String description, int viewX, double freshOutwardX, int @Unmodifiable [] cumulativeX) {
+		var direct = screenEdgeList(viewX);
+		submitNativePositions(primedNativeInput(direct), cumulativeX, 411);
+		assertEdgeLandingStillReleasesTheRow(direct, description);
+
+		var outward = screenEdgeList(viewX);
+		var input = primedNativeInput(outward);
+		submitNativePositions(input, cumulativeX, 411);
+		input.onMove(1, -401, 0, ONE_THIRD_WIDE_GUI_FRAME, 900);
+		assertFreshOutwardSampleSuppressesSelect(outward, description, freshOutwardX);
 	}
 
 	@Test void absoluteSelectionKeepsSmallPointerSamplesAndEndpointReversal() {
@@ -582,15 +606,20 @@ class SpatialSelectorSessionTest {
 	}
 
 	private static SpatialSelectorSession<String> openedList(SpatialSelectorSettings.Snapshot held, InventoryListModel.Side backSide) {
+		return openedList(held, backSide, 360, GEOMETRY);
+	}
+
+	private static SpatialSelectorSession<String> openedList(SpatialSelectorSettings.Snapshot held, InventoryListModel.Side backSide,
+		double leftBackAxisX, SpatialSelectorSession.ListGeometry geometry) {
 		var target = target("ordinary", "entity_block", true);
 		var port = new Content();
 		port.next = inventory(target, 1, false, List.of(row("a", 50L), row("b", 30L), row("c", 10L)));
-		var session = new SpatialSelectorSession<>(target, Map.of(), held, fence(target), port, GEOMETRY);
+		var session = new SpatialSelectorSession<>(target, Map.of(), held, fence(target), port, geometry);
 		session.open(0); enter(session, "content", 10);
 		var origin = current(session).origin();
 		// Integer X makes exact exterior thresholds independently observable on
 		// both mirrored sides, without floating-point error in panel-edge sums.
-		double x = backSide == InventoryListModel.Side.LEFT ? 360
+		double x = backSide == InventoryListModel.Side.LEFT ? leftBackAxisX
 			: Math.rint(origin.x() + Math.sin(Math.toRadians(350)) * held.stroke() * 2);
 		double y = backSide == InventoryListModel.Side.LEFT ? 0
 			: origin.y() - Math.cos(Math.toRadians(350)) * held.stroke() * 2;
@@ -602,6 +631,76 @@ class SpatialSelectorSessionTest {
 		session.constrainPointer(new SpatialController.Viewport(1200, 201, -x, -0.5), 400);
 		assertEquals(x, session.snapshot().inventory().axisX(), 0);
 		return session;
+	}
+
+	/**
+	 * The centered 256px panel leaves its left edge at x=72, exactly the 32-pixel
+	 * deadzone from the x=40 screen edge when viewX=-200. viewX=-199 moves that
+	 * screen edge one pixel inward to x=39 while the panel and deadzone stay put.
+	 */
+	private static SpatialSelectorSession<String> screenEdgeList(int viewX) {
+		var geometry = new SpatialSelectorSession.ListGeometry(4, 256, 17, 23, 19, 85);
+		var session = openedList(listGestureSettings(new BigDecimal("1.2"), 32, false),
+			InventoryListModel.Side.LEFT, 200, geometry);
+		session.constrainPointer(new SpatialController.Viewport(320, 201, viewX, -0.5), 410);
+		return session;
+	}
+
+	private static NativeSelectorInput primedNativeInput(SpatialSelectorSession<?> session) {
+		var input = new NativeSelectorInput(session);
+		input.open();
+		input.prime(0, 0, ONE_THIRD_WIDE_GUI_FRAME);
+		return input;
+	}
+
+	/**
+	 * The batched, split and high-rate deliveries of the same -400 native-unit
+	 * stroke, plus one negative control that moves only the screen edge. Native
+	 * callbacks carry cumulative coordinates, so each array is a complete stream
+	 * from the primed origin.
+	 */
+	private static Stream<Arguments> screenEdgeNativeStreams() {
+		int @Unmodifiable [] successive = IntStream.rangeClosed(1, 400).map(step -> -step).toArray();
+		int @Unmodifiable [] pairs = IntStream.rangeClosed(1, 25)
+			.flatMap(step -> IntStream.of(-16 * step + 14, -16 * step)).toArray();
+		return Stream.of(
+			Arguments.of("one batched -400 callback", -200, 40.0, new int @Unmodifiable [] {-400}),
+			Arguments.of("split at 194 native units", -200, 40.0, new int @Unmodifiable [] {-194, -400}),
+			Arguments.of("split at 388 native units", -200, 40.0, new int @Unmodifiable [] {-388, -400}),
+			Arguments.of("split at 167 then 325 native units", -200, 40.0, new int @Unmodifiable [] {-167, -325, -400}),
+			Arguments.of("400 successive -1 unit callbacks", -200, 40.0, successive),
+			Arguments.of("25 pairs of -2 then -14 unit callbacks", -200, 40.0, pairs),
+			// The exact deadzone endpoint is one pixel short of confinement, so the
+			// next unit moves the pointer instead of being raw edge travel.
+			Arguments.of("one GUI pixel inside the screen edge at the deadzone", -199, 39.6,
+				new int @Unmodifiable [] {-166, -322, -400}));
+	}
+
+	private static void submitNativePositions(NativeSelectorInput input, int @Unmodifiable [] cumulativeX, long startMillis) {
+		for (int index = 0; index < cumulativeX.length; index++)
+			input.onMove(1, cumulativeX[index], 0, ONE_THIRD_WIDE_GUI_FRAME, startMillis + index);
+	}
+
+	private static void assertEdgeLandingStillReleasesTheRow(
+		SpatialSelectorSession<String> session, String description) {
+		assertEquals(40, session.snapshot().radial().pointer().x(), SUBPIXEL_TOLERANCE,
+			description + ": the stream ends at the visually identical deadzone boundary");
+		assertFalse(session.snapshot().inventoryView().backAffordance().focused(),
+			description + ": 32 exterior GUI pixels equal the inclusive deadzone");
+		var selected = assertInstanceOf(SelectorIntent.SelectInventory.class, session.releaseIntent(900));
+		assertEquals("opaque:a", selected.reference(),
+			description + ": the deadzone landing still permits direct row release");
+	}
+
+	private static void assertFreshOutwardSampleSuppressesSelect(
+		SpatialSelectorSession<String> session, String description, double expectedX) {
+		assertEquals(expectedX, session.snapshot().radial().pointer().x(), SUBPIXEL_TOLERANCE,
+			description + ": the fresh sample moves 0.4 GUI pixels unless the screen edge pins it");
+		assertTrue(session.snapshot().inventoryView().backAffordance().focused(),
+			description + ": fresh outward input crosses the inclusive deadzone");
+		assertEquals("a", session.snapshot().inventory().selectedKey(),
+			description + ": the row stays selected, but Back focus suppresses SELECT");
+		assertInstanceOf(SelectorIntent.None.class, session.releaseIntent(901));
 	}
 
 	@Test
