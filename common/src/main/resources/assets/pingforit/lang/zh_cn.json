@@ -402,6 +402,8 @@
   ,"settings.pingforit.spatial_selector.gesture_skip_hold_enabled.tooltip": "按住 Ping 并移动，可以在普通长按完成前打开菜单；兼容模式会关闭此功能。\n关闭：使用普通长按打开。\n开启：按住达到最短时间后，移动即可提前打开。"
   ,"settings.pingforit.spatial_selector.gesture_skip_hold_millis": "手势最短按住时间：%s"
   ,"settings.pingforit.spatial_selector.gesture_skip_hold_millis.tooltip": "按住 Ping 多久后，移动才能提前打开菜单。\n减少值：更快满足条件。\n增加值：需要按住更久。"
+  ,"settings.pingforit.spatial_selector.virtual_pointer_sensitivity": "虚拟指针灵敏度：%s"
+  ,"settings.pingforit.spatial_selector.virtual_pointer_sensitivity.tooltip": "选择界面中指针随鼠标移动的距离。\n减少值：更精细地调整位置。\n增加值：较短的鼠标移动即可移动更远。"
   ,"settings.pingforit.spatial_selector.deadzone": "中心死区：%s"
   ,"settings.pingforit.spatial_selector.deadzone.tooltip": "移动取消的中心范围，以及物品栏列表中向侧面移动的距离。\n减少值：取消中心更小，侧向操作更快触发。\n增加值：取消中心更大，侧向操作需要更多移动。"
   ,"settings.pingforit.spatial_selector.stroke": "进入笔画长度：%s"

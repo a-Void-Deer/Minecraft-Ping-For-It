@@ -403,6 +403,8 @@
   ,"settings.pingforit.spatial_selector.gesture_skip_hold_enabled.tooltip": "Ping gedrückt halten und bewegen, um das Menü vor dem Ende der üblichen Haltezeit zu öffnen; der Kompatibilitätsmodus schaltet dies aus.\nAus: mit der normalen Haltezeit öffnen.\nAn: nach der Mindesthaltezeit bewegen, um früher zu öffnen."
   ,"settings.pingforit.spatial_selector.gesture_skip_hold_millis": "Minimale Gesten-Haltezeit: %s"
   ,"settings.pingforit.spatial_selector.gesture_skip_hold_millis.tooltip": "Wie lange die Ping-Taste gehalten werden muss, bevor Bewegen das Menü früher öffnen kann.\nVerringern: früher die Bedingung erfüllen.\nErhöhen: vor dem Bewegen länger halten."
+  ,"settings.pingforit.spatial_selector.virtual_pointer_sensitivity": "Empfindlichkeit des virtuellen Zeigers: %s"
+  ,"settings.pingforit.spatial_selector.virtual_pointer_sensitivity.tooltip": "Wie weit sich der Zeiger im Auswahlmenü mit deiner Mausbewegung fortbewegt.\nVerringern: Positionen feinfühliger anpassen.\nErhöhen: mit kürzerer Mausbewegung weiter kommen."
   ,"settings.pingforit.spatial_selector.deadzone": "Totzone in der Mitte: %s"
   ,"settings.pingforit.spatial_selector.deadzone.tooltip": "Mittlerer Bereich, in dem Bewegen abbricht, und wie weit man sich in der Inventarliste zur Seite bewegen muss.\nVerringern: kleinerer Abbruchbereich; Seitenbewegung löst früher aus.\nErhöhen: größerer Abbruchbereich; Seitenbewegung braucht mehr Weg."
   ,"settings.pingforit.spatial_selector.stroke": "Länge der Eintrittsgeste: %s"

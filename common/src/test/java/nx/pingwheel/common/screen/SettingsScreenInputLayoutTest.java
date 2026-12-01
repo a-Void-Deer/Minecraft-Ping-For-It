@@ -38,6 +38,7 @@ import nx.pingwheel.common.config.PlayerInfoMode;
 import nx.pingwheel.common.config.ServerConfigSnapshot;
 import nx.pingwheel.common.config.SpatialSelectorSettings;
 import nx.pingwheel.common.config.TeamColorMode;
+import nx.pingwheel.common.config.VirtualPointerSensitivityScale;
 import nx.pingwheel.common.network.ServerConfigUpdateC2SPacket;
 import nx.pingwheel.common.presentation.client.ServerPresentationPolicyState;
 import nx.pingwheel.common.screen.SettingsNavigationModel.Category;
@@ -72,12 +73,20 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT;
 
 /** Production screen/native input with bundled Turkish text and supplied metrics, not live fonts or a window. */
 @NotNullByDefault
 @ResourceLock("minecraft.client")
 @ResourceLock("minecraft.language")
 class SettingsScreenInputLayoutTest {
+	private static final String SENSITIVITY_ID = "spatial_selector.virtual_pointer_sensitivity";
+	private static final BigDecimal OFF_STOP_SENSITIVITY = new BigDecimal("0.63");
+	private static final int NEAREST_SENSITIVITY_STOP = 18; // 0.65 in the agreed zero-based table
+	private static final String OFF_STOP_SENSITIVITY_CONFIG = """
+		{"pingforit-version":"0.5.0-pfi-beta1","spatialSelector":{"virtualPointerSensitivity":0.63}}
+		""";
+
 	@BeforeAll
 	static void bootstrap() {
 		SharedConstants.tryDetectVersion();
@@ -465,6 +474,81 @@ class SettingsScreenInputLayoutTest {
 	}
 
 	@Test
+	void offStopSensitivityKeepsItsExactCaptionAndValueThroughResizeNavigationAndDone(@TempDir Path directory)
+		throws Exception {
+		Path path = directory.resolve("client.json");
+		var handler = loadedClientHandler(path, new AtomicBoolean(false), OFF_STOP_SENSITIVITY_CONFIG);
+		withScreen(handler, null, fixture -> {
+			var screen = fixture.screen();
+			var client = Minecraft.getInstance();
+			keyboardOpenCategory(screen, Category.INPUT_INTERACTION);
+			assertOffStopSensitivityProjection(screen, handler, "first entry");
+
+			screen.resize(client, 300, 360);
+			assertOffStopSensitivityProjection(screen, handler, "after resize");
+
+			click(screen, primaryButton(screen, CommonComponents.GUI_BACK));
+			assertSensitivity(handler, OFF_STOP_SENSITIVITY, "Back must not snap the value");
+			keyboardOpenCategory(screen, Category.INPUT_INTERACTION);
+			assertOffStopSensitivityProjection(screen, handler, "after re-entry");
+
+			pressEscape(screen);
+			releaseEscape(screen);
+			assertEquals(0, screen.saveAttempts, "leaf navigation is not final close");
+			assertSensitivity(handler, OFF_STOP_SENSITIVITY, "leaf Escape must not snap the value");
+			click(screen, primaryButton(screen, CommonComponents.GUI_DONE));
+			assertNull(client.screen);
+			assertEquals(1, screen.saveAttempts);
+			assertSensitivity(handler, OFF_STOP_SENSITIVITY, "Done must preserve the exact value");
+			assertEquals(OFF_STOP_SENSITIVITY_CONFIG, Files.readString(path), "untouched close must not rewrite the source");
+		});
+	}
+
+	@Test
+	void mountedSensitivitySliderEditsOnlyWhenDraggedOrKeyedToAnotherStop(@TempDir Path directory) throws Exception {
+		Path path = directory.resolve("client.json");
+		var handler = loadedClientHandler(path, new AtomicBoolean(false), OFF_STOP_SENSITIVITY_CONFIG);
+		withScreen(handler, null, fixture -> {
+			var screen = fixture.screen();
+			var client = Minecraft.getInstance();
+			keyboardOpenCategory(screen, Category.INPUT_INTERACTION);
+			var slider = pageWidget(screen, SENSITIVITY_ID, AbstractSliderButton.class);
+			keyboardFocus(screen, slider);
+			client.setLastInputType(InputType.MOUSE);
+			// Vanilla uses an eight-pixel handle, with the mouse position at its center.
+			double trackStart = slider.getX() + 4;
+			int trackWidth = slider.getWidth() - 8;
+			double y = slider.getY() + slider.getHeight() / 2.0;
+			double sameStopX = trackStart + trackWidth * sensitivityStopPosition(NEAREST_SENSITIVITY_STOP) + 1;
+			double draggedX = trackStart + trackWidth * sensitivityStopPosition(28); // 1.2
+			var draggedValue = new BigDecimal("1.2");
+			var keyedValue = new BigDecimal("1.25");
+
+			assertTrue(screen.mouseClicked(sameStopX, y, 0));
+			screen.mouseReleased(sameStopX, y, 0);
+			assertSensitivity(handler, OFF_STOP_SENSITIVITY, "moving within the occupied stop is not an edit");
+			assertTrue(screen.mouseClicked(sameStopX, y, 0));
+			assertTrue(screen.mouseDragged(draggedX, y, 0, draggedX - sameStopX, 0));
+			screen.mouseReleased(draggedX, y, 0);
+			assertSensitivity(handler, draggedValue, "dragging to stop 28 must select its table value");
+
+			keyboardFocus(screen, pageWidget(screen, SENSITIVITY_ID, AbstractSliderButton.class));
+			client.setLastInputType(InputType.KEYBOARD_ARROW);
+			// A vanilla arrow press can move by one pixel before crossing a stop.
+			for (int press = 0; press < 8 && draggedValue.compareTo(sensitivity(handler)) == 0; press++) {
+				assertTrue(screen.keyPressed(GLFW_KEY_RIGHT, 0, 0));
+				screen.keyReleased(GLFW_KEY_RIGHT, 0, 0);
+			}
+			assertSensitivity(handler, keyedValue, "Right must select the next table value, not skip it");
+			click(screen, primaryButton(screen, CommonComponents.GUI_BACK));
+			click(screen, primaryButton(screen, CommonComponents.GUI_DONE));
+			assertNull(client.screen);
+			handler.load();
+			assertSensitivity(handler, keyedValue, "final close must persist the selected table value");
+		});
+	}
+
+	@Test
 	void ordinaryRootSaveFailureCanContinueAndRetryWithoutLosingDraftOrListener(@TempDir Path directory) throws Exception {
 		Path path = directory.resolve("client.json");
 		String source = """
@@ -825,6 +909,30 @@ class SettingsScreenInputLayoutTest {
 		var handler = LoggingProfileScreenTest.newClientHandler(path, failWrites);
 		handler.load();
 		return handler;
+	}
+
+	private static void assertOffStopSensitivityProjection(SettingsScreen screen, ConfigHandler<ClientConfig> handler, String phase)
+		throws ReflectiveOperationException {
+		var slider = pageWidget(screen, SENSITIVITY_ID, AbstractSliderButton.class);
+		assertEquals(Component.translatable("settings.pingforit." + SENSITIVITY_ID, "0.63×").getString(),
+			slider.getMessage().getString(), phase);
+		// Vanilla renders its handle from this normalized field; observe it without rendering.
+		assertEquals(sensitivityStopPosition(NEAREST_SENSITIVITY_STOP),
+			assertInstanceOf(Double.class, getField(AbstractSliderButton.class, slider, "value")), 1e-12, phase);
+		assertSensitivity(handler, OFF_STOP_SENSITIVITY, phase);
+	}
+
+	private static double sensitivityStopPosition(int interiorIndex) {
+		// The host's IntRange centers an interior position in its bin.
+		return (interiorIndex + 0.5) / (VirtualPointerSensitivityScale.LAST_INDEX + 1);
+	}
+
+	private static BigDecimal sensitivity(ConfigHandler<ClientConfig> handler) {
+		return handler.getConfig().getSpatialSelector().getVirtualPointerSensitivity();
+	}
+
+	private static void assertSensitivity(ConfigHandler<ClientConfig> handler, BigDecimal expected, String message) {
+		assertEquals(expected.stripTrailingZeros(), sensitivity(handler).stripTrailingZeros(), message);
 	}
 
 	private static boolean listensToPresentationState(SettingsScreen screen) throws ReflectiveOperationException {

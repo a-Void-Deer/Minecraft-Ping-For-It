@@ -56,6 +56,7 @@ public final class SettingsCategoryCatalog {
 		CANCEL_HALF_CONE_ANGLE_DEGREES("cancel_half_cone_angle_degrees"),
 		DOUBLE_CLICK_DANGER_WINDOW("double_click_danger_window_millis"),
 		DOUBLE_CLICK_DANGER_ANGLE("double_click_danger_angle_degrees"),
+		SPATIAL_VIRTUAL_POINTER_SENSITIVITY("spatial_selector.virtual_pointer_sensitivity"),
 		SPATIAL_DEADZONE("spatial_selector.deadzone"),
 		SPATIAL_STROKE("spatial_selector.stroke"),
 		SPATIAL_DWELL_MILLIS("spatial_selector.dwell_millis"),
@@ -248,7 +249,8 @@ public final class SettingsCategoryCatalog {
 			section("input_compatibility", Row.single(Setting.LONG_PRESS_COMPATIBILITY_MODE), Row.single(Setting.LONG_PRESS_COMPATIBILITY_SLICE_MILLIS)),
 			section("double_click_danger", Row.single(Setting.DOUBLE_CLICK_DANGER_WINDOW), Row.single(Setting.DOUBLE_CLICK_DANGER_ANGLE)),
 			section("marker_cancellation", Row.single(Setting.CANCEL_HALF_CONE_ANGLE_DEGREES)),
-			section("spatial_selector", Row.pair(Setting.SPATIAL_DEADZONE, Setting.SPATIAL_STROKE), Row.single(Setting.SPATIAL_DWELL_MILLIS),
+			section("spatial_selector", Row.single(Setting.SPATIAL_VIRTUAL_POINTER_SENSITIVITY),
+				Row.pair(Setting.SPATIAL_DEADZONE, Setting.SPATIAL_STROKE), Row.single(Setting.SPATIAL_DWELL_MILLIS),
 				Row.pair(Setting.SPATIAL_HOVER_ENABLED, Setting.SPATIAL_HOVER_MILLIS)),
 			section("content_selection", Row.single(Setting.SPATIAL_CONTENT_INTENT_ENABLED), Row.single(Setting.SPATIAL_INVENTORY_SELECTION_STAY_OPEN_ENABLED))));
 		sections.put(Category.CHANNEL_NOTICES, List.of(section("channel", Row.single(Setting.CHANNEL)),

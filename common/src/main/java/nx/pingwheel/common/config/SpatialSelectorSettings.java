@@ -96,6 +96,13 @@ public final class SpatialSelectorSettings {
 	public static final int DEFAULT_TRAIL_OPACITY = ConfigDefaults.Client.SpatialSelector.TRAIL_OPACITY;
 	public static final int TRAIL_OPACITY_STEP = 5;
 
+	/** Local virtual-pointer sensitivity; stored values are not quantized to these stops. */
+	public static final BigDecimal MIN_VIRTUAL_POINTER_SENSITIVITY = VirtualPointerSensitivityScale.valueAt(0);
+	public static final BigDecimal MAX_VIRTUAL_POINTER_SENSITIVITY =
+		VirtualPointerSensitivityScale.valueAt(VirtualPointerSensitivityScale.LAST_INDEX);
+	public static final BigDecimal DEFAULT_VIRTUAL_POINTER_SENSITIVITY =
+		ConfigDefaults.Client.SpatialSelector.VIRTUAL_POINTER_SENSITIVITY;
+
 	private int deadzone = ConfigDefaults.Client.SpatialSelector.DEADZONE;
 	private int stroke = ConfigDefaults.Client.SpatialSelector.STROKE;
 	private int dwellMillis = ConfigDefaults.Client.SpatialSelector.DWELL_MILLIS;
@@ -114,6 +121,7 @@ public final class SpatialSelectorSettings {
 	private boolean inventorySelectionStayOpenEnabled = ConfigDefaults.Client.SpatialSelector.INVENTORY_SELECTION_STAY_OPEN_ENABLED;
 	private boolean gestureSkipHoldEnabled = ConfigDefaults.Client.SpatialSelector.GESTURE_SKIP_HOLD_ENABLED;
 	private int gestureSkipHoldMillis = ConfigDefaults.Client.SpatialSelector.GESTURE_SKIP_HOLD_MILLIS;
+	private @Nullable BigDecimal virtualPointerSensitivity = ConfigDefaults.Client.SpatialSelector.VIRTUAL_POINTER_SENSITIVITY;
 
 	/** Clamps numeric preferences independently, without changing boolean choices. */
 	public void validate() {
@@ -129,6 +137,7 @@ public final class SpatialSelectorSettings {
 		trailLength = clampTrailLength(trailLength);
 		trailOpacity = clampTrailOpacity(trailOpacity);
 		gestureSkipHoldMillis = clampGestureSkipHoldMillis(gestureSkipHoldMillis);
+		virtualPointerSensitivity = clampVirtualPointerSensitivity(virtualPointerSensitivity);
 	}
 
 	public void setDeadzone(int value) { deadzone = clampDeadzone(value); }
@@ -143,6 +152,14 @@ public final class SpatialSelectorSettings {
 	public void setTrailLength(int value) { trailLength = clampTrailLength(value); }
 	public void setTrailOpacity(int value) { trailOpacity = clampTrailOpacity(value); }
 	public void setGestureSkipHoldMillis(int value) { gestureSkipHoldMillis = clampGestureSkipHoldMillis(value); }
+	public void setVirtualPointerSensitivity(@Nullable BigDecimal value) {
+		virtualPointerSensitivity = clampVirtualPointerSensitivity(value);
+	}
+
+	/** Always non-null, canonical and inside the supported range, even before validation. */
+	public BigDecimal getVirtualPointerSensitivity() {
+		return clampVirtualPointerSensitivity(virtualPointerSensitivity);
+	}
 
 	public static int clampGestureSkipHoldMillis(int value) {
 		return Math.clamp(value, MIN_GESTURE_SKIP_HOLD_MILLIS, MAX_GESTURE_SKIP_HOLD_MILLIS);
@@ -168,6 +185,16 @@ public final class SpatialSelectorSettings {
 		if (value == null) return ConfigDefaults.Client.SpatialSelector.SUBMENU_RADIUS_SCALE;
 		if (value.compareTo(MIN_SUBMENU_RADIUS_SCALE) < 0) return MIN_SUBMENU_RADIUS_SCALE;
 		if (value.compareTo(MAX_SUBMENU_RADIUS_SCALE) > 0) return MAX_SUBMENU_RADIUS_SCALE;
+
+		BigDecimal stripped = value.stripTrailingZeros();
+		return stripped.scale() < 0 ? stripped.setScale(0) : stripped;
+	}
+
+	/** Missing or null values gain the exact default; interior values stay exact. */
+	public static BigDecimal clampVirtualPointerSensitivity(@Nullable BigDecimal value) {
+		if (value == null) return ConfigDefaults.Client.SpatialSelector.VIRTUAL_POINTER_SENSITIVITY;
+		if (value.compareTo(MIN_VIRTUAL_POINTER_SENSITIVITY) < 0) return MIN_VIRTUAL_POINTER_SENSITIVITY;
+		if (value.compareTo(MAX_VIRTUAL_POINTER_SENSITIVITY) > 0) return MAX_VIRTUAL_POINTER_SENSITIVITY;
 
 		BigDecimal stripped = value.stripTrailingZeros();
 		return stripped.scale() < 0 ? stripped.setScale(0) : stripped;
@@ -216,7 +243,8 @@ public final class SpatialSelectorSettings {
 			contentIntentEnabled, gestureSkipHoldEnabled, clampGestureSkipHoldMillis(gestureSkipHoldMillis),
 			clampInventoryMaxWidthFraction(inventoryMaxWidthFraction),
 			clampInventoryMaxHeightFraction(inventoryMaxHeightFraction),
-			inventorySelectionStayOpenEnabled);
+			inventorySelectionStayOpenEnabled,
+			clampVirtualPointerSensitivity(virtualPointerSensitivity));
 	}
 
 	public record Snapshot(int deadzone, int stroke, int dwellMillis, int rootDistance,
@@ -225,7 +253,22 @@ public final class SpatialSelectorSettings {
 		BigDecimal submenuRadiusScale, int trailLength, int trailOpacity,
 		boolean contentIntentEnabled, boolean gestureSkipHoldEnabled, int gestureSkipHoldMillis,
 		BigDecimal inventoryMaxWidthFraction, BigDecimal inventoryMaxHeightFraction,
-		boolean inventorySelectionStayOpenEnabled) {
+		boolean inventorySelectionStayOpenEnabled, BigDecimal virtualPointerSensitivity) {
+
+		/** Previous snapshot forms keep the exact default virtual-pointer sensitivity. */
+		public Snapshot(int deadzone, int stroke, int dwellMillis, int rootDistance,
+			boolean hoverEnabled, int hoverMillis,
+			boolean showTrail, boolean reduceMotion, int preciseCapturePeriodTicks,
+			BigDecimal submenuRadiusScale, int trailLength, int trailOpacity,
+			boolean contentIntentEnabled, boolean gestureSkipHoldEnabled, int gestureSkipHoldMillis,
+			BigDecimal inventoryMaxWidthFraction, BigDecimal inventoryMaxHeightFraction,
+			boolean inventorySelectionStayOpenEnabled) {
+			this(deadzone, stroke, dwellMillis, rootDistance, hoverEnabled,
+				hoverMillis, showTrail, reduceMotion, preciseCapturePeriodTicks, submenuRadiusScale,
+				trailLength, trailOpacity, contentIntentEnabled, gestureSkipHoldEnabled, gestureSkipHoldMillis,
+				inventoryMaxWidthFraction, inventoryMaxHeightFraction, inventorySelectionStayOpenEnabled,
+				ConfigDefaults.Client.SpatialSelector.VIRTUAL_POINTER_SENSITIVITY);
+		}
 
 		/** Previous snapshot forms keep inventory selection closed after the first release. */
 		public Snapshot(int deadzone, int stroke, int dwellMillis, int rootDistance,

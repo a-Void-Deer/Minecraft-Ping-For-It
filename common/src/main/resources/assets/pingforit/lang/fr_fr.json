@@ -403,6 +403,8 @@
   ,"settings.pingforit.spatial_selector.gesture_skip_hold_enabled.tooltip": "Maintenir Ping et bouger pour ouvrir le menu avant la fin du maintien habituel ; le mode de compatibilité désactive cette option.\nDésactivé : ouvrir avec le maintien normal.\nActivé : après le maintien minimal, bouger pour ouvrir plus tôt."
   ,"settings.pingforit.spatial_selector.gesture_skip_hold_millis": "Maintien minimal du geste : %s"
   ,"settings.pingforit.spatial_selector.gesture_skip_hold_millis.tooltip": "Durée de maintien de Ping avant que le déplacement puisse ouvrir le menu plus tôt.\nDiminuer : remplir la condition plus tôt.\nAugmenter : maintenir plus longtemps avant de bouger."
+  ,"settings.pingforit.spatial_selector.virtual_pointer_sensitivity": "Sensibilité du pointeur virtuel : %s"
+  ,"settings.pingforit.spatial_selector.virtual_pointer_sensitivity.tooltip": "Distance parcourue par le pointeur du sélecteur selon le mouvement de la souris.\nDiminuer : ajuster la position avec plus de précision.\nAugmenter : aller plus loin avec un mouvement de souris plus court."
   ,"settings.pingforit.spatial_selector.deadzone": "Zone morte centrale : %s"
   ,"settings.pingforit.spatial_selector.deadzone.tooltip": "Zone centrale d'annulation et distance à parcourir latéralement dans la liste d'inventaire.\nDiminuer : zone d'annulation plus petite ; le déplacement latéral se déclenche plus tôt.\nAugmenter : zone d'annulation plus grande ; le déplacement latéral demande plus de distance."
   ,"settings.pingforit.spatial_selector.stroke": "Longueur du trait d'entrée : %s"

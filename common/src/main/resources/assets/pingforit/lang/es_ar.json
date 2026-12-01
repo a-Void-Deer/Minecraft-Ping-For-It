@@ -403,6 +403,8 @@
   ,"settings.pingforit.spatial_selector.gesture_skip_hold_enabled.tooltip": "Mantené la tecla Ping y movete para abrir el menú antes de que termine la pulsación normal; el modo de compatibilidad lo desactiva.\nDesactivado: abrir con la pulsación normal.\nActivado: después de la pulsación mínima, moverse para abrir antes."
   ,"settings.pingforit.spatial_selector.gesture_skip_hold_millis": "Tiempo mínimo del gesto: %s"
   ,"settings.pingforit.spatial_selector.gesture_skip_hold_millis.tooltip": "Cuánto hay que mantener la tecla Ping antes de que moverse pueda abrir el menú antes.\nReducir: cumplir la condición antes.\nAumentar: mantener más tiempo antes de moverse."
+  ,"settings.pingforit.spatial_selector.virtual_pointer_sensitivity": "Sensibilidad del puntero virtual: %s"
+  ,"settings.pingforit.spatial_selector.virtual_pointer_sensitivity.tooltip": "Cuánto avanza el puntero del selector con el movimiento del ratón.\nReducir: ajustar la posición con más precisión.\nAumentar: llegar más lejos con menos movimiento del ratón."
   ,"settings.pingforit.spatial_selector.deadzone": "Zona muerta central: %s"
   ,"settings.pingforit.spatial_selector.deadzone.tooltip": "Área central donde mover el cursor cancela, y cuánto hay que moverse de lado en la lista del inventario.\nReducir: área de cancelación más chica; el movimiento lateral se activa antes.\nAumentar: área de cancelación más grande; el movimiento lateral necesita más distancia."
   ,"settings.pingforit.spatial_selector.stroke": "Longitud del trazo de entrada: %s"

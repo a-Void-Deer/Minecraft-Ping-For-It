@@ -368,6 +368,8 @@
   ,"settings.pingforit.spatial_selector.gesture_skip_hold_enabled.tooltip": "按住 Ping 並移動，可在一般長按完成前開啟選單；相容模式會關閉此功能。\n關閉：使用一般長按開啟。\n開啟：按住達到最短時間後，移動即可提前開啟。"
   ,"settings.pingforit.spatial_selector.gesture_skip_hold_millis": "手勢最短按住時間：%s"
   ,"settings.pingforit.spatial_selector.gesture_skip_hold_millis.tooltip": "按住 Ping 多久後，移動才能提前開啟選單。\n減少值：更快符合條件。\n增加值：需要按住更久。"
+  ,"settings.pingforit.spatial_selector.virtual_pointer_sensitivity": "虛擬指標靈敏度：%s"
+  ,"settings.pingforit.spatial_selector.virtual_pointer_sensitivity.tooltip": "選擇介面中指標隨滑鼠移動的距離。\n減少值：更精細地調整位置。\n增加值：較短的滑鼠移動即可移動更遠。"
   ,"settings.pingforit.spatial_selector.deadzone": "中心死區：%s"
   ,"settings.pingforit.spatial_selector.deadzone.tooltip": "移動即可取消的中心範圍，以及物品欄列表中向側面移動的距離。\n減少值：取消中心較小，側向操作更快觸發。\n增加值：取消中心較大，側向操作需要更多移動。"
   ,"settings.pingforit.spatial_selector.stroke": "進入手勢長度：%s"

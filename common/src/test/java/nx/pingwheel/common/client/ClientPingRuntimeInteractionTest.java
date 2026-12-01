@@ -377,6 +377,57 @@ class ClientPingRuntimeInteractionTest {
 		f.frame(350, true); assertTrue(f.runtime.selectorSnapshot().isPresent(), "ordinary threshold needs no gesture travel");
 	}
 
+	@Test void rawShortcutEligibilityIsIndependentOfTheMultiplierFrozenForReplayAndNativeMotion() {
+		var config = ClientConfig.HANDLER.getConfig();
+		var spatial = config.getSpatialSelector();
+		BigDecimal previousSensitivity = spatial.snapshot().virtualPointerSensitivity();
+		try {
+			config.setGestureSkipHoldEnabled(true);
+			spatial.setDeadzone(24);
+			spatial.setVirtualPointerSensitivity(BigDecimal.valueOf(2));
+			Fixture f = new Fixture();
+			f.access.frame = new NativeSelectorInput.Frame(1, 4000, 2800, 1000, 700, true, true);
+			f.press(0);
+			f.move(0, -16, 10); // -64 native units: 16 raw GUI pixels, not 32, for opening.
+			f.frame(75, true);
+			assertTrue(f.runtime.selectorSnapshot().isEmpty(), "2x must not qualify a raw displacement below the deadzone");
+
+			spatial.setVirtualPointerSensitivity(new BigDecimal("1.5"));
+			f.move(0, -9, 76);
+			f.frame(77, true);
+			assertEquals(new SpatialController.Point(0, -50), f.snapshot().radial().pointer());
+			@Unmodifiable List<SpatialController.Point> replayed = List.of(new SpatialController.Point(0, 0),
+				new SpatialController.Point(0, -32), new SpatialController.Point(0, -50));
+			assertEquals(replayed, f.snapshot().radial().trail(), "replay applies the press multiplier once to each GUI sample");
+			f.frame(78, true);
+			f.move(300, 100, 79);
+			assertEquals(replayed, f.snapshot().radial().trail(), "neither another frame nor the native baseline adds travel");
+			f.move(3, 2, 80);
+			assertEquals(new SpatialController.Point(6, -46), f.snapshot().radial().pointer(), "live movement also uses the press multiplier once");
+
+			spatial.setVirtualPointerSensitivity(new BigDecimal("0.5"));
+			// Only the native-to-GUI conversion changes. The new baseline is not a movement sample.
+			f.access.frame = new NativeSelectorInput.Frame(1, 2000, 1400, 1000, 700, true, false);
+			f.move(100, 100, 81);
+			assertEquals(new SpatialController.Point(6, -46), f.snapshot().radial().pointer());
+			f.move(-2, 4, 82);
+			assertEquals(new SpatialController.Point(2, -38), f.snapshot().radial().pointer());
+
+			f.runtime.abort();
+			f.press(400);
+			f.move(0, -25, 410);
+			f.frame(475, true);
+			assertEquals(new SpatialController.Point(0, -12.5), f.snapshot().radial().pointer(),
+				"the next hold opens on 25 raw GUI pixels even though the replay stays inside the deadzone at 0.5x");
+			f.prime();
+			for (int i = 0; i < 8; i++) f.move(0.5, 0.25, 480 + i);
+			assertEquals(new SpatialController.Point(2, -11.5), f.snapshot().radial().pointer(),
+				"fractional live samples must accumulate without per-sample rounding");
+		} finally {
+			spatial.setVirtualPointerSensitivity(previousSensitivity);
+		}
+	}
+
 	@Test void returningToDeadzoneAndFastShortFlickBothKeepTheDefaultTap() {
 		ClientConfig.HANDLER.getConfig().setGestureSkipHoldEnabled(true);
 		Fixture returned = new Fixture(); returned.press(0); returned.move(100, 0, 10); returned.move(-100, 0, 20); returned.frame(75, true);

@@ -38,6 +38,7 @@ import nx.pingwheel.common.config.InventorySizeScale;
 import nx.pingwheel.common.config.ServerConfigUpdate;
 import nx.pingwheel.common.config.SpatialSelectorSettings;
 import nx.pingwheel.common.config.TeamColorMode;
+import nx.pingwheel.common.config.VirtualPointerSensitivityScale;
 import nx.pingwheel.common.diagnostics.DiagnosticSide;
 import nx.pingwheel.common.diagnostics.Diagnostics;
 import nx.pingwheel.common.diagnostics.LoggingProfile;
@@ -857,6 +858,7 @@ public class SettingsScreen extends OptionsSubScreen {
 			case CANCEL_HALF_CONE_ANGLE_DEGREES -> this.getCancelHalfConeAngleDegreesOption();
 			case DOUBLE_CLICK_DANGER_WINDOW -> this.getDoubleClickDangerWindowMsOption();
 			case DOUBLE_CLICK_DANGER_ANGLE -> this.getDoubleClickDangerAngleDegreesOption();
+			case SPATIAL_VIRTUAL_POINTER_SENSITIVITY -> this.getSpatialVirtualPointerSensitivityOption();
 			case SPATIAL_DEADZONE -> this.getSpatialDeadzoneOption();
 			case SPATIAL_STROKE -> this.getSpatialStrokeOption();
 			case SPATIAL_DWELL_MILLIS -> this.getSpatialDwellOption();
@@ -2857,6 +2859,22 @@ public class SettingsScreen extends OptionsSubScreen {
 		return OptionUtils.ofInt(text.getKey(), min, max, step,
 			value -> text.get(LanguageUtils.UNIT_PIXELS.get(value)),
 			() -> text.path("tooltip").get(), getter, setter);
+	}
+
+	/** The handle uses the nearest stop; the label keeps the exact multiplier until the player changes stops. */
+	private OptionInstance<Integer> getSpatialVirtualPointerSensitivityOption() {
+		SpatialSelectorSettings selector = config.getSpatialSelector();
+		final var text = LanguageUtils.settings("spatial_selector").path("virtual_pointer_sensitivity");
+		return OptionUtils.ofInt(text.getKey(), 0, VirtualPointerSensitivityScale.LAST_INDEX, 1,
+			ignored -> text.get(LanguageUtils.UNIT_MULTIPLIER.get(
+				OptionUtils.formatDecimal(selector.getVirtualPointerSensitivity()))),
+			() -> text.path("tooltip").get(),
+			() -> VirtualPointerSensitivityScale.nearestIndex(selector.getVirtualPointerSensitivity()),
+			index -> {
+				if (VirtualPointerSensitivityScale.nearestIndex(selector.getVirtualPointerSensitivity()) != index) {
+					selector.setVirtualPointerSensitivity(VirtualPointerSensitivityScale.valueAt(index));
+				}
+			});
 	}
 
 	private OptionInstance<Integer> getSpatialDeadzoneOption() {

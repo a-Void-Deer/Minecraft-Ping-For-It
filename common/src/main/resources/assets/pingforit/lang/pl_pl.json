@@ -366,6 +366,8 @@
   ,"settings.pingforit.spatial_selector.gesture_skip_hold_enabled.tooltip": "Przytrzymaj Ping i porusz, aby otworzyć menu przed końcem zwykłego przytrzymania; tryb zgodności wyłącza tę opcję.\nWyłączone: otwieraj zwykłym przytrzymaniem.\nWłączone: po minimalnym przytrzymaniu porusz, aby otworzyć wcześniej."
   ,"settings.pingforit.spatial_selector.gesture_skip_hold_millis": "Minimalny czas gestu: %s"
   ,"settings.pingforit.spatial_selector.gesture_skip_hold_millis.tooltip": "Jak długo trzymać Ping, zanim ruch może wcześniej otworzyć menu.\nZmniejsz: szybsze spełnienie warunku.\nZwiększ: przytrzymaj dłużej przed ruchem."
+  ,"settings.pingforit.spatial_selector.virtual_pointer_sensitivity": "Czułość wirtualnego wskaźnika: %s"
+  ,"settings.pingforit.spatial_selector.virtual_pointer_sensitivity.tooltip": "Jak daleko wskaźnik selektora przesuwa się wraz z ruchem myszy.\nZmniejsz: precyzyjniejsze ustawianie pozycji.\nZwiększ: dalszy ruch przy krótszym ruchu myszy."
   ,"settings.pingforit.spatial_selector.deadzone": "Martwa strefa środka: %s"
   ,"settings.pingforit.spatial_selector.deadzone.tooltip": "Środkowy obszar anulowania i odległość ruchu w bok na liście ekwipunku.\nZmniejsz: mniejszy obszar anulowania; ruch w bok uruchamia się szybciej.\nZwiększ: większy obszar anulowania; ruch w bok wymaga więcej odległości."
   ,"settings.pingforit.spatial_selector.stroke": "Długość gestu wejścia: %s"

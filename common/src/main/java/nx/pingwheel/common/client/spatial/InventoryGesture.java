@@ -1,5 +1,7 @@
 package nx.pingwheel.common.client.spatial;
 
+import org.jetbrains.annotations.Nullable;
+
 import java.util.Objects;
 
 /**
@@ -51,36 +53,57 @@ public final class InventoryGesture {
 		return dy != 0 && Math.abs(dx) <= Math.abs(dy) * CONE_TANGENT ? 0 : dx;
 	}
 
+	/** Applies a one-to-one mapping between raw GUI input and pointer displacement. */
+	public Action moveHorizontal(double rawDx, double beforeX, double afterX, double panelLeft, double panelRight,
+		@Nullable SpatialController.Viewport viewport) {
+		return moveHorizontal(rawDx, rawDx, beforeX, afterX, panelLeft, panelRight, viewport, 1.0);
+	}
+
 	/**
-	 * Count only physical travel outside the panel. At an unreachable panel edge,
-	 * the corresponding viewport edge is the qualification boundary instead. Raw
-	 * outward travel beyond confinement can continue a stroke, but never creates
-	 * another pointer or banks overshoot. Alignment never calls this method.
+	 * Admit visible travel outside the panel, plus unspent raw input at its
+	 * corresponding screen edge. An unreachable panel edge uses that screen edge
+	 * as its boundary. Alignment never calls this method.
 	 */
-	public Action moveHorizontal(double dx, double beforeX, double afterX, double panelLeft, double panelRight,
-		SpatialController.Viewport viewport) {
-		if (!Double.isFinite(dx) || dx == 0) return Action.NONE;
-		double left = panelLeft, right = panelRight;
+	Action moveHorizontal(double rawDx, double requestedDx, double beforeX, double afterX,
+		double panelLeft, double panelRight, @Nullable SpatialController.Viewport viewport, double pointerSensitivity) {
+		if (!Double.isFinite(rawDx) || requestedDx == 0) return Action.NONE;
+		// Mirror leftward samples so both sides use the same increasing coordinate.
+		boolean rightward = rawDx > 0;
+		double direction = rightward ? 1 : -1;
+		double before = direction * beforeX, after = direction * afterX;
+		double near = rightward ? panelLeft : -panelRight;
+		double far = rightward ? panelRight : -panelLeft;
+		double requestedTravel = Math.abs(requestedDx);
+		double availableTravel = Double.POSITIVE_INFINITY;
 		if (viewport != null) {
 			double screenLeft = -viewport.centerX() - viewport.viewX();
 			double screenRight = viewport.width() - 1.0 - viewport.centerX() - viewport.viewX();
-			left = Math.clamp(left, screenLeft, screenRight);
-			right = Math.clamp(right, screenLeft, screenRight);
+			double screenNear = rightward ? screenLeft : -screenRight;
+			double screenFar = rightward ? screenRight : -screenLeft;
+			near = Math.clamp(near, screenNear, screenFar);
+			far = Math.clamp(far, screenNear, screenFar);
+			availableTravel = screenFar - before;
 		}
+
 		double previous = horizontalProgress;
-		if (dx > 0) {
-			if (afterX < left) horizontalProgress = Math.min(0, horizontalProgress + dx);
-			else {
-				double exterior = Math.max(0, dx - Math.max(0, right - beforeX));
-				horizontalProgress = exterior > 0 ? Math.min(stroke, Math.max(0, horizontalProgress) + exterior) : 0;
-			}
+		double progress = direction * previous;
+		if (after < near) {
+			// Still on the opposite side: the screen edge ahead cannot have clipped this sample.
+			progress = Math.min(0, progress + requestedTravel);
 		} else {
-			if (afterX > right) horizontalProgress = Math.max(0, horizontalProgress + dx);
-			else {
-				double exterior = Math.max(0, -dx - Math.max(0, beforeX - left));
-				horizontalProgress = exterior > 0 ? -Math.min(stroke, Math.max(0, -horizontalProgress) + exterior) : 0;
+			double exterior;
+			if (requestedTravel > availableTravel && pointerSensitivity != 1.0) {
+				// Spend raw input across the whole visible segment before extrapolating.
+				double unspentRaw = Math.max(0, Math.abs(rawDx) - availableTravel / pointerSensitivity);
+				exterior = Math.max(0, after - Math.max(far, before)) + unspentRaw;
+			} else {
+				// Use the request, not subtraction of rounded pointer positions. At 1x
+				// the visible and raw portions add up to that same request even if clipped.
+				exterior = Math.max(0, requestedTravel - Math.max(0, far - before));
 			}
+			progress = exterior > 0 ? Math.min(stroke, Math.max(0, progress) + exterior) : 0;
 		}
+		horizontalProgress = progress == 0 ? 0 : direction * progress;
 		if (horizontalProgress == previous) return Action.NONE;
 		if (horizontalProgress * backSign >= stroke) return backHoverEnabled ? Action.NONE : Action.BACK;
 		if (horizontalProgress * -backSign >= stroke) return Action.FORWARD;

@@ -366,6 +366,8 @@
   ,"settings.pingforit.spatial_selector.gesture_skip_hold_enabled.tooltip": "Ping tuşunu basılı tutup hareket ederek menüyü normal basılı tutma bitmeden açın; uyumluluk modu bunu kapatır.\nKapalı: normal basılı tutmayla açılır.\nAçık: en kısa süre basılı tuttuktan sonra hareket ederek erken açın."
   ,"settings.pingforit.spatial_selector.gesture_skip_hold_millis": "En kısa hareket basılı tutma süresi: %s"
   ,"settings.pingforit.spatial_selector.gesture_skip_hold_millis.tooltip": "Menüyü erken açmak için Ping tuşuna ne kadar basılı tutulacağı.\nAzalt: daha erken yeterli olur.\nArtır: hareket etmeden önce daha uzun basılı tutun."
+  ,"settings.pingforit.spatial_selector.virtual_pointer_sensitivity": "Sanal imleç hassasiyeti: %s"
+  ,"settings.pingforit.spatial_selector.virtual_pointer_sensitivity.tooltip": "Seçici imlecinin fare hareketinle ne kadar ilerleyeceği.\nAzalt: konumları daha ince ayarla.\nArtır: daha kısa fare hareketiyle daha uzağa git."
   ,"settings.pingforit.spatial_selector.deadzone": "Merkez ölü bölgesi: %s"
   ,"settings.pingforit.spatial_selector.deadzone.tooltip": "Hareket edince iptal eden merkez alanı ve envanter listesinde yana ne kadar hareket edileceği.\nAzalt: daha küçük iptal merkezi; yan hareket daha erken tetiklenir.\nArtır: daha büyük iptal merkezi; yan hareket için daha fazla mesafe gerekir."
   ,"settings.pingforit.spatial_selector.stroke": "Giriş hareketi uzunluğu: %s"

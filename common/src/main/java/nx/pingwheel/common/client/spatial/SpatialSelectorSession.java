@@ -261,6 +261,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 	private Object liveLevel;
 	private PreciseFrame preciseFrame, issuedPreciseFrame, presentedPreciseFrame;
 	private final SpatialSelectorSettings.Snapshot settings;
+	private final double pointerSensitivity;
 	private final ContentFence fence;
 	private final ContentPort<R> contentPort;
 	private ListGeometry geometry;
@@ -301,6 +302,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		this.ordinary = Objects.requireNonNull(ordinary);
 		this.precise = Map.copyOf(precise);
 		this.settings = Objects.requireNonNull(settings);
+		pointerSensitivity = settings.virtualPointerSensitivity().doubleValue();
 		this.fence = Objects.requireNonNull(fence);
 		this.contentPort = Objects.requireNonNull(contentPort);
 		this.geometry = Objects.requireNonNull(geometry);
@@ -356,21 +358,26 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		radial.alignExternalBack(backFocused);
 	}
 
+	/** Settles raw GUI movement from either the pre-open trajectory or owned live input. */
 	@Override
 	public void moveGui(double deltaX, double deltaY, long nowMillis) {
 		if (!active || !Double.isFinite(deltaX) || !Double.isFinite(deltaY)) return;
 		if (isListActive()) {
 			alignListPointer(nowMillis);
 			var before = radial.snapshot().pointer();
-			double dx = gesture.horizontalDelta(deltaX, deltaY);
-			var effective = radial.moveExternalPointerWithoutTrail(dx, 0, nowMillis);
+			double rawDx = gesture.horizontalDelta(deltaX, deltaY);
+			double requestedDx = scalePointerDelta(rawDx);
+			var effective = radial.moveExternalPointerWithoutTrail(requestedDx, 0, nowMillis);
 			var after = radial.snapshot().pointer();
 			var panel = listLayout();
-			InventoryGesture.Action navigation = gesture.moveHorizontal(dx, before.x(), after.x(),
-				panel.centerX() - panel.width() / 2, panel.centerX() + panel.width() / 2, viewport);
-			double dy = viewport == null ? 0 : gesture.verticalDelta(deltaY);
-			var vertical = radial.moveExternalPointerWithoutTrail(0, dy, nowMillis);
-			if (vertical.y() != 0) gesture.selectAt(radial.snapshot().pointer().y(), viewport);
+			@Nullable SpatialController.Viewport currentViewport = viewport;
+			InventoryGesture.Action navigation = gesture.moveHorizontal(rawDx, requestedDx, before.x(), after.x(),
+				panel.centerX() - panel.width() / 2, panel.centerX() + panel.width() / 2, currentViewport, pointerSensitivity);
+			if (currentViewport != null) {
+				double admittedRawDy = gesture.verticalDelta(deltaY);
+				var vertical = radial.moveExternalPointerWithoutTrail(0, scalePointerDelta(admittedRawDy), nowMillis);
+				if (vertical.y() != 0) gesture.selectAt(radial.snapshot().pointer().y(), currentViewport);
+			}
 			boolean backFocused = gesture.isBackHoverFocused();
 			list.setBackHoverFocused(backFocused);
 			// Raw screen-edge extrapolation is navigation progress, not a physical
@@ -379,8 +386,13 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 				if (navigation == InventoryGesture.Action.BACK) radial.back(nowMillis);
 				else if (navigation == InventoryGesture.Action.FORWARD) enterItem(nowMillis);
 			}
-		} else radial.movePhysical(deltaX, deltaY, nowMillis);
+		} else radial.movePhysical(scalePointerDelta(deltaX), scalePointerDelta(deltaY), nowMillis);
 		synchronizeNavigation(nowMillis);
+	}
+
+	private double scalePointerDelta(double rawDelta) {
+		// Do not turn a valid huge sample into non-finite input the controller rejects.
+		return Math.clamp(rawDelta * pointerSensitivity, -Double.MAX_VALUE, Double.MAX_VALUE);
 	}
 
 	@Override
