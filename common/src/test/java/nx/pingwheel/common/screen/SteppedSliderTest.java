@@ -40,7 +40,7 @@ class SteppedSliderTest {
 
 		var opacity = new AtomicInteger(4);
 		var opacityOption = OptionUtils.ofInt("test.wheel_opacity", 0, 100, 5,
-			ignored -> Component.literal("Wheel Opacity: " + opacity.get() + "%"),
+			value -> Component.literal("Wheel Opacity: " + value + "%"),
 			null, opacity::get, opacity::set);
 		var opacitySlider = (AbstractSliderButton) opacityOption.createButton(options, 0, 0, 310);
 		assertEquals(1.5 / 21.0, sliderValue(opacitySlider), 1.0E-9,
@@ -51,7 +51,7 @@ class SteppedSliderTest {
 
 		var distance = new AtomicInteger(4096);
 		var distanceOption = OptionUtils.ofInt("test.ping_distance", 0, 2048, 16,
-			ignored -> Component.literal("Ping Distance: " + distance.get() + "m"),
+			value -> Component.literal("Ping Distance: " + value + "m"),
 			null, distance::get, distance::set);
 		var distanceSlider = (AbstractSliderButton) distanceOption.createButton(options, 0, 0, 310);
 		assertEquals(1.0, sliderValue(distanceSlider), 1.0E-9,
@@ -61,7 +61,7 @@ class SteppedSliderTest {
 
 		var midpoint = new AtomicInteger(8);
 		var midpointOption = OptionUtils.ofInt("test.ping_distance_midpoint", 0, 2048, 16,
-			ignored -> Component.literal("Ping Distance: " + midpoint.get() + "m"),
+			value -> Component.literal("Ping Distance: " + value + "m"),
 			null, midpoint::get, midpoint::set);
 		var midpointSlider = (AbstractSliderButton) midpointOption.createButton(options, 0, 0, 310);
 		assertEquals(1.5 / 129.0, sliderValue(midpointSlider), 1.0E-9,
@@ -77,7 +77,7 @@ class SteppedSliderTest {
 		var options = allocate(RecordingOptions.class);
 		var opacity = new AtomicInteger(4);
 		var option = OptionUtils.ofInt("test.wheel_opacity", 0, 100, 5,
-			ignored -> Component.literal("Wheel Opacity: " + opacity.get() + "%"),
+			value -> Component.literal("Wheel Opacity: " + value + "%"),
 			null, opacity::get, opacity::set);
 		var slider = (AbstractSliderButton) option.createButton(options, 0, 0, 310);
 
@@ -94,7 +94,7 @@ class SteppedSliderTest {
 		var options = allocate(RecordingOptions.class);
 		var stored = new AtomicReference<>(1.4F);
 		var option = OptionUtils.ofFloat("test.sensitivity", 0.0F, 20.0F, 0.25F,
-			ignored -> Component.literal("Sensitivity: " + stored.get()),
+			value -> Component.literal("Sensitivity: " + value),
 			null, stored::get, stored::set);
 		var slider = (AbstractSliderButton) option.createButton(options, 0, 0, 310);
 
