@@ -24,14 +24,18 @@ public class OptionUtils {
 	}
 
 	public static OptionInstance<Integer> ofInt(String key, int min, int max, int step, Function<Integer, Component> formatter, @Nullable Supplier<Component> tooltipSupplier, Supplier<Integer> getter, Consumer<Integer> setter) {
+		final int minimumIndex = min / step;
+		final int maximumIndex = max / step;
 		return new OptionInstance<>(
 			key,
 			tooltipSupplier == null
 				? OptionInstance.noTooltip()
 				: (value) -> Tooltip.create(tooltipSupplier.get()),
 			(optionText, value) -> formatter.apply(getter.get()),
-			(new OptionInstance.IntRange(min / step, max / step))
-				.xmap((value) -> value * step, (value) -> value / step),
+			(new OptionInstance.IntRange(minimumIndex, maximumIndex))
+				.xmap(
+					(index) -> index * step,
+					(value) -> nearestStop(value, step, minimumIndex, maximumIndex)),
 			Codec.intRange(min, max),
 			getter.get(),
 			setter
@@ -44,19 +48,37 @@ public class OptionUtils {
 
 	public static OptionInstance<Float> ofFloat(String key, float min, float max, float step, Function<Float, Component> formatter,
 		@Nullable Supplier<Component> tooltipSupplier, Supplier<Float> getter, Consumer<Float> setter) {
-		var iMin = (int) (min / step);
-		var iMax = (int) (max / step);
+		final int iMin = (int) (min / step);
+		final int iMax = (int) (max / step);
 
 		return new OptionInstance<>(
 			key,
 			tooltipSupplier == null ? OptionInstance.noTooltip() : value -> Tooltip.create(tooltipSupplier.get()),
 			(optionText, value) -> formatter.apply(getter.get()),
 			(new OptionInstance.IntRange(iMin, iMax))
-				.xmap((value) -> value * step, (value) -> (int) (value / step)),
-			Codec.floatRange(iMin, iMax),
+				.xmap(
+					(index) -> index * step,
+					(value) -> nearestStop(value, step, iMin, iMax)),
+			Codec.floatRange(min, max),
 			getter.get(),
 			setter
 		);
+	}
+
+	/**
+	 * Projects a stored integer onto the nearest handle stop so an off-stop or
+	 * out-of-range value no longer sits on a lower stop or leaves the track.
+	 * Half-way positive values round up; the stored value itself is untouched.
+	 */
+	private static int nearestStop(int value, int step, int minimumIndex, int maximumIndex) {
+		final long index = Math.floorDiv(2L * value + step, 2L * step);
+		return Math.clamp(index, minimumIndex, maximumIndex);
+	}
+
+	/** Projects a stored float value onto the nearest handle stop with the same rules. */
+	private static int nearestStop(float value, float step, int minimumIndex, int maximumIndex) {
+		final long index = Math.round((double) value / (double) step);
+		return Math.clamp(index, minimumIndex, maximumIndex);
 	}
 
 	public static OptionInstance<Boolean> ofBool(String key, Supplier<Boolean> getter, Consumer<Boolean> setter) {
