@@ -3,7 +3,9 @@ package nx.pingwheel.common.screen;
 import com.google.gson.JsonPrimitive;
 import com.mojang.serialization.JsonOps;
 import net.minecraft.SharedConstants;
+import net.minecraft.client.InputType;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.OptionInstance;
 import net.minecraft.client.Options;
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.network.chat.Component;
@@ -15,15 +17,21 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
 
 import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT;
 
 /**
  * Stepped option sliders place an off-stop or out-of-range stored value on the
- * nearest handle stop without replacing the labelled and written value.
+ * nearest handle stop without replacing the labelled and written value. Only
+ * integer stepped controls keep that off-stop value during same-stop keyboard
+ * input; float sliders have no such guarantee.
  */
 @NotNullByDefault
 @ResourceLock("minecraft.client")
@@ -87,6 +95,58 @@ class SteppedSliderTest {
 		assertEquals(5.5 / 21.0, sliderValue(slider), 1.0E-9);
 		assertEquals("Wheel Opacity: 25%", slider.getMessage().getString());
 		assertEquals(1, options.saves, "one explicit slider edit saves once");
+	}
+
+	@Test
+	void sameStopKeyboardInputKeepsTheOffStopValueUntilAStopIsCrossed() throws Exception {
+		var fixture = new IntegerSliderFixture(4);
+		var slider = fixture.slider;
+
+		assertEquals(1.5 / 21.0, sliderValue(slider), 1.0E-9, "4% must start on the 5% stop");
+		fixture.assertState(4, 0, 0, "constructing the slider must not edit or save");
+		assertTrue(fixture.notifications.isEmpty(), "constructing the slider must not notify the host");
+
+		withMinecraft(() -> {
+			// KeyboardHandler marks a Tab focus before the screen transfers it to the widget.
+			Minecraft.getInstance().setLastInputType(InputType.KEYBOARD_TAB);
+			slider.setFocused(true);
+			assertTrue(slider.isFocused(), "the native slider must hold keyboard focus");
+
+			assertTrue(slider.keyPressed(GLFW_KEY_LEFT, 0, 0), "the focused slider must consume Left");
+			fixture.assertState(4, 0, 0, "Left within the occupied 5% stop must not replace 4%");
+			assertTrue(fixture.notifications.isEmpty(), "a same-stop move must not notify the host");
+
+			fixture.pressUntilStopChanges(GLFW_KEY_LEFT);
+			fixture.assertState(0, 1, 1, "crossing into the 0% stop must write and save exactly once");
+			assertEquals(List.of(0), fixture.notifications, "the host must see the entered 0% stop");
+
+			fixture.pressUntilStopChanges(GLFW_KEY_RIGHT);
+			fixture.assertState(5, 2, 2, "crossing back into the 5% stop must write and save exactly once");
+			assertEquals(List.of(0, 5), fixture.notifications, "the host must see only the entered stops");
+
+			assertTrue(slider.keyPressed(GLFW_KEY_RIGHT, 0, 0));
+			assertTrue(slider.keyPressed(GLFW_KEY_LEFT, 0, 0));
+			fixture.assertState(5, 2, 2, "same-stop input after returning must keep 5% and must not resurrect 4%");
+			assertEquals(List.of(0, 5), fixture.notifications, "same-stop input after returning must not notify again");
+		});
+	}
+
+	@Test
+	void directSetStillAppliesTheOccupiedStopWithoutWidgetCallbacks() throws Exception {
+		var fixture = new IntegerSliderFixture(4);
+
+		assertEquals(4, fixture.model.get(), "the guard starts from an off-stop stored 4%");
+		assertEquals(4, fixture.option.get().intValue(), "the guard starts from an off-stop OptionInstance 4%");
+
+		withMinecraft(() -> fixture.option.set(5));
+
+		assertEquals(5, fixture.model.get(), "a direct set must still write the exact occupied stop");
+		assertEquals(5, fixture.option.get().intValue(), "a direct set must still update the OptionInstance value");
+		assertEquals(1, fixture.setterCalls.get(), "a direct set must still run the option's own update setter");
+		assertEquals(0, fixture.options.saves, "a direct set must not perform the widget's host save");
+		assertTrue(fixture.notifications.isEmpty(), "a direct set must not emit a widget change notification");
+		assertEquals(97, fixture.option.codec().parse(JsonOps.INSTANCE, new JsonPrimitive(97)).getOrThrow().intValue(),
+			"the codec must keep the real 0..100 domain, not the internal 0..20 stop indices");
 	}
 
 	@Test
@@ -169,6 +229,50 @@ class SteppedSliderTest {
 	@FunctionalInterface
 	private interface CheckedRunnable {
 		void run() throws Exception;
+	}
+
+	@NotNullByDefault
+	private static final class IntegerSliderFixture {
+		private final RecordingOptions options;
+		private final AtomicInteger model;
+		private final AtomicInteger setterCalls = new AtomicInteger();
+		private final List<Integer> notifications = new ArrayList<>();
+		private final OptionInstance<Integer> option;
+		private final AbstractSliderButton slider;
+
+		private IntegerSliderFixture(int initialValue) throws ReflectiveOperationException {
+			this.options = allocate(RecordingOptions.class);
+			this.model = new AtomicInteger(initialValue);
+			this.option = OptionUtils.ofInt("test.wheel_opacity", 0, 100, 5,
+				IntegerSliderFixture::opacityLabel, null, this.model::get, this::writeModel);
+			this.slider = (AbstractSliderButton) this.option.createButton(this.options, 0, 0, 310,
+				this.notifications::add);
+		}
+
+		private static Component opacityLabel(int value) {
+			return Component.literal("Wheel Opacity: " + value + "%");
+		}
+
+		private void writeModel(int value) {
+			this.setterCalls.incrementAndGet();
+			this.model.set(value);
+		}
+
+		private void assertState(int expectedValue, int expectedSetterCalls, int expectedSaves, String message) {
+			assertEquals(expectedValue, this.model.get(), message + ": backing model");
+			assertEquals(expectedValue, this.option.get().intValue(), message + ": OptionInstance value");
+			assertEquals("Wheel Opacity: " + expectedValue + "%", this.slider.getMessage().getString(),
+				message + ": caption");
+			assertEquals(expectedSetterCalls, this.setterCalls.get(), message + ": option setter calls");
+			assertEquals(expectedSaves, this.options.saves, message + ": host saves");
+		}
+
+		private void pressUntilStopChanges(int key) {
+			int before = this.model.get();
+			for (int press = 0; press < this.slider.getWidth() && this.model.get() == before; press++) {
+				assertTrue(this.slider.keyPressed(key, 0, 0));
+			}
+		}
 	}
 
 	@NotNullByDefault

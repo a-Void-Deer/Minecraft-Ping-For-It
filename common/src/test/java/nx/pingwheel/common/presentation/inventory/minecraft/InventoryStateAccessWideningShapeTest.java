@@ -8,6 +8,7 @@ import java.util.regex.Pattern;
 
 import com.google.gson.JsonParser;
 import net.minecraft.advancements.critereon.StatePropertiesPredicate;
+import org.jetbrains.annotations.Unmodifiable;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -33,16 +34,21 @@ class InventoryStateAccessWideningShapeTest {
 		throw new IllegalArgumentException("unsupported native matcher");
 	}
 
-	@Test void allLoaderMetadataWidensOnlyTheNativeStateMatcherClasses() throws IOException {
+	@Test void allLoaderMetadataWidensOnlyTheRequiredNativeTypes() throws IOException {
 		Path root = root();
-		List<String> types = List.of("PropertyMatcher", "ValueMatcher", "ExactMatcher", "RangedMatcher");
-		List<String> accessTransformers = types.stream()
-			.map(type -> "public net.minecraft.advancements.critereon.StatePropertiesPredicate$" + type).toList();
+		@Unmodifiable List<String> types = List.of(
+			"net.minecraft.advancements.critereon.StatePropertiesPredicate$PropertyMatcher",
+			"net.minecraft.advancements.critereon.StatePropertiesPredicate$ValueMatcher",
+			"net.minecraft.advancements.critereon.StatePropertiesPredicate$ExactMatcher",
+			"net.minecraft.advancements.critereon.StatePropertiesPredicate$RangedMatcher",
+			// The stepped integer slider binds this package-private native interface.
+			"net.minecraft.client.OptionInstance$SliderableValueSet");
+		@Unmodifiable List<String> accessTransformers = types.stream().map(type -> "public " + type).toList();
 		assertEquals(accessTransformers, Files.readAllLines(root.resolve("common/src/main/resources/META-INF/accesstransformer.cfg")));
 
 		List<String> accessWidener = new java.util.ArrayList<>();
 		accessWidener.add("accessWidener v2 named");
-		types.stream().map(type -> "accessible class net/minecraft/advancements/critereon/StatePropertiesPredicate$" + type)
+		types.stream().map(type -> "accessible class " + type.replace('.', '/'))
 			.forEach(accessWidener::add);
 		assertEquals(accessWidener, Files.readAllLines(root.resolve("fabric/src/main/resources/pingforit.accesswidener")));
 
