@@ -14,6 +14,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.StringSplitter;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
@@ -2109,24 +2110,37 @@ public final class SpatialOverlayRenderer {
 	 * Paints one menu's centre guides as straight one-pixel strokes at the
 	 * menu's own origin, under the same rigid view translation as its backdrop.
 	 * The shared guide grey is already combined with the transition-fade alpha.
+	 * On an ordinary unmanaged HUD every fill ends the current batch, so the
+	 * whole paint is queued as one GUI QUADS batch between the surrounding
+	 * layers, keeping the fill route's normalised winding.
 	 */
-	private static void drawGuides(GuiGraphics graphics, GuidePaint guide,
+	static void drawGuides(GuiGraphics graphics, GuidePaint guide,
 		SpatialOverlayTransitions.State<VisualKey, Paint> state, double alpha) {
 		int color = withAlpha(GUIDE_COLOR, alpha);
 		if ((color >>> 24) == 0) {
 			return;
 		}
+		graphics.flush();
 		var pose = graphics.pose();
 		pose.pushPose();
 		try {
 			pose.translate(state.x(), state.y(), 0.0);
 			pose.scale((float) state.scale(), (float) state.scale(), 1.0f);
+			var matrix = pose.last().pose();
+			var vertices = graphics.bufferSource().getBuffer(RenderType.gui());
+			LineQuadSink quads = (left, top, right, bottom) -> {
+				vertices.addVertex(matrix, right, bottom, 0.0f).setColor(color);
+				vertices.addVertex(matrix, right, top, 0.0f).setColor(color);
+				vertices.addVertex(matrix, left, top, 0.0f).setColor(color);
+				vertices.addVertex(matrix, left, bottom, 0.0f).setColor(color);
+			};
 			for (GuideLine boundary : guide.boundaries()) {
-				line(graphics, boundary.x1(), boundary.y1(), boundary.x2(), boundary.y2(), color, BORDER_THICKNESS);
+				emitLineQuads(boundary.x1(), boundary.y1(), boundary.x2(), boundary.y2(), BORDER_THICKNESS, quads);
 			}
 			for (GuideLine segment : guide.circle()) {
-				line(graphics, segment.x1(), segment.y1(), segment.x2(), segment.y2(), color, BORDER_THICKNESS);
+				emitLineQuads(segment.x1(), segment.y1(), segment.x2(), segment.y2(), BORDER_THICKNESS, quads);
 			}
+			graphics.flush();
 		} finally {
 			pose.popPose();
 		}
@@ -2289,6 +2303,17 @@ public final class SpatialOverlayRenderer {
 		int color,
 		int thickness
 	) {
+		emitLineQuads(x1, y1, x2, y2, thickness,
+			(left, top, right, bottom) -> guiGraphics.fill(left, top, right, bottom, color));
+	}
+
+	/**
+	 * Emits one integer rectangle per interpolated step of a straight stroke.
+	 * Float endpoints decide the step count and rounding; repeated endpoints and
+	 * the original order are preserved without per-pixel storage.
+	 */
+	private static void emitLineQuads(double x1, double y1, double x2, double y2, int thickness,
+		LineQuadSink sink) {
 		double dx = x2 - x1;
 		double dy = y2 - y1;
 		int steps = (int) Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)));
@@ -2298,8 +2323,14 @@ public final class SpatialOverlayRenderer {
 			double t = steps == 0 ? 0.0 : (double) i / steps;
 			int x = (int) Math.round(x1 + dx * t) - half;
 			int y = (int) Math.round(y1 + dy * t) - half;
-			guiGraphics.fill(x, y, x + thickness, y + thickness, color);
+			sink.quad(x, y, x + thickness, y + thickness);
 		}
+	}
+
+	/** Receives one straight stroke's pixel-aligned rectangle; a positive thickness yields ordered bounds. */
+	@FunctionalInterface
+	private interface LineQuadSink {
+		void quad(int left, int top, int right, int bottom);
 	}
 
 	private static void strokeRect(GuiGraphics guiGraphics, int left, int top, int right, int bottom, int color) {
