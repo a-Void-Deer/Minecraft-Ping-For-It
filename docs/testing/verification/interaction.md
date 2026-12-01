@@ -142,11 +142,19 @@ release, disabled and compatibility modes, pending capture and viewport gates,
 release observed on a frame, reset, screen, focus, level and dimension aborts,
 frozen press ray and target, one-time selector entry, dwell and trail history,
 native ownership at opening, reset or handoff priming, and compatibility
-enabling during a pending gesture. The alternative-eligibility cases in
-`PingInteractionStateMachineTest` cover capture readiness, held present, token
-ownership, release precedence and abort. This is headless input-model,
+enabling during a pending gesture. Its
+`rawShortcutEligibilityIsIndependentOfTheMultiplierFrozenForReplayAndNativeMotion`
+case adds the virtual-pointer sensitivity boundary: eligibility still measures
+raw GUI displacement, so a multiplier cannot qualify a hold inside the deadzone;
+after opening, replayed and live samples each apply the press-frozen multiplier
+once, so a live preference edit or a native-baseline change neither retunes the
+hold nor adds travel; the next hold freezes its own value, and fractional
+samples accumulate without per-sample rounding. The alternative-eligibility
+cases in `PingInteractionStateMachineTest` cover capture readiness, held present,
+token ownership, release precedence and abort. This is headless input-model,
 runtime-port and state-machine evidence, not live camera, rebound-key delivery,
-GLFW ownership or loader gameplay. Configuration persistence is under
+GLFW ownership, a real window or GUI scale, or loader gameplay. Configuration
+persistence is under
 [configuration verification](configuration-ui.md#inventory-and-spatial-selector-configuration).
 
 ## Precise live candidate capture
@@ -426,7 +434,12 @@ root menu and typed intents, catalog outline colors, supplied precise
 allocations, broad-slot canonical types, single-use release, next-capture
 toggles, property values and annotations, inventory submenu and list behavior,
 lifecycle fences, face admission and retention, declared content navigation
-groups, ordering, list Back, and OFF/ON content intent.
+groups, ordering, list Back, and OFF/ON content intent. With a frozen non-unit
+virtual-pointer sensitivity, an enormous finite sample settles the pointer on
+its confined endpoint even though the scaled product would overflow, and the
+next inward sample moves by its full scaled travel rather than repaying an
+overshoot debt.
+
 `NativeSelectorInputTest` covers input normalization, primitive and wheel
 ownership, scroll callback handling, balanced horizontal movement and fractional
 samples. `NativeSelectorContentTest` covers the production content bridge against
@@ -531,11 +544,25 @@ deltas check continuous selection. The held non-default boundary case exercises
 both mirrored Back/Forward sides with a frozen snapshot despite later live
 edits; a mirrored release case checks nonhover Back-side wheel selection versus
 Back-hover suppression. The frozen session deadzone reaches the controller read
-model unchanged, including a non-default radius. Layout-only row-height and
-capacity changes do not recalibrate selection, mapping waits for a real viewport,
-a collapsed vertical viewport retains legal selection, and an item Back keeps
-the shared held-Back block through raw edge extrapolation, projection changes and
-capacity relayout until effective physical leave and re-entry.
+model unchanged, including a non-default radius. With a frozen non-unit
+virtual-pointer sensitivity, fractional wheel rows and the signed unlock toll
+stay raw; only mouse Y admitted past that toll is scaled, so the crosshair keeps
+its actual confined Y rather than snapping to the new row. An enormous finite Y
+sample likewise clamps at a list endpoint instead of being dropped. A sample
+that crosses the panel and reaches the screen edge counts the pointer's actual
+exterior travel plus the unspent raw travel without scaling that remainder
+again, and that progress combines toward one Back level. Layout-only row-height
+and capacity changes do not recalibrate selection, mapping waits for a real
+viewport, a collapsed vertical viewport retains legal selection, and an item
+Back keeps the shared held-Back block through raw edge extrapolation, projection
+changes and capacity relayout. Raw edge extrapolation alone does not move the
+crosshair or release that block, while an actual physical leave and re-entry
+arms exactly one hover. Fractional GUI samples at the default multiplier still
+enter the item when their exterior travel accumulates exactly to the Forward
+stroke, and a sample that lands exactly on the screen edge at a subunit
+multiplier gains no invented extrapolation: it carries no Back focus, still
+permits a direct row release, and only further outward input crosses the
+deadzone.
 
 `NativeSelectorContentTest` feeds mixed-lane packets through the production
 content bridge and selector session: an unrelated fold or lane-baseline
@@ -565,7 +592,8 @@ session/input/layout fixtures, not recorded test runs or native-window delivery.
 The fixture does not instantiate the complete `ClientPingRuntime`, a GLFW
 window, `GuiGraphics` or GPU submission; native-window and gameplay confirmation
 of inventory selection reachability after the item-Back resize handoff remains
-pending. Panel, text and Back paint coverage is under
+pending. Real wheel callbacks and a live GUI scale at low or high sensitivity
+are likewise unexercised. Panel, text and Back paint coverage is under
 [rendering verification](rendering.md#selector-overlay-layout-and-frame-rendering).
 
 ## Double-click Danger and inventory stay-open

@@ -79,9 +79,9 @@ The client scope has eight categories:
   - Double-click Danger: Double-Click Danger Window, then Double-Click Danger
     Angle.
   - Marker cancellation: Cancel Cone Half-Angle.
-  - Spatial selector gestures: paired Center Deadzone and Entry Stroke Length,
-    then Entry Dwell, then paired Require Sustained Hover to Return and
-    Back-Hover Dwell.
+  - Spatial selector gestures: Virtual Pointer Sensitivity, then paired Center
+    Deadzone and Entry Stroke Length, then Entry Dwell, then paired Require
+    Sustained Hover to Return and Back-Hover Dwell.
   - Content selection: Content Intent Selection, then Inventory Selection Stay
     Open.
 - **Channel, Sound & Notices**: Ping Channel as a full-width text input under
@@ -185,11 +185,33 @@ text, are localized in every bundled locale. Technical field IDs and selectors
 retain their literal identities. Help uses native tooltip behavior.
 Configuration catalogues remain the owners of detailed value meanings.
 
+## Client slider display and editing
+
+For a client numeric slider, a hand-written value between stops remains the
+displayed and effective value; the handle occupies the nearest selectable
+stop. A value outside the track but accepted by the configuration model places
+the handle at the nearer endpoint. Opening, rebuilding, or leaving a slider
+without input does not change its in-memory value. Disk persistence follows
+[Client configuration loading, edits, and close](#client-configuration-loading-edits-and-close).
+
+[Client configuration](../config/client.md) owns accepted ranges, clamping,
+and the stored format.
+
+This projection is for client-scope controls only. Server-settings draft
+sliders that retain an authoritative off-stop value as an additional exact
+stop keep their separate rule under
+[Server performance category](#server-performance-category).
+
 ## Input interaction controls
 
-Center Deadzone and Entry Stroke Length are shared controls for radial and
-inventory-side gestures; there is no separate inventory vertical
-mouse-sensitivity control. Their value semantics and persisted form are owned
+Virtual Pointer Sensitivity, Center Deadzone, and Entry Stroke Length are
+shared controls for radial and inventory-side gestures; there is no separate
+inventory-only pointer or vertical mouse-sensitivity control. The sensitivity
+row uses the shared
+[client slider display and editing](#client-slider-display-and-editing) rule.
+For this sensitivity slider, input on the occupied stop leaves the in-memory
+multiplier unchanged; selecting a different stop sets it to that stop's value.
+These shared controls' value semantics and persisted form are owned
 by [client configuration](../config/client.md#spatial-selector-interaction).
 
 While compatibility mode is enabled, the gesture toggle displays OFF and both
