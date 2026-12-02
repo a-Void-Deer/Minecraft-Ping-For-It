@@ -210,7 +210,15 @@ earlier and later GUI primitives, and that guide alpha rounding to zero leaves
 pending GUI work unflushed. This is CPU recording-buffer evidence, not GPU
 output, frame timing, or in-game rendering evidence.
 
-Separately, a visual-equivalence GPU probe (2026-12-02) compiled and invoked
+`WheelQuadBatchTest` and `SpatialOverlayRendererSolidBatchTest` cover the shared
+solid-batch path across paints: managed/unmanaged host ordering and ordinary
+tails; transformed, transparent and degenerate quads; overlapping trail geometry;
+focused title decoration/progress, font and clipped-text seams, gradient
+underlay, connector avoidance, and no choice acknowledgement after failed tail
+submission. These are recording-buffer seams, not native draw-count or gameplay
+evidence.
+
+An isolated guide-rendering GPU probe (2026-12-02) compiled and invoked
 the old/new renderer blobs `97ffc8953a20` / `09213dbce2f6` with Minecraft
 1.21.1's stock GUI shader on hidden OpenGL 3.2 without MSAA, using Intel
 RaptorLake-S Mobile. All 12 64×64 scenes matched in complete RGBA8 and depth
@@ -218,6 +226,18 @@ readbacks, including matrices, translucent overlaps, earlier/later ordinary GUI
 primitives and managed-buffer cases; layer-order and missing-transform negative
 controls detected differences. This evidence is limited to those scenes;
 full-frame timing and actual GL draw-call counts were not measured.
+
+A second GPU probe (2026-12-02) compared whole wheel frames, including trails,
+follower connectors, node borders and inventory panels, between `cd96fd67`
+(guides already batched) and `b5643c67`. It used stock Minecraft 1.21.1 GUI/text
+shaders on an NVIDIA RTX 4060 Laptop with OpenGL 3.2, driver 621.01. All
+17 off-screen 320×240 scenes had identical full RGBA8 and depth readbacks (zero
+differing pixels); no GL errors occurred. An isolated stock `GlStateManager`
+counter measured actual `GL11.glDrawElements` calls, including calls from the
+host's final flush: ordinary drag with trail, 178→11; managed clipped case,
+10→10 (13 scenes decreased, 4 unchanged). The probe did not measure full-game
+frame time or cover other GPUs. It did not render nonempty item or fluid icons;
+the off-screen fixture lacked the loaded models, atlases and loader sprite support.
 
 `SpatialOverlayRendererFocusScaleTest` drives the production frame through
 recording ports: focused actions and branches use the focused emphasis and
