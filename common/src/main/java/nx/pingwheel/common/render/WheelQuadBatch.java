@@ -14,7 +14,7 @@ final class WheelQuadBatch implements SpatialOverlayRenderer.FillPainter {
 
 	@NotNullByDefault
 	private enum State {
-		UNKNOWN, UNMANAGED_DRAINED, DRAINED, ORDINARY, GUIDES
+		UNKNOWN, UNMANAGED_DRAINED, DRAINED, ORDINARY
 	}
 
 	private final GuiGraphics graphics;
@@ -34,7 +34,6 @@ final class WheelQuadBatch implements SpatialOverlayRenderer.FillPainter {
 
 	@Override
 	public void fill(int left, int top, int right, int bottom, int argb) {
-		if (state == State.GUIDES) hardFlush();
 		if (state == State.UNKNOWN) {
 			// In unmanaged mode the first fill drains any caller-owned fixed queues
 			// after this quad, not after the rest of the wheel's quads.
@@ -50,12 +49,6 @@ final class WheelQuadBatch implements SpatialOverlayRenderer.FillPainter {
 		tailBottom = bottom;
 		tailArgb = argb;
 		state = State.ORDINARY;
-	}
-
-	void guideFill(int left, int top, int right, int bottom, int argb) {
-		if (state != State.GUIDES) hardFlush();
-		emitQuad(graphics.pose().last().pose(), left, top, right, bottom, argb);
-		state = State.GUIDES;
 	}
 
 	/** Release the borrowed GUI consumer before any other drawing or render-state change. */
@@ -80,10 +73,6 @@ final class WheelQuadBatch implements SpatialOverlayRenderer.FillPainter {
 	}
 
 	void finish() {
-		if (state == State.GUIDES) {
-			hardFlush();
-			return;
-		}
 		consumer = null;
 		if (state != State.ORDINARY) return;
 

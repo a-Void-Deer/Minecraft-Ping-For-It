@@ -2142,7 +2142,9 @@ public final class SpatialOverlayRenderer {
 	 * Paints one menu's centre guides as straight one-pixel strokes at the
 	 * menu's own origin, under the same rigid view translation as its backdrop.
 	 * The shared guide grey is already combined with the transition-fade alpha.
-	 * The frame batch keeps the guide phase separated from ordinary fills.
+	 * Guides are ordinary fills: under a transparent underlay they may be the
+	 * frame's first fill and borrow the host GUI's stock queue, while only real
+	 * radial-underlay switches and focused draws hard-drain it.
 	 */
 	static void drawGuides(WheelQuadBatch batch, GuidePaint guide,
 		SpatialOverlayTransitions.State<VisualKey, Paint> state, double alpha) {
@@ -2155,12 +2157,11 @@ public final class SpatialOverlayRenderer {
 		try {
 			pose.translate(state.x(), state.y(), 0.0);
 			pose.scale((float) state.scale(), (float) state.scale(), 1.0f);
-			FillPainter guides = batch::guideFill;
 			for (GuideLine boundary : guide.boundaries()) {
-				line(guides, boundary.x1(), boundary.y1(), boundary.x2(), boundary.y2(), color, BORDER_THICKNESS);
+				line(batch, boundary.x1(), boundary.y1(), boundary.x2(), boundary.y2(), color, BORDER_THICKNESS);
 			}
 			for (GuideLine segment : guide.circle()) {
-				line(guides, segment.x1(), segment.y1(), segment.x2(), segment.y2(), color, BORDER_THICKNESS);
+				line(batch, segment.x1(), segment.y1(), segment.x2(), segment.y2(), color, BORDER_THICKNESS);
 			}
 		} finally {
 			pose.popPose();

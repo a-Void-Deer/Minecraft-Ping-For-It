@@ -63,8 +63,12 @@ final class RecordingWheelGraphics extends GuiGraphics {
 	static RenderType foreignType() { return RenderType.guiOverlay(); }
 
 	void queueMarker(RenderType type, int color) {
+		queueMarker(type, 0, -24, color);
+	}
+
+	void queueMarker(RenderType type, int x, int y, int color) {
 		var consumer = bufferSource().getBuffer(type);
-		for (Vertex vertex : quad(0, -24, 1, 1, 0, color)) {
+		for (Vertex vertex : quad(x, y, 1, 1, 0, color)) {
 			consumer.addVertex(vertex.x(), vertex.y(), vertex.z()).setColor(vertex.argb());
 		}
 	}

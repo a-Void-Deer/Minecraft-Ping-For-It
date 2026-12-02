@@ -50,7 +50,7 @@ class SpatialOverlayRendererGuideBatchTest {
 
 		// Hand-rounded legacy samples: four divider pixels, then three circle pixels.
 		// The divider's last pixel is also the first two samples of the reversed stroke.
-		@Unmodifiable List<Vertex> pixels = graphics.batches().getLast().vertices();
+		@Unmodifiable List<Vertex> pixels = graphics.batches().stream().flatMap(b -> b.vertices().stream()).toList();
 		assertEquals(7 * 4, pixels.size());
 		// The composed XY map is (15 + x, 15.5 + 1.5*y); local z=0 maps to 7.
 		// Half the legacy guide alpha byte 0x55 is 42.5, rounded to 0x2B.
@@ -65,7 +65,7 @@ class SpatialOverlayRendererGuideBatchTest {
 	}
 
 	@Test
-	void keepsTheDefaultSizeRootGuidesInOneBatchBetweenGuiLayers() throws ReflectiveOperationException {
+	void keepsTheDefaultSizeRootGuidesInOneBatchAfterAKnownHardDrain() throws ReflectiveOperationException {
 		var choices = new ArrayList<SpatialController.ChoiceView>();
 		for (int i = 0; i < 8; i++) {
 			double span = i % 2 == 0 ? 55.0 : 35.0;
@@ -86,6 +86,7 @@ class SpatialOverlayRendererGuideBatchTest {
 		var graphics = new RecordingWheelGraphics();
 		graphics.queueMarker(RenderType.gui(), BEFORE);
 		var batch = new WheelQuadBatch(graphics);
+		batch.hardFlush();
 		SpatialOverlayRenderer.drawGuides(batch, guide, state(guide, 0, 0, 1, 0.8), 0.8);
 		batch.finish();
 		graphics.fill(0, -24, 1, -23, AFTER);

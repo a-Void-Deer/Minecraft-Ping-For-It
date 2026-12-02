@@ -88,14 +88,14 @@ class WheelQuadBatchTest {
 	}
 
 	@Test
-	void emptyFinishLeavesHostWorkAloneButHardAndSingleGuideBoundariesSeparateIt() throws ReflectiveOperationException {
+	void emptyFinishLeavesHostWorkAloneButExplicitHardFlushSeparatesIt() throws ReflectiveOperationException {
 		var graphics = new RecordingWheelGraphics();
 		graphics.queueMarker(RecordingWheelGraphics.foreignType(), X);
 		var batch = new WheelQuadBatch(graphics);
 		batch.finish();
 		assertTrue(graphics.batches().isEmpty(), "an empty frame must not drain a host layer");
 		batch.hardFlush();
-		batch.guideFill(0, -24, 1, -23, A);
+		batch.fill(0, -24, 1, -23, A);
 		batch.finish();
 		graphics.fill(0, -24, 1, -23, B);
 		assertEquals(List.of(

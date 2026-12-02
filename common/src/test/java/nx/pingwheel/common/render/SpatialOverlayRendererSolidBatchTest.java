@@ -1,5 +1,6 @@
 package nx.pingwheel.common.render;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import net.minecraft.client.renderer.RenderType;
@@ -8,6 +9,8 @@ import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Unmodifiable;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import nx.pingwheel.common.client.spatial.SpatialController;
 import nx.pingwheel.common.client.spatial.SpatialController.Point;
@@ -50,14 +53,71 @@ class SpatialOverlayRendererSolidBatchTest {
 	private static final Point ORIGIN = new Point(0, 0);
 	private static final VisualKey KEY = new VisualKey("fixture", "root", "");
 	private static final int HOST = 0xCC124578;
+	private static final int SHARED = 0xA0335699;
+	private static final int AFTER = 0xB0456A21;
+	private static final int GUIDE = 0x448A8A8A;
 
 	@BeforeAll static void bootstrap() { RecordingWheelGraphics.bootstrap(); }
+
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void transparentUnderlayKeepsStockFirstGuideAndHostOrder(boolean managed) throws ReflectiveOperationException {
+		var actual = new RecordingWheelGraphics();
+		var legacy = new RecordingWheelGraphics();
+		var session = new SpatialOverlayRenderer.Session();
+		var controller = singleChoiceController();
+		var viewport = new SpatialController.Viewport(320, 240, 0, 0);
+		var noUnderlay = new Style(0, 100, 1, 1, 55, 1, false, true);
+		// The one unfocused sector has no divider or focused/gradient hard barrier.
+		// Its north circle sample is at (160, 120 - 8); the next rounds one pixel right.
+		withHostMarkers(legacy, managed, () -> {
+			legacy.fill(160, 112, 161, 113, GUIDE);
+			legacy.fill(161, 112, 162, 113, GUIDE);
+		});
+		withHostMarkers(actual, managed, () -> session.drawFrame(controller.snapshot(), null,
+			choice -> Component.literal(choice.label()), null, noUnderlay, 0, viewport, 320, 240,
+			SpatialOverlayRenderer.nativePainter(actual, new MarkerFont())));
+		assertEquals(guideAndHostBatches(legacy), guideAndHostBatches(actual),
+			"unmanaged drains shared Y and first guide A before fixed X; managed leaves Y/A/B and following H for its host");
+	}
+
+	@SuppressWarnings("deprecation") // Exercise the real managed branch and its final drain.
+	private static void withHostMarkers(RecordingWheelGraphics graphics, boolean managed, Runnable paint) {
+		Runnable draw = () -> {
+			graphics.queueMarker(RecordingWheelGraphics.foreignType(), 160, 112, HOST);
+			graphics.queueMarker(RenderType.gui(), 160, 112, SHARED);
+			paint.run();
+			if (managed) assertTrue(graphics.batches().isEmpty(), "no hard boundary before the host ends its managed scope");
+			graphics.fill(160, 112, 161, 113, AFTER);
+			if (managed) assertTrue(graphics.batches().isEmpty(), "the following host fill still shares the same scope");
+		};
+		if (managed) graphics.drawManaged(draw);
+		else draw.run();
+	}
+
+	private static @Unmodifiable List<@Unmodifiable List<Vertex>> guideAndHostBatches(RecordingWheelGraphics graphics) {
+		List<@Unmodifiable List<Vertex>> batches = new ArrayList<>();
+		int guideVertices = 0;
+		for (var batch : graphics.batches()) {
+			List<Vertex> selected = new ArrayList<>();
+			for (Vertex vertex : batch.vertices()) {
+				int color = vertex.argb();
+				// Compare the first two guide samples and retain the host markers' actual batch placement.
+				if (color == GUIDE && guideVertices++ < 8 || color == HOST || color == SHARED || color == AFTER) {
+					selected.add(vertex);
+				}
+			}
+			if (!selected.isEmpty()) batches.add(List.copyOf(selected));
+		}
+		return List.copyOf(batches);
+	}
 
 	@Test
 	void consecutiveGuidesThenOrdinaryPaintsBatchAcrossDifferentPayloads() throws ReflectiveOperationException {
 		var graphics = new RecordingWheelGraphics();
 		graphics.queueMarker(RecordingWheelGraphics.foreignType(), HOST);
 		var painter = SpatialOverlayRenderer.nativePainter(graphics, new MarkerFont());
+		painter.flush(); // Establish a known clean queue independently of the first guide.
 		var guide = new GuidePaint(List.of(new GuideLine(0, 0, 1, 0)), List.of());
 		painter.paint(state(guide, 4, 5, 1, 0), null, STYLE);
 		painter.paint(state(new GuidePaint(List.of(), List.of()), 4, 5, 1, 0), null, STYLE);
@@ -73,12 +133,12 @@ class SpatialOverlayRendererSolidBatchTest {
 		painter.finish();
 
 		@Unmodifiable List<Batch> batches = graphics.batches();
-		assertEquals(3, batches.size(), "host, one guide run, one uninterrupted ordinary run");
+		assertEquals(2, batches.size(), "host, then one uninterrupted run across guide and ordinary paints");
 		assertEquals(quad(0, -24, 1, 1, 0, HOST), batches.getFirst().vertices());
-		assertEquals(16, batches.get(1).vertices().size());
-		assertQuad(batches.get(1).vertices(), 0, quad(4, 5, 1, 1, 0, 0x558A8A8A));
-		assertQuad(batches.get(1).vertices(), 3, quad(9, 5, 1, 1, 0, 0x2B8A8A8A));
-		@Unmodifiable List<Vertex> ordinary = batches.get(2).vertices();
+		@Unmodifiable List<Vertex> run = batches.getLast().vertices();
+		assertQuad(run, 0, quad(4, 5, 1, 1, 0, 0x558A8A8A));
+		assertQuad(run, 3, quad(9, 5, 1, 1, 0, 0x2B8A8A8A));
+		@Unmodifiable List<Vertex> ordinary = run.subList(16, run.size());
 		assertEquals((3 + 12 + 6) * 4, ordinary.size(), "one link, a 4×3 union and six panel rectangles");
 		for (int x = 0; x < 3; x++) assertQuad(ordinary, x, quad(20 + x, 20, 1, 1, 0, 0x558A8A8A));
 		// Two identical 3×3 footprints and one translated by a column. The middle sample
