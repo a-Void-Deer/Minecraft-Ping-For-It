@@ -108,6 +108,7 @@ validation and the preference relationships below.
 | `spatialSelector` | object | Container for the preferences below; never sent to the server. |
 | `spatialSelector.gestureSkipHoldEnabled` | boolean | Opt-in gesture shortcut, disabled by default, allowing a physical Ping-key hold and displacement to qualify for early selector opening. [Long-press timing](../architecture/input/long-press.md#optional-physical-hold-gesture) owns eligibility; compatibility mode takes priority under the preference relationship below. |
 | `spatialSelector.gestureSkipHoldMillis` | number, milliseconds | Minimum continuous physical hold before the optional gesture shortcut may qualify, independent of the ordinary long-press threshold. |
+| `spatialSelector.virtualPointerSensitivity` | number, multiplier | Client-local exact decimal multiplier for admitted mouse movement of the selector's single logical pointer, shared by radial navigation and the inventory list. Values outside the supported interval clamp to its endpoints; any legal value inside it, including one that does not coincide with an editing stop, is retained exactly rather than rounded. It freezes into the held gesture's snapshot like the other selector preferences; [wheel](../architecture/picking/wheel.md#headless-spatial-menu-model) owns where the multiplier applies and where raw displacement still governs. |
 | `spatialSelector.deadzone` | number, GUI pixels | Radial center deadzone and inventory-side intent threshold; [wheel](../architecture/picking/wheel.md#inventory-list) owns how the same held value applies at a list panel edge. |
 | `spatialSelector.stroke` | number, GUI pixels | Radial submenu-entry stroke and inventory-side navigation distance; [wheel](../architecture/picking/wheel.md#inventory-list) owns the panel-edge measurement and navigation gates. |
 | `spatialSelector.dwellMillis` | number, milliseconds | Dwell threshold before a focused branch entry is entered. |
@@ -323,9 +324,7 @@ and summary composition are outside it.
 gesture, or settings-screen effect. It has no dedicated version boundary or
 migration. Existing unknown-key preservation may leave it in a raw document
 under [configuration revisioning](../architecture/config/revisioning.md), but a
-retained value is never read or applied. Inventory mouse selection is owned by
-[wheel](../architecture/picking/wheel.md#inventory-list), not by a sensitivity
-multiplier.
+retained value is never read or applied.
 
 `presentationReceive` and `presentationDisplay` are obsolete keys with no
 persisted meaning. The handler removes them from a loaded or serialized

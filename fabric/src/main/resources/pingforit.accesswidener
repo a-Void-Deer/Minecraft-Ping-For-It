@@ -3,3 +3,4 @@ accessible class net/minecraft/advancements/critereon/StatePropertiesPredicate$P
 accessible class net/minecraft/advancements/critereon/StatePropertiesPredicate$ValueMatcher
 accessible class net/minecraft/advancements/critereon/StatePropertiesPredicate$ExactMatcher
 accessible class net/minecraft/advancements/critereon/StatePropertiesPredicate$RangedMatcher
+accessible class net/minecraft/client/OptionInstance$SliderableValueSet

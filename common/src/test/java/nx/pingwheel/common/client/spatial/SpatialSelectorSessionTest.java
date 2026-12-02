@@ -1,13 +1,20 @@
 package nx.pingwheel.common.client.spatial;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
+import org.jetbrains.annotations.Unmodifiable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import nx.pingwheel.common.config.SpatialSelectorSettings;
 import nx.pingwheel.common.diagnostics.LoggingProfile;
@@ -32,6 +39,154 @@ import static org.junit.jupiter.api.Assertions.*;
 class SpatialSelectorSessionTest {
 	private static final SpatialSelectorSession.ListGeometry GEOMETRY =
 		new SpatialSelectorSession.ListGeometry(4, 180, 17, 23, 19, 85);
+	private static final NativeSelectorInput.Frame ONE_THIRD_GUI_FRAME =
+		new NativeSelectorInput.Frame(1, 1203, 603, 401, 201, true, false);
+	private static final NativeSelectorInput.Frame ONE_THIRD_WIDE_GUI_FRAME =
+		new NativeSelectorInput.Frame(1, 960, 603, 320, 201, true, false);
+	/** Visual identity for 1/3-scale accumulation, far below one GUI pixel. */
+	private static final double SUBPIXEL_TOLERANCE = 1e-6;
+
+	@Test void finiteRadialInputThatOverflowsWhenScaledStillClampsWithoutReversalDebt() {
+		var target = target("ordinary", "block", true);
+		var session = new SpatialSelectorSession<>(target, Map.of(), doubleSensitivity(false), fence(target), new Content(), GEOMETRY);
+		session.open(0);
+		// The GUI pixel centres in this projection span [-50, 50] on each axis.
+		session.constrainPointer(new SpatialController.Viewport(101, 101, -0.5, -0.5), 1);
+		session.moveGui(Double.MAX_VALUE, -Double.MAX_VALUE, 2);
+		assertPointer(session, 50, -50, "finite input must not be discarded if its 2x product overflows");
+		session.moveGui(-0.75, 1.25, 3);
+		assertPointer(session, 48.5, -47.5, "all of the first reverse sample moves inward at 2x");
+	}
+
+	@Test void inventoryWheelRowsAndSignedUnlockStayRawAndOnlyTheRemainderMovesActualY() {
+		var session = openedList(doubleSensitivity(false), InventoryListModel.Side.LEFT);
+		// Three rows in a 41-pixel viewport have representatives at -20, 0 and 20.
+		session.constrainPointer(new SpatialController.Viewport(1200, 41, -360, -0.5), 410);
+		session.scrollRows(0.75, 411);
+		assertEquals("a", session.snapshot().inventory().selectedKey(), "2x is not applied to fractional wheel rows");
+		assertPointer(session, 360, -20);
+		session.scrollRows(0.25, 412);
+		assertEquals("b", session.snapshot().inventory().selectedKey(), "one total wheel row still advances exactly one row");
+		assertPointer(session, 360, 0);
+
+		session.moveGui(0, 9, 413);
+		session.moveGui(0, -5, 414);
+		session.moveGui(0, 9, 415);
+		assertPointer(session, 360, 0, "the signed raw net +13 has not paid the 14-pixel unlock toll");
+		assertEquals("b", session.snapshot().inventory().selectedKey());
+		session.moveGui(0, 7, 416); // Raw net +20: 6 unspent pixels move 12 at 2x.
+		assertPointer(session, 360, 12, "the crosshair stays at its actual Y rather than snapping to the new row");
+		assertEquals("c", session.snapshot().inventory().selectedKey(), "Y=12 is beyond the midpoint to the last row");
+		session.moveGui(0, -Double.MAX_VALUE, 417);
+		assertPointer(session, 360, -20, "the list also clamps huge finite input instead of dropping it");
+		assertEquals("a", session.snapshot().inventory().selectedKey());
+	}
+
+	@Test void inventorySampleCrossingBothEdgesCountsActualExteriorAndOnlyUnspentRawTravel() {
+		var session = openedList(doubleSensitivity(false), InventoryListModel.Side.LEFT);
+		String listMenu = current(session).menuId();
+		// From the list axis x=360, the Back panel edge is 90px away and the screen edge is 110px away.
+		session.constrainPointer(new SpatialController.Viewport(221, 201, -360.5, -0.5), 410);
+		session.moveGui(-64, 0, 411);
+		// 55 of 64 raw pixels reach the clamp at 2x, earning 20 actual exterior pixels.
+		// The other 9 raw pixels extrapolate at 1x, so this sample earns 29, not 38 or 84.
+		assertPointer(session, 250, -100);
+		assertFalse(session.snapshot().inventoryView().backAffordance().focused());
+		session.moveGui(-1, 0, 412);
+		assertFalse(session.snapshot().inventoryView().backAffordance().focused(), "30 is exactly the deadzone");
+		session.moveGui(-1, 0, 413);
+		assertTrue(session.snapshot().inventoryView().backAffordance().focused(), "31 is beyond the deadzone");
+		session.moveGui(-32, 0, 414);
+		assertEquals(listMenu, current(session).menuId(), "63 raw-plus-actual pixels are still below the stroke");
+		assertPointer(session, 250, -100);
+		session.moveGui(-1, 0, 415);
+		assertTrue(current(session).menuId().endsWith(":content"), "64 pixels return exactly one level");
+	}
+
+	@Test void rawOnlyEdgeTravelAtDoubleSensitivityCannotReleaseHeldItemBack() {
+		var session = openedList(doubleSensitivity(true), InventoryListModel.Side.LEFT);
+		String listMenu = current(session).menuId();
+		session.moveGui(100, 0, 410);
+		assertTrue(current(session).menuId().contains(":item:"));
+		var back = current(session).choices().stream().filter(SpatialController.ChoiceView::back).findFirst().orElseThrow();
+		focus(session, back.id(), 420);
+		session.tick(670);
+		assertEquals(listMenu, current(session).menuId(), "the item hover returns to its list and holds the shared Back block");
+
+		double axis = session.snapshot().inventory().axisX();
+		session.constrainPointer(new SpatialController.Viewport(1, 201, -axis - 0.5, -0.5), 671);
+		var pinned = session.snapshot().radial().pointer();
+		session.moveGui(-30, 0, 672);
+		assertFalse(session.snapshot().inventoryView().backAffordance().focused(), "raw edge travel does not get doubled");
+		session.moveGui(-1, 0, 673);
+		assertTrue(session.snapshot().inventoryView().backAffordance().focused());
+		assertEquals(pinned, session.snapshot().radial().pointer(), "neither outward sample moved the crosshair");
+		session.tick(923);
+		assertEquals(listMenu, current(session).menuId(), "the first, unfocused edge sample was not an effective Back leave");
+
+		session.constrainPointer(new SpatialController.Viewport(1200, 201, -axis, -0.5), 930);
+		session.moveGui(1, 0, 931);
+		assertFalse(session.snapshot().inventoryView().backAffordance().focused());
+		session.moveGui(-62, 0, 932); // From axis+2 to axis-122: 32 actual exterior pixels.
+		assertTrue(session.snapshot().inventoryView().backAffordance().focused());
+		session.tick(1182);
+		assertTrue(current(session).menuId().endsWith(":content"), "effective leave and re-entry rearm one Back hover");
+	}
+
+	@Test void fractionalNativeSamplesAtOneXReachTheExactForwardStroke() {
+		var session = openedList(listGestureSettings(BigDecimal.ONE, 24, false), InventoryListModel.Side.LEFT);
+		String listMenu = current(session).menuId();
+		session.constrainPointer(new SpatialController.Viewport(401, 201, -360.5, -0.5), 410);
+		var input = new NativeSelectorInput(session);
+		input.open();
+		input.prime(0, 0, ONE_THIRD_GUI_FRAME);
+		input.onMove(1, 270, 0, ONE_THIRD_GUI_FRAME, 411); // 90 GUI pixels from the axis to the panel edge.
+		assertEquals(450, session.snapshot().radial().pointer().x());
+		input.onMove(1, 271, 0, ONE_THIRD_GUI_FRAME, 412);
+		input.onMove(1, 457, 0, ONE_THIRD_GUI_FRAME, 413);
+		assertEquals(listMenu, current(session).menuId(), "187 native pixels outside the panel are short of the stroke");
+		input.onMove(1, 462, 0, ONE_THIRD_GUI_FRAME, 414);
+		assertTrue(current(session).menuId().contains(":item:"), "192 native pixels outside the panel reach the 64-pixel Forward stroke");
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void exactScreenEdgeLandingAtSubunitSensitivityDoesNotInventBackFocus(boolean moveFurtherOutward) {
+		var session = openedList(listGestureSettings(new BigDecimal("0.45"), 24, false), InventoryListModel.Side.LEFT);
+		// Left panel edge x=270; left screen edge x=246. The 760 native units
+		// land exactly at the screen edge: 760 / 3 * 0.45 = 114 GUI pixels.
+		session.constrainPointer(new SpatialController.Viewport(401, 201, -446.5, -0.5), 410);
+		var input = new NativeSelectorInput(session);
+		input.open();
+		input.prime(0, 0, ONE_THIRD_GUI_FRAME);
+		input.onMove(1, -760, 0, ONE_THIRD_GUI_FRAME, 411);
+		assertEquals(246, session.snapshot().radial().pointer().x());
+		assertFalse(session.snapshot().inventoryView().backAffordance().focused(), "24 exterior pixels equal the inclusive deadzone");
+		if (moveFurtherOutward) {
+			input.onMove(1, -761, 0, ONE_THIRD_GUI_FRAME, 412);
+			assertEquals(246, session.snapshot().radial().pointer().x());
+			assertTrue(session.snapshot().inventoryView().backAffordance().focused(), "fresh outward input crosses the deadzone");
+			assertInstanceOf(SelectorIntent.None.class, session.releaseIntent(413));
+		} else {
+			var selected = assertInstanceOf(SelectorIntent.SelectInventory.class, session.releaseIntent(413));
+			assertEquals("opaque:a", selected.reference(), "the exact edge landing still permits direct row release");
+		}
+	}
+
+	@ParameterizedTest(name = "{0}")
+	@MethodSource("screenEdgeNativeStreams")
+	void nativeStreamsEndingAtTheDeadzoneBoundaryKeepDirectReleaseAndFreshOutwardBackFocus(
+		String description, int viewX, double freshOutwardX, int @Unmodifiable [] cumulativeX) {
+		var direct = screenEdgeList(viewX);
+		submitNativePositions(primedNativeInput(direct), cumulativeX, 411);
+		assertEdgeLandingStillReleasesTheRow(direct, description);
+
+		var outward = screenEdgeList(viewX);
+		var input = primedNativeInput(outward);
+		submitNativePositions(input, cumulativeX, 411);
+		input.onMove(1, -401, 0, ONE_THIRD_WIDE_GUI_FRAME, 900);
+		assertFreshOutwardSampleSuppressesSelect(outward, description, freshOutwardX);
+	}
 
 	@Test void absoluteSelectionKeepsSmallPointerSamplesAndEndpointReversal() {
 		var session = openedList(false, new Content());
@@ -331,6 +486,20 @@ class SpatialSelectorSessionTest {
 	private static SpatialSelectorSettings.Snapshot settings(boolean hover) {
 		return settings(hover, 30);
 	}
+	private static SpatialSelectorSettings.Snapshot doubleSensitivity(boolean hover) {
+		return listGestureSettings(BigDecimal.valueOf(2), 30, hover);
+	}
+	private static SpatialSelectorSettings.Snapshot listGestureSettings(BigDecimal sensitivity, int deadzone, boolean hover) {
+		var live = new SpatialSelectorSettings();
+		live.setVirtualPointerSensitivity(sensitivity);
+		live.setDeadzone(deadzone);
+		live.setStroke(64);
+		live.setDwellMillis(120);
+		live.setHoverEnabled(hover);
+		live.setHoverMillis(250);
+		live.setContentIntentEnabled(true);
+		return live.snapshot();
+	}
 	/** Explicit content-intent ON for the established property/item intent fixtures. */
 	private static SpatialSelectorSettings.Snapshot settings(boolean hover, int deadzone) {
 		return new SpatialSelectorSettings.Snapshot(deadzone, 90, 120, 140, hover, 250, true, false,
@@ -362,10 +531,15 @@ class SpatialSelectorSessionTest {
 		return session.snapshot().radial().menus().getLast();
 	}
 	private static void moveTo(SpatialSelectorSession<?> session, SpatialController.Point origin, double bearing, double distance, long now) {
-		var pointer = session.snapshot().radial().pointer();
 		double radians = Math.toRadians(bearing);
-		session.moveGui(origin.x() + Math.sin(radians) * distance - pointer.x(),
-			origin.y() - Math.cos(radians) * distance - pointer.y(), now);
+		moveToPoint(session, origin.x() + Math.sin(radians) * distance, origin.y() - Math.cos(radians) * distance, now);
+	}
+	/** Radial fixture navigation targets a point; assertions feed independent raw samples. */
+	private static void moveToPoint(SpatialSelectorSession<?> session, double x, double y, long now) {
+		var snapshot = session.snapshot();
+		var pointer = snapshot.radial().pointer();
+		double sensitivity = snapshot.settings().virtualPointerSensitivity().doubleValue();
+		session.moveGui((x - pointer.x()) / sensitivity, (y - pointer.y()) / sensitivity, now);
 	}
 	private static void focus(SpatialSelectorSession<?> session, String choiceId, long now) {
 		var menu = current(session);
@@ -432,20 +606,24 @@ class SpatialSelectorSessionTest {
 	}
 
 	private static SpatialSelectorSession<String> openedList(SpatialSelectorSettings.Snapshot held, InventoryListModel.Side backSide) {
+		return openedList(held, backSide, 360, GEOMETRY);
+	}
+
+	private static SpatialSelectorSession<String> openedList(SpatialSelectorSettings.Snapshot held, InventoryListModel.Side backSide,
+		double leftBackAxisX, SpatialSelectorSession.ListGeometry geometry) {
 		var target = target("ordinary", "entity_block", true);
 		var port = new Content();
 		port.next = inventory(target, 1, false, List.of(row("a", 50L), row("b", 30L), row("c", 10L)));
-		var session = new SpatialSelectorSession<>(target, Map.of(), held, fence(target), port, GEOMETRY);
+		var session = new SpatialSelectorSession<>(target, Map.of(), held, fence(target), port, geometry);
 		session.open(0); enter(session, "content", 10);
 		var origin = current(session).origin();
 		// Integer X makes exact exterior thresholds independently observable on
 		// both mirrored sides, without floating-point error in panel-edge sums.
-		double x = backSide == InventoryListModel.Side.LEFT ? 360
+		double x = backSide == InventoryListModel.Side.LEFT ? leftBackAxisX
 			: Math.rint(origin.x() + Math.sin(Math.toRadians(350)) * held.stroke() * 2);
 		double y = backSide == InventoryListModel.Side.LEFT ? 0
 			: origin.y() - Math.cos(Math.toRadians(350)) * held.stroke() * 2;
-		var pointer = session.snapshot().radial().pointer();
-		session.moveGui(x - pointer.x(), y - pointer.y(), 150);
+		moveToPoint(session, x, y, 150);
 		assertTrue(session.snapshot().radial().focusId().endsWith(":inventory"));
 		session.tick(150 + held.dwellMillis());
 		assertTrue(session.snapshot().inventory().open());
@@ -453,6 +631,76 @@ class SpatialSelectorSessionTest {
 		session.constrainPointer(new SpatialController.Viewport(1200, 201, -x, -0.5), 400);
 		assertEquals(x, session.snapshot().inventory().axisX(), 0);
 		return session;
+	}
+
+	/**
+	 * The centered 256px panel leaves its left edge at x=72, exactly the 32-pixel
+	 * deadzone from the x=40 screen edge when viewX=-200. viewX=-199 moves that
+	 * screen edge one pixel inward to x=39 while the panel and deadzone stay put.
+	 */
+	private static SpatialSelectorSession<String> screenEdgeList(int viewX) {
+		var geometry = new SpatialSelectorSession.ListGeometry(4, 256, 17, 23, 19, 85);
+		var session = openedList(listGestureSettings(new BigDecimal("1.2"), 32, false),
+			InventoryListModel.Side.LEFT, 200, geometry);
+		session.constrainPointer(new SpatialController.Viewport(320, 201, viewX, -0.5), 410);
+		return session;
+	}
+
+	private static NativeSelectorInput primedNativeInput(SpatialSelectorSession<?> session) {
+		var input = new NativeSelectorInput(session);
+		input.open();
+		input.prime(0, 0, ONE_THIRD_WIDE_GUI_FRAME);
+		return input;
+	}
+
+	/**
+	 * The batched, split and high-rate deliveries of the same -400 native-unit
+	 * stroke, plus one negative control that moves only the screen edge. Native
+	 * callbacks carry cumulative coordinates, so each array is a complete stream
+	 * from the primed origin.
+	 */
+	private static Stream<Arguments> screenEdgeNativeStreams() {
+		int @Unmodifiable [] successive = IntStream.rangeClosed(1, 400).map(step -> -step).toArray();
+		int @Unmodifiable [] pairs = IntStream.rangeClosed(1, 25)
+			.flatMap(step -> IntStream.of(-16 * step + 14, -16 * step)).toArray();
+		return Stream.of(
+			Arguments.of("one batched -400 callback", -200, 40.0, new int @Unmodifiable [] {-400}),
+			Arguments.of("split at 194 native units", -200, 40.0, new int @Unmodifiable [] {-194, -400}),
+			Arguments.of("split at 388 native units", -200, 40.0, new int @Unmodifiable [] {-388, -400}),
+			Arguments.of("split at 167 then 325 native units", -200, 40.0, new int @Unmodifiable [] {-167, -325, -400}),
+			Arguments.of("400 successive -1 unit callbacks", -200, 40.0, successive),
+			Arguments.of("25 pairs of -2 then -14 unit callbacks", -200, 40.0, pairs),
+			// The exact deadzone endpoint is one pixel short of confinement, so the
+			// next unit moves the pointer instead of being raw edge travel.
+			Arguments.of("one GUI pixel inside the screen edge at the deadzone", -199, 39.6,
+				new int @Unmodifiable [] {-166, -322, -400}));
+	}
+
+	private static void submitNativePositions(NativeSelectorInput input, int @Unmodifiable [] cumulativeX, long startMillis) {
+		for (int index = 0; index < cumulativeX.length; index++)
+			input.onMove(1, cumulativeX[index], 0, ONE_THIRD_WIDE_GUI_FRAME, startMillis + index);
+	}
+
+	private static void assertEdgeLandingStillReleasesTheRow(
+		SpatialSelectorSession<String> session, String description) {
+		assertEquals(40, session.snapshot().radial().pointer().x(), SUBPIXEL_TOLERANCE,
+			description + ": the stream ends at the visually identical deadzone boundary");
+		assertFalse(session.snapshot().inventoryView().backAffordance().focused(),
+			description + ": 32 exterior GUI pixels equal the inclusive deadzone");
+		var selected = assertInstanceOf(SelectorIntent.SelectInventory.class, session.releaseIntent(900));
+		assertEquals("opaque:a", selected.reference(),
+			description + ": the deadzone landing still permits direct row release");
+	}
+
+	private static void assertFreshOutwardSampleSuppressesSelect(
+		SpatialSelectorSession<String> session, String description, double expectedX) {
+		assertEquals(expectedX, session.snapshot().radial().pointer().x(), SUBPIXEL_TOLERANCE,
+			description + ": the fresh sample moves 0.4 GUI pixels unless the screen edge pins it");
+		assertTrue(session.snapshot().inventoryView().backAffordance().focused(),
+			description + ": fresh outward input crosses the inclusive deadzone");
+		assertEquals("a", session.snapshot().inventory().selectedKey(),
+			description + ": the row stays selected, but Back focus suppresses SELECT");
+		assertInstanceOf(SelectorIntent.None.class, session.releaseIntent(901));
 	}
 
 	@Test

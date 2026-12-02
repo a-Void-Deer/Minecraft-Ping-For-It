@@ -83,7 +83,9 @@ class SettingsCategoryCatalogTest {
 		Set.of(Setting.SPATIAL_DWELL_MILLIS, Setting.SPATIAL_CONTENT_INTENT_ENABLED),
 		Set.of(Setting.SPATIAL_HOVER_ENABLED, Setting.SPATIAL_CONTENT_INTENT_ENABLED),
 		Set.of(Setting.SPATIAL_HOVER_MILLIS, Setting.SPATIAL_CONTENT_INTENT_ENABLED),
-		Set.of(Setting.SPATIAL_DWELL_MILLIS, Setting.SPATIAL_HOVER_MILLIS));
+		Set.of(Setting.SPATIAL_DWELL_MILLIS, Setting.SPATIAL_HOVER_MILLIS),
+		Set.of(Setting.SPATIAL_VIRTUAL_POINTER_SENSITIVITY, Setting.SPATIAL_DEADZONE),
+		Set.of(Setting.SPATIAL_VIRTUAL_POINTER_SENSITIVITY, Setting.SPATIAL_STROKE));
 
 	private static final @Unmodifiable List<String> PERFORMANCE_HEADINGS = List.of(
 		MONITORING_HEADING,
@@ -93,7 +95,7 @@ class SettingsCategoryCatalogTest {
 
 	@Test
 	void everySettingAppearsExactlyOnceInItsApprovedCategory() {
-		assertEquals(79, Setting.values().length, "the approved catalog has 79 entries");
+		assertEquals(80, Setting.values().length, "the approved catalog has 80 entries");
 		assertEquals(EnumSet.allOf(Category.class), EnumSet.copyOf(EXPECTED_SECTIONS.keySet()),
 			"the approved section map must cover every settings category");
 
@@ -114,9 +116,9 @@ class SettingsCategoryCatalogTest {
 		}
 
 		assertEquals(EnumSet.allOf(Setting.class), all);
-		assertEquals(77L, all.stream()
+		assertEquals(78L, all.stream()
 			.filter(setting -> setting != Setting.OPEN_CLIENT_CONFIG && setting != Setting.PRESENTATION_SERVER_POLICY)
-			.count(), "only the file action and presentation editor are outside the 77 value controls");
+			.count(), "only the file action and presentation editor are outside the 78 value controls");
 	}
 
 	@Test
@@ -431,6 +433,7 @@ class SettingsCategoryCatalogTest {
 			section(MARKER_CANCELLATION_HEADING,
 				row(Setting.CANCEL_HALF_CONE_ANGLE_DEGREES)),
 			section(SPATIAL_SELECTOR_HEADING,
+				row(Setting.SPATIAL_VIRTUAL_POINTER_SENSITIVITY),
 				row(Setting.SPATIAL_DEADZONE, Setting.SPATIAL_STROKE),
 				row(Setting.SPATIAL_DWELL_MILLIS),
 				row(Setting.SPATIAL_HOVER_ENABLED, Setting.SPATIAL_HOVER_MILLIS)),

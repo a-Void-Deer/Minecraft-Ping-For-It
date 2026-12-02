@@ -404,6 +404,8 @@
   ,"settings.pingforit.spatial_selector.gesture_skip_hold_enabled.tooltip": "Hold Ping and move to open the menu before the usual hold ends; compatibility mode turns this off.\nOff: open with the normal hold.\nOn: after the minimum hold, move to open early."
   ,"settings.pingforit.spatial_selector.gesture_skip_hold_millis": "Minimum Gesture Hold: %s"
   ,"settings.pingforit.spatial_selector.gesture_skip_hold_millis.tooltip": "How long to hold Ping before moving can open the menu early.\nDecrease: qualify sooner.\nIncrease: hold longer before moving."
+  ,"settings.pingforit.spatial_selector.virtual_pointer_sensitivity": "Virtual Pointer Sensitivity: %s"
+  ,"settings.pingforit.spatial_selector.virtual_pointer_sensitivity.tooltip": "How far the selector pointer travels for the mouse movement you make.\nDecrease: adjust positions with finer control.\nIncrease: move farther with a shorter mouse movement."
   ,"settings.pingforit.spatial_selector.deadzone": "Center Deadzone: %s"
   ,"settings.pingforit.spatial_selector.deadzone.tooltip": "Center area where moving cancels, and how far to move sideways in the inventory list.\nDecrease: smaller cancel center; side movement triggers sooner.\nIncrease: larger cancel center; side movement needs more distance."
   ,"settings.pingforit.spatial_selector.stroke": "Entry Stroke Length: %s"

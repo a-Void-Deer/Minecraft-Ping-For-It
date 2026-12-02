@@ -2,6 +2,8 @@ package nx.pingwheel.common.screen;
 
 import com.mojang.serialization.Codec;
 import net.minecraft.client.OptionInstance;
+import net.minecraft.client.Options;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
@@ -11,9 +13,12 @@ import org.jetbrains.annotations.Nullable;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.IntFunction;
 import java.util.function.Supplier;
+import java.util.function.ToIntFunction;
 
 @NotNullByDefault
 public class OptionUtils {
@@ -24,18 +29,77 @@ public class OptionUtils {
 	}
 
 	public static OptionInstance<Integer> ofInt(String key, int min, int max, int step, Function<Integer, Component> formatter, @Nullable Supplier<Component> tooltipSupplier, Supplier<Integer> getter, Consumer<Integer> setter) {
+		final int minimumIndex = min / step;
+		final int maximumIndex = max / step;
 		return new OptionInstance<>(
 			key,
 			tooltipSupplier == null
 				? OptionInstance.noTooltip()
 				: (value) -> Tooltip.create(tooltipSupplier.get()),
 			(optionText, value) -> formatter.apply(getter.get()),
-			(new OptionInstance.IntRange(min / step, max / step))
-				.xmap((value) -> value * step, (value) -> value / step),
+			steppedIntSliderValues(minimumIndex, maximumIndex, step),
 			Codec.intRange(min, max),
 			getter.get(),
 			setter
 		);
+	}
+
+	private static OptionInstance.SliderableValueSet<Integer> steppedIntSliderValues(int minimumIndex, int maximumIndex, int step) {
+		var indices = new OptionInstance.IntRange(minimumIndex, maximumIndex);
+		IntFunction<Integer> fromIndex = index -> index * step;
+		ToIntFunction<Integer> toIndex = value -> nearestStop(value, step, minimumIndex, maximumIndex);
+		var values = indices.xmap(fromIndex, toIndex);
+		return new ForwardingIntSliderValues(values) {
+			@Override
+			public Function<OptionInstance<Integer>, AbstractWidget> createButton(OptionInstance.TooltipSupplier<Integer> tooltip,
+				Options options, int x, int y, int width, Consumer<Integer> changed) {
+				return option -> {
+					var widgetValues = new ForwardingIntSliderValues(values) {
+						@Override
+						public Integer fromSliderValue(double position) {
+							int index = indices.fromSliderValue(position);
+							Integer current = option.get();
+							// Let the native equality check skip the edit without resetting the raw handle position.
+							return index == toIndex.applyAsInt(current) ? current : fromIndex.apply(index);
+						}
+					};
+					return widgetValues.createButton(tooltip, options, x, y, width, changed).apply(option);
+				};
+			}
+		};
+	}
+
+	private static class ForwardingIntSliderValues implements OptionInstance.SliderableValueSet<Integer> {
+		private final OptionInstance.SliderableValueSet<Integer> delegate;
+
+		private ForwardingIntSliderValues(OptionInstance.SliderableValueSet<Integer> delegate) {
+			this.delegate = delegate;
+		}
+
+		@Override
+		public double toSliderValue(Integer value) {
+			return delegate.toSliderValue(value);
+		}
+
+		@Override
+		public Integer fromSliderValue(double position) {
+			return delegate.fromSliderValue(position);
+		}
+
+		@Override
+		public Optional<Integer> validateValue(Integer value) {
+			return delegate.validateValue(value);
+		}
+
+		@Override
+		public Codec<Integer> codec() {
+			return delegate.codec();
+		}
+
+		@Override
+		public boolean applyValueImmediately() {
+			return delegate.applyValueImmediately();
+		}
 	}
 
 	public static OptionInstance<Float> ofFloat(String key, float min, float max, float step, Function<Float, Component> formatter, Supplier<Float> getter, Consumer<Float> setter) {
@@ -44,19 +108,37 @@ public class OptionUtils {
 
 	public static OptionInstance<Float> ofFloat(String key, float min, float max, float step, Function<Float, Component> formatter,
 		@Nullable Supplier<Component> tooltipSupplier, Supplier<Float> getter, Consumer<Float> setter) {
-		var iMin = (int) (min / step);
-		var iMax = (int) (max / step);
+		final int iMin = (int) (min / step);
+		final int iMax = (int) (max / step);
 
 		return new OptionInstance<>(
 			key,
 			tooltipSupplier == null ? OptionInstance.noTooltip() : value -> Tooltip.create(tooltipSupplier.get()),
 			(optionText, value) -> formatter.apply(getter.get()),
 			(new OptionInstance.IntRange(iMin, iMax))
-				.xmap((value) -> value * step, (value) -> (int) (value / step)),
-			Codec.floatRange(iMin, iMax),
+				.xmap(
+					(index) -> index * step,
+					(value) -> nearestStop(value, step, iMin, iMax)),
+			Codec.floatRange(min, max),
 			getter.get(),
 			setter
 		);
+	}
+
+	/**
+	 * Projects a stored integer onto the nearest handle stop so an off-stop or
+	 * out-of-range value no longer sits on a lower stop or leaves the track.
+	 * Half-way positive values round up; the stored value itself is untouched.
+	 */
+	private static int nearestStop(int value, int step, int minimumIndex, int maximumIndex) {
+		final long index = Math.floorDiv(2L * value + step, 2L * step);
+		return Math.clamp(index, minimumIndex, maximumIndex);
+	}
+
+	/** Projects a stored float value onto the nearest handle stop with the same rules. */
+	private static int nearestStop(float value, float step, int minimumIndex, int maximumIndex) {
+		final long index = Math.round((double) value / (double) step);
+		return Math.clamp(index, minimumIndex, maximumIndex);
 	}
 
 	public static OptionInstance<Boolean> ofBool(String key, Supplier<Boolean> getter, Consumer<Boolean> setter) {

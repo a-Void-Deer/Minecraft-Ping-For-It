@@ -32,10 +32,15 @@ While the optional
 remains active, actual opening carries the complete admitted pre-open movement
 into the selector once, in its original order and with its original sample
 times. The stroke, dwell, turn corners and trail therefore continue from the
-press rather than starting from only the final pointer position. This handoff
-does not backdate actual opening or native input ownership. Release, abort, or
-an observed activation of compatibility mode discards the pending shortcut
-movement instead of replaying it into another hold.
+press. The stored
+pre-open deltas remain unchanged, so replaying a sample through the same
+logical-input settlement as live movement applies the held virtual pointer
+sensitivity exactly once. That multiplier never participates in shortcut
+qualification, which continues to compare raw GUI net displacement under the
+[physical-hold gesture](../input/long-press.md#optional-physical-hold-gesture).
+This handoff does not backdate actual opening or native input ownership.
+Release, abort, or an observed activation of compatibility mode discards the
+pending shortcut movement instead of replaying it into another hold.
 
 Pre-open trajectory storage and handoff work are bounded. Exceeding that
 resource bound disables only this hold's gesture shortcut and discards its
@@ -327,11 +332,16 @@ The down (180) cancel entry confirms the
 
 The model is headless: it owns no clock, renderer, configuration or Minecraft
 input, and the caller supplies monotonic timestamps, deltas and the frozen
-settings snapshot. The virtual pointer is the only logical pointer state;
-physical mouse deltas are added to it subject to confinement and the
+settings snapshot. The virtual pointer is the only logical pointer state.
+Movement admitted as logical pointer displacement passes once through the held
+snapshot's virtual pointer sensitivity before it is added to the virtual
+pointer, subject to confinement and the
 [inventory list's input rules](#inventory-list), rather than creating a second
-list pointer. The renderer draws the bounded shared trail history according to
-the active pointer or followed-option ownership in
+list pointer. The multiplier applies to the selector's single logical pointer,
+whether it drives radial navigation or the inventory list; that section owns
+its raw displacement gates and the input that never becomes pointer movement.
+The renderer draws the bounded shared trail history according to the active
+pointer or followed-option ownership in
 [native selector presentation](#native-selector-presentation).
 A focused branch is entered by one of two admitted gestures. A stationary dwell
 enters it after the dwell threshold, requiring prior pointer travel beyond the
@@ -607,15 +617,18 @@ Ordinary-wheel input retains fractional row amounts and advances the selection
 by whole rows exactly, clamped at the endpoints. A whole-row wheel step
 synchronizes pointer Y to the resulting row's representative screen Y and locks
 mouse-driven Y and row selection against accidental drift; X remains movable.
+Wheel row counts and that synchronization are not pointer input, so they never
+pass through the virtual pointer sensitivity and never pay unlock travel.
+
 Unlocking requires the existing signed-net vertical GUI travel threshold, not
-the sum of absolute travel: opposing movement cancels the pending unlock
-travel. While locked, admitted vertical input pays only that threshold. A
-sample that crosses it moves Y only by its remaining vertical delta, never by
-replaying travel already spent unlocking. Only Back-hover focus suppresses
-wheel selection. With hover disabled, Back-side focus still permits wheel
-selection and its pointer-Y synchronization, while a release remains
-noncommitting. Vertical input suppressed by side intent cannot pay unlock
-travel.
+the sum of absolute travel, so opposing movement cancels the pending unlock
+travel. After a wheel step, the threshold is paid with raw, unscaled signed GUI
+displacement; travel already spent paying it is never replayed, and only the
+signed excess beyond the threshold moves pointer Y, scaled by the held virtual
+pointer sensitivity. Only Back-hover focus suppresses wheel selection. With
+hover disabled, Back-side focus still permits wheel selection and its pointer-Y
+synchronization, while a release remains noncommitting. Vertical input
+suppressed by side intent cannot pay unlock travel.
 
 Initial list entry selects the first available row and places pointer Y at the
 screen top. New-row discovery, a resize, publication of a changed viewport or
@@ -623,21 +636,22 @@ projection, and an item-to-list return retain a legal selected key and keep it
 visible, synchronizing pointer Y to that key's representative screen Y only
 when necessary to keep the mapping consistent. This is system positioning,
 not user selection: it cannot change discovery ordering, pay gesture or unlock
-travel, navigate, advance dwell, release the held-Back block, or add a joining
-trail stroke. In particular, an item return may synchronize Y after the general
-user-return translation without being mistaken for physical input. Entering
-or leaving an item submenu resets the relevant side-gesture accumulation
-without reopening or re-sorting the retained list.
+travel, navigate, advance dwell, release the held-Back block, add a joining
+trail stroke, or pass through the virtual pointer sensitivity. In particular,
+an item return may synchronize Y after the general user-return translation
+without being mistaken for physical input. Entering or leaving an item submenu
+resets the relevant side-gesture accumulation without reopening or re-sorting
+the retained list.
 
 Horizontal side intent uses the shared, unanimated logical content-panel side
 bounds, including the header and footer but excluding the exterior Back title
 frame. Motion within that lateral span has no side intent. Crossing a panel
-edge starts side progress at zero at that edge and counts only the portion
-outside; returning inside clears it. The panel's painted animation is never a
-moving gesture boundary. Each admitted sample retains the existing inclusive
-vertical-intent cone: it filters only that sample's horizontal component and
-does not discard earlier side progress. Vertical-only or cone-filtered input
-cannot create side intent.
+edge starts side progress at zero at that edge and counts only the actual
+pointer travel outside; returning inside clears it. The panel's painted
+animation is never a moving gesture boundary. Each admitted sample retains the
+existing inclusive vertical-intent cone: it filters only that sample's
+horizontal component and does not discard earlier side progress. Vertical-only
+or cone-filtered input cannot create side intent.
 
 The held snapshot's deadzone and stroke distances also govern list sides,
 measured in GUI pixels from the panel edge rather than from the list center.
@@ -654,16 +668,18 @@ under [the Details intent gate](#details). A disabled Forward path creates
 no new release-cancellation behavior: it does not turn that side into Back.
 
 Screen confinement does not make a list side unreachable. After an actual
-panel-edge crossing, authorized raw outward GUI deltas can continue bounded
-side progress while the pointer is clamped at the screen edge. If the panel
-edge lies on or beyond that screen edge so a real crossing is impossible,
-outward input at the corresponding screen edge may instead start progress
-there. Progress saturates at the stroke distance and discards overshoot, so a
-reversal acts immediately without stored debt. This extrapolation is side
-travel only: it never moves the crosshair off screen and is not a physical
-leave of Back that could release the shared held-Back block. Projection,
-resize, and system pointer synchronization likewise cannot release that block
-or manufacture side navigation.
+panel-edge crossing, the unconsumed raw outward GUI input — the part of the
+sample not spent producing actual pointer travel — can continue bounded side
+progress while the pointer is clamped at the screen edge; the virtual pointer
+sensitivity does not consume or rescale that raw remainder. If the panel edge
+lies on or beyond that screen edge so a real crossing is impossible, outward
+input at the corresponding screen edge may instead start progress there.
+Progress saturates at the stroke distance and discards overshoot, so a reversal
+acts immediately without stored debt. This extrapolation is side travel only:
+it never moves the crosshair off screen and is not a physical leave of Back
+that could release the shared held-Back block. Projection, resize, and system
+pointer synchronization likewise cannot release that block or manufacture side
+navigation.
 
 ### Inventory selection stay-open
 
@@ -740,16 +756,18 @@ the window is focused, and the mouse is not grabbed — it owns that window's
 native disabled cursor mode: the physical pointer is hidden and confined, and
 the selector receives continuous unbounded virtual cursor positions. The
 vanilla mouse-grab flag remains false, so camera look remains isolated. The
-selector draws its own virtual pointer and derives its owned GUI deltas from
-scaled successive changes of those virtual positions, with camera sensitivity
-never applied. The native mode transition, its virtual-coordinate reset, and
-grab, focus, window and scale handoffs are primed so the selector's first
-samples contribute no artificial travel; no per-frame recenter or reset
-occurs. Raw mouse-button press and release edges continue to reach the
-selector; only vanilla's automatic press-time re-grab is narrowly suppressed
-while the wheel is open, and an ordinary close may re-grab under that
-entitlement. The native input adapter exposes no screen facade, and the
-selector only reads virtual positions for its own GUI deltas.
+selector draws its own virtual pointer and derives its owned raw GUI deltas from
+GUI-scale conversions of successive virtual positions, with vanilla camera
+sensitivity never applied; the held virtual pointer sensitivity is a later
+logical-pointer settlement, not part of this raw derivation. The native mode
+transition, its virtual-coordinate reset, and grab, focus, window and scale
+handoffs are primed so the selector's first samples contribute no artificial
+travel; no per-frame recenter or reset occurs. Raw mouse-button press and
+release edges continue to reach the selector; only vanilla's automatic
+press-time re-grab is narrowly suppressed while the wheel is open, and an
+ordinary close may re-grab under that entitlement. The native input adapter
+exposes no screen facade, and the selector only reads virtual positions for its
+own GUI deltas.
 
 While the selector owns input for its current window, every scroll callback is
 consumed before vanilla can act on it, including in radial mode, for a

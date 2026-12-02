@@ -197,6 +197,26 @@ legalization without a load rewrite, older-source defaults, failed-write retry
 and future-version protection. These are source-reviewed model and persistence
 fixtures, not recorded runs, live settings controls or selector-layout evidence.
 
+`VirtualPointerSensitivityScaleTest` and `VirtualPointerSensitivityConfigTest`
+cover the virtual-pointer sensitivity preference and the editing stops its
+settings slider uses. The scale fixture checks ordered stops that are distinct,
+ascending and round-trip through their own position, endpoint saturation for
+out-of-range positions and values, an exact midpoint between neighbouring stops
+selecting the higher stop with a small offset to either side staying on its own
+stop, exact nearest-stop selection for nearby handwritten values, and spacing
+that is finest at the low end. The configuration fixture covers missing, null,
+fresh and reset values taking the exact default; out-of-range model values
+clamping at both endpoints and a raw-JSON value below the interval clamping
+during validation, with a snapshot taken beforehand already equal to the later
+one; interior and off-stop values staying exact with trailing zeros
+canonicalized; unchanged siblings and held snapshots keeping their values; the
+JSON key round-tripping; earlier snapshot constructor forms carrying the
+default; and filesystem-backed loads leaving missing or null members
+unrewritten, with an interior off-stop value persisting exactly through save
+and reload. These are source-reviewed headless model and handler fixtures with
+no passing run recorded here; they do not open the settings screen, apply the
+multiplier or exercise the selector runtime.
+
 `GestureSkipHoldConfigTest` covers fresh, missing and null shortcut preferences
 staying opt-in disabled, missing or null waits and older constructor waits
 matching a fresh model, minimum-wait clamping through setters, validation and
@@ -649,10 +669,23 @@ helper. `InventorySizeOptionTest` covers the size-slider codec, physical-size
 positions, localized unit, varying maximum, read-only behavior, held arrow keys
 across replacement and real-width stepping. `OptionUtilsDecimalTest` covers the
 decimal option range and grid, exact encode/parse round trips, out-of-range
-rejection, and inventory-fraction slider mappings. These are computed-geometry,
-headless native-widget/list, helper and codec seams with injected measurements,
-not a complete rendered screen, font fit, text-entry dispatch, footer traversal,
-live permission transition, networking or persistence.
+rejection, and inventory-fraction slider mappings. `SteppedSliderTest` covers
+the shared integer and float option sliders headlessly: constructing them edits
+nothing, an off-stop stored integer, an off-stop float and an integer beyond
+the UI maximum keep their own label and model value while the handle projects
+to the nearest stop or the nearer endpoint, an exact integer midpoint rounds
+up, a full integer range still projects to the correct endpoint, an explicit
+movement updates only the selected stop and invokes one save callback; on the
+integer slider, same-stop keyboard input invokes neither the setter nor the
+native save callback, and keyboard movement across a stop boundary and back
+commits each selected stop. A direct integer option edit invokes its setter
+without a widget save or change notification. These checks count callbacks,
+not file writes. The integer and float codecs accept values in the setting's
+range rather than the internal stop indices.
+These are computed-geometry, headless native-widget/list, helper and codec
+seams with injected measurements, not a complete rendered screen, font fit,
+text-entry dispatch, footer traversal, live permission transition, networking
+or persistence.
 
 `ClientConfigLocalizationTest` covers the eight bundled locale files and the
 settings, category entrance, server-status, entity-block-mode and target-gone
@@ -719,6 +752,14 @@ measurements.
   the hidden page or losing focus; after return, the next dispatch refreshes
   without another edit, stale dragging cannot resume, and draft text and dirty
   fields remain unchanged.
+- **Sensitivity slider retention:** A stored `0.63` that is not an editing stop
+  keeps its localized caption and stored value while the handle occupies the
+  nearest stop on first entry, after resize, and after Back and re-entry; leaf
+  Escape leaves the value unchanged, and the final Done close attempts one save
+  while leaving the untouched same-version source unchanged. A pointer position
+  inside the occupied stop is not an edit, while a drag to another stop and
+  Right-arrow movement select that stop's exact value without skipping stops,
+  and the final close persists the selected value.
 
 Additional headless cases cover the client binding and final-root close paths. A
 guarded file-action save that declines a replaced source refreshes the mounted
@@ -747,10 +788,11 @@ close cases inject accepted snapshot, permission, parent-screen, file-writer and
 failure state, not a real connection, remote transaction, disk fault or live
 GUI. The seven caption cases' execution is recorded in the
 [combined Java run](build-checks.md#recipientless-tracking-diagnostics-and-caption-reflow-verification),
-which also built all three loaders; the additional binding and close cases have
-no execution record here. These headless assertions do not exercise native glyph
-rendering, real GLFW input, hover or focus tooltip delivery, a real file dialog
-or opener, or live translation readability.
+which also built all three loaders; the additional binding, close and
+sensitivity-slider cases have no execution record here. These headless
+assertions do not exercise native glyph rendering, real GLFW input, hover or
+focus tooltip delivery, a real file dialog or opener, or live translation
+readability.
 
 ## Assembled settings-screen resize
 
