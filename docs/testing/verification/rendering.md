@@ -203,6 +203,60 @@ opacity preferences and focus/selection/release, with reduced motion and exit
 handled by the shared transition. Endpoints use independently computed geometry;
 no painted stroke or GPU submission is claimed.
 
+`SpatialOverlayRendererGuideBatchTest` calls `drawGuides` through the shared
+batch after an explicit hard drain: a complete root-guide paint forms one batch
+between earlier and later GUI layers. It checks transformed ordered 1×1 quads,
+color/winding and repeated endpoints; guide alpha rounded to zero emits nothing
+and leaves pending host GUI work undrained. This is CPU recording-buffer
+evidence, not GPU or frame-time evidence.
+
+`SpatialOverlayRendererSolidBatchTest` compares a real zero-wheel-opacity
+`Session` frame with a fill-by-fill reference. Unmanaged mode puts the shared GUI
+prefix and first guide pixel before pending fixed work, with later pixels after
+it; managed mode has no synthetic barrier preventing a following host fill from
+joining the managed drain. Together with `WheelQuadBatchTest`, the recording
+tests cover managed/unmanaged ordering and ordinary tails; transformed,
+transparent and degenerate quads; trail overlap; title/progress, font/clipping,
+gradient underlay and connector clearance; and no acknowledgement after failed
+tail submission. These are CPU recording seams, not native draw-count or
+gameplay evidence.
+
+An isolated guide-rendering GPU probe (2026-12-02) compiled and invoked
+the old/new renderer blobs `97ffc8953a20` / `09213dbce2f6` with Minecraft
+1.21.1's stock GUI shader on hidden OpenGL 3.2 without MSAA, using Intel
+RaptorLake-S Mobile. All 12 64×64 scenes matched in complete RGBA8 and depth
+readbacks, including matrices, translucent overlaps, earlier/later ordinary GUI
+primitives and managed-buffer cases; layer-order and missing-transform negative
+controls detected differences. This evidence is limited to those scenes;
+full-frame timing and actual GL draw-call counts were not measured.
+
+A second GPU probe (2026-12-02) compared whole wheel frames, including trails,
+follower connectors, node borders and inventory panels, between `cd96fd67`
+(guides already batched) and `b5643c67`. It used stock Minecraft 1.21.1 GUI/text
+shaders on an NVIDIA RTX 4060 Laptop with OpenGL 3.2, driver 621.01. All
+17 off-screen 320×240 scenes had identical full RGBA8 and depth readbacks (zero
+differing pixels); no GL errors occurred. An isolated stock `GlStateManager`
+counter measured actual `GL11.glDrawElements` calls, including calls from the
+host's final flush: ordinary drag with trail, 178→11; managed clipped case,
+10→10 (13 scenes decreased, 4 unchanged). The probe did not measure full-game
+frame time or cover other GPUs. It did not render nonempty item or fluid icons;
+the off-screen fixture lacked the loaded models, atlases and loader sprite support.
+
+Neither of the preceding probes left a fixed-layer draw pending when the first
+guide was painted. A 2026-12-03 probe compared the fill-by-fill renderer
+(`128ff2ae`), the regression (`d6f8c2f9`) and the fix (`001ed32b`) on stock
+Minecraft 1.21.1, NVIDIA RTX 4060 Laptop, OpenGL 3.2. It explicitly registered
+`RenderType.guiOverlay()` as a fixed buffer; the stock HUD does not assign it a
+fixed buffer by default. The 14 transparent-background scenes included isolated
+guides and complete wheel frames. They compared a pending, overlapping fixed
+draw with controls that omitted it or flushed it before painting the guides.
+The regression changed colors in eight scenes; after the fix, all 14 matched
+the reference in full 96×96 RGBA8 and depth readbacks, with no GL errors. In the
+full-wheel control without a pending fixed draw, `GL11.glDrawElements` calls
+including the host's final flush were 251→2→2 (unmanaged) and 1→2→1 (managed),
+in revision order. The probe did not measure game frame time or how frequently
+third-party HUDs leave such a draw pending.
+
 `SpatialOverlayRendererFocusScaleTest` drives the production frame through
 recording ports: focused actions and branches use the focused emphasis and
 sibling de-emphasis scales through the finite interval; Back, disabled, reserved

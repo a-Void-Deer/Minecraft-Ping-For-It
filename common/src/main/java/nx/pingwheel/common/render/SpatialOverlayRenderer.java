@@ -20,6 +20,8 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FormattedText;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.item.ItemStack;
+import org.jetbrains.annotations.Nullable;
+import org.jetbrains.annotations.Unmodifiable;
 
 import nx.pingwheel.common.client.spatial.InventoryListModel;
 import nx.pingwheel.common.client.spatial.SpatialController;
@@ -763,49 +765,16 @@ public final class SpatialOverlayRenderer {
 		}
 
 		/** Paint the already-published projection without resampling pan or mutating interaction. */
-		public RowLayout drawFrame(GuiGraphics graphics, SpatialController.Snapshot radial,
-			SpatialInventoryView inventory, Function<SpatialController.ChoiceView, Component> labels,
-			Function<SpatialController.ChoiceView, Component> details, Style style, long nowNanos,
-			SpatialController.Viewport viewport) {
+		public RowLayout drawFrame(@Nullable GuiGraphics graphics, SpatialController.@Nullable Snapshot radial,
+			@Nullable SpatialInventoryView inventory, @Nullable Function<SpatialController.ChoiceView, Component> labels,
+			@Nullable Function<SpatialController.ChoiceView, Component> details, @Nullable Style style, long nowNanos,
+			SpatialController.@Nullable Viewport viewport) {
 			paintedChoiceIds = Set.of();
 			if (graphics == null || style == null) return RowLayout.NONE;
-			Font font = font();
+			@Nullable Font font = font();
 			if (font == null) return RowLayout.NONE;
 			return drawFrame(radial, inventory, labels, details, style, nowNanos, viewport,
-				graphics.guiWidth(), graphics.guiHeight(), new FramePainter() {
-					private final List<TitleBounds> titles = new ArrayList<>();
-					public int lineHeight() { return font.lineHeight; }
-					public int width(FormattedText text) { return font.width(text); }
-					public StringSplitter splitter() { return font.getSplitter(); }
-					public void flush() { graphics.flush(); }
-					public boolean paint(SpatialOverlayTransitions.State<VisualKey, Paint> state,
-						NodeLayout layout, Style preference) {
-						boolean focused = state.present() && state.data() instanceof NodePaint node && node.selected();
-						// A managed GuiGraphics may batch text separately from rectangles.
-						// Keep the focused node after all earlier batches, not just later in CPU order.
-						if (focused) graphics.flush();
-						SpatialOverlayRenderer.paint(graphics, font, state, preference, layout);
-						if (focused) graphics.flush();
-						if (layout != null) {
-							titles.add(titleBounds(state, layout));
-							if (layout.detail() != null) {
-								var detail = layout.detail();
-								double scale = (float) state.scale();
-								titles.add(new TitleBounds(state.x() + detail.left() * scale - 1,
-									state.y() + detail.top() * scale - 1, state.x() + detail.right() * scale + 1,
-									state.y() + detail.bottom() * scale + 1));
-							}
-						}
-						return true;
-					}
-					public void connector(GuideLine stroke, double alpha) {
-						// The connector is admitted only after successful paint. Exclude
-						// painted frames so even translucent titles cannot be crossed by it.
-						for (GuideLine visible : uncoveredLine(stroke, titles))
-							line(graphics, visible.x1(), visible.y1(), visible.x2(), visible.y2(),
-								withAlpha(GUIDE_COLOR, alpha), BORDER_THICKNESS);
-					}
-				});
+				graphics.guiWidth(), graphics.guiHeight(), nativePainter(graphics, font));
 		}
 
 		/** Headless production frame seam; successful paint and actual title visibility gate acknowledgement. */
@@ -972,6 +941,7 @@ public final class SpatialOverlayRenderer {
 				}
 			}
 			if (underlayBatch) painter.flush();
+			painter.finish();
 			paintedChoiceIds = Set.copyOf(painted);
 			if (!listActive) trail.commit(radial, desiredOwner, followerPoint, nowNanos, style.reduceMotion());
 			return selected;
@@ -1040,8 +1010,53 @@ public final class SpatialOverlayRenderer {
 		StringSplitter splitter();
 		/** Phase boundary only: never one flush per sector, band or quad. */
 		default void flush() {}
-		boolean paint(SpatialOverlayTransitions.State<VisualKey, Paint> state, NodeLayout layout, Style style);
+		/** Close the frame's last paint segment before publishing paint acknowledgement. */
+		default void finish() {}
+		boolean paint(SpatialOverlayTransitions.State<VisualKey, Paint> state, @Nullable NodeLayout layout, Style style);
 		void connector(GuideLine line, double alpha);
+	}
+
+	/** One native painter and rectangle batch per frame, shared across all of its paint states. */
+	static FramePainter nativePainter(GuiGraphics graphics, Font font) {
+		return new FramePainter() {
+			private final WheelQuadBatch batch = new WheelQuadBatch(graphics);
+			private final List<TitleBounds> titles = new ArrayList<>();
+			@Override public int lineHeight() { return font.lineHeight; }
+			@Override public int width(FormattedText text) { return font.width(text); }
+			@Override public StringSplitter splitter() { return font.getSplitter(); }
+			@Override public void flush() { batch.hardFlush(); }
+			@Override public void finish() { batch.finish(); }
+
+			@Override
+			public boolean paint(SpatialOverlayTransitions.State<VisualKey, Paint> state,
+				@Nullable NodeLayout layout, Style preference) {
+				boolean focused = state.present() && state.data() instanceof NodePaint node && node.selected();
+				// A managed GuiGraphics may batch text separately from rectangles.
+				// Keep the focused node after all earlier batches, not just later in CPU order.
+				if (focused) flush();
+				SpatialOverlayRenderer.paint(batch, font, state, preference, layout);
+				if (focused) flush();
+				if (layout != null) {
+					titles.add(titleBounds(state, layout));
+					@Nullable DetailLayout detail = layout.detail();
+					if (detail != null) {
+						double scale = (float) state.scale();
+						titles.add(new TitleBounds(state.x() + detail.left() * scale - 1,
+							state.y() + detail.top() * scale - 1, state.x() + detail.right() * scale + 1,
+							state.y() + detail.bottom() * scale + 1));
+					}
+				}
+				return true;
+			}
+
+			@Override
+			public void connector(GuideLine stroke, double alpha) {
+				// The connector is admitted only after successful paint. Exclude
+				// painted frames so even translucent titles cannot be crossed by it.
+				for (GuideLine visible : uncoveredLine(stroke, titles))
+					line(batch, visible.x1(), visible.y1(), visible.x2(), visible.y2(), withAlpha(GUIDE_COLOR, alpha), BORDER_THICKNESS);
+			}
+		};
 	}
 
 	static SpatialOverlayTransitions.State<VisualKey, Paint> alignChrome(
@@ -1699,39 +1714,39 @@ public final class SpatialOverlayRenderer {
 		targets.add(new SpatialOverlayTransitions.Target<>(key, x, y, scale, alpha, entryX, entryY, paint, null, backgroundAlpha));
 	}
 
-	private static void paint(GuiGraphics graphics, Font font,
-		SpatialOverlayTransitions.State<VisualKey, Paint> state, Style style, NodeLayout layout) {
+	private static void paint(WheelQuadBatch batch, Font font,
+		SpatialOverlayTransitions.State<VisualKey, Paint> state, Style style, @Nullable NodeLayout layout) {
 		double alpha = layerAlpha(state.data(), state.alpha(), style);
 		double background = backgroundLayerAlpha(state.data(), state.backgroundAlpha(), style);
 		if (alpha <= 0.0 && background <= 0.0) {
 			return;
 		}
 		if (state.data() instanceof NodePaint node) {
-			drawNode(graphics, font, node, state, alpha, layout, style);
+			drawNode(batch, font, node, state, alpha, layout, style);
 			return;
 		}
 		if (isRadialUnderlay(state.data())) {
-			drawRadialUnderlay(graphics, state, style);
+			drawRadialUnderlay(batch, state, style);
 			return;
 		}
 		if (state.data() instanceof GuidePaint guide) {
-			drawGuides(graphics, guide, state, alpha);
+			drawGuides(batch, guide, state, alpha);
 			return;
 		}
 		if (state.data() instanceof ChromePaint chrome) {
-			if (!chrome.pointerHidden()) drawPointer(graphics, chrome.snapshot().pointer(), state.x(), state.y(), alpha);
+			if (!chrome.pointerHidden()) drawPointer(batch, chrome.snapshot().pointer(), state.x(), state.y(), alpha);
 			return;
 		}
 		if (state.data() instanceof LinkPaint links) {
-			drawMenuLinks(graphics, links.menus(), state.x(), state.y(), alpha);
+			drawMenuLinks(batch, links.menus(), state.x(), state.y(), alpha);
 			return;
 		}
 		if (state.data() instanceof TrailPaint trail) {
 			for (TrailPixel pixel : trailPixels(trail.points(), state.x(), state.y(), alpha))
-				graphics.fill(pixel.x(), pixel.y(), pixel.x() + 1, pixel.y() + 1, pixel.color());
+				batch.fill(pixel.x(), pixel.y(), pixel.x() + 1, pixel.y() + 1, pixel.color());
 			return;
 		}
-		var pose = graphics.pose();
+		var pose = batch.graphics().pose();
 		pose.pushPose();
 		try {
 			pose.translate(state.x(), state.y(), 0.0);
@@ -1742,12 +1757,12 @@ public final class SpatialOverlayRenderer {
 				int right = (int) Math.round(panel.width() / 2.0);
 				int bottom = (int) Math.round(panel.height() / 2.0);
 				int fill = withBackgroundAlpha(PANEL_BACKGROUND, state.backgroundAlpha(), style.targetOpacityPercent());
-				graphics.fill(left, top, right, bottom, fill);
-				graphics.fill(left, top, right, top + (int) Math.round(panel.headerHeight()),
+				batch.fill(left, top, right, bottom, fill);
+				batch.fill(left, top, right, top + (int) Math.round(panel.headerHeight()),
 					withBackgroundAlpha(PANEL_HEADER_BACKGROUND, state.backgroundAlpha(), style.targetOpacityPercent()));
-				strokeRect(graphics, left, top, right, bottom, withAlpha(BORDER_COLOR, alpha));
+				strokeRect(batch, left, top, right, bottom, withAlpha(BORDER_COLOR, alpha));
 			} else if (state.data() instanceof RowPaint row) {
-				paintRow(graphics, font, row, style, alpha, state.backgroundAlpha());
+				paintRow(batch, font, row, style, alpha, state.backgroundAlpha());
 			} else if (state.data() instanceof HeaderPaint header) {
 				double left = -header.width() / 2.0 + 4.0;
 				double top = -header.height() / 2.0 + 3.0;
@@ -1756,17 +1771,17 @@ public final class SpatialOverlayRenderer {
 				boolean grouped = view != null && !view.resourceGroups().isEmpty();
 				Component position = Component.literal(header.position());
 				if (grouped && message != null) position = position.copy().append(" | ").append(message);
-				drawInventoryText(graphics, font, position, left, top, header.width() - 8.0,
+				drawInventoryText(batch, font, position, left, top, header.width() - 8.0,
 					style.inventoryTextScale(), TEXT_DIMMED_COLOR, alpha);
 				@org.jetbrains.annotations.Nullable String key = header.status().translationKey();
 				if (view != null && grouped) {
 					int groupIndex = 1;
 					for (var group : view.resourceGroups()) {
-						drawInventoryText(graphics, font, group.headerText(), left, top + groupIndex++ * font.lineHeight * style.inventoryTextScale() + 2,
+						drawInventoryText(batch, font, group.headerText(), left, top + groupIndex++ * font.lineHeight * style.inventoryTextScale() + 2,
 							header.width() - 8, style.inventoryTextScale(), group.status().grey() ? TEXT_DISABLED_COLOR : TEXT_DIMMED_COLOR, alpha);
 					}
 				} else if (message != null || key != null) {
-					drawInventoryText(graphics, font, message != null ? message : Component.translatable(key), left,
+					drawInventoryText(batch, font, message != null ? message : Component.translatable(key), left,
 						top + font.lineHeight * style.inventoryTextScale() + 2.0, header.width() - 8.0,
 						style.inventoryTextScale(), TEXT_DIMMED_COLOR, alpha);
 				}
@@ -1777,17 +1792,17 @@ public final class SpatialOverlayRenderer {
 				if (footer.forwardAvailable()) {
 					double textWidth = Math.min(available, font.width(forward) * style.inventoryTextScale());
 					double x = footer.backLeft() ? footer.width() / 2.0 - 4.0 - textWidth : -footer.width() / 2.0 + 4.0;
-					drawInventoryText(graphics, font, forward, x, y, available, style.inventoryTextScale(), TEXT_DIMMED_COLOR, alpha);
+					drawInventoryText(batch, font, forward, x, y, available, style.inventoryTextScale(), TEXT_DIMMED_COLOR, alpha);
 				}
 			} else if (state.data() instanceof InventoryBackPaint back) {
 				int left = (int) Math.round(-back.width() / 2.0), right = (int) Math.round(back.width() / 2.0);
 				int top = (int) Math.round(-back.height() / 2.0), bottom = (int) Math.round(back.height() / 2.0);
-				graphics.fill(left, top, right, bottom,
+				batch.fill(left, top, right, bottom,
 					withBackgroundAlpha(NODE_BACKGROUND, state.backgroundAlpha(), style.targetOpacityPercent()));
-				strokeRect(graphics, left, top, right, bottom, withAlpha(BORDER_COLOR, alpha));
-				drawText(graphics, font, back.label(), left + NODE_TEXT_INSET, -font.lineHeight * style.optionTextScale() / 2.0,
+				strokeRect(batch, left, top, right, bottom, withAlpha(BORDER_COLOR, alpha));
+				drawText(batch, font, back.label(), left + NODE_TEXT_INSET, -font.lineHeight * style.optionTextScale() / 2.0,
 					style.optionTextScale(), back.back().focused() ? TEXT_COLOR : TEXT_DIMMED_COLOR, alpha);
-				if (state.present() && back.back().focused()) drawProgressSegments(graphics,
+				if (state.present() && back.back().focused()) drawProgressSegments(batch,
 					backProgressSegments(left, top, right, bottom, back.back().progress()), withAlpha(PROGRESS_COLOR, alpha));
 			}
 		} finally {
@@ -1795,12 +1810,13 @@ public final class SpatialOverlayRenderer {
 		}
 	}
 
-	private static void paintRow(GuiGraphics graphics, Font font, RowPaint paint, Style style,
+	private static void paintRow(WheelQuadBatch batch, Font font, RowPaint paint, Style style,
 		double alpha, double backgroundAlpha) {
 		SpatialInventoryView.Row row = paint.row();
 		int left = (int) Math.round(-paint.width() / 2.0);
-		paintRowFills(paint, style, alpha, backgroundAlpha, graphics::fill);
+		paintRowFills(paint, style, alpha, backgroundAlpha, batch);
 		double textLeft = left + 5.0;
+		float iconAlpha = (float) alpha;
 		Component name;
 		if (row.resourceKind() == nx.pingwheel.common.presentation.inventory.InventoryResourceKind.FLUID) {
 			nx.pingwheel.common.presentation.inventory.client.ClientFluidDisplay.@org.jetbrains.annotations.Nullable Display display = row.display() == null
@@ -1809,7 +1825,11 @@ public final class SpatialOverlayRenderer {
 			net.minecraft.world.level.material.@org.jetbrains.annotations.Nullable Fluid fluid = display != null ? display.fluid()
 				: row.display().fluid();
 			if (fluid != null) {
-				SpatialFluidIconRenderer.draw(graphics, fluid, (int) textLeft, -ITEM_ICON_SIZE / 2, paint.grey() ? 0.65f : 1f, (float) alpha);
+				if (iconAlpha > 0.0f) {
+					batch.beforeForeign();
+					SpatialFluidIconRenderer.draw(batch.graphics(), fluid, (int) textLeft, -ITEM_ICON_SIZE / 2,
+						paint.grey() ? 0.65f : 1f, iconAlpha);
+				}
 				textLeft += ITEM_ICON_SIZE + 3.0;
 			}
 		} else {
@@ -1817,13 +1837,16 @@ public final class SpatialOverlayRenderer {
 			name = display.name();
 			ItemStack stack = display.stack();
 			if (!stack.isEmpty()) {
-				float tint = paint.grey() ? 0.65f : 1.0f;
-				SpatialItemIconRenderer.draw(graphics, stack, (int) textLeft, -ITEM_ICON_SIZE / 2, tint, (float) alpha);
+				if (iconAlpha > 0.0f) {
+					batch.beforeForeign();
+					float tint = paint.grey() ? 0.65f : 1.0f;
+					SpatialItemIconRenderer.draw(batch.graphics(), stack, (int) textLeft, -ITEM_ICON_SIZE / 2, tint, iconAlpha);
+				}
 				textLeft += ITEM_ICON_SIZE + 3.0;
 			}
 		}
 		paintRowText(paint, name, textLeft, style, font.lineHeight, font::width, font.getSplitter(),
-			(text, x, y, color) -> drawInventoryText(graphics, font, text, x, y, color, alpha));
+			(text, x, y, color) -> drawInventoryText(batch, font, text, x, y, color, alpha));
 	}
 
 	/** Production row text submission, after the unchanged native icon slot has been reserved. */
@@ -1912,35 +1935,38 @@ public final class SpatialOverlayRenderer {
 		return new InventoryText(text, scale, Math.max(0.0, width));
 	}
 
-	private static void drawInventoryText(GuiGraphics graphics, Font font, Component label, double x, double y,
+	private static void drawInventoryText(WheelQuadBatch batch, Font font, Component label, double x, double y,
 		double width, double scale, int color, double alpha) {
 		if (width <= 0.0) return;
 		InventoryText text = inventoryText(label, width, scale, font::width, font.getSplitter());
-		drawInventoryText(graphics, font, text, x, y, color, alpha);
+		drawInventoryText(batch, font, text, x, y, color, alpha);
 	}
 
-	private static void drawInventoryText(GuiGraphics graphics, Font font, InventoryText text, double x, double y,
+	private static void drawInventoryText(WheelQuadBatch batch, Font font, InventoryText text, double x, double y,
 		int color, double alpha) {
 		double width = text.width(), scale = text.scale();
 		if (width <= 0.0) return;
+		GuiGraphics graphics = batch.graphics();
 		var transform = graphics.pose().last().pose();
 		var near = transform.transformPosition((float) x, (float) y, 0.0f, new org.joml.Vector3f());
 		var far = transform.transformPosition((float) (x + width), (float) (y + font.lineHeight * scale), 0.0f, new org.joml.Vector3f());
+		batch.beforeForeign();
 		graphics.enableScissor((int) Math.ceil(near.x()), (int) Math.floor(near.y()),
 			Math.max((int) Math.ceil(near.x()), (int) Math.floor(far.x())), (int) Math.ceil(far.y()));
 		try {
-			drawText(graphics, font, Language.getInstance().getVisualOrder(text.text()), x, y, text.scale(), color, alpha);
+			drawText(batch, font, Language.getInstance().getVisualOrder(text.text()), x, y, text.scale(), color, alpha);
 		} finally {
+			// Only native text is submitted inside the clip; vanilla owns its scissor flush.
 			graphics.disableScissor();
 		}
 	}
 
-	private static void drawText(GuiGraphics graphics, Font font, Component label, double x, double y,
+	private static void drawText(WheelQuadBatch batch, Font font, Component label, double x, double y,
 		double scale, int color, double alpha) {
-		drawText(graphics, font, label.getVisualOrderText(), x, y, scale, color, alpha);
+		drawText(batch, font, label.getVisualOrderText(), x, y, scale, color, alpha);
 	}
 
-	private static void drawText(GuiGraphics graphics, Font font, FormattedCharSequence label, double x, double y,
+	private static void drawText(WheelQuadBatch batch, Font font, FormattedCharSequence label, double x, double y,
 		double scale, int color, double alpha) {
 		int faded = withAlpha(color, alpha);
 		int channel = faded >>> 24;
@@ -1950,19 +1976,22 @@ public final class SpatialOverlayRenderer {
 		if (channel < 4) {
 			faded = (faded & 0x00FFFFFF) | 0x04000000;
 		}
+		batch.beforeForeign();
+		GuiGraphics graphics = batch.graphics();
 		var pose = graphics.pose();
 		pose.pushPose();
 		try {
 			pose.translate(x, y, 0.0);
 			pose.scale((float) scale, (float) scale, 1.0f);
 			graphics.drawString(font, label, 0, 0, faded, false);
+			batch.afterText();
 		} finally {
 			pose.popPose();
 		}
 	}
 
 	private static void drawNode(
-		GuiGraphics guiGraphics,
+		WheelQuadBatch batch,
 		Font font,
 		NodePaint node,
 		SpatialOverlayTransitions.State<VisualKey, Paint> state,
@@ -1978,7 +2007,7 @@ public final class SpatialOverlayRenderer {
 		int right = layout.right();
 		int bottom = layout.bottom();
 
-		var pose = guiGraphics.pose();
+		var pose = batch.graphics().pose();
 		pose.pushPose();
 
 		try {
@@ -1986,26 +2015,26 @@ public final class SpatialOverlayRenderer {
 			pose.scale((float) state.scale(), (float) state.scale(), 1.0f);
 			// Independent background coverage: the box's 60% layer by itself,
 			// never multiplied into the foreground border/text alpha below.
-			guiGraphics.fill(left, top, right, bottom,
+			batch.fill(left, top, right, bottom,
 				withBackgroundAlpha(selected ? NODE_SELECTED_BACKGROUND : NODE_BACKGROUND,
 					state.backgroundAlpha(), style.targetOpacityPercent()));
 
 			int borderColor = nodeBorderColor(choice, selected);
 
 			if (choice.disabled() || choice.reserved()) {
-				dashedRect(guiGraphics, left, top, right, bottom, withAlpha(borderColor, alpha * DISABLED_ALPHA_FACTOR));
+				dashedRect(batch, left, top, right, bottom, withAlpha(borderColor, alpha * DISABLED_ALPHA_FACTOR));
 			} else {
-				strokeRect(guiGraphics, left, top, right, bottom, withAlpha(borderColor, alpha));
+				strokeRect(batch, left, top, right, bottom, withAlpha(borderColor, alpha));
 			}
 
 			int textColor = choice.disabled() ? TEXT_DISABLED_COLOR : selected ? TEXT_COLOR : TEXT_DIMMED_COLOR;
-			drawText(guiGraphics, font, label, left + 4.0,
+			drawText(batch, font, label, left + 4.0,
 				layout.titleTop(font.lineHeight), layout.titleScale(), textColor, alpha);
-			if (layout.detail() != null) {
-				DetailLayout detail = layout.detail();
+			@Nullable DetailLayout detail = layout.detail();
+			if (detail != null) {
 				for (int i = 0; i < detail.lines().size(); i++) {
 					DetailLine line = detail.lines().get(i);
-					drawText(guiGraphics, font, Language.getInstance().getVisualOrder(line.text()),
+					drawText(batch, font, Language.getInstance().getVisualOrder(line.text()),
 						line.left(detail.scale()), detail.top() + i * font.lineHeight * detail.scale(),
 						detail.scale(), textColor, alpha);
 				}
@@ -2013,7 +2042,7 @@ public final class SpatialOverlayRenderer {
 
 			if (choice.back() && selected && state.present() && node.hoverProgress() > 0.0) {
 				drawProgressSegments(
-					guiGraphics,
+					batch,
 					backProgressSegments(left, top, right, bottom, node.hoverProgress()),
 					withAlpha(PROGRESS_COLOR, alpha));
 			}
@@ -2061,10 +2090,10 @@ public final class SpatialOverlayRenderer {
 		return List.copyOf(result);
 	}
 
-	private static void drawProgressSegments(GuiGraphics graphics,
-		List<SpatialSquareProgress.Segment> segments, int color) {
+	private static void drawProgressSegments(WheelQuadBatch batch,
+		@Unmodifiable List<SpatialSquareProgress.Segment> segments, int color) {
 		for (SpatialSquareProgress.Segment segment : segments) {
-			line(graphics, segment.x1(), segment.y1(), segment.x2(), segment.y2(), color, BORDER_THICKNESS);
+			line(batch, segment.x1(), segment.y1(), segment.x2(), segment.y2(), color, BORDER_THICKNESS);
 		}
 	}
 
@@ -2091,15 +2120,19 @@ public final class SpatialOverlayRenderer {
 		}
 	}
 
-	private static void drawRadialUnderlay(GuiGraphics graphics,
+	private static void drawRadialUnderlay(WheelQuadBatch batch,
 		SpatialOverlayTransitions.State<VisualKey, Paint> state, Style style) {
+		GuiGraphics graphics = batch.graphics();
 		var pose = graphics.pose();
 		pose.pushPose();
 		try {
 			pose.translate(state.x(), state.y(), 0.0);
 			pose.scale((float) state.scale(), (float) state.scale(), 1.0f);
-			paintRadialUnderlay(state, style, (radius, start, span, rgb, coverage, opacity) ->
-				RadialGradient.draw(graphics, radius, start, span, rgb, coverage, opacity));
+			paintRadialUnderlay(state, style, (radius, start, span, rgb, coverage, opacity) -> {
+				// The frame brackets the mesh as a group; tell the batch about the external queue.
+				batch.beforeForeign();
+				RadialGradient.draw(graphics, radius, start, span, rgb, coverage, opacity);
+			});
 		} finally {
 			pose.popPose();
 		}
@@ -2109,23 +2142,26 @@ public final class SpatialOverlayRenderer {
 	 * Paints one menu's centre guides as straight one-pixel strokes at the
 	 * menu's own origin, under the same rigid view translation as its backdrop.
 	 * The shared guide grey is already combined with the transition-fade alpha.
+	 * Guides are ordinary fills: under a transparent underlay they may be the
+	 * frame's first fill and borrow the host GUI's stock queue, while only real
+	 * radial-underlay switches and focused draws hard-drain it.
 	 */
-	private static void drawGuides(GuiGraphics graphics, GuidePaint guide,
+	static void drawGuides(WheelQuadBatch batch, GuidePaint guide,
 		SpatialOverlayTransitions.State<VisualKey, Paint> state, double alpha) {
 		int color = withAlpha(GUIDE_COLOR, alpha);
 		if ((color >>> 24) == 0) {
 			return;
 		}
-		var pose = graphics.pose();
+		var pose = batch.graphics().pose();
 		pose.pushPose();
 		try {
 			pose.translate(state.x(), state.y(), 0.0);
 			pose.scale((float) state.scale(), (float) state.scale(), 1.0f);
 			for (GuideLine boundary : guide.boundaries()) {
-				line(graphics, boundary.x1(), boundary.y1(), boundary.x2(), boundary.y2(), color, BORDER_THICKNESS);
+				line(batch, boundary.x1(), boundary.y1(), boundary.x2(), boundary.y2(), color, BORDER_THICKNESS);
 			}
 			for (GuideLine segment : guide.circle()) {
-				line(graphics, segment.x1(), segment.y1(), segment.x2(), segment.y2(), color, BORDER_THICKNESS);
+				line(batch, segment.x1(), segment.y1(), segment.x2(), segment.y2(), color, BORDER_THICKNESS);
 			}
 		} finally {
 			pose.popPose();
@@ -2209,8 +2245,8 @@ public final class SpatialOverlayRenderer {
 	}
 
 	private static void drawMenuLinks(
-		GuiGraphics guiGraphics,
-		List<SpatialController.MenuView> menus,
+		WheelQuadBatch batch,
+		@Unmodifiable List<SpatialController.MenuView> menus,
 		double centerX,
 		double centerY,
 		double alpha
@@ -2221,7 +2257,7 @@ public final class SpatialOverlayRenderer {
 			SpatialController.Point child = menu.origin();
 
 			line(
-				guiGraphics,
+				batch,
 				centerX + parent.x(),
 				centerY + parent.y(),
 				centerX + child.x(),
@@ -2255,8 +2291,8 @@ public final class SpatialOverlayRenderer {
 	}
 
 	private static void drawPointer(
-		GuiGraphics guiGraphics,
-		SpatialController.Point pointer,
+		WheelQuadBatch batch,
+		SpatialController.@Nullable Point pointer,
 		double centerX,
 		double centerY,
 		double alpha
@@ -2270,25 +2306,17 @@ public final class SpatialOverlayRenderer {
 		int arm = 5;
 
 		int color = withAlpha(POINTER_COLOR, alpha);
-		guiGraphics.fill(x - arm, y, x + arm + 1, y + 1, color);
-		guiGraphics.fill(x, y - arm, x + 1, y + arm + 1, color);
-		guiGraphics.fill(x - 1, y - 1, x + 2, y + 2, color);
+		batch.fill(x - arm, y, x + arm + 1, y + 1, color);
+		batch.fill(x, y - arm, x + 1, y + arm + 1, color);
+		batch.fill(x - 1, y - 1, x + 2, y + 2, color);
 	}
 
 	/**
-	 * Draws a straight line as one-pixel-step axis-aligned quads. The step never
-	 * exceeds one pixel along the dominant axis, so the line stays continuous
-	 * and the fill count is bounded by the line length.
+	 * Emits one integer rectangle per interpolated step of a straight stroke. The
+	 * step never exceeds one pixel along the dominant axis. Fractional endpoints
+	 * decide the step count and rounding; repeated pixels and order are preserved.
 	 */
-	private static void line(
-		GuiGraphics guiGraphics,
-		double x1,
-		double y1,
-		double x2,
-		double y2,
-		int color,
-		int thickness
-	) {
+	private static void line(FillPainter painter, double x1, double y1, double x2, double y2, int color, int thickness) {
 		double dx = x2 - x1;
 		double dy = y2 - y1;
 		int steps = (int) Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)));
@@ -2298,25 +2326,25 @@ public final class SpatialOverlayRenderer {
 			double t = steps == 0 ? 0.0 : (double) i / steps;
 			int x = (int) Math.round(x1 + dx * t) - half;
 			int y = (int) Math.round(y1 + dy * t) - half;
-			guiGraphics.fill(x, y, x + thickness, y + thickness, color);
+			painter.fill(x, y, x + thickness, y + thickness, color);
 		}
 	}
 
-	private static void strokeRect(GuiGraphics guiGraphics, int left, int top, int right, int bottom, int color) {
-		guiGraphics.fill(left, top, right, top + BORDER_THICKNESS, color);
-		guiGraphics.fill(left, bottom - BORDER_THICKNESS, right, bottom, color);
-		guiGraphics.fill(left, top, left + BORDER_THICKNESS, bottom, color);
-		guiGraphics.fill(right - BORDER_THICKNESS, top, right, bottom, color);
+	private static void strokeRect(WheelQuadBatch batch, int left, int top, int right, int bottom, int color) {
+		batch.fill(left, top, right, top + BORDER_THICKNESS, color);
+		batch.fill(left, bottom - BORDER_THICKNESS, right, bottom, color);
+		batch.fill(left, top, left + BORDER_THICKNESS, bottom, color);
+		batch.fill(right - BORDER_THICKNESS, top, right, bottom, color);
 	}
 
-	private static void dashedRect(GuiGraphics guiGraphics, int left, int top, int right, int bottom, int color) {
-		dashedLine(guiGraphics, left, top, right, top, color);
-		dashedLine(guiGraphics, right, top, right, bottom, color);
-		dashedLine(guiGraphics, right, bottom, left, bottom, color);
-		dashedLine(guiGraphics, left, bottom, left, top, color);
+	private static void dashedRect(WheelQuadBatch batch, int left, int top, int right, int bottom, int color) {
+		dashedLine(batch, left, top, right, top, color);
+		dashedLine(batch, right, top, right, bottom, color);
+		dashedLine(batch, right, bottom, left, bottom, color);
+		dashedLine(batch, left, bottom, left, top, color);
 	}
 
-	private static void dashedLine(GuiGraphics guiGraphics, int x1, int y1, int x2, int y2, int color) {
+	private static void dashedLine(WheelQuadBatch batch, int x1, int y1, int x2, int y2, int color) {
 		int dash = 3;
 		int gap = 3;
 		double dx = x2 - x1;
@@ -2331,7 +2359,7 @@ public final class SpatialOverlayRenderer {
 			double t = steps == 0 ? 0.0 : (double) i / steps;
 			int x = (int) Math.round(x1 + dx * t);
 			int y = (int) Math.round(y1 + dy * t);
-			guiGraphics.fill(x, y, x + 1, y + 1, color);
+			batch.fill(x, y, x + 1, y + 1, color);
 		}
 	}
 
@@ -2381,8 +2409,8 @@ public final class SpatialOverlayRenderer {
 		return ClientItemDisplay.resolve(registryAccess, row.itemId(), row.label(), row.displayJson());
 	}
 
-	private static Font font() {
-		Minecraft game = Minecraft.getInstance();
+	private static @Nullable Font font() {
+		@Nullable Minecraft game = Minecraft.getInstance();
 		return game == null ? null : game.font;
 	}
 
