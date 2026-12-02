@@ -203,20 +203,23 @@ opacity preferences and focus/selection/release, with reduced motion and exit
 handled by the shared transition. Endpoints use independently computed geometry;
 no painted stroke or GPU submission is claimed.
 
-`SpatialOverlayRendererGuideBatchTest` calls `drawGuides` with a recording GUI
-buffer to check ordered 1×1 quads under caller and menu transforms, color and
-winding, repeated endpoint pixels, the same menu's guides in one batch between
-earlier and later GUI primitives, and that guide alpha rounding to zero leaves
-pending GUI work unflushed. This is CPU recording-buffer evidence, not GPU
-output, frame timing, or in-game rendering evidence.
+`SpatialOverlayRendererGuideBatchTest` calls `drawGuides` through the shared
+batch after an explicit hard drain: a complete root-guide paint forms one batch
+between earlier and later GUI layers. It checks transformed ordered 1×1 quads,
+color/winding and repeated endpoints; guide alpha rounded to zero emits nothing
+and leaves pending host GUI work undrained. This is CPU recording-buffer
+evidence, not GPU or frame-time evidence.
 
-`WheelQuadBatchTest` and `SpatialOverlayRendererSolidBatchTest` cover the shared
-solid-batch path across paints: managed/unmanaged host ordering and ordinary
-tails; transformed, transparent and degenerate quads; overlapping trail geometry;
-focused title decoration/progress, font and clipped-text seams, gradient
-underlay, connector avoidance, and no choice acknowledgement after failed tail
-submission. These are recording-buffer seams, not native draw-count or gameplay
-evidence.
+`SpatialOverlayRendererSolidBatchTest` compares a real zero-wheel-opacity
+`Session` frame with a fill-by-fill reference. Unmanaged mode puts the shared GUI
+prefix and first guide pixel before pending fixed work, with later pixels after
+it; managed mode has no synthetic barrier preventing a following host fill from
+joining the managed drain. Together with `WheelQuadBatchTest`, the recording
+tests cover managed/unmanaged ordering and ordinary tails; transformed,
+transparent and degenerate quads; trail overlap; title/progress, font/clipping,
+gradient underlay and connector clearance; and no acknowledgement after failed
+tail submission. These are CPU recording seams, not native draw-count or
+gameplay evidence.
 
 An isolated guide-rendering GPU probe (2026-12-02) compiled and invoked
 the old/new renderer blobs `97ffc8953a20` / `09213dbce2f6` with Minecraft
@@ -238,6 +241,21 @@ host's final flush: ordinary drag with trail, 178→11; managed clipped case,
 10→10 (13 scenes decreased, 4 unchanged). The probe did not measure full-game
 frame time or cover other GPUs. It did not render nonempty item or fluid icons;
 the off-screen fixture lacked the loaded models, atlases and loader sprite support.
+
+Neither of the preceding probes left a fixed-layer draw pending when the first
+guide was painted. A 2026-12-03 probe compared the fill-by-fill renderer
+(`128ff2ae`), the regression (`d6f8c2f9`) and the fix (`001ed32b`) on stock
+Minecraft 1.21.1, NVIDIA RTX 4060 Laptop, OpenGL 3.2. It explicitly registered
+`RenderType.guiOverlay()` as a fixed buffer; the stock HUD does not assign it a
+fixed buffer by default. The 14 transparent-background scenes included isolated
+guides and complete wheel frames. They compared a pending, overlapping fixed
+draw with controls that omitted it or flushed it before painting the guides.
+The regression changed colors in eight scenes; after the fix, all 14 matched
+the reference in full 96×96 RGBA8 and depth readbacks, with no GL errors. In the
+full-wheel control without a pending fixed draw, `GL11.glDrawElements` calls
+including the host's final flush were 251→2→2 (unmanaged) and 1→2→1 (managed),
+in revision order. The probe did not measure game frame time or how frequently
+third-party HUDs leave such a draw pending.
 
 `SpatialOverlayRendererFocusScaleTest` drives the production frame through
 recording ports: focused actions and branches use the focused emphasis and
