@@ -203,6 +203,22 @@ opacity preferences and focus/selection/release, with reduced motion and exit
 handled by the shared transition. Endpoints use independently computed geometry;
 no painted stroke or GPU submission is claimed.
 
+`SpatialOverlayRendererGuideBatchTest` calls `drawGuides` with a recording GUI
+buffer to check ordered 1×1 quads under caller and menu transforms, color and
+winding, repeated endpoint pixels, the same menu's guides in one batch between
+earlier and later GUI primitives, and that guide alpha rounding to zero leaves
+pending GUI work unflushed. This is CPU recording-buffer evidence, not GPU
+output, frame timing, or in-game rendering evidence.
+
+Separately, a visual-equivalence GPU probe (2026-12-02) compiled and invoked
+the old/new renderer blobs `97ffc8953a20` / `09213dbce2f6` with Minecraft
+1.21.1's stock GUI shader on hidden OpenGL 3.2 without MSAA, using Intel
+RaptorLake-S Mobile. All 12 64×64 scenes matched in complete RGBA8 and depth
+readbacks, including matrices, translucent overlaps, earlier/later ordinary GUI
+primitives and managed-buffer cases; layer-order and missing-transform negative
+controls detected differences. This evidence is limited to those scenes;
+full-frame timing and actual GL draw-call counts were not measured.
+
 `SpatialOverlayRendererFocusScaleTest` drives the production frame through
 recording ports: focused actions and branches use the focused emphasis and
 sibling de-emphasis scales through the finite interval; Back, disabled, reserved
