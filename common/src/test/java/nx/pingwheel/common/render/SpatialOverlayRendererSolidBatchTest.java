@@ -306,6 +306,6 @@ class SpatialOverlayRendererSolidBatchTest {
 	}
 
 	private static SpatialController.Snapshot snapshot() {
-		return new SpatialController.Snapshot(true, ORIGIN, List.of(), null, List.of(), 0, 8);
+		return new SpatialController.Snapshot(true, ORIGIN, List.of(), null, List.of(), 0, 8, false);
 	}
 }

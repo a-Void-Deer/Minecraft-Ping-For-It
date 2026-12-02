@@ -93,8 +93,10 @@ class SpatialOverlayRendererAncestorBreadcrumbTest {
 		String entryChoiceId) {
 		return new SpatialController.MenuView(id, p(0, 0), p(0, 0), focus, choices, entryChoiceId);
 	}
-	private static SpatialController.Snapshot snapshot(List<SpatialController.MenuView> menus, SpatialController.Point pointer) {
-		return new SpatialController.Snapshot(true, pointer, List.of(p(0, 0), pointer), menus.getLast().focusId(), menus, 0, 12);
+	private static SpatialController.Snapshot snapshot(List<SpatialController.MenuView> menus, SpatialController.Point pointer,
+		boolean strokeReached) {
+		return new SpatialController.Snapshot(true, pointer, List.of(p(0, 0), pointer), menus.getLast().focusId(), menus,
+			0, 12, strokeReached);
 	}
 	private static void frame(SpatialOverlayRenderer.Session session, SpatialController.Snapshot radial, Painter painter,
 		SpatialOverlayRenderer.Style style, long time) {
@@ -116,14 +118,14 @@ class SpatialOverlayRendererAncestorBreadcrumbTest {
 			menu("child", "child:leaf", List.of(
 				choice("child:leaf", "action:leaf", false, false, false, false, 0, 180),
 				choice("child:other", "action:other", false, false, false, false, 180, 180)), "child")),
-			p(0, 0));
+			p(90, 0), true);
 	}
 
 	private static SpatialController.Snapshot contentSnapshot() {
 		return snapshot(List.of(
 			menu("root", null, List.of(branch("content")), null),
 			menu("content", null, List.of(branch("child"), leaf("other"), back("content:back")), "content")),
-			p(0, 0));
+			p(0, 0), false);
 	}
 
 	private static SpatialController.Snapshot childSnapshot() {
@@ -131,13 +133,13 @@ class SpatialOverlayRendererAncestorBreadcrumbTest {
 			menu("root", null, List.of(branch("content")), null),
 			menu("content", null, List.of(branch("child"), leaf("other"), back("content:back")), "content"),
 			menu("child", null, List.of(leaf("child:leaf")), "child")),
-			p(0, 0));
+			p(0, 0), false);
 	}
 
 	/** The realistic ancestor stack with its parent menu active again after the child return. */
 	private static SpatialController.Snapshot parentSnapshot() {
 		var menus = nestedSnapshot().menus();
-		return snapshot(List.of(menus.get(0), menus.get(1)), p(0, 0));
+		return snapshot(List.of(menus.get(0), menus.get(1)), p(90, 0), true);
 	}
 
 	private static List<SpatialOverlayTransitions.Target<SpatialOverlayRenderer.VisualKey, SpatialOverlayRenderer.Paint>>
@@ -330,7 +332,7 @@ class SpatialOverlayRendererAncestorBreadcrumbTest {
 			choice("content:back", null, true, false, false, false, 240, 120)), "content");
 		var child = new SpatialController.MenuView("child", p(120.0, 60.0), p(contentOriginX, contentOriginY), null, List.of(
 			choice("child:leaf", "action:leaf", false, false, false, false, 0, 180)), "child");
-		var radial = snapshot(List.of(root, content, child), p(0, 0));
+		var radial = snapshot(List.of(root, content, child), p(0, 0), true);
 		var targets = targets(radial);
 
 		// Each level is placed with its own controller origin; no ancestor borrows

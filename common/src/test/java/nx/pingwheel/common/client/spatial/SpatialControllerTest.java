@@ -368,6 +368,55 @@ class SpatialControllerTest {
 	}
 
 	@Test
+	void radialStrokeReachedUsesTheFrozenStrokeWithoutEnteringTheFocusedBranch() {
+		var child = SpatialMenu.of("band:child", SpatialMenu.Choice.leaf("band:child:leaf", "leaf", "a:leaf"));
+		var menu = SpatialMenu.of("band",
+			SpatialMenu.Choice.branch("band:branch", "branch", child).withSector(0.0, 180.0),
+			SpatialMenu.Choice.leaf("band:leaf", "leaf", "a:leaf").withSector(180.0, 180.0));
+		var controller = new SpatialController(menu, new SpatialController.Tuning(70, 100, 100, false, 500));
+		controller.start(0L);
+		SpatialController.Point origin = activeOrigin(controller);
+
+		moveToBearing(controller, origin, 0.0, 70.0, 10L);
+		assertNull(controller.snapshot().focusId(), "the inclusive deadzone boundary stays focusless");
+		assertFalse(controller.snapshot().radialStrokeReached(), "the deadzone boundary is inside the stroke");
+
+		moveToBearing(controller, origin, 0.0, 71.0, 20L);
+		assertEquals("band:branch", controller.snapshot().focusId(), "71 is strictly beyond the 70 deadzone");
+		assertFalse(controller.snapshot().radialStrokeReached(), "71 is inside the 100 stroke band");
+		controller.tick(10_000L);
+		assertEquals(1, controller.snapshot().menus().size(),
+			"a branch focused inside the stroke band is not entered by dwell");
+		assertFalse(controller.snapshot().radialStrokeReached());
+
+		moveToBearing(controller, origin, 0.0, 100.0, 10_010L);
+		assertTrue(controller.snapshot().radialStrokeReached(), "the exact stroke radius counts as reached");
+		assertEquals(1, controller.snapshot().menus().size(), "the flag does not enter the focused branch by itself");
+
+		controller.tick(10_110L);
+		assertEquals(2, controller.snapshot().menus().size(), "the ordinary dwell still enters the branch afterwards");
+	}
+
+	@Test
+	void actionLeafInsideTheStrokeBandStillCommitsOnRelease() {
+		var child = SpatialMenu.of("band:child", SpatialMenu.Choice.leaf("band:child:leaf", "leaf", "a:leaf"));
+		var menu = SpatialMenu.of("band",
+			SpatialMenu.Choice.branch("band:branch", "branch", child).withSector(0.0, 180.0),
+			SpatialMenu.Choice.leaf("band:leaf", "leaf", "a:leaf").withSector(180.0, 180.0));
+		var controller = new SpatialController(menu, new SpatialController.Tuning(70, 100, 100, false, 500));
+		controller.start(0L);
+		SpatialController.Point origin = activeOrigin(controller);
+
+		moveToBearing(controller, origin, 180.0, 71.0, 10L);
+		assertEquals("band:leaf", controller.snapshot().focusId(), "an action leaf focuses inside the stroke band");
+		assertFalse(controller.snapshot().radialStrokeReached(), "the pointer is short of the frozen stroke");
+
+		var committed = assertInstanceOf(SpatialController.Release.Committed.class, controller.release(20L));
+		assertEquals("band:leaf", committed.choiceId());
+		assertEquals("a:leaf", committed.action());
+	}
+
+	@Test
 	void outsideSectorsWithoutCrossingDeadzoneReportsOutside() {
 		SpatialMenu gapped = SpatialMenu.of(
 			"gapped",
@@ -1370,13 +1419,20 @@ class SpatialControllerTest {
 		controller.enterExternal(SpatialMenu.of("external", SpatialMenu.Choice.branch("branch", "branch", child)), 200, 0, 10);
 		controller.enterExternal(SpatialMenu.of("item"), 300, 0, 20);
 		assertTrue(controller.back(30));
+		assertFalse(controller.snapshot().radialStrokeReached(),
+			"a user return lands the returned origin on the pointer");
 		controller.movePhysical(60, 0, 40);
+		assertFalse(controller.snapshot().radialStrokeReached(), "60 real pixels stay inside the frozen 110 stroke");
 		var before = controller.snapshot();
 		controller.repositionExternal(new SpatialController.Point(230, 0), new SpatialController.Point(0, 0), 50);
 		assertEquals(before.pointer(), controller.snapshot().pointer());
 		assertEquals(before.trail(), controller.snapshot().trail());
+		assertTrue(controller.snapshot().radialStrokeReached(),
+			"geometry alone moves the radius beyond the stroke without pointer travel");
 		controller.tick(1000);
 		assertEquals(2, controller.snapshot().menus().size(), "geometry alone cannot top up a partial fresh stroke");
+		assertTrue(controller.snapshot().radialStrokeReached(),
+			"the fresh-stroke fence withholds entry although the radius is reached");
 		controller.movePhysical(50, 0, 1010);
 		controller.tick(1210);
 		assertEquals(3, controller.snapshot().menus().size(), "the preserved real partial stroke plus new physical travel admits entry");

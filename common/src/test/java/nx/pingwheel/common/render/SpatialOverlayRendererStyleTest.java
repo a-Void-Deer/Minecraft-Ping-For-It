@@ -80,7 +80,7 @@ class SpatialOverlayRendererStyleTest {
 		var sector = new SpatialOverlayRenderer.SectorPaint(choice, 20.0);
 		var node = new SpatialOverlayRenderer.NodePaint(choice, Component.literal("Back"), true, 0.0);
 		var chrome = new SpatialOverlayRenderer.ChromePaint(
-			new SpatialController.Snapshot(true, null, java.util.List.of(), null, java.util.List.of(), 0.0));
+			new SpatialController.Snapshot(true, null, java.util.List.of(), null, java.util.List.of(), 0.0, 0.0, false));
 
 		assertEquals(0.2, SpatialOverlayRenderer.backdropAlpha(1.0, style), 1.0e-12);
 		assertEquals(0.8, SpatialOverlayRenderer.targetAlpha(1.0, style), 1.0e-12);
@@ -95,7 +95,7 @@ class SpatialOverlayRendererStyleTest {
 		var choice = new SpatialController.ChoiceView("back", "pingforit.spatial.back", null,
 			true, false, false, false, true, 0.0, 90.0, null);
 		var snapshot = new SpatialController.Snapshot(true, null, java.util.List.of(), null,
-			java.util.List.of(), 0.0);
+			java.util.List.of(), 0.0, 0.0, false);
 		var chrome = new SpatialOverlayRenderer.ChromePaint(snapshot);
 
 		assertTrue(SpatialOverlayRenderer.renders(chrome, 1.0, style),

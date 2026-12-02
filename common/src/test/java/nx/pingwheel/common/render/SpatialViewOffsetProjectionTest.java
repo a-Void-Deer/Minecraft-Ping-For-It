@@ -104,7 +104,8 @@ class SpatialViewOffsetProjectionTest {
 
 	@Test
 	void pointerChromeUsesSnapshotCenterNotResizeInterpolatedCenter() {
-		var snapshot = new SpatialController.Snapshot(true, new SpatialController.Point(69, 0), List.of(), null, List.of(), 0);
+		var snapshot = new SpatialController.Snapshot(true, new SpatialController.Point(69, 0), List.of(), null, List.of(),
+			0, 0, false);
 		var chrome = new SpatialOverlayTransitions.State<SpatialOverlayRenderer.VisualKey, SpatialOverlayRenderer.Paint>(
 			new SpatialOverlayRenderer.VisualKey("chrome", "radial", ""), 200, 150, 1, 1, true,
 			new SpatialOverlayRenderer.ChromePaint(snapshot));

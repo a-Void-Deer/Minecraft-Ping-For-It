@@ -6,13 +6,17 @@ import java.util.List;
 import net.minecraft.client.StringSplitter;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FormattedText;
+import org.jetbrains.annotations.Nullable;
+import org.jetbrains.annotations.Unmodifiable;
 import org.junit.jupiter.api.Test;
 
 import nx.pingwheel.common.client.spatial.SpatialController;
+import nx.pingwheel.common.client.spatial.SpatialMenu;
 import nx.pingwheel.common.render.SpatialInventoryView.Status;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -30,9 +34,13 @@ class SpatialOverlayRendererBackgroundTest {
 		new SpatialOverlayRenderer.Style(100, 100, 1, 1, 88, 1, true, false);
 	private static final SpatialOverlayRenderer.Style REDUCED =
 		new SpatialOverlayRenderer.Style(100, 100, 1, 1, 88, 1, true, true);
+	private static final SpatialOverlayRenderer.Style HALF_WHEEL_REDUCED =
+		new SpatialOverlayRenderer.Style(50, 75, 1, 1, 88, 1, true, true);
 
 	private record Draw(SpatialOverlayTransitions.State<SpatialOverlayRenderer.VisualKey, SpatialOverlayRenderer.Paint> state,
-		SpatialOverlayRenderer.NodeLayout layout) {}
+		@Nullable SpatialOverlayRenderer.NodeLayout layout) {
+		SpatialOverlayRenderer.NodePaint node() { return (SpatialOverlayRenderer.NodePaint) state.data(); }
+	}
 	private record Fill(String row, int left, int top, int right, int bottom, int color) {}
 	private record Gradient(SpatialOverlayTransitions.State<SpatialOverlayRenderer.VisualKey, SpatialOverlayRenderer.Paint> state,
 		double radius, double start, double span, int rgb, double coverage, double opacity, int centerAlpha) {}
@@ -42,12 +50,13 @@ class SpatialOverlayRendererBackgroundTest {
 		final List<Fill> fills = new ArrayList<>();
 		final List<Gradient> gradients = new ArrayList<>();
 		final List<String> phases = new ArrayList<>();
+		int connectors;
 		public int lineHeight() { return 9; }
 		public int width(FormattedText text) { return (int) Math.ceil(FONT.stringWidth(text)); }
 		public StringSplitter splitter() { return FONT; }
 		public void flush() { phases.add("flush"); }
 		public boolean paint(SpatialOverlayTransitions.State<SpatialOverlayRenderer.VisualKey, SpatialOverlayRenderer.Paint> state,
-			SpatialOverlayRenderer.NodeLayout layout, SpatialOverlayRenderer.Style style) {
+			@Nullable SpatialOverlayRenderer.NodeLayout layout, SpatialOverlayRenderer.Style style) {
 			draws.add(new Draw(state, layout));
 			phases.add(SpatialOverlayRenderer.isRadialUnderlay(state.data()) ? "underlay" : "foreground");
 			// The same primitive draw seam used by native submission routes into
@@ -67,8 +76,8 @@ class SpatialOverlayRendererBackgroundTest {
 			}
 			return true;
 		}
-		public void connector(SpatialOverlayRenderer.GuideLine line, double alpha) {}
-		void clear() { draws.clear(); fills.clear(); gradients.clear(); phases.clear(); }
+		public void connector(SpatialOverlayRenderer.GuideLine line, double alpha) { connectors++; }
+		void clear() { draws.clear(); fills.clear(); gradients.clear(); phases.clear(); connectors = 0; }
 		Gradient gradient(String owner, String entry) {
 			return gradients.stream().filter(value -> value.state().key().owner().equals(owner)
 				&& value.state().key().entry().equals(entry)).findFirst().orElseThrow();
@@ -85,6 +94,15 @@ class SpatialOverlayRendererBackgroundTest {
 		Draw node(String id) {
 			return draws.stream().filter(draw -> draw.state().data() instanceof SpatialOverlayRenderer.NodePaint node
 				&& node.choice().id().equals(id)).findFirst().orElseThrow();
+		}
+		Draw presentNode(String id) {
+			return draws.stream().filter(draw -> draw.state().present()
+				&& draw.state().data() instanceof SpatialOverlayRenderer.NodePaint node
+				&& node.choice().id().equals(id)).findFirst().orElseThrow();
+		}
+		boolean pointerHidden() {
+			return ((SpatialOverlayRenderer.ChromePaint) presentData(SpatialOverlayRenderer.ChromePaint.class).state().data())
+				.pointerHidden();
 		}
 		boolean hasNode(String id) {
 			return draws.stream().anyMatch(draw -> draw.state().data() instanceof SpatialOverlayRenderer.NodePaint node
@@ -129,7 +147,13 @@ class SpatialOverlayRendererBackgroundTest {
 	}
 
 	private static SpatialController.Snapshot snapshot(List<SpatialController.MenuView> menus, SpatialController.Point pointer) {
-		return new SpatialController.Snapshot(true, pointer, List.of(p(0, 0), pointer), menus.getLast().focusId(), menus, 0, 12);
+		return snapshot(menus, pointer, false);
+	}
+
+	private static SpatialController.Snapshot snapshot(List<SpatialController.MenuView> menus, SpatialController.Point pointer,
+		boolean strokeReached) {
+		return new SpatialController.Snapshot(true, pointer, List.of(p(0, 0), pointer), menus.getLast().focusId(), menus,
+			0, 12, strokeReached);
 	}
 
 	private static List<SpatialOverlayTransitions.Target<SpatialOverlayRenderer.VisualKey, SpatialOverlayRenderer.Paint>>
@@ -154,10 +178,52 @@ class SpatialOverlayRendererBackgroundTest {
 			&& sector.choice().id().equals(id)).findFirst().orElseThrow().backgroundAlpha();
 	}
 
-	private static void frame(SpatialOverlayRenderer.Session session, SpatialController.Snapshot radial,
-		Painter painter, SpatialOverlayRenderer.Style style, long time, SpatialInventoryView inventory) {
+	private static void frame(SpatialOverlayRenderer.Session session, SpatialController.@Nullable Snapshot radial,
+		Painter painter, SpatialOverlayRenderer.Style style, long time, @Nullable SpatialInventoryView inventory) {
+		frame(session, radial, painter, style, time, inventory, VIEW);
+	}
+
+	private static void frame(SpatialOverlayRenderer.Session session, SpatialController.@Nullable Snapshot radial,
+		Painter painter, SpatialOverlayRenderer.Style style, long time, @Nullable SpatialInventoryView inventory,
+		SpatialController.Viewport viewport) {
 		painter.clear();
-		session.drawFrame(radial, inventory, choice -> Component.literal(choice.label()), null, style, time, VIEW, 400, 300, painter);
+		session.drawFrame(radial, inventory, choice -> Component.literal(choice.back() ? "Back" : choice.label()),
+			null, style, time, viewport, viewport.width(), viewport.height(), painter);
+	}
+
+	private static SpatialController controller(boolean hover) {
+		var child = SpatialMenu.of("child", SpatialMenu.Choice.leaf("child-leaf", "C", "child-action"));
+		var root = SpatialMenu.of("root",
+			SpatialMenu.Choice.branch("branch", "B", child).withSector(0, 90),
+			SpatialMenu.Choice.leaf("leaf", "L", "send").withOutlineColor(0x33AA55).withSector(90, 90),
+			SpatialMenu.Choice.disabled("disabled", "D").withSector(180, 90),
+			SpatialMenu.Choice.reserved("reserved", "R").withSector(270, 90));
+		var controller = new SpatialController(root, new SpatialController.Tuning(24, 50, 1000, hover, 200));
+		controller.start(0);
+		return controller;
+	}
+
+	private static @Unmodifiable List<RecordingWheelGraphics.Vertex> nativeVertices(Draw draw,
+		SpatialOverlayRenderer.Style style) throws ReflectiveOperationException {
+		var graphics = new RecordingWheelGraphics();
+		var painter = SpatialOverlayRenderer.nativePainter(graphics, new RecordingWheelGraphics.MarkerFont());
+		painter.paint(draw.state(), draw.layout(), style);
+		painter.finish();
+		return graphics.batches().stream().flatMap(batch -> batch.vertices().stream()).toList();
+	}
+
+	private static boolean isProgressVertex(RecordingWheelGraphics.Vertex vertex) {
+		return (vertex.argb() & 0x00FFFFFF) == 0xBAFFD2;
+	}
+
+	private static void assertRestingNode(Draw resting, Draw actual) {
+		assertEquals(resting.state().x(), actual.state().x(), 1.0e-12);
+		assertEquals(resting.state().y(), actual.state().y(), 1.0e-12);
+		assertEquals(resting.state().scale(), actual.state().scale(), 1.0e-12);
+		assertEquals(resting.state().alpha(), actual.state().alpha(), 1.0e-12);
+		assertEquals(resting.state().backgroundAlpha(), actual.state().backgroundAlpha(), 1.0e-12);
+		assertEquals(resting.layout(), actual.layout());
+		assertNull(actual.node().follower());
 	}
 
 	private static List<SpatialInventoryView.Row> rows(int count) {
@@ -178,7 +244,7 @@ class SpatialOverlayRendererBackgroundTest {
 		return snapshot(List.of(
 			menu("root", p(0, 0), null, List.of(leaf("a"))),
 			menu("list", p(90, 0), null, List.of()),
-			menu("item", p(90, 90), "item:leaf", List.of(leaf("item:leaf")))), p(90, 90));
+			menu("item", p(90, 90), "item:leaf", List.of(leaf("item:leaf")))), p(150, 90), true);
 	}
 
 	@Test
@@ -199,36 +265,217 @@ class SpatialOverlayRendererBackgroundTest {
 	@Test
 	void eligibleFocusAppliesTheConfirmedSectorAndBoxGainsToTheEntryAndItsSiblings() {
 		var choices = List.of(leaf("leaf"), leaf("other"), back("back"), disabled("disabled"));
-		var targets = planned(snapshot(List.of(menu("root", p(0, 0), "leaf", choices)), p(90, 0)));
+		var targets = planned(snapshot(List.of(menu("root", p(0, 0), "leaf", choices)), p(90, 0), true));
 
 		assertEquals(0.42, sectorCoverage(targets, "leaf"), 1.0e-12);
 		assertEquals(0.90, nodeCoverage(targets, "leaf"), 1.0e-12);
 		assertEquals(0.12, sectorCoverage(targets, "other"), 1.0e-12);
 		assertEquals(0.24, nodeCoverage(targets, "other"), 1.0e-12);
-		assertEquals(0.12, sectorCoverage(targets, "back"), 1.0e-12, "Back is a supported sibling, never the selected gain");
+		assertEquals(0.12, sectorCoverage(targets, "back"), 1.0e-12, "an unfocused Back is dimmed as a sibling");
 		assertEquals(0.24, nodeCoverage(targets, "back"), 1.0e-12);
 		assertEquals(0.06, sectorCoverage(targets, "disabled"), 1.0e-12, "the disabled factor multiplies the sibling gain");
 		assertEquals(0.12, nodeCoverage(targets, "disabled"), 1.0e-12);
 
 		var branchTargets = planned(snapshot(List.of(menu("root", p(0, 0), "branch",
-			List.of(branch("branch"), leaf("other")))), p(90, 0)));
+			List.of(branch("branch"), leaf("other")))), p(90, 0), true));
 		assertEquals(0.90, nodeCoverage(branchTargets, "branch"), 1.0e-12, "an actionless branch focus is eligible");
 		assertEquals(0.24, nodeCoverage(branchTargets, "other"), 1.0e-12);
 	}
 
 	@Test
-	void backDisabledReservedAndDeadzoneFocusKeepEveryRestingGain() {
-		var choices = List.of(leaf("leaf"), back("back"), disabled("disabled"), reserved("reserved"));
-		for (String focus : List.of("back", "disabled", "reserved")) {
-			var targets = planned(snapshot(List.of(menu("root", p(0, 0), focus, choices)), p(90, 0)));
-			assertEquals(0.30, sectorCoverage(targets, "leaf"), 1.0e-12, focus);
-			assertEquals(0.60, nodeCoverage(targets, "leaf"), 1.0e-12, focus);
-			assertEquals(focus.equals("back") ? 0.30 : 0.15, sectorCoverage(targets, focus), 1.0e-12, focus);
-			assertEquals(focus.equals("back") ? 0.60 : 0.30, nodeCoverage(targets, focus), 1.0e-12, focus);
+	void disabledAndReservedKeepOwnDirectionalEmphasisWithoutBackgroundGainsOnEitherSideOfStroke() {
+		for (String focus : List.of("disabled", "reserved")) {
+			var controller = controller(false);
+			int dx = focus.equals("reserved") ? -1 : 0;
+			int dy = focus.equals("disabled") ? 1 : 0;
+			controller.movePhysical(dx * 40, dy * 40, 1);
+			for (int step = 0; step < 2; step++) {
+				var snapshot = controller.snapshot();
+				assertEquals(focus, snapshot.focusId());
+				var targets = planned(snapshot);
+				assertEquals(0.30, sectorCoverage(targets, "leaf"), 1.0e-12, focus);
+				assertEquals(0.60, nodeCoverage(targets, "leaf"), 1.0e-12, focus);
+				assertEquals(0.15, sectorCoverage(targets, focus), 1.0e-12, focus);
+				assertEquals(0.30, nodeCoverage(targets, focus), 1.0e-12, focus);
+				var node = targets.stream().filter(target -> target.data() instanceof SpatialOverlayRenderer.NodePaint
+					&& target.key().entry().equals(focus)).findFirst().orElseThrow();
+				assertTrue(((SpatialOverlayRenderer.NodePaint) node.data()).selected(), focus);
+				assertEquals(SpatialOverlayRenderer.NODE_SELECTED_SCALE, node.scale(), 1.0e-12, focus);
+				controller.movePhysical(dx * 10, dy * 10, step + 2L);
+			}
 		}
-		var deadzone = planned(snapshot(List.of(menu("root", p(0, 0), null, choices)), p(0, 0)));
-		assertEquals(0.30, sectorCoverage(deadzone, "leaf"), 1.0e-12);
-		assertEquals(0.60, nodeCoverage(deadzone, "leaf"), 1.0e-12);
+	}
+
+	@Test
+	void directLeafPreviewChangesOnlySectorPaintAndStillCommitsOnRelease() throws ReflectiveOperationException {
+		RecordingWheelGraphics.bootstrap();
+		var controller = controller(false);
+		var session = new SpatialOverlayRenderer.Session();
+		var painter = new Painter();
+		var style = HALF_WHEEL_REDUCED;
+
+		controller.movePhysical(24, 0, 1);
+		var deadzone = controller.snapshot();
+		assertNull(deadzone.focusId(), "the exact deadzone boundary is inclusive");
+		frame(session, deadzone, painter, style, 0, null);
+		assertEquals(38, painter.gradient("root", "leaf").centerAlpha());
+		assertEquals(38, painter.gradient("root", "branch").centerAlpha());
+		var guide = painter.presentData(SpatialOverlayRenderer.GuidePaint.class);
+		@Unmodifiable List<Draw> resting = List.of(painter.node("leaf"), painter.node("branch"),
+			painter.node("disabled"), painter.node("reserved"));
+		@Unmodifiable List<RecordingWheelGraphics.Vertex> leafTitle = nativeVertices(resting.getFirst(), style);
+		assertEquals(0x73000000, leafTitle.getFirst().argb(), "the resting frame uses target opacity, not wheel opacity");
+
+		controller.movePhysical(8, -24, 2); // (32, -24), r = 40, with no prior stroke crossing.
+		var preview = controller.snapshot();
+		assertEquals("leaf", preview.focusId());
+		var previewTargets = planned(preview);
+		assertEquals(0.42, sectorCoverage(previewTargets, "leaf"), 1.0e-12);
+		assertEquals(0.12, sectorCoverage(previewTargets, "branch"), 1.0e-12);
+		assertEquals(0.06, sectorCoverage(previewTargets, "disabled"), 1.0e-12);
+		assertEquals(0.06, sectorCoverage(previewTargets, "reserved"), 1.0e-12);
+		frame(session, preview, painter, style, 1, null);
+		assertEquals(54, painter.gradient("root", "leaf").centerAlpha(), "42% at half wheel opacity");
+		assertEquals(15, painter.gradient("root", "branch").centerAlpha(), "12% at half wheel opacity");
+		for (Draw draw : resting) assertRestingNode(draw, painter.presentNode(draw.node().choice().id()));
+		assertEquals(leafTitle, nativeVertices(painter.presentNode("leaf"), style), "no selected fill RGB, border or glyph styling");
+		assertEquals(guide, painter.presentData(SpatialOverlayRenderer.GuidePaint.class));
+		assertFalse(painter.pointerHidden());
+		assertEquals(0, painter.connectors);
+		assertEquals(preview.trail(), session.trailPoints(), "direct preview leaves history owned by the logical pointer");
+		assertEquals(new SpatialController.Release.Committed("leaf", "send"), controller.release(3));
+	}
+
+	@Test
+	void sameBranchFocusCrossesStrokeAndReturnsThroughExistingMotionAndPointerHandoff() {
+		var controller = controller(false);
+		var session = new SpatialOverlayRenderer.Session();
+		var painter = new Painter();
+		controller.movePhysical(24, -32, 1); // r = 40, in the branch's sector.
+		var preview = controller.snapshot();
+		assertEquals("branch", preview.focusId());
+		frame(session, preview, painter, NORMAL, 0, null);
+		frame(session, preview, painter, NORMAL, DURATION, null);
+		var restBranch = painter.presentNode("branch");
+		var restLeaf = painter.presentNode("leaf");
+		assertEquals(0.60, restBranch.state().backgroundAlpha(), 1.0e-12);
+		assertEquals(0.60, restLeaf.state().backgroundAlpha(), 1.0e-12);
+		assertEquals(0.42, painter.gradient("root", "branch").coverage(), 1.0e-12);
+		assertFalse(painter.pointerHidden());
+
+		controller.movePhysical(6, -8, 2); // (30, -40), r = 50 exactly, both components below stroke.
+		var full = controller.snapshot();
+		assertEquals("branch", full.focusId());
+		assertEquals(1, full.menus().size(), "full appearance is not conditional on a turn or dwell opening the child");
+		long crossed = DURATION + 1;
+		frame(session, full, painter, NORMAL, crossed, null);
+		assertEquals(0.60, painter.presentNode("leaf").state().backgroundAlpha(), 1.0e-12);
+		assertFalse(painter.pointerHidden(), "the still-transparent incoming follower cannot hide the pointer");
+		assertEquals(0, painter.connectors);
+
+		frame(session, full, painter, NORMAL, crossed + DURATION / 2, null);
+		assertEquals(0.42, painter.presentNode("leaf").state().backgroundAlpha(), 1.0e-12,
+			"the sibling box interpolates independently from the already enhanced sector");
+		assertEquals(0.12, painter.gradient("root", "leaf").coverage(), 1.0e-12);
+		assertTrue(painter.pointerHidden());
+
+		frame(session, full, painter, NORMAL, crossed + DURATION, null);
+		var follower = painter.presentNode("branch");
+		assertEquals(VIEW.centerX() + 30, follower.state().x(), 1.0e-12);
+		assertEquals(VIEW.centerY() - 40, follower.state().y(), 1.0e-12);
+		assertEquals(0.90, follower.state().backgroundAlpha(), 1.0e-12);
+		assertEquals(0.24, painter.presentNode("leaf").state().backgroundAlpha(), 1.0e-12);
+		assertEquals(1, painter.connectors);
+		assertEquals(full.pointer(), session.trailPoints().getLast());
+
+		controller.movePhysical(-6, 8, 3);
+		var retreated = controller.snapshot();
+		assertEquals("branch", retreated.focusId());
+		long returned = crossed + DURATION + 1;
+		frame(session, retreated, painter, NORMAL, returned, null);
+		assertFalse(painter.pointerHidden(), "the outgoing follower cannot keep the crosshair hidden");
+		assertEquals(0, painter.connectors);
+		assertEquals(full.pointer(), session.trailPoints().getLast(), "the normal-motion trail return starts from the displayed endpoint");
+		frame(session, retreated, painter, NORMAL, returned + DURATION / 2, null);
+		assertEquals(0.42, painter.presentNode("leaf").state().backgroundAlpha(), 1.0e-12);
+		assertEquals(0.42, painter.gradient("root", "branch").coverage(), 1.0e-12, "the focus keeps its sector gain during the retreat");
+		frame(session, retreated, painter, NORMAL, returned + DURATION, null);
+		assertRestingNode(restBranch, painter.presentNode("branch"));
+		assertRestingNode(restLeaf, painter.presentNode("leaf"));
+		assertEquals(retreated.pointer(), session.trailPoints().getLast(), "trail ownership settles back to the pointer");
+
+		controller.movePhysical(6, -8, 4);
+		frame(session, controller.snapshot(), painter, REDUCED, returned + DURATION + 1, null);
+		assertTrue(painter.pointerHidden(), "reduced motion gives the successful follower ownership on the crossing frame");
+		assertEquals(0.24, painter.presentNode("leaf").state().backgroundAlpha(), 1.0e-12);
+		assertEquals(1, painter.connectors);
+	}
+
+	@Test
+	void radialBackKeepsBothBandsSectorGainsAndPaintsHoverProgressWithoutEverFollowing() throws ReflectiveOperationException {
+		RecordingWheelGraphics.bootstrap();
+		var controller = controller(true);
+		controller.movePhysical(0, -90, 1);
+		controller.tick(1001);
+		var idle = controller.snapshot();
+		assertEquals("child", idle.menus().getLast().menuId());
+		assertEquals(p(0, -90), idle.menus().getLast().origin());
+		var viewport = new SpatialController.Viewport(400, 300, 0, 90);
+		controller.constrainPointer(viewport, 1001);
+		var session = new SpatialOverlayRenderer.Session();
+		var painter = new Painter();
+		var style = HALF_WHEEL_REDUCED;
+		frame(session, idle, painter, style, 0, null, viewport);
+		var restingBack = painter.presentNode("child:back");
+		var restingLeaf = painter.presentNode("child-leaf");
+		var breadcrumb = painter.presentNode("branch");
+		@Unmodifiable List<RecordingWheelGraphics.Vertex> restingTitle = nativeVertices(restingBack, style);
+		@Unmodifiable List<RecordingWheelGraphics.Vertex> links =
+			nativeVertices(painter.presentData(SpatialOverlayRenderer.LinkPaint.class), style);
+		assertFalse(links.isEmpty());
+		assertTrue(restingTitle.stream().noneMatch(SpatialOverlayRendererBackgroundTest::isProgressVertex));
+
+		controller.movePhysical(0, 40, 1002); // Back toward the parent: r = 40 from child, 50 from root.
+		controller.tick(1052);
+		var preview = controller.snapshot();
+		assertEquals("child:back", preview.focusId());
+		frame(session, preview, painter, style, 1, null, viewport);
+		assertEquals(54, painter.gradient("child", "child:back").centerAlpha());
+		assertEquals(15, painter.gradient("child", "child-leaf").centerAlpha());
+		var backPreview = painter.presentNode("child:back");
+		assertRestingNode(restingBack, backPreview);
+		assertRestingNode(restingLeaf, painter.presentNode("child-leaf"));
+		assertRestingNode(breadcrumb, painter.presentNode("branch"));
+		assertEquals(0.25, backPreview.node().hoverProgress(), 1.0e-12);
+		@Unmodifiable List<RecordingWheelGraphics.Vertex> previewTitle = nativeVertices(backPreview, style);
+		assertTrue(previewTitle.stream().anyMatch(SpatialOverlayRendererBackgroundTest::isProgressVertex),
+			"the renderer must actually submit Back progress even while the title is visually resting");
+		assertEquals(restingTitle, previewTitle.stream().filter(vertex -> !isProgressVertex(vertex)).toList());
+		assertEquals(links, nativeVertices(painter.presentData(SpatialOverlayRenderer.LinkPaint.class), style),
+			"the Back sector hint does not replace or dim the existing menu link");
+		assertFalse(painter.pointerHidden());
+		assertEquals(0, painter.connectors);
+
+		controller.movePhysical(0, 10, 1102); // r = 50 from child, only 40 from root.
+		var full = controller.snapshot();
+		assertEquals("child:back", full.focusId());
+		frame(session, full, painter, style, 2, null, viewport);
+		assertEquals(54, painter.gradient("child", "child:back").centerAlpha());
+		assertEquals(15, painter.gradient("child", "child-leaf").centerAlpha());
+		var selectedBack = painter.presentNode("child:back");
+		assertEquals(0.60, selectedBack.state().backgroundAlpha(), 1.0e-12, "Back keeps its own base box coverage");
+		assertEquals(SpatialOverlayRenderer.NODE_SELECTED_SCALE, selectedBack.state().scale(), 1.0e-12);
+		assertEquals(1.0, selectedBack.state().alpha(), 1.0e-12);
+		assertNull(selectedBack.node().follower());
+		assertRestingNode(restingLeaf, painter.presentNode("child-leaf"));
+		assertRestingNode(breadcrumb, painter.presentNode("branch"));
+		assertEquals(0.5, selectedBack.node().hoverProgress(), 1.0e-12, "crossing stroke does not restart the held Back timer");
+		@Unmodifiable List<RecordingWheelGraphics.Vertex> selectedTitle = nativeVertices(selectedBack, style);
+		assertEquals(0x731A1A1A, selectedTitle.getFirst().argb(), "Back restores its own selected frame color");
+		assertTrue(selectedTitle.stream().anyMatch(SpatialOverlayRendererBackgroundTest::isProgressVertex));
+		assertFalse(painter.pointerHidden());
+		assertEquals(0, painter.connectors);
+		assertEquals(full.trail(), session.trailPoints(), "neither Back band lets a title take the trail");
 	}
 
 	@Test

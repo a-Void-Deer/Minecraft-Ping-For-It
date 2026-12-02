@@ -68,10 +68,10 @@ import nx.pingwheel.common.presentation.inventory.client.ClientItemDisplay;
  * anchors keep their controller-space relationships. GUI scaling of physical
  * input is owned by the future actor; this class only paints in GUI space.
  *
- * <p>While the active menu's focused entry is an eligible action or branch, that
- * node scales to the selection scale and its current-menu siblings shrink to the
- * resting sibling scale; Back, disabled, reserved and deadzone focus keep the
- * established selected/unselected resting scales. Each ancestor of the active
+ * <p>Eligible radial focus highlights the sector before it emphasizes the
+ * nodes. On reaching the stroke radius, an eligible action or branch scales to
+ * the selection scale and its current-menu siblings shrink. Back's sector hint
+ * continues without following the pointer. Each ancestor of the active
  * path keeps only the breadcrumb entry that opened the next child plus its Back
  * navigation, so every other sibling frame and sector leaves planning and fades
  * through the ordinary exit; the controller's logical choices and selection
@@ -167,7 +167,7 @@ public final class SpatialOverlayRenderer {
 	 */
 	static final int SECTOR_BACKGROUND_PERCENT = 30;
 	static final int BOX_BACKGROUND_PERCENT = 60;
-	/** Background emphasis behind an eligible focused action or branch. */
+	/** Background emphasis for the eligible radial sector and fully focused action frame. */
 	static final double SECTOR_FOCUSED_GAIN = 1.4;
 	static final double BOX_FOCUSED_GAIN = 1.5;
 	static final double BACKGROUND_SIBLING_GAIN = 0.4;
@@ -332,23 +332,24 @@ public final class SpatialOverlayRenderer {
 	 * external name preview, or {@code null} for a title-only node. The Precise
 	 * menu's shared {@code maxExtent} is the preview wrapping cell, retained even
 	 * for disabled slots, Back and exit paint; an infinite extent means the node
-	 * has no external preview budget, as on ordinary menus.
+	 * has no external preview budget, as on ordinary menus. Back's hover progress
+	 * follows logical focus, independently of the node's selected appearance.
 	 */
-	record NodePaint(SpatialController.ChoiceView choice, Component label, Component targetDetail,
-		boolean selected, double hoverProgress, double maxExtent, Follower follower) implements Paint {
+	record NodePaint(SpatialController.ChoiceView choice, @Nullable Component label, @Nullable Component targetDetail,
+		boolean selected, double hoverProgress, double maxExtent, @Nullable Follower follower) implements Paint {
 
-		NodePaint(SpatialController.ChoiceView choice, Component label, Component targetDetail,
+		NodePaint(SpatialController.ChoiceView choice, @Nullable Component label, @Nullable Component targetDetail,
 			boolean selected, double hoverProgress, double maxExtent) {
 			this(choice, label, targetDetail, selected, hoverProgress, maxExtent, null);
 		}
 
-		NodePaint(SpatialController.ChoiceView choice, Component label, Component targetDetail,
+		NodePaint(SpatialController.ChoiceView choice, @Nullable Component label, @Nullable Component targetDetail,
 			boolean selected, double hoverProgress) {
 			this(choice, label, targetDetail, selected, hoverProgress, Double.POSITIVE_INFINITY);
 		}
 
 		/** Compatibility form for callers that predate the target detail. */
-		NodePaint(SpatialController.ChoiceView choice, Component label, boolean selected, double hoverProgress) {
+		NodePaint(SpatialController.ChoiceView choice, @Nullable Component label, boolean selected, double hoverProgress) {
 			this(choice, label, null, selected, hoverProgress);
 		}
 
@@ -1105,22 +1106,27 @@ public final class SpatialOverlayRenderer {
 	}
 
 	static void addRadial(List<SpatialOverlayTransitions.Target<VisualKey, Paint>> targets,
-		SpatialController.Snapshot snapshot, Function<SpatialController.ChoiceView, Component> labels,
-		Function<SpatialController.ChoiceView, Component> details,
+		SpatialController.Snapshot snapshot, Function<SpatialController.ChoiceView, @Nullable Component> labels,
+		@Nullable Function<SpatialController.ChoiceView, @Nullable Component> details,
 		double centerX, double centerY, double orbit, double rootDistance, double submenuRadiusScale) {
 		add(targets, new VisualKey("chrome", "radial", ""), centerX, centerY, 1.0, 1.0, 0.0,
 			centerX, centerY, new ChromePaint(snapshot));
-		List<SpatialController.MenuView> menus = snapshot.menus();
+		@Unmodifiable List<SpatialController.MenuView> menus = snapshot.menus();
+		SpatialController.@Nullable Point pointer = snapshot.pointer();
 		double deadzone = snapshot.deadzone();
+		boolean strokeReached = snapshot.radialStrokeReached();
 		for (int i = 0; i < menus.size(); i++) {
 			SpatialController.MenuView menu = menus.get(i);
 			boolean active = i == menus.size() - 1;
-			String childEntry = active ? null : menus.get(i + 1).entryChoiceId();
+			@Nullable String childEntry = active ? null : menus.get(i + 1).entryChoiceId();
 			// An ancestor keeps only the choice that opened the next child plus its
 			// Back navigation; hidden sibling frames and sectors leave planning and
 			// fade through the ordinary exit without ever becoming interactive.
 			List<SpatialController.ChoiceView> visible = active ? menu.choices() : breadcrumbChoices(menu, childEntry);
-			boolean focusScaling = active && focusedActionable(menu);
+			SpatialController.@Nullable ChoiceView focus = active ? focusedChoice(menu) : null;
+			boolean actionableFocus = focus != null && actionable(focus);
+			boolean sectorEmphasis = actionableFocus || (focus != null && focus.back() && !focus.disabled() && !focus.reserved());
+			boolean fullActionFocus = actionableFocus && strokeReached;
 			double menuX = centerX + menu.origin().x();
 			double menuY = centerY + menu.origin().y();
 			double baseRadius = nodeRadius(i, orbit, rootDistance, submenuRadiusScale, false);
@@ -1138,42 +1144,44 @@ public final class SpatialOverlayRenderer {
 				? preciseNodeExtentBudget(orbit, submenuRadiusScale) : Double.POSITIVE_INFINITY;
 			for (SpatialController.ChoiceView choice : visible) {
 				double bearing = Math.toRadians(choice.startDegrees() + choice.spanDegrees() / 2.0);
-				boolean selected = active && choice.id().equals(menu.focusId());
+				boolean pointed = choice == focus;
+				boolean selected = pointed && (!sectorEmphasis || strokeReached);
 				double radius = baseRadius + (selected ? ORBIT_SELECTED_PUSH : 0.0);
 				boolean disabledOrReserved = choice.disabled() || choice.reserved();
 				double alpha = nodeAlpha(active, selected, disabledOrReserved);
 				double structural = backgroundStructural(active, disabledOrReserved);
 				double sectorCoverage = backgroundCoverage(SECTOR_BACKGROUND_PERCENT,
-					backgroundGain(active, selected, focusScaling, SECTOR_FOCUSED_GAIN), structural);
+					backgroundGain(sectorEmphasis, pointed, SECTOR_FOCUSED_GAIN), structural);
 				double boxCoverage = backgroundCoverage(BOX_BACKGROUND_PERCENT,
-					backgroundGain(active, selected, focusScaling, BOX_FOCUSED_GAIN), structural);
+					backgroundGain(fullActionFocus, selected, BOX_FOCUSED_GAIN), structural);
 				// The ancestor entry that opened the next child keeps its frame but
 				// never its sector underlay; Back frames and underlays stay.
 				if (active || choice.back() || !choice.id().equals(childEntry)) {
+					// Keep the underlay's transition target the same on both sides of the stroke threshold.
 					add(targets, new VisualKey("sector", menu.menuId(), choice.id()),
-						menuX, menuY, 1.0, alpha, sectorCoverage, menuX, menuY,
+						menuX, menuY, 1.0, nodeAlpha(active, pointed, disabledOrReserved), sectorCoverage, menuX, menuY,
 						new SectorPaint(choice, sectorRadius(baseRadius)));
 				}
-				boolean follows = active && selected && actionable(choice) && snapshot.pointer() != null
-					&& Math.hypot(snapshot.pointer().x() - menu.origin().x(),
-						snapshot.pointer().y() - menu.origin().y()) > deadzone;
+				boolean follows = fullActionFocus && pointed && pointer != null
+					&& Math.hypot(pointer.x() - menu.origin().x(), pointer.y() - menu.origin().y()) > deadzone;
 				boolean breadcrumb = !active && !choice.back() && choice.id().equals(childEntry);
 				double homeX = breadcrumb ? menuX : menuX + Math.sin(bearing) * radius;
 				double homeY = breadcrumb ? menuY : menuY - Math.cos(bearing) * radius;
+				double hoverProgress = pointed && choice.back() ? snapshot.hoverProgress() : 0.0;
 				NodePaint paint = new NodePaint(choice, labels.apply(choice),
-					details == null ? null : details.apply(choice), selected, snapshot.hoverProgress(), maxExtent,
+					details == null ? null : details.apply(choice), selected, hoverProgress, maxExtent,
 					follows ? new Follower(menuX, menuY, deadzone) : null);
 				if (follows) {
-					double dx = snapshot.pointer().x() - menu.origin().x();
-					double dy = snapshot.pointer().y() - menu.origin().y();
+					double dx = pointer.x() - menu.origin().x();
+					double dy = pointer.y() - menu.origin().y();
 					double distance = Math.hypot(dx, dy);
 					targets.add(new SpatialOverlayTransitions.Target<>(new VisualKey("follow", menu.menuId(), choice.id()),
-						centerX + snapshot.pointer().x(), centerY + snapshot.pointer().y(), NODE_FOCUSED_SCALE, alpha,
+						centerX + pointer.x(), centerY + pointer.y(), NODE_FOCUSED_SCALE, alpha,
 						homeX, homeY, paint, new SpatialOverlayTransitions.Ray(menuX, menuY, dx / distance, dy / distance),
 						boxCoverage));
 				} else {
 					add(targets, new VisualKey("node", menu.menuId(), choice.id()), homeX, homeY,
-						nodeScale(active, selected, focusScaling), alpha, boxCoverage,
+						nodeScale(active, selected, fullActionFocus), alpha, boxCoverage,
 						breadcrumb ? menuX : menuX + Math.sin(bearing) * (radius - 12.0),
 						breadcrumb ? menuY : menuY - Math.cos(bearing) * (radius - 12.0), paint);
 				}
@@ -1195,14 +1203,14 @@ public final class SpatialOverlayRenderer {
 		return visible;
 	}
 
-	/** Whether the active menu's focused entry is an enabled action or branch. */
-	static boolean focusedActionable(SpatialController.MenuView menu) {
-		String focusId = menu.focusId();
-		if (focusId == null) return false;
+	/** The logical focus, which need not use the selected node presentation. */
+	private static SpatialController.@Nullable ChoiceView focusedChoice(SpatialController.MenuView menu) {
+		@Nullable String focusId = menu.focusId();
+		if (focusId == null) return null;
 		for (SpatialController.ChoiceView choice : menu.choices()) {
-			if (focusId.equals(choice.id())) return actionable(choice);
+			if (focusId.equals(choice.id())) return choice;
 		}
-		return false;
+		return null;
 	}
 
 	/**
@@ -1301,15 +1309,10 @@ public final class SpatialOverlayRenderer {
 		return disabledOrReserved ? alpha * DISABLED_ALPHA_FACTOR : alpha;
 	}
 
-	/**
-	 * Background emphasis of one entry. Only an eligible focused action or branch
-	 * activates the mode: the focused entry takes its own gain and every other
-	 * entry of that menu the sibling gain; Back, disabled, reserved and deadzone
-	 * focus keep every entry at the resting gain. Ancestor levels rest.
-	 */
-	static double backgroundGain(boolean active, boolean selected, boolean focusedActionable, double focusedGain) {
-		if (!active || !focusedActionable) return 1.0;
-		return selected ? focusedGain : BACKGROUND_SIBLING_GAIN;
+	/** A layer with emphasis uses its focused/sibling gains instead of its resting gain. */
+	private static double backgroundGain(boolean emphasized, boolean focused, double focusedGain) {
+		if (!emphasized) return 1.0;
+		return focused ? focusedGain : BACKGROUND_SIBLING_GAIN;
 	}
 
 	/**
@@ -2040,7 +2043,7 @@ public final class SpatialOverlayRenderer {
 				}
 			}
 
-			if (choice.back() && selected && state.present() && node.hoverProgress() > 0.0) {
+			if (choice.back() && state.present() && node.hoverProgress() > 0.0) {
 				drawProgressSegments(
 					batch,
 					backProgressSegments(left, top, right, bottom, node.hoverProgress()),
