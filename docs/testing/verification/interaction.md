@@ -113,10 +113,15 @@ disabled sessions.
 
 `SpatialControllerTest` and `SpatialPreferredBearingTest` cover the radial
 model, viewport handling, programmatic placement and return, relayout and
-preferred bearing; `SpatialSelectorSessionTest`, `NativeSelectorInputTest`,
-`NativeSelectorContentTest` and `SelectorToggleLabelsTest` cover the production
-facade, input normalization, content bridge and labels. These are headless
-model, session, input-normalization and client-facade fixtures. The source-reviewed
+preferred bearing. `SpatialControllerTest` also covers display eligibility at
+the exact stroke boundary, an action release outside the deadzone but short of
+the stroke distance, and menu relayout that changes display eligibility, with
+further physical movement needed to satisfy the fresh-stroke requirement and
+accumulated real input still available. `SpatialSelectorSessionTest`,
+`NativeSelectorInputTest`, `NativeSelectorContentTest` and
+`SelectorToggleLabelsTest` cover the production facade, input normalization,
+content bridge and labels. These are headless model, session,
+input-normalization and client-facade fixtures. The source-reviewed
 `SpatialSelectorSessionTest` sensitivity case covers clamping a finite sample
 whose scaled product overflows and moving inward immediately on reversal.
 

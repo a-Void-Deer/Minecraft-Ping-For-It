@@ -5,7 +5,8 @@
 
 This page inventories name, geometry, presentation-subject, overlay and
 renderer-seam coverage and its known automated gaps. The suites below collect CPU
-geometry, recording-painter/queue or fake GL-state evidence.
+geometry, recording-painter/queue or fake GL-state evidence; one offscreen
+readback adds GPU framebuffer evidence for stable native-selector frames.
 
 ## Name and geometry outcomes
 
@@ -104,8 +105,23 @@ overlay timing, layout and Back-progress models.
 guides, deadzones and frame composition through recording paint and batch/queue
 seams. They inspect CPU-recorded vertices and queue state.
 
-`SpatialOverlayRendererFocusScaleTest`, `SpatialOverlayTransitionsBackgroundTest`
-and `RadialGradientTest` cover focus scaling, background coverage and radial fill.
+`SpatialOverlayRendererFocusScaleTest` covers the scale emphasis once the stroke
+distance is reached, together with the established Back, disabled and reserved
+resting scales. `SpatialOverlayRendererBackgroundTest` adds recording-paint
+coverage for the below-stroke hint, the full selection presentation, radial
+Back's sector emphasis and independent hover progress, disabled/reserved
+independence, and the ordinary-entry follower, connector, scale and crosshair
+handoff. `SpatialOverlayTransitionsBackgroundTest` and `RadialGradientTest` cover
+background interpolation and radial fill.
+
+At shared revision `55483bbe`, stable native-selector frames were read back from
+the production `SpatialController` snapshot and `Session.drawFrame` path, driven
+by synthetic displacement and clock, with the Minecraft 1.21.1 font and GUI
+shader in a hidden GLFW offscreen framebuffer. The recorded frames show the
+below-stroke sector-underlay hint with resting frames; the crosshair remained
+visible. They also cover the ordinary-entry follower, border, scale, connector
+and crosshair handoff at the stroke, the same-focus retreat, and both
+radial-Back ranges' sector-underlay hint, retained crosshair and hover edge.
 
 `SpatialInventoryLayoutTest`, `SpatialInventoryRowDisplayTest`,
 `SpatialInventoryTextTest` and `SpatialInventoryQuantityPriorityTest` cover CPU
@@ -127,7 +143,10 @@ list/radial presentation handoff.
 `SpatialSelectorSessionTest` cover border and selection-color projection.
 
 `SpatialLabelAvoidanceTest` and `SpatialOverlayReadabilityTest` cover label
-placement, collision resolution and readability with explicit font metrics.
+placement, collision resolution and readability with explicit font metrics; a
+real-controller case confirms that the below-stroke sector-only preview keeps
+crowded-title avoidance, final coordinates and actual paint order unchanged from
+the resting frame.
 
 `SpatialViewOffsetTest` and its projection suite cover the single rigid view
 translation through the real headless controller and session, including
@@ -190,5 +209,7 @@ covered separately.
 - CPU frame cost and allocation for one, ten or fifty entity marks in a dense
   world at high frame rates.
 
-Running-client evidence is needed for framebuffer readback, native font and GPU
-output, and visibility through occluders.
+The offscreen readback above covers stable native-selector frames;
+running-client checks remain for in-game input and framebuffer readback, OS
+input, per-loader delivery, native font and GPU output under a live window,
+transition intermediate frames, and visibility through occluders.
