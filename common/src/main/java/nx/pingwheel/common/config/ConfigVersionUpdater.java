@@ -1,6 +1,8 @@
 package nx.pingwheel.common.config;
 
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import org.jetbrains.annotations.Nullable;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -30,6 +32,12 @@ final class ConfigVersionUpdater {
 		PingForItVersion.parse("0.5.1-pfi-beta2");
 	private static final PingForItVersion DOUBLE_CLICK_DANGER_WINDOW_LEGACY_MAX_VERSION =
 		PingForItVersion.parse("0.5.1-pfi-beta1");
+	private static final PingForItVersion SPATIAL_SELECTOR_STROKE_REVISED_VERSION =
+		PingForItVersion.parse("0.5.2-pfi-beta1");
+	private static final String SPATIAL_SELECTOR_KEY = "spatialSelector";
+	private static final String SPATIAL_SELECTOR_STROKE_KEY = "stroke";
+	private static final int LEGACY_SPATIAL_SELECTOR_STROKE = 50;
+	private static final int REVISED_SPATIAL_SELECTOR_STROKE = 32;
 
 	private static final List<MigrationStep> MIGRATION_STEPS = orderedSteps(List.of(
 		new MigrationStep(
@@ -46,7 +54,12 @@ final class ConfigVersionUpdater {
 			DOUBLE_CLICK_DANGER_WINDOW_REVISED_VERSION,
 			ClientConfig.class,
 			ConfigVersionUpdater::migrateClientBeta2,
-			"client: doubleClickDangerWindowMs legacy default 100 -> 160")
+			"client: doubleClickDangerWindowMs legacy default 100 -> 160"),
+		new MigrationStep(
+			SPATIAL_SELECTOR_STROKE_REVISED_VERSION,
+			ClientConfig.class,
+			ConfigVersionUpdater::migrateClientSpatialSelectorStroke,
+			"client: spatialSelector.stroke legacy default 50 -> 32")
 	));
 
 	private ConfigVersionUpdater() {}
@@ -186,6 +199,37 @@ final class ConfigVersionUpdater {
 				.compareTo(DOUBLE_CLICK_DANGER_WINDOW_LEGACY_MAX_VERSION) <= 0;
 		} catch (PingForItVersion.InvalidVersionException invalidVersion) {
 			return false;
+		}
+	}
+
+	/**
+	 * Revises only an exact nested selector stroke on every older source; the
+	 * ordered step condition already scopes the rewrite to
+	 * {@code stored < 0.5.2-pfi-beta1 <= running}. Missing, null, non-number and
+	 * non-object input is left for model initialization or typed recovery rather
+	 * than coerced, and any other number keeps its raw representation.
+	 */
+	private static void migrateClientSpatialSelectorStroke(JsonObject root) {
+		@Nullable JsonElement selector = root.get(SPATIAL_SELECTOR_KEY);
+		if (selector == null || !selector.isJsonObject()) return;
+
+		JsonObject selectorObject = selector.getAsJsonObject();
+		@Nullable JsonElement stroke = selectorObject.get(SPATIAL_SELECTOR_STROKE_KEY);
+		if (stroke == null
+			|| !stroke.isJsonPrimitive()
+			|| !stroke.getAsJsonPrimitive().isNumber()) {
+			return;
+		}
+
+		try {
+			// Compare the exact numeric value rather than truncating through
+			// getAsInt, so a value such as 50.5 is preserved.
+			if (stroke.getAsBigDecimal().compareTo(BigDecimal.valueOf(LEGACY_SPATIAL_SELECTOR_STROKE)) == 0) {
+				selectorObject.addProperty(SPATIAL_SELECTOR_STROKE_KEY, REVISED_SPATIAL_SELECTOR_STROKE);
+			}
+		} catch (RuntimeException ignored) {
+			// Leave a malformed numeric representation for typed deserialization
+			// and the existing invalid-file recovery path.
 		}
 	}
 
