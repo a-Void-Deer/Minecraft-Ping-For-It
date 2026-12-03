@@ -192,6 +192,31 @@ class InventoryGestureTest {
 		}
 	}
 
+	@Test void sharedThresholdAdmitsOnlyActualCrossingAndDiscardsOvershootEvenIfTheListDoesNotNavigate() {
+		for (boolean mirrored : List.of(false, true)) {
+			for (double side : new double[] {-1, 1}) {
+				var f = new Fixture(11, false, mirrored, 32, 32);
+				boolean back = (side > 0) == mirrored;
+				assertEquals(InventoryGesture.Action.NONE, f.move(side * 82, 0)); // 50 to the edge, then exactly 32
+				assertFalse(f.gesture.sideIntent());
+				assertFalse(f.gesture.isBackSideFocused());
+				f.move(0, 10);
+				assertEquals(10, f.screenY(), EPS, "Y is still admitted at the shared boundary");
+
+				assertEquals(back ? InventoryGesture.Action.BACK : InventoryGesture.Action.FORWARD, f.move(side * 0.25, 0));
+				assertTrue(f.gesture.sideIntent());
+				assertEquals(back, f.gesture.isBackSideFocused());
+				f.move(0, 10);
+				assertEquals(10, f.screenY(), EPS, "either side freezes Y only after the strict crossing");
+				assertEquals(InventoryGesture.Action.NONE, f.move(side * 1000, 0), "outward overshoot cannot emit another action");
+				f.move(-side, 0);
+				assertFalse(f.gesture.sideIntent(), "the first inward pixel takes effect without paying back overshoot");
+				f.move(0, 10);
+				assertEquals(20, f.screenY(), EPS);
+			}
+		}
+	}
+
 	@Test void crossingSampleCountsOnlyExteriorAndReentryClearsProgress() {
 		var f = new Fixture(11, false, false);
 		f.move(60, 0); assertEquals(10, f.gesture.horizontalTravel(), EPS);

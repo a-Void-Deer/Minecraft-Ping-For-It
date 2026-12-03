@@ -51,11 +51,11 @@ public final class ClientConfigBounds {
 
 	public static final int DEFAULT_WHEEL_OPACITY = ConfigDefaults.Client.WHEEL_OPACITY;
 	public static final int MIN_WHEEL_OPACITY = 0;
-	public static final int MAX_WHEEL_OPACITY = 100;
+	public static final int MAX_WHEEL_OPACITY = 150;
 	public static final int WHEEL_OPACITY_STEP = 5;
 	public static final int DEFAULT_WHEEL_TARGET_OPACITY = ConfigDefaults.Client.WHEEL_TARGET_OPACITY;
 	public static final int MIN_WHEEL_TARGET_OPACITY = 0;
-	public static final int MAX_WHEEL_TARGET_OPACITY = 100;
+	public static final int MAX_WHEEL_TARGET_OPACITY = 150;
 	public static final int WHEEL_TARGET_OPACITY_STEP = 5;
 
 	public static final int DEFAULT_WHEEL_FONT_SIZE = ConfigDefaults.Client.WHEEL_FONT_SIZE;

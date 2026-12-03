@@ -264,6 +264,32 @@ class ClientConfigValidationTest {
 	}
 
 	@Test
+	void extendedOpacityRangesValidateAndRoundTripWithoutClampingLegalValues() {
+		ClientConfig config = new Gson().fromJson("""
+			{"wheelOpacity":127,"wheelTargetOpacity":150,
+			 "spatialSelector":{"stroke":30,"deadzone":30,"trailOpacity":149}}
+			""", ClientConfig.class);
+		List<ClampWarning> warnings = new ArrayList<>();
+
+		config.validate((key, suppliedValue, effectiveValue) ->
+			warnings.add(new ClampWarning(key, suppliedValue, effectiveValue)));
+
+		assertEquals(List.of(), warnings);
+		assertEquals(127, config.getWheelOpacity());
+		assertEquals(150, config.getWheelTargetOpacity());
+		assertEquals(30, config.getSpatialSelector().getDeadzone());
+		assertEquals(149, config.getSpatialSelector().getTrailOpacity());
+
+		ClientConfig restored = new Gson().fromJson(new Gson().toJson(config), ClientConfig.class);
+		restored.validate((key, suppliedValue, effectiveValue) -> {});
+
+		assertEquals(127, restored.getWheelOpacity());
+		assertEquals(150, restored.getWheelTargetOpacity());
+		assertEquals(30, restored.getSpatialSelector().getDeadzone());
+		assertEquals(149, restored.getSpatialSelector().getTrailOpacity());
+	}
+
+	@Test
 	void validDefaultConfigProducesNoClampWarnings() {
 		ClientConfig config = new ClientConfig();
 		List<ClampWarning> warnings = new ArrayList<>();

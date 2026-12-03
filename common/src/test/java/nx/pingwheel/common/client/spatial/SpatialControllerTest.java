@@ -398,6 +398,25 @@ class SpatialControllerTest {
 	}
 
 	@Test
+	void sharedRadialThresholdStillNeedsFocusBeforeDwellOrTurnCanEnter() {
+		var controller = new SpatialController(root(), new SpatialController.Tuning(40, 40, 100, false, 500));
+		controller.start(0);
+		controller.movePhysical(40, 0, 10);
+		controller.tick(200);
+		assertNull(controller.snapshot().focusId(), "stroke equality does not override the radial deadzone");
+		assertEquals(1, controller.snapshot().menus().size(), "there is no focus to dwell on yet");
+		assertInstanceOf(SpatialController.Release.Abandoned.class, controller.release(210));
+
+		controller.start(300);
+		controller.movePhysical(40, 0, 310);
+		controller.movePhysical(0.25, 0, 320);
+		assertEquals("content", controller.snapshot().focusId());
+		controller.movePhysical(0, -20, 370);
+		assertEquals(2, controller.snapshot().menus().size(), "an eligible turn still enters without a stationary dwell");
+		assertEquals(new SpatialController.Point(40.25, 0), activeOrigin(controller));
+	}
+
+	@Test
 	void actionLeafInsideTheStrokeBandStillCommitsOnRelease() {
 		var child = SpatialMenu.of("band:child", SpatialMenu.Choice.leaf("band:child:leaf", "leaf", "a:leaf"));
 		var menu = SpatialMenu.of("band",

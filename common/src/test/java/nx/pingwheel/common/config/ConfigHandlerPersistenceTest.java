@@ -106,6 +106,39 @@ class ConfigHandlerPersistenceTest {
 	}
 
 	@Test
+	void clientStrokeDeadzoneCouplingAndExtendedOpacitiesSurviveLoadAndReload(@TempDir Path directory)
+		throws IOException {
+		Path path = directory.resolve("client-spatial-ranges.json");
+		Files.writeString(path, """
+			{"pingforit-version":"1.0.0-pfi-beta1","wheelOpacity":127,"wheelTargetOpacity":150,
+			 "spatialSelector":{"deadzone":60,"stroke":30,"trailOpacity":149}}
+			""", StandardCharsets.UTF_8);
+		var handler = new ConfigHandler<>(ClientConfig.class, path, VERSION);
+		handler.load();
+		var selector = Objects.requireNonNull(handler.getConfig().getSpatialSelector());
+
+		assertEquals(SpatialSelectorSettings.MIN_STROKE, selector.getStroke());
+		assertEquals(SpatialSelectorSettings.MIN_STROKE, selector.getDeadzone(),
+			"load validation must normalize the stroke before applying the deadzone cap");
+		assertEquals(127, handler.getConfig().getWheelOpacity());
+		assertEquals(150, handler.getConfig().getWheelTargetOpacity());
+		assertEquals(149, selector.getTrailOpacity());
+
+		selector.setStroke(SpatialSelectorSettings.MAX_STROKE);
+		selector.setDeadzone(SpatialSelectorSettings.MAX_DEADZONE);
+		assertTrue(handler.saveSafely());
+
+		var reloaded = new ConfigHandler<>(ClientConfig.class, path, VERSION);
+		reloaded.load();
+		var restored = Objects.requireNonNull(reloaded.getConfig().getSpatialSelector());
+		assertEquals(SpatialSelectorSettings.MAX_STROKE, restored.getStroke());
+		assertEquals(SpatialSelectorSettings.MAX_DEADZONE, restored.getDeadzone());
+		assertEquals(127, reloaded.getConfig().getWheelOpacity());
+		assertEquals(150, reloaded.getConfig().getWheelTargetOpacity());
+		assertEquals(149, restored.getTrailOpacity());
+	}
+
+	@Test
 	void successfulWriteUsesTheModelAfterOnUpdateAsItsNoopBaseline(@TempDir Path directory) throws IOException {
 		Path path = directory.resolve("callback-edit.json");
 		Files.writeString(path, "{\"pingforit-version\":\"" + VERSION + "\",\"rateLimit\":11}");

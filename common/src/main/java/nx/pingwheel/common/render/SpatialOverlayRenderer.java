@@ -26,6 +26,8 @@ import org.jetbrains.annotations.Unmodifiable;
 import nx.pingwheel.common.client.spatial.InventoryListModel;
 import nx.pingwheel.common.client.spatial.SpatialController;
 import nx.pingwheel.common.client.wheel.WheelLabelLayout;
+import nx.pingwheel.common.config.ClientConfigBounds;
+import nx.pingwheel.common.config.SpatialSelectorSettings;
 import nx.pingwheel.common.domain.PingTypeCatalog;
 import nx.pingwheel.common.presentation.inventory.client.ClientItemDisplay;
 
@@ -45,8 +47,8 @@ import nx.pingwheel.common.presentation.inventory.client.ClientItemDisplay;
  *
  * <p>Wheel opacity governs only the sector underlay; target opacity governs
  * every text-bearing frame together with its label and external name preview.
-	 * Neither preference reaches the pointer, guides or trail. The trail alone has
-	 * an independent opacity; centre guides follow their menu's transition fade and dim for an
+ * Neither preference reaches the pointer, guides or trail. The trail alone has
+ * an independent opacity; centre guides follow their menu's transition fade and dim for an
  * ancestor menu exactly like that menu's nodes.
  *
  * <p>Every fill additionally carries an independent normalized background
@@ -207,16 +209,15 @@ public final class SpatialOverlayRenderer {
 			int trailLength, int trailOpacityPercent) {
 			this(opacityPercent, targetOpacityPercent, optionTextScale, inventoryTextScale, rootDistance, submenuRadiusScale,
 				showTrail, reduceMotion, trailLength, trailOpacityPercent,
-				nx.pingwheel.common.config.SpatialSelectorSettings.DEFAULT_INVENTORY_MAX_WIDTH_FRACTION.doubleValue(),
-				nx.pingwheel.common.config.SpatialSelectorSettings.DEFAULT_INVENTORY_MAX_HEIGHT_FRACTION.doubleValue());
+				SpatialSelectorSettings.DEFAULT_INVENTORY_MAX_WIDTH_FRACTION.doubleValue(),
+				SpatialSelectorSettings.DEFAULT_INVENTORY_MAX_HEIGHT_FRACTION.doubleValue());
 		}
 
 		/** Compatibility form; native holds supply their frozen trail preferences explicitly. */
 		public Style(int opacityPercent, int targetOpacityPercent, double optionTextScale, double inventoryTextScale,
 			double rootDistance, double submenuRadiusScale, boolean showTrail, boolean reduceMotion) {
 			this(opacityPercent, targetOpacityPercent, optionTextScale, inventoryTextScale, rootDistance, submenuRadiusScale,
-				showTrail, reduceMotion, nx.pingwheel.common.config.SpatialSelectorSettings.DEFAULT_TRAIL_LENGTH,
-				nx.pingwheel.common.config.SpatialSelectorSettings.DEFAULT_TRAIL_OPACITY);
+				showTrail, reduceMotion, SpatialSelectorSettings.DEFAULT_TRAIL_LENGTH, SpatialSelectorSettings.DEFAULT_TRAIL_OPACITY);
 		}
 
 		public static final Style NATIVE = new Style(100, 100, 1.0, 1.0, 0.0, 1.0, true, false);
@@ -250,8 +251,8 @@ public final class SpatialOverlayRenderer {
 
 		public Style {
 			opacityPercent = WheelOpacity.clampPercent(opacityPercent);
-			targetOpacityPercent = WheelOpacity.clampPercent(targetOpacityPercent);
-			trailOpacityPercent = WheelOpacity.clampPercent(trailOpacityPercent);
+			targetOpacityPercent = ClientConfigBounds.clampWheelTargetOpacity(targetOpacityPercent);
+			trailOpacityPercent = SpatialSelectorSettings.clampTrailOpacity(trailOpacityPercent);
 			if (trailLength <= 0 || trailLength > 512) throw new IllegalArgumentException("invalid trail bound");
 			if (!Double.isFinite(optionTextScale) || optionTextScale <= 0.0
 				|| !Double.isFinite(inventoryTextScale) || inventoryTextScale <= 0.0
@@ -1335,13 +1336,11 @@ public final class SpatialOverlayRenderer {
 	}
 
 	/**
-	 * Final background alpha byte: exactly one rounding of
-	 * {@code 255 * coverage * opacity percent}. The base paint's own alpha byte is
-	 * never pre-rounded and a gain above one is never clamped into it.
+	 * Final background alpha byte after scaling the normalized coverage. The
+	 * coverage replaces the base paint's alpha byte, rather than multiplying it.
 	 */
 	static int backgroundChannel(double coverage, double opacityPercent) {
-		double bounded = clamp(coverage, 0.0, 1.0);
-		return (int) Math.round(255.0 * bounded * clamp(opacityPercent, 0.0, 100.0) / 100.0);
+		return WheelOpacity.alphaChannel(WheelOpacity.coverageAlpha(coverage, opacityPercent));
 	}
 
 	/** Background fill of one base colour; its RGB is kept and its alpha byte is recomputed. */
@@ -1819,6 +1818,7 @@ public final class SpatialOverlayRenderer {
 		int left = (int) Math.round(-paint.width() / 2.0);
 		paintRowFills(paint, style, alpha, backgroundAlpha, batch);
 		double textLeft = left + 5.0;
+		// Both native icon routes cap the composed fade when writing their shader state.
 		float iconAlpha = (float) alpha;
 		Component name;
 		if (row.resourceKind() == nx.pingwheel.common.presentation.inventory.InventoryResourceKind.FLUID) {
@@ -2423,7 +2423,7 @@ public final class SpatialOverlayRenderer {
 	}
 
 	static int withAlpha(int color, double alpha) {
-		int channel = (int) Math.round(clamp(alpha, 0.0, 1.0) * ((color >>> 24) & 0xFF));
+		int channel = WheelOpacity.alphaChannel((color >>> 24) * alpha);
 		return (channel << 24) | (color & 0x00FFFFFF);
 	}
 

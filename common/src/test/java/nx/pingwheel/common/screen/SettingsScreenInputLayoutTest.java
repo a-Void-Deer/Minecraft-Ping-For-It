@@ -41,6 +41,7 @@ import nx.pingwheel.common.config.TeamColorMode;
 import nx.pingwheel.common.config.VirtualPointerSensitivityScale;
 import nx.pingwheel.common.network.ServerConfigUpdateC2SPacket;
 import nx.pingwheel.common.presentation.client.ServerPresentationPolicyState;
+import nx.pingwheel.common.resource.LanguageUtils;
 import nx.pingwheel.common.screen.SettingsNavigationModel.Category;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
@@ -70,9 +71,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.IntSupplier;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT;
 
 /** Production screen/native input with bundled Turkish text and supplied metrics, not live fonts or a window. */
@@ -80,6 +83,8 @@ import static org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT;
 @ResourceLock("minecraft.client")
 @ResourceLock("minecraft.language")
 class SettingsScreenInputLayoutTest {
+	private static final String DEADZONE_ID = "spatial_selector.deadzone";
+	private static final String STROKE_ID = "spatial_selector.stroke";
 	private static final String SENSITIVITY_ID = "spatial_selector.virtual_pointer_sensitivity";
 	private static final BigDecimal OFF_STOP_SENSITIVITY = new BigDecimal("0.63");
 	private static final BigDecimal PROJECTED_SENSITIVITY_STOP = new BigDecimal("0.65");
@@ -412,14 +417,13 @@ class SettingsScreenInputLayoutTest {
 	void mountedDragAndChannelInputRebindBeforeEditingAReplacement(@TempDir Path directory) throws Exception {
 		Path path = directory.resolve("client.json");
 		var handler = loadedClientHandler(path, new AtomicBoolean(true), """
-			{"pingforit-version":"0.4.0-pfi-beta1","channel":"old","spatialSelector":{"deadzone":18}}
+			{"pingforit-version":"0.4.0-pfi-beta1","channel":"old","spatialSelector":{"stroke":80,"deadzone":18}}
 			""");
 		ClientConfig original = handler.getConfig();
 		withScreen(handler, null, fixture -> {
 			var screen = fixture.screen();
 			keyboardOpenCategory(screen, Category.INPUT_INTERACTION);
-			String deadzone = "spatial_selector.deadzone";
-			var oldSlider = pageWidget(screen, deadzone, AbstractSliderButton.class);
+			var oldSlider = pageWidget(screen, DEADZONE_ID, AbstractSliderButton.class);
 			keyboardFocus(screen, oldSlider);
 			Minecraft.getInstance().setLastInputType(InputType.MOUSE);
 			int x = oldSlider.getX() + 5;
@@ -430,7 +434,7 @@ class SettingsScreenInputLayoutTest {
 
 			Files.writeString(path, """
 				{"pingforit-version":"0.5.0-pfi-beta1","channel":"new","longPressCompatibilityMode":true,
-				 "doubleClickDangerAngleDegrees":0,"spatialSelector":{"deadzone":24}}
+				 "doubleClickDangerAngleDegrees":0,"spatialSelector":{"stroke":80,"deadzone":24}}
 				""");
 			assertFalse(handler.saveSafely(), "guarded writeback must decline the replaced file");
 			ClientConfig replacement = handler.getConfig();
@@ -438,7 +442,7 @@ class SettingsScreenInputLayoutTest {
 			int savesBeforeRefresh = fixture.options().saves;
 			assertFalse(screen.mouseDragged(x + 25, y, 0, 25, 0), "a drag started on the old config may not resume");
 			assertGestureCancelled(screen);
-			var newSlider = pageWidget(screen, deadzone, AbstractSliderButton.class);
+			var newSlider = pageWidget(screen, DEADZONE_ID, AbstractSliderButton.class);
 			assertNotSame(oldSlider, newSlider);
 			assertTrue(newSlider.getMessage().getString().contains("24"));
 			assertFocused(screen, newSlider);
@@ -450,7 +454,7 @@ class SettingsScreenInputLayoutTest {
 			int right = newSlider.getRight() - 4;
 			assertTrue(screen.mouseClicked(right, newSlider.getY() + 10, 0));
 			screen.mouseReleased(right, newSlider.getY() + 10, 0);
-			assertEquals(SpatialSelectorSettings.MAX_DEADZONE, replacement.getSpatialSelector().getDeadzone());
+			assertEquals(replacement.getSpatialSelector().maxDeadzone(), replacement.getSpatialSelector().getDeadzone());
 			assertEquals(oldValue, original.getSpatialSelector().getDeadzone());
 
 			assertTrue(screen.keyPressed(256, 0, 0));
@@ -471,6 +475,126 @@ class SettingsScreenInputLayoutTest {
 			assertEquals("externalx", newChannel.getValue());
 			assertEquals("externalx", handler.getConfig().getChannel());
 			assertEquals("new", replacement.getChannel());
+		});
+	}
+
+	@Test
+	void narrowPageProjectsEachStrokeDragEditBeforeReleaseWithoutMovingTheFocusedSlider() throws Exception {
+		withScreen(fixture -> {
+			var screen = fixture.screen();
+			var selector = fixture.config().getSpatialSelector();
+			selector.setStroke(SpatialSelectorSettings.MAX_STROKE);
+			selector.setDeadzone(selector.maxDeadzone());
+			int highCap = selector.getDeadzone();
+			screen.resize(Minecraft.getInstance(), 300, 240);
+			keyboardOpenCategory(screen, Category.INPUT_INTERACTION);
+			var list = optionsList(screen);
+			var stroke = pageWidget(screen, STROKE_ID, AbstractSliderButton.class);
+			var deadzone = pageWidget(screen, DEADZONE_ID, AbstractSliderButton.class);
+			keyboardFocus(screen, stroke);
+			var strokeEntry = entryFor(screen, stroke);
+			var deadzoneEntry = entryFor(screen, deadzone);
+			assertNotSame(deadzoneEntry, strokeEntry, "the threshold pair stacks on the narrow page");
+			assertEquals(list.getRowWidth(), stroke.getWidth());
+			assertEquals(stroke.getWidth(), deadzone.getWidth());
+			assertTrue(deadzone.getBottom() <= stroke.getY());
+			double scroll = list.getScrollAmount();
+			assertTrue(scroll > 0, "the drag must exercise a scrolled viewport");
+			double left = sliderX(stroke, 0.0);
+			double right = sliderX(stroke, 1.0);
+			double y = sliderY(stroke);
+			Minecraft.getInstance().setLastInputType(InputType.MOUSE);
+			assertDeadzoneProjection(deadzone, highCap, highCap);
+
+			assertTrue(screen.mouseClicked(right, y, 0));
+			assertEquals(0, fixture.options().saves, "clicking the occupied stroke stop is not an edit");
+			assertTrue(screen.mouseDragged(left, y, 0, left - right, 0));
+			assertEquals(SpatialSelectorSettings.MIN_STROKE, selector.getStroke());
+			int lowCap = selector.maxDeadzone();
+			assertTrue(lowCap < highCap, "the fixture must cross a deadzone cap");
+			assertEquals(lowCap, selector.getDeadzone());
+			assertDeadzoneProjection(deadzone, lowCap, lowCap);
+			assertEquals(1, fixture.options().saves, "the dependency refresh is not a second edit");
+			assertTrue(screen.isDragging());
+			assertTrue(list.isDragging());
+			assertTrue(strokeEntry.isDragging());
+			assertFocused(screen, stroke);
+
+			assertTrue(screen.mouseDragged(right, y, 0, right - left, 0), "mouse release is not needed for another adjustment");
+			assertEquals(SpatialSelectorSettings.MAX_STROKE, selector.getStroke());
+			assertEquals(lowCap, selector.getDeadzone(), "growing the range must not restore the previous value");
+			assertDeadzoneProjection(deadzone, lowCap, highCap);
+			assertEquals(2, fixture.options().saves);
+			assertTrue(screen.isDragging());
+			assertSame(strokeEntry, entryFor(screen, stroke));
+			assertSame(deadzoneEntry, entryFor(screen, deadzone));
+			assertEquals(scroll, list.getScrollAmount());
+			assertEquals(y, sliderY(stroke));
+
+			screen.mouseReleased(right, y, 0);
+			assertFocused(screen, stroke);
+			assertEquals(2, fixture.options().saves, "release must not replay a dependent edit");
+			clickSliderAt(screen, deadzone, 1.0);
+			assertEquals(highCap, selector.getDeadzone(), "the mounted deadzone slider must edit within the expanded range");
+			assertEquals(3, fixture.options().saves);
+		});
+	}
+
+	@Test
+	void keyboardStrokeEditsClampImmediatelyAndDoNotRestoreDeadzoneWhenIncreasingAgain() throws Exception {
+		withScreen(fixture -> {
+			var screen = fixture.screen();
+			var selector = fixture.config().getSpatialSelector();
+			selector.setStroke(SpatialSelectorSettings.MAX_STROKE);
+			selector.setDeadzone(selector.maxDeadzone());
+			int highCap = selector.getDeadzone();
+			keyboardOpenCategory(screen, Category.INPUT_INTERACTION);
+			var stroke = pageWidget(screen, STROKE_ID, AbstractSliderButton.class);
+			var deadzone = pageWidget(screen, DEADZONE_ID, AbstractSliderButton.class);
+			keyboardFocus(screen, stroke);
+			Minecraft.getInstance().setLastInputType(InputType.KEYBOARD_ARROW);
+			var list = optionsList(screen);
+			double scroll = list.getScrollAmount();
+
+			// Vanilla moves a track pixel per key event; not every event crosses a stop.
+			for (int press = 0; press < stroke.getWidth() && selector.getDeadzone() == highCap; press++) {
+				pressStrokeArrow(screen, fixture.options(), selector, GLFW_KEY_LEFT);
+				assertDeadzoneProjection(deadzone, selector.getDeadzone(), selector.maxDeadzone());
+				assertFocused(screen, stroke);
+			}
+			int loweredCap = selector.maxDeadzone();
+			assertTrue(loweredCap < highCap, "Left must reach a stroke stop with a smaller deadzone cap");
+			assertEquals(loweredCap, selector.getDeadzone());
+			for (int press = 0; press < stroke.getWidth() && selector.maxDeadzone() == loweredCap; press++) {
+				pressStrokeArrow(screen, fixture.options(), selector, GLFW_KEY_RIGHT);
+				assertEquals(loweredCap, selector.getDeadzone());
+				assertDeadzoneProjection(deadzone, loweredCap, selector.maxDeadzone());
+				assertFocused(screen, stroke);
+			}
+			assertTrue(selector.maxDeadzone() > loweredCap, "Right must still adjust the existing focused slider");
+			assertEquals(scroll, list.getScrollAmount());
+			int saves = fixture.options().saves;
+			pressEscape(screen);
+			releaseEscape(screen);
+			assertEquals(loweredCap, selector.getDeadzone(), "leaving the page must not flush a stale deadzone value");
+			assertEquals(saves, fixture.options().saves);
+		});
+	}
+
+	@Test
+	void allMountedOpacitySlidersUseTheExpandedRangeAndPreserveLegalOffStopValues() throws Exception {
+		withScreen(fixture -> {
+			var screen = fixture.screen();
+			var config = fixture.config();
+			var selector = config.getSpatialSelector();
+			config.setWheelOpacity(147);
+			config.setWheelTargetOpacity(147);
+			selector.setTrailOpacity(147);
+			keyboardOpenCategory(screen, Category.WHEEL_APPEARANCE);
+
+			assertMountedOpacitySlider(fixture, "wheel_opacity", config::getWheelOpacity);
+			assertMountedOpacitySlider(fixture, "wheel_target_opacity", config::getWheelTargetOpacity);
+			assertMountedOpacitySlider(fixture, "spatial_selector.trail_opacity", selector::getTrailOpacity);
 		});
 	}
 
@@ -915,6 +1039,67 @@ class SettingsScreenInputLayoutTest {
 		var handler = LoggingProfileScreenTest.newClientHandler(path, failWrites);
 		handler.load();
 		return handler;
+	}
+
+	private static void pressStrokeArrow(SettingsScreen screen, HeadlessOptions options, SpatialSelectorSettings selector, int key) {
+		int before = selector.getStroke();
+		int saves = options.saves;
+		assertTrue(screen.keyPressed(key, 0, 0));
+		assertEquals(before == selector.getStroke() ? saves : saves + 1, options.saves,
+			"only a crossed stroke stop may edit, and its deadzone projection must not edit again");
+	}
+
+	private static void assertDeadzoneProjection(AbstractSliderButton slider, int value, int cap) throws ReflectiveOperationException {
+		assertEquals(LanguageUtils.settings(DEADZONE_ID).get(LanguageUtils.UNIT_PIXELS.get(value)).getString(),
+			slider.getMessage().getString());
+		// The supported integer values occupy vanilla IntRange bins on the track.
+		int min = SpatialSelectorSettings.MIN_DEADZONE;
+		double position = value == min ? 0.0 : value == cap ? 1.0 : (value - min + 0.5) / (cap - min + 1);
+		assertEquals(position, sliderPosition(slider), 1e-12, "the handle must project over the current deadzone range");
+	}
+
+	private static void assertMountedOpacitySlider(Fixture fixture, String id, IntSupplier getValue)
+		throws ReflectiveOperationException {
+		var screen = fixture.screen();
+		var slider = pageWidget(screen, id, AbstractSliderButton.class);
+		keyboardFocus(screen, slider);
+		int saves = fixture.options().saves;
+		// Among the 31 five-percent stops from 0 to 150, 147 projects to the 145 stop.
+		double projectedStop = 29.5 / 31.0;
+		assertEquals(projectedStop, sliderPosition(slider), 1e-12);
+		assertEquals(LanguageUtils.settings(id).get(LanguageUtils.UNIT_PERCENT.get(147)).getString(),
+			slider.getMessage().getString());
+		clickSliderAt(screen, slider, projectedStop + 0.25 / 31.0);
+		assertEquals(147, getValue.getAsInt(), id + " must keep the off-stop value when staying in the same bin");
+		assertEquals(saves, fixture.options().saves);
+		clickSliderAt(screen, slider, 1.0);
+		assertEquals(150, getValue.getAsInt(), id + " must reach the expanded maximum");
+		clickSliderAt(screen, slider, projectedStop);
+		assertEquals(145, getValue.getAsInt(), id + " must step down from 150 by five percent");
+		clickSliderAt(screen, slider, 0.0);
+		assertEquals(0, getValue.getAsInt(), id + " must still reach Off");
+		assertEquals(saves + 3, fixture.options().saves);
+	}
+
+	private static double sliderPosition(AbstractSliderButton slider) throws ReflectiveOperationException {
+		// Vanilla renders the handle from this normalized field; observe it without rendering.
+		return assertInstanceOf(Double.class, getField(AbstractSliderButton.class, slider, "value"));
+	}
+
+	private static double sliderX(AbstractSliderButton slider, double position) {
+		return slider.getX() + 4 + position * (slider.getWidth() - 8);
+	}
+
+	private static double sliderY(AbstractSliderButton slider) {
+		return slider.getY() + slider.getHeight() / 2.0;
+	}
+
+	private static void clickSliderAt(SettingsScreen screen, AbstractSliderButton slider, double position) {
+		Minecraft.getInstance().setLastInputType(InputType.MOUSE);
+		double x = sliderX(slider, position);
+		double y = sliderY(slider);
+		assertTrue(screen.mouseClicked(x, y, 0));
+		screen.mouseReleased(x, y, 0);
 	}
 
 	private static void assertOffStopSensitivityProjection(SettingsScreen screen, ConfigHandler<ClientConfig> handler, String phase)

@@ -86,7 +86,7 @@ final class SpatialFluidIconQuad {
 
 	/** Shader-local values, not global lighting/color/fog mutations. */
 	static void configureShader(ShaderInstance shader, float alpha) {
-		shader.safeGetUniform("ColorModulator").set(1, 1, 1, alpha);
+		shader.safeGetUniform("ColorModulator").set(1, 1, 1, Math.clamp(alpha, 0.0f, 1.0f));
 		// minecraft_mix_light: (1 + 0) * .6 + .4 = 1, independent of the GUI pose.
 		shader.safeGetUniform("Light0_Direction").set(0f, 0f, 1f);
 		shader.safeGetUniform("Light1_Direction").set(0f, 0f, 0f);

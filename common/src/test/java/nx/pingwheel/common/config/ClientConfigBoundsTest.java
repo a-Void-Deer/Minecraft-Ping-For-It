@@ -7,12 +7,19 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ClientConfigBoundsTest {
 	@Test
-	void wheelTargetOpacitySetterClampsAndRetainsAnExplicitValue() {
+	void wheelOpacitySettersClampAndRetainExplicitValues() {
 		ClientConfig config = new ClientConfig();
+		config.setWheelOpacity(ClientConfigBounds.MIN_WHEEL_OPACITY - 1);
+		assertEquals(ClientConfigBounds.MIN_WHEEL_OPACITY, config.getWheelOpacity());
+		config.setWheelOpacity(127);
+		assertEquals(127, config.getWheelOpacity());
+		config.setWheelOpacity(ClientConfigBounds.MAX_WHEEL_OPACITY + 1);
+		assertEquals(ClientConfigBounds.MAX_WHEEL_OPACITY, config.getWheelOpacity());
+
 		config.setWheelTargetOpacity(ClientConfigBounds.MIN_WHEEL_TARGET_OPACITY - 1);
 		assertEquals(ClientConfigBounds.MIN_WHEEL_TARGET_OPACITY, config.getWheelTargetOpacity());
-		config.setWheelTargetOpacity(40);
-		assertEquals(40, config.getWheelTargetOpacity());
+		config.setWheelTargetOpacity(149);
+		assertEquals(149, config.getWheelTargetOpacity());
 		config.setWheelTargetOpacity(ClientConfigBounds.MAX_WHEEL_TARGET_OPACITY + 1);
 		assertEquals(ClientConfigBounds.MAX_WHEEL_TARGET_OPACITY, config.getWheelTargetOpacity());
 	}
@@ -105,10 +112,12 @@ class ClientConfigBoundsTest {
 	void opacityAndFontSizeClampDirectValues() {
 		assertEquals(ClientConfigBounds.MIN_WHEEL_OPACITY, ClientConfigBounds.clampWheelOpacity(Integer.MIN_VALUE));
 		assertEquals(50, ClientConfigBounds.clampWheelOpacity(50));
+		assertEquals(127, ClientConfigBounds.clampWheelOpacity(127));
 		assertEquals(ClientConfigBounds.MAX_WHEEL_OPACITY, ClientConfigBounds.clampWheelOpacity(Integer.MAX_VALUE));
 		assertEquals(ClientConfigBounds.MIN_WHEEL_TARGET_OPACITY,
 			ClientConfigBounds.clampWheelTargetOpacity(Integer.MIN_VALUE));
 		assertEquals(50, ClientConfigBounds.clampWheelTargetOpacity(50));
+		assertEquals(149, ClientConfigBounds.clampWheelTargetOpacity(149));
 		assertEquals(ClientConfigBounds.MAX_WHEEL_TARGET_OPACITY,
 			ClientConfigBounds.clampWheelTargetOpacity(Integer.MAX_VALUE));
 		assertEquals(ClientConfigBounds.MIN_WHEEL_FONT_SIZE, ClientConfigBounds.clampWheelFontSize(Integer.MIN_VALUE));

@@ -100,8 +100,6 @@ class SpatialSelectorSettingsTest {
 	@Test
 	void distanceAndTimingClampsKeepTheValidIntervalAndSaturateOnBothSides() {
 		for (IntBound bound : List.of(
-			new IntBound(SpatialSelectorSettings.MIN_DEADZONE, SpatialSelectorSettings.MAX_DEADZONE,
-				SpatialSelectorSettings::clampDeadzone),
 			new IntBound(SpatialSelectorSettings.MIN_STROKE, SpatialSelectorSettings.MAX_STROKE,
 				SpatialSelectorSettings::clampStroke),
 			new IntBound(SpatialSelectorSettings.MIN_DWELL_MILLIS, SpatialSelectorSettings.MAX_DWELL_MILLIS,
@@ -142,7 +140,8 @@ class SpatialSelectorSettingsTest {
 		assertEquals(defaultDeadzone, explicitNull.getDeadzone(), "an explicit JSON null keeps the initialized default");
 		assertEquals(defaultDeadzone, explicitNull.snapshot().deadzone());
 
-		for (int saved : List.of(18, SpatialSelectorSettings.MIN_DEADZONE, SpatialSelectorSettings.MAX_DEADZONE)) {
+		for (int saved : List.of(18, SpatialSelectorSettings.MIN_DEADZONE,
+			SpatialSelectorSettings.DEFAULT_STROKE)) {
 			SpatialSelectorSettings explicit = new Gson().fromJson("{\"deadzone\":" + saved + "}",
 				SpatialSelectorSettings.class);
 			SpatialSelectorSettings.Snapshot frozen = explicit.snapshot();
@@ -153,11 +152,126 @@ class SpatialSelectorSettingsTest {
 			explicit.setDeadzone(defaultDeadzone);
 			assertEquals(saved, frozen.deadzone(), "a held snapshot keeps its frozen deadzone");
 		}
+
+		SpatialSelectorSettings wide = new Gson().fromJson(
+			"{\"deadzone\":" + SpatialSelectorSettings.MAX_DEADZONE
+				+ ",\"stroke\":" + SpatialSelectorSettings.MAX_STROKE + "}",
+			SpatialSelectorSettings.class);
+		wide.validate();
+		assertEquals(SpatialSelectorSettings.MAX_DEADZONE, wide.getDeadzone(),
+			"the absolute cap is retained when the stroke allows it");
+		assertEquals(SpatialSelectorSettings.MAX_DEADZONE, wide.snapshot().deadzone());
 	}
 
 	@Test
-	void everySupportedStrokeCanLeaveEverySupportedCenterDeadzone() {
-		assertTrue(SpatialSelectorSettings.MIN_STROKE > SpatialSelectorSettings.MAX_DEADZONE);
+	void loweringTheStrokeClampsTheCurrentDeadzoneAndRaisingItDoesNotRestore() {
+		SpatialSelectorSettings settings = new SpatialSelectorSettings();
+		assertEquals(SpatialSelectorSettings.DEFAULT_STROKE, settings.getStroke());
+		assertEquals(SpatialSelectorSettings.DEFAULT_DEADZONE, settings.getDeadzone());
+		assertEquals(SpatialSelectorSettings.DEFAULT_STROKE, settings.maxDeadzone());
+
+		settings.setStroke(SpatialSelectorSettings.MAX_STROKE);
+		assertEquals(SpatialSelectorSettings.MAX_DEADZONE, settings.maxDeadzone());
+		settings.setDeadzone(SpatialSelectorSettings.MAX_DEADZONE);
+		assertEquals(SpatialSelectorSettings.MAX_DEADZONE, settings.getDeadzone(),
+			"the effective deadzone maximum is inclusive");
+
+		settings.setStroke(SpatialSelectorSettings.MIN_STROKE);
+		assertEquals(SpatialSelectorSettings.MIN_STROKE, settings.getStroke());
+		assertEquals(SpatialSelectorSettings.MIN_STROKE, settings.getDeadzone(),
+			"lowering the stroke clamps the current deadzone");
+		assertEquals(SpatialSelectorSettings.MIN_STROKE, settings.maxDeadzone());
+
+		settings.setDeadzone(SpatialSelectorSettings.MIN_STROKE);
+		assertEquals(SpatialSelectorSettings.MIN_STROKE, settings.getDeadzone(),
+			"a deadzone equal to the stroke is valid");
+		settings.setDeadzone(SpatialSelectorSettings.MIN_STROKE + 1);
+		assertEquals(SpatialSelectorSettings.MIN_STROKE, settings.getDeadzone());
+
+		settings.setStroke(SpatialSelectorSettings.MAX_STROKE);
+		assertEquals(SpatialSelectorSettings.MIN_STROKE, settings.getDeadzone(),
+			"raising the stroke does not restore a previously clamped deadzone");
+		assertEquals(SpatialSelectorSettings.MAX_DEADZONE, settings.maxDeadzone());
+	}
+
+	@Test
+	void maxDeadzoneUsesTheClampedStrokeBeforeAndAfterValidation() {
+		SpatialSelectorSettings low = new Gson().fromJson("{\"stroke\":0}", SpatialSelectorSettings.class);
+		assertEquals(SpatialSelectorSettings.MIN_STROKE, low.maxDeadzone());
+		assertEquals(SpatialSelectorSettings.MIN_STROKE, low.snapshot().stroke());
+
+		SpatialSelectorSettings high = new Gson().fromJson("{\"stroke\":1000}", SpatialSelectorSettings.class);
+		assertEquals(SpatialSelectorSettings.MAX_DEADZONE, high.maxDeadzone());
+		assertEquals(SpatialSelectorSettings.MAX_STROKE, high.snapshot().stroke());
+	}
+
+	@Test
+	void readValidationClampsTheStrokeBeforeTheDeadzoneRegardlessOfJsonOrder() {
+		for (String json : List.of(
+			"{\"deadzone\":60,\"stroke\":30}",
+			"{\"stroke\":30,\"deadzone\":60}")) {
+			SpatialSelectorSettings settings = new Gson().fromJson(json, SpatialSelectorSettings.class);
+			settings.validate();
+			assertEquals(SpatialSelectorSettings.MIN_STROKE, settings.getStroke(), json);
+			assertEquals(SpatialSelectorSettings.MIN_STROKE, settings.getDeadzone(), json);
+		}
+
+		SpatialSelectorSettings missingStroke = new Gson().fromJson("{\"deadzone\":60}",
+			SpatialSelectorSettings.class);
+		missingStroke.validate();
+		assertEquals(SpatialSelectorSettings.DEFAULT_STROKE, missingStroke.getDeadzone(),
+			"the initialized default stroke still bounds a saved deadzone");
+
+		SpatialSelectorSettings highStroke = new Gson().fromJson(
+			"{\"deadzone\":60,\"stroke\":1000}", SpatialSelectorSettings.class);
+		highStroke.validate();
+		assertEquals(SpatialSelectorSettings.MAX_STROKE, highStroke.getStroke());
+		assertEquals(SpatialSelectorSettings.MAX_DEADZONE, highStroke.getDeadzone(),
+			"a high out-of-range stroke clamps to the absolute deadzone cap");
+	}
+
+	@Test
+	void equalDeadzoneAndStrokeRemainValidThroughValidationAndSnapshots() {
+		for (int shared : List.of(SpatialSelectorSettings.MIN_STROKE,
+			SpatialSelectorSettings.MAX_DEADZONE)) {
+			SpatialSelectorSettings settings = new Gson().fromJson(
+				"{\"deadzone\":" + shared + ",\"stroke\":" + shared + "}",
+				SpatialSelectorSettings.class);
+			SpatialSelectorSettings.Snapshot frozen = settings.snapshot();
+			assertEquals(shared, frozen.deadzone());
+			assertEquals(shared, frozen.stroke());
+
+			settings.validate();
+			assertEquals(shared, settings.getDeadzone());
+			assertEquals(shared, settings.getStroke());
+			assertEquals(frozen, settings.snapshot());
+		}
+	}
+
+	@Test
+	void frozenSnapshotAppliesTheStrokeBoundWithoutMutatingTheRawObject() {
+		SpatialSelectorSettings settings = new Gson().fromJson(
+			"{\"deadzone\":60,\"stroke\":30}", SpatialSelectorSettings.class);
+		SpatialSelectorSettings.Snapshot frozen = settings.snapshot();
+		assertEquals(SpatialSelectorSettings.MIN_STROKE, frozen.deadzone());
+		assertEquals(SpatialSelectorSettings.MIN_STROKE, frozen.stroke());
+		assertEquals(SpatialSelectorSettings.MAX_DEADZONE, settings.getDeadzone(),
+			"taking a snapshot must not write the clamp back");
+		assertEquals(SpatialSelectorSettings.MIN_STROKE, settings.getStroke(),
+			"taking a snapshot must not write the clamp back");
+
+		settings.validate();
+		assertEquals(frozen, settings.snapshot());
+
+		SpatialSelectorSettings live = new SpatialSelectorSettings();
+		live.setStroke(SpatialSelectorSettings.MAX_STROKE);
+		live.setDeadzone(SpatialSelectorSettings.MAX_DEADZONE);
+		SpatialSelectorSettings.Snapshot held = live.snapshot();
+		live.setStroke(SpatialSelectorSettings.MIN_STROKE);
+		assertEquals(SpatialSelectorSettings.MAX_DEADZONE, held.deadzone(),
+			"a held snapshot keeps the pre-edit deadzone");
+		assertEquals(SpatialSelectorSettings.MAX_STROKE, held.stroke());
+		assertEquals(SpatialSelectorSettings.MIN_STROKE, live.getDeadzone());
 	}
 
 	@Test
@@ -239,7 +353,11 @@ class SpatialSelectorSettingsTest {
 		settings.setTrailLength(64);
 		settings.setTrailOpacity(Integer.MIN_VALUE);
 		assertEquals(0, settings.getTrailOpacity());
-		settings.setTrailOpacity(Integer.MAX_VALUE);
+		settings.setTrailOpacity(125);
+		assertEquals(125, settings.getTrailOpacity(), "a legal off-step value above the old cap is retained");
+		settings.setTrailOpacity(SpatialSelectorSettings.MAX_TRAIL_OPACITY);
+		assertEquals(SpatialSelectorSettings.MAX_TRAIL_OPACITY, settings.getTrailOpacity());
+		settings.setTrailOpacity(SpatialSelectorSettings.MAX_TRAIL_OPACITY + 1);
 		assertEquals(SpatialSelectorSettings.MAX_TRAIL_OPACITY, settings.getTrailOpacity());
 		assertEquals(64, settings.getTrailLength());
 		assertEquals(90, settings.getRootDistance());

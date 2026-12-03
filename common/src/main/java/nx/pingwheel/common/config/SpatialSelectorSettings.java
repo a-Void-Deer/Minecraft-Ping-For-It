@@ -14,6 +14,9 @@ import java.math.BigDecimal;
  * JSON members receive model defaults; legacy wheel radii are never a source
  * for these values.
  *
+ * <p>The stroke bounds the effective deadzone maximum. Lowering it clamps the
+ * current deadzone; raising it does not restore an earlier value.
+ *
  * <p>{@link #snapshot()} supplies a validated immutable set for one held
  * gesture. Editing the live configuration cannot change an existing snapshot.
  */
@@ -23,13 +26,14 @@ import java.math.BigDecimal;
 @EqualsAndHashCode
 public final class SpatialSelectorSettings {
 
-	public static final int MIN_DEADZONE = 12;
-	public static final int MAX_DEADZONE = 32;
+	public static final int MIN_DEADZONE = 10;
+	/** Absolute cap; the effective maximum is {@link #maxDeadzone()}. */
+	public static final int MAX_DEADZONE = 60;
 	public static final int DEFAULT_DEADZONE = ConfigDefaults.Client.SpatialSelector.DEADZONE;
 	public static final int DEADZONE_STEP = 1;
 
-	public static final int MIN_STROKE = 40;
-	public static final int MAX_STROKE = 85;
+	public static final int MIN_STROKE = 30;
+	public static final int MAX_STROKE = 100;
 	public static final int DEFAULT_STROKE = ConfigDefaults.Client.SpatialSelector.STROKE;
 	public static final int STROKE_STEP = 1;
 
@@ -92,7 +96,7 @@ public final class SpatialSelectorSettings {
 
 	/** Independent trail opacity; zero hides only the trail. */
 	public static final int MIN_TRAIL_OPACITY = 0;
-	public static final int MAX_TRAIL_OPACITY = 100;
+	public static final int MAX_TRAIL_OPACITY = 150;
 	public static final int DEFAULT_TRAIL_OPACITY = ConfigDefaults.Client.SpatialSelector.TRAIL_OPACITY;
 	public static final int TRAIL_OPACITY_STEP = 5;
 
@@ -123,10 +127,13 @@ public final class SpatialSelectorSettings {
 	private int gestureSkipHoldMillis = ConfigDefaults.Client.SpatialSelector.GESTURE_SKIP_HOLD_MILLIS;
 	private @Nullable BigDecimal virtualPointerSensitivity = ConfigDefaults.Client.SpatialSelector.VIRTUAL_POINTER_SENSITIVITY;
 
-	/** Clamps numeric preferences independently, without changing boolean choices. */
+	/**
+	 * Clamps numeric preferences without changing boolean choices. The stroke is
+	 * normalized first because it bounds the effective center deadzone.
+	 */
 	public void validate() {
-		deadzone = clampDeadzone(deadzone);
 		stroke = clampStroke(stroke);
+		deadzone = clampDeadzone(deadzone, stroke);
 		dwellMillis = clampDwellMillis(dwellMillis);
 		rootDistance = clampRootDistance(rootDistance);
 		submenuRadiusScale = clampSubmenuRadiusScale(submenuRadiusScale);
@@ -140,8 +147,13 @@ public final class SpatialSelectorSettings {
 		virtualPointerSensitivity = clampVirtualPointerSensitivity(virtualPointerSensitivity);
 	}
 
-	public void setDeadzone(int value) { deadzone = clampDeadzone(value); }
-	public void setStroke(int value) { stroke = clampStroke(value); }
+	public void setDeadzone(int value) { deadzone = clampDeadzone(value, stroke); }
+
+	/** Lowering the stroke also lowers the current deadzone; raising it does not restore. */
+	public void setStroke(int value) {
+		stroke = clampStroke(value);
+		deadzone = clampDeadzone(deadzone, stroke);
+	}
 	public void setDwellMillis(int value) { dwellMillis = clampDwellMillis(value); }
 	public void setRootDistance(int value) { rootDistance = clampRootDistance(value); }
 	public void setSubmenuRadiusScale(@Nullable BigDecimal value) { submenuRadiusScale = clampSubmenuRadiusScale(value); }
@@ -156,6 +168,14 @@ public final class SpatialSelectorSettings {
 		virtualPointerSensitivity = clampVirtualPointerSensitivity(value);
 	}
 
+	/**
+	 * Inclusive upper bound for a deadzone at the current stroke, after clamping
+	 * the stroke. Editing surfaces can use it without duplicating the coupling.
+	 */
+	public int maxDeadzone() {
+		return maxDeadzoneForStroke(stroke);
+	}
+
 	/** Always non-null, canonical and inside the supported range, even before validation. */
 	public BigDecimal getVirtualPointerSensitivity() {
 		return clampVirtualPointerSensitivity(virtualPointerSensitivity);
@@ -165,8 +185,13 @@ public final class SpatialSelectorSettings {
 		return Math.clamp(value, MIN_GESTURE_SKIP_HOLD_MILLIS, MAX_GESTURE_SKIP_HOLD_MILLIS);
 	}
 
-	public static int clampDeadzone(int value) {
-		return Math.clamp(value, MIN_DEADZONE, MAX_DEADZONE);
+	/** Maximum center deadzone for a stroke, clamping the stroke first; equality is valid. */
+	private static int maxDeadzoneForStroke(int stroke) {
+		return Math.min(MAX_DEADZONE, clampStroke(stroke));
+	}
+
+	public static int clampDeadzone(int value, int stroke) {
+		return Math.clamp(value, MIN_DEADZONE, maxDeadzoneForStroke(stroke));
 	}
 
 	public static int clampStroke(int value) {
@@ -234,7 +259,8 @@ public final class SpatialSelectorSettings {
 
 	/** Safe even before validation of a deserialized object; does not mutate it. */
 	public Snapshot snapshot() {
-		return new Snapshot(clampDeadzone(deadzone), clampStroke(stroke),
+		int clampedStroke = clampStroke(stroke);
+		return new Snapshot(clampDeadzone(deadzone, clampedStroke), clampedStroke,
 			clampDwellMillis(dwellMillis), clampRootDistance(rootDistance),
 			hoverEnabled, clampHoverMillis(hoverMillis),
 			showTrail, reduceMotion, clampPreciseCapturePeriodTicks(preciseCapturePeriodTicks),

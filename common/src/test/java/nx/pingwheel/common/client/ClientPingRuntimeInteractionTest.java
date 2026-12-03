@@ -363,18 +363,27 @@ class ClientPingRuntimeInteractionTest {
 		assertEquals(ray, f.access.capturedRay);
 	}
 
-	@Test void gestureUsesStrictFrozenDeadzoneAndLateCrossingWhileOrdinaryHoldRemainsIndependent() {
+	@ParameterizedTest @ValueSource(ints = {24, 40})
+	void gestureUsesStrictFrozenDeadzoneAndLateCrossingWhileOrdinaryHoldRemainsIndependent(int deadzone) {
 		var config = ClientConfig.HANDLER.getConfig(); config.setGestureSkipHoldEnabled(true);
-		config.getSpatialSelector().setDeadzone(24);
-		Fixture f = new Fixture(); f.press(0);
-		config.getSpatialSelector().setDeadzone(12); config.getSpatialSelector().setGestureSkipHoldMillis(200);
-		f.move(24, 0, 10); f.frame(75, true);
-		assertEquals(PingInteractionPhase.PRESSED, f.runtime.phase(), "deadzone equality is not a gesture");
-		f.move(0.5, 0, 90); assertTrue(f.runtime.selectorSnapshot().isEmpty(), "moves cannot fabricate a present frame");
-		f.frame(90, true); assertEquals(new SpatialController.Point(24.5, 0), f.snapshot().radial().pointer());
-		assertEquals(24, f.snapshot().settings().deadzone()); assertEquals(75, f.snapshot().settings().gestureSkipHoldMillis());
-		f.runtime.abort(); f.press(100); f.frame(349, true); assertTrue(f.runtime.selectorSnapshot().isEmpty());
-		f.frame(350, true); assertTrue(f.runtime.selectorSnapshot().isPresent(), "ordinary threshold needs no gesture travel");
+		var spatial = config.getSpatialSelector();
+		int oldStroke = spatial.getStroke();
+		try {
+			spatial.setStroke(40); spatial.setDeadzone(deadzone);
+			Fixture f = new Fixture(); f.press(0);
+			spatial.setDeadzone(12); spatial.setGestureSkipHoldMillis(200);
+			f.move(deadzone, 0, 10); f.frame(75, true);
+			assertEquals(PingInteractionPhase.PRESSED, f.runtime.phase(), "deadzone equality is not a gesture");
+			f.move(0.5, 0, 90); assertTrue(f.runtime.selectorSnapshot().isEmpty(), "moves cannot fabricate a present frame");
+			f.frame(90, true); assertEquals(new SpatialController.Point(deadzone + 0.5, 0), f.snapshot().radial().pointer());
+			assertEquals(deadzone, f.snapshot().settings().deadzone());
+			assertEquals(40, f.snapshot().settings().stroke());
+			assertEquals(75, f.snapshot().settings().gestureSkipHoldMillis());
+			f.runtime.abort(); f.press(100); f.frame(349, true); assertTrue(f.runtime.selectorSnapshot().isEmpty());
+			f.frame(350, true); assertTrue(f.runtime.selectorSnapshot().isPresent(), "ordinary threshold needs no gesture travel");
+		} finally {
+			spatial.setStroke(oldStroke);
+		}
 	}
 
 	@Test void rawShortcutEligibilityIsIndependentOfTheMultiplierFrozenForReplayAndNativeMotion() {

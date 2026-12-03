@@ -256,6 +256,10 @@ public class ClientConfig implements IConfig {
 		spatialSelector.setGestureSkipHoldEnabled(enabled && !longPressCompatibilityMode);
 	}
 
+	public void setWheelOpacity(int wheelOpacity) {
+		this.wheelOpacity = ClientConfigBounds.clampWheelOpacity(wheelOpacity);
+	}
+
 	public void setWheelTargetOpacity(int wheelTargetOpacity) {
 		this.wheelTargetOpacity = ClientConfigBounds.clampWheelTargetOpacity(wheelTargetOpacity);
 	}

@@ -73,6 +73,19 @@ class SpatialOverlayRendererStyleTest {
 	}
 
 	@Test
+	void eachFrozenOpacityRetainsBonusesAndBoundsItsOwnInput() {
+		var style = new SpatialOverlayRenderer.Style(125, Integer.MAX_VALUE, 1, 1, 88, 1, true, false, 19, -1);
+		assertEquals(125, style.opacityPercent());
+		assertEquals(150, style.targetOpacityPercent());
+		assertEquals(0, style.trailOpacityPercent());
+
+		var trailStyle = new SpatialOverlayRenderer.Style(-1, 125, 1, 1, 88, 1, true, false, 19, Integer.MAX_VALUE);
+		assertEquals(0, trailStyle.opacityPercent());
+		assertEquals(125, trailStyle.targetOpacityPercent());
+		assertEquals(150, trailStyle.trailOpacityPercent());
+	}
+
+	@Test
 	void wheelAndTargetOpacityAffectOnlyTheirAssignedLayers() {
 		var style = new SpatialOverlayRenderer.Style(20, 80, 1.0, 1.0, true, false);
 		var choice = new SpatialController.ChoiceView("back", "pingforit.spatial.back", null,

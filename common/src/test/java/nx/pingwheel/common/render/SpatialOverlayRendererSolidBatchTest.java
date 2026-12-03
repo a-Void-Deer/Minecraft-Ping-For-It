@@ -150,6 +150,65 @@ class SpatialOverlayRendererSolidBatchTest {
 		assertQuad(ordinary, 16, quad(16, 17, 8, 2, 0, 0x80181818));
 	}
 
+	@ParameterizedTest
+	@ValueSource(ints = {100, 150})
+	void opacityBoostsNativeUnderlayTargetAndTrailThroughTheActualEntryFade(int percent) throws ReflectiveOperationException {
+		var style = new Style(percent, percent, 1, 1, 55, 1, true, false, 24, percent);
+		var controller = singleChoiceController();
+		var session = new SpatialOverlayRenderer.Session();
+		var viewport = new SpatialController.Viewport(320, 240, 0, 0);
+		var initial = new RecordingWheelGraphics();
+		frame(session, controller, initial, viewport, 0, style);
+		assertTrue(initial.batches().isEmpty(), "the first transition sample has no visible output at either setting");
+		assertTrue(session.paintedChoiceIds().isEmpty());
+
+		var half = new RecordingWheelGraphics();
+		frame(session, controller, half, viewport, 80_000_000L, style);
+		boolean boosted = percent == 150;
+		assertOpacityFrame(half, boosted ? 57 : 38, boosted ? 115 : 77, boosted ? 153 : 102, boosted ? 92 : 61, 128);
+		assertTrue(session.paintedChoiceIds().contains("ok"), "only a visible, submitted title confirms paint");
+
+		var full = new RecordingWheelGraphics();
+		frame(session, controller, full, viewport, 160_000_000L, style);
+		assertOpacityFrame(full, boosted ? 115 : 77, boosted ? 230 : 153, boosted ? 255 : 204,
+			boosted ? 184 : 122, 255);
+	}
+
+	private static void assertOpacityFrame(RecordingWheelGraphics graphics, int sector, int background,
+		int foreground, int trail, int pointer) {
+		@Unmodifiable List<Batch> batches = graphics.batches();
+		assertEquals((sector << 24) | 0xFFFFFF, batches.getFirst().vertices().getFirst().argb(), "unrounded sector center");
+		assertTrue(batches.stream().flatMap(batch -> batch.vertices().stream())
+			.anyMatch(vertex -> vertex.argb() == (background << 24)), "box coverage remains independent of foreground dimming");
+		assertTrue(batches.stream().flatMap(batch -> batch.vertices().stream())
+			.anyMatch(vertex -> vertex.argb() == ((foreground << 24) | 0x8A8A8A)), "target border");
+		assertTrue(batches.stream().filter(batch -> batch.type() == RecordingWheelGraphics.foreignType())
+			.flatMap(batch -> batch.vertices().stream()).anyMatch(vertex -> vertex.argb() == ((foreground << 24) | 0xB0B0B0)),
+			"target font receives the composed byte rather than the unbounded multiplier");
+		assertTrue(batches.stream().flatMap(batch -> batch.vertices().stream())
+			.anyMatch(vertex -> vertex.argb() == ((trail << 24) | 0xFFFFFF)), "trail composes its base alpha and point falloff");
+		@Unmodifiable List<Vertex> last = batches.getLast().vertices();
+		assertQuad(last, last.size() / 4 - 1, quad(159, 119, 3, 3, 0, (pointer << 24) | 0xFFFFFF));
+	}
+
+	@Test
+	void boostedInventoryBackgroundSaturatesOnlyWhenComposedCoverageExceedsOne() throws ReflectiveOperationException {
+		var style = new Style(0, 150, 1, 1, true, false);
+		var graphics = new RecordingWheelGraphics();
+		var painter = SpatialOverlayRenderer.nativePainter(graphics, new MarkerFont());
+		var panel = new PanelPaint(8, 6, 2);
+		painter.paint(state(panel, 20, 20, 0, .45), null, style);
+		painter.paint(state(panel, 40, 20, 0, .90), null, style);
+		painter.finish();
+		@Unmodifiable List<Vertex> vertices = graphics.batches().stream().flatMap(batch -> batch.vertices().stream())
+			.filter(vertex -> (vertex.argb() >>> 24) != 0).toList();
+		assertEquals(16, vertices.size(), "only the two panel and header fills have visible alpha");
+		assertQuad(vertices, 0, quad(16, 17, 8, 6, 0, 0xAC101010));
+		assertQuad(vertices, 1, quad(16, 17, 8, 2, 0, 0xAC181818));
+		assertQuad(vertices, 2, quad(36, 17, 8, 6, 0, 0xFF101010));
+		assertQuad(vertices, 3, quad(36, 17, 8, 2, 0, 0xFF181818));
+	}
+
 	@Test
 	void nativeTitlesSeparateDecorationFromProgressAndKeepConnectorOutOfTheirInterior() throws ReflectiveOperationException {
 		var graphics = new RecordingWheelGraphics();
@@ -293,7 +352,12 @@ class SpatialOverlayRendererSolidBatchTest {
 
 	private static void frame(SpatialOverlayRenderer.Session session, SpatialController controller, RecordingWheelGraphics graphics,
 		SpatialController.Viewport viewport, long now) {
-		session.drawFrame(controller.snapshot(), null, choice -> Component.literal(choice.label()), null, STYLE, now,
+		frame(session, controller, graphics, viewport, now, STYLE);
+	}
+
+	private static void frame(SpatialOverlayRenderer.Session session, SpatialController controller, RecordingWheelGraphics graphics,
+		SpatialController.Viewport viewport, long now, Style style) {
+		session.drawFrame(controller.snapshot(), null, choice -> Component.literal(choice.label()), null, style, now,
 			viewport, 320, 240, SpatialOverlayRenderer.nativePainter(graphics, new MarkerFont()));
 	}
 

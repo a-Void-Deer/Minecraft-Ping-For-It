@@ -38,6 +38,15 @@ class WheelOpacityTest {
 	}
 
 	@Test
+	void aboveFullOpacityBoostsBaseAlphaAndStaysWithinTheArgbByte() {
+		assertEquals(0x78010203, WheelOpacity.apply(0x50010203, 150), "80 gains one half");
+		assertEquals(0xFF010203, WheelOpacity.apply(0xC0010203, 150), "288 saturates without touching RGB");
+		assertEquals(0x00010203, WheelOpacity.apply(0x00010203, 150));
+		assertEquals(0x78010203, WheelOpacity.apply(0x50010203, Integer.MAX_VALUE), "input caps at 150%, not 100%");
+		assertEquals(0x00010203, WheelOpacity.apply(0x50010203, Integer.MIN_VALUE));
+	}
+
+	@Test
 	void textOpacityPromotesOnlyFontAlphaBelowMinecraftMinimum() {
 		int baseColor = 0xFF123456;
 
