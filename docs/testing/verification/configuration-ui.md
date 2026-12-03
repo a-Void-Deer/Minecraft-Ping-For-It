@@ -31,12 +31,21 @@ inventory budget, size-scale and persistence model. `ByteMultiplierDefaultsTest`
 covers owning-field fallback, explicit values, unlimited mode and compatibility
 APIs; it is source-reviewed and awaits a passing run.
 
-`SpatialSelectorSettingsTest`, `SpatialSelectorMigrationTest` and
-`GestureSkipHoldConfigTest` cover selector settings, migrations, gesture-skip
-configuration and the inventory-panel fraction fixtures, including the obsolete
-keys catalogued by [client configuration](../../config/client.md#obsolete-keys).
-These are headless model, persistence and handler fixtures; the inventory-panel
-fraction fixtures are source-reviewed and await recorded runs.
+`SpatialSelectorSettingsTest`, `SpatialSelectorMigrationTest`,
+`SpatialSelectorStrokeMigrationTest` and `GestureSkipHoldConfigTest` cover
+selector settings, migrations, gesture-skip configuration and the
+inventory-panel fraction fixtures, including the obsolete keys catalogued by
+[client configuration](../../config/client.md#obsolete-keys). The settings
+cases include the stroke-bounded deadzone maximum, equality, frozen snapshots,
+non-restoring stroke edits and extended trail-opacity clamping; the stroke
+migration covers the 0.5.2 boundary, old-source-only rewrite, target and later
+retention, malformed-shape preservation and guarded handler writeback. Extended
+wheel and target opacity setter bounds are covered by `ClientConfigBoundsTest`;
+`ClientConfigValidationTest` covers all three opacity values through JSON
+validation and round trip, and `ConfigHandlerPersistenceTest` covers the
+combined load/save round trip. These are headless model, persistence and handler
+fixtures; the inventory-panel fraction fixtures are source-reviewed and await
+recorded runs.
 
 `VirtualPointerSensitivityScaleTest` covers stop ordering, spacing and index
 round trips, including out-of-range, nearest-stop and midpoint inputs.
@@ -215,8 +224,12 @@ The seven caption-reflow cases' execution is recorded in the
 [combined Java run](build-checks.md#recipientless-tracking-diagnostics-and-caption-reflow-verification),
 which also built all three loaders. The additional binding, close and
 sensitivity-slider cases are source-reviewed, with no execution record here.
-The fixture injects snapshot, permission, parent-screen, file-writer and failure
-state while bypassing GPU, mouse/window and title work.
+The same headless fixture also covers the linked Center Deadzone and Entry
+Stroke Length sliders under mouse drag and keyboard edit, including immediate
+deadzone clamping, the refreshed slider cap and no restoration on a later
+increase, and the expanded wheel, target and trail opacity slider ranges with
+legal off-stop retention. The fixture injects snapshot, permission, parent-screen, file-writer
+and failure state while bypassing GPU, mouse/window and title work.
 
 ## Assembled settings-screen resize
 

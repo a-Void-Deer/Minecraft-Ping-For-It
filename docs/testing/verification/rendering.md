@@ -91,19 +91,24 @@ inventoried under
 
 `SpatialFluidIconQuadTest` checks the stock entity-translucent-emissive shader
 assets and `GameRenderer` binding, then records production mesh, uniform and
-submission state through a CPU oracle and fake GL-state seams.
+submission state through a CPU oracle and fake GL-state seams. Its boosted-fade
+case keeps the native texture alpha bound while only the composed fade changes.
 
 ## Selector overlay layout and frame rendering
 
 `SpatialOverlayRendererTimingTest`, `SpatialOverlayTransitionsTest`,
 `WheelOverlayRendererLayoutTest`, `SpatialOverlayRendererStyleTest`,
-`SpatialOverlayRendererSectorTest` and `SpatialSquareProgressTest` cover CPU
-overlay timing, layout and Back-progress models.
+`SpatialOverlayRendererSectorTest`, `SpatialSquareProgressTest` and
+`WheelOpacityTest` cover CPU overlay timing, layout, Back-progress models,
+alpha-only opacity gain, final-byte saturation, the expanded wheel, target and
+trail opacity inputs, and chrome independence.
 
 `SpatialOverlayRendererGuideTest`, `SpatialOverlayRendererGuideBatchTest`,
 `SpatialOverlayRendererSolidBatchTest` and `WheelQuadBatchTest` cover radial
 guides, deadzones and frame composition through recording paint and batch/queue
-seams. They inspect CPU-recorded vertices and queue state.
+seams. They inspect CPU-recorded vertices and queue state. The solid-batch cases
+also cover boosted underlay, target and trail contributions through the actual
+entry fade and composed-background saturation.
 
 `SpatialOverlayRendererFocusScaleTest` covers the scale emphasis once the stroke
 distance is reached, together with the established Back, disabled and reserved
@@ -112,7 +117,8 @@ coverage for the below-stroke hint, the full selection presentation, radial
 Back's sector emphasis and independent hover progress, disabled/reserved
 independence, and the ordinary-entry follower, connector, scale and crosshair
 handoff. `SpatialOverlayTransitionsBackgroundTest` and `RadialGradientTest` cover
-background interpolation and radial fill.
+background interpolation and radial fill, including per-vertex saturation after
+a boosted falloff.
 
 At shared revision `55483bbe`, stable native-selector frames were read back from
 the production `SpatialController` snapshot and `Session.drawFrame` path, driven
@@ -126,6 +132,9 @@ radial-Back ranges' sector-underlay hint, retained crosshair and hover edge.
 `SpatialInventoryLayoutTest`, `SpatialInventoryRowDisplayTest`,
 `SpatialInventoryTextTest` and `SpatialInventoryQuantityPriorityTest` cover CPU
 inventory layout, row display and text submission with supplied font metrics.
+`SpatialItemIconRendererTest` covers the item and glint path: opacity changes
+only the composed fade, the row tint and RGB stay unchanged, and a boost cannot
+brighten the base texture or glint beyond full strength.
 
 `SpatialInventoryBackTest`, `SpatialOverlayRendererAncestorBreadcrumbTest`,
 `SpatialInventoryClearanceTest` and `SpatialInventoryNavigationIntegrationTest`

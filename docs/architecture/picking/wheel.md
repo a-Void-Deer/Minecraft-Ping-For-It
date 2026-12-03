@@ -82,8 +82,7 @@ boundaries, including the root's unequal spans and the boundaries of any Back,
 disabled or reserved entry. An ancestor derives actual shared-boundary dividers
 only from the original sector geometry of its retained breadcrumb and Back
 choices; hidden choices contribute no divider, while the center circle remains.
-The center guides are interaction chrome, independent of the wheel-underlay and
-target opacity preferences.
+The center guides are interaction chrome.
 
 The root presents the fixed eight-sector layout:
 
@@ -174,17 +173,21 @@ base coverage and treatments; inventory-list surfaces and their Back affordance
 instead follow the coverage rules in [Inventory list](#inventory-list).
 
 Opacity is split by layer: the wheel opacity preference scales only the radial
-underlays' background coverage, while the target opacity preference scales only
-the text-bearing frames' background coverage; the foreground composition (node
-alpha, text, borders, icons, the acknowledgement and the focused/sibling scale
-emphasis) keeps its existing preferences and layering, and an entry stays painted
-while either its foreground or its background is visible. The pointer, guides
-and follower connector follow only the transition fade, while the trail also
-uses its independent trail-opacity preference. The trail is painted above the
-underlay and below every text-bearing frame, label, and name preview. The
-font-size preferences remain the text inputs;
+underlays' background coverage, while the target opacity preference scales the
+text-bearing frames' background and the composed alpha of their foreground
+(node alpha, text, borders, icons, the acknowledgement and the focused/sibling
+scale emphasis); an entry stays painted while either its foreground or its
+background is visible. The crosshair, guides and follower connector are not
+multiplied by the wheel, target or trail percentage and follow only the
+transition fade, while the trail uses its independent trail-opacity preference.
+The trail is painted above the underlay and below every text-bearing frame,
+label, and name preview. The font-size preferences remain the text inputs;
 [client configuration](../../config/client.md#press-wheel-and-cancellation-interaction)
 owns those keys and meanings. The trail and root distance are presentation-only.
+Above full coverage, a wheel, target or trail percentage raises its layer's
+composed alpha up to the fully opaque ceiling; the final alpha saturates there,
+and the excess changes no RGB colors and does not additionally brighten texture
+icons.
 
 While the pointer is at or beyond the active menu's stroke distance and the
 focused entry is an enabled action or branch that is neither Back nor reserved,
@@ -340,7 +343,10 @@ The down (180) cancel entry confirms the
 
 The model is headless: it owns no clock, renderer, configuration or Minecraft
 input, and the caller supplies monotonic timestamps, deltas and the frozen
-settings snapshot. The virtual pointer is the only logical pointer state.
+settings snapshot. The frozen center deadzone is inclusive, including when it
+coincides with the frozen stroke; at that shared boundary the deadzone still
+governs, so no stroke-gated emphasis or branch entry begins there. The virtual
+pointer is the only logical pointer state.
 Movement admitted as logical pointer displacement passes once through the held
 snapshot's virtual pointer sensitivity before it is added to the virtual
 pointer, subject to confinement and the
@@ -660,30 +666,40 @@ or cone-filtered input cannot create side intent.
 The held snapshot's deadzone and stroke distances also govern list sides,
 measured in GUI pixels from the panel edge rather than from the list center.
 They are independent distances from that same origin, not distances added
-together. Progress at or below the deadzone carries no side intent. Beyond it,
-the side hint engages and pointer Y and mouse selection freeze; on the Back
-side it also establishes Back focus and prevents a release from committing the
-selected row. Reaching the stroke distance returns one level on the Back side
-only when Back-hover is disabled; with hover enabled, the shared
+together. Travel that stays within the deadzone carries no side intent. With a
+longer stroke, progress beyond the deadzone engages the side hint and freezes
+pointer Y and mouse selection; on the Back side it also establishes Back focus
+and prevents a release from committing the selected row. Reaching the stroke
+distance returns one level on the Back side only when Back-hover is disabled;
+with hover enabled, the shared
 [Back-hover state](#back-hover-return-state) exclusively controls that return
 and the stroke cannot preempt its timer or held-focus block. On the Forward
 side, reaching the stroke distance can enter the selected item's menu only
 under [the Details intent gate](#details). A disabled Forward path creates
 no new release-cancellation behavior: it does not turn that side into Back.
+When the deadzone and stroke coincide, arriving exactly on the shared boundary
+remains inside the deadzone, has no side intent, and leaves the ordinary list
+release unchanged; a further sample whose actual outward travel moves past that
+boundary establishes side intent, after which the saturated stroke distance can
+navigate.
 
-Screen confinement does not make a list side unreachable. After an actual
-panel-edge crossing, the unconsumed raw outward GUI input — the part of the
-sample not spent producing actual pointer travel — can continue bounded side
-progress while the pointer is clamped at the screen edge; the virtual pointer
-sensitivity does not consume or rescale that raw remainder. If the panel edge
-lies on or beyond that screen edge so a real crossing is impossible, outward
-input at the corresponding screen edge may instead start progress there.
-Progress saturates at the stroke distance and discards overshoot, so a reversal
-acts immediately. This extrapolation is side travel only:
-it never moves the crosshair off screen and is not a physical leave of Back
-that could release the shared held-Back block. Projection, resize, and system
-pointer synchronization likewise cannot release that block or manufacture side
-navigation.
+Screen confinement does not make a list side unreachable. An actual panel-edge
+crossing takes priority: after it, the unconsumed raw outward GUI input — the
+part of the sample not spent producing actual pointer travel — can continue
+bounded side progress while the pointer is clamped at the screen edge; the
+virtual pointer sensitivity does not consume or rescale that raw remainder. If
+the panel edge lies on or beyond that screen edge so a real crossing is
+impossible, outward input at the corresponding screen edge may instead start
+progress there. When the deadzone and stroke coincide, raw physical outward
+input beyond that shared distance still establishes side intent or the
+corresponding navigation even though the pointer cannot move farther; input
+that ends exactly at that distance does not. Progress saturation and discarded
+overshoot describe the bounded side progress; they do not erase the raw
+outward input that crosses the shared distance. A reversal acts immediately.
+This extrapolation is side travel only: it never moves the crosshair off screen
+and does not replace the physical Back leave required to release the shared
+held-Back block. Projection, resize, and system pointer synchronization
+likewise cannot release that block or manufacture side navigation.
 
 ### Inventory selection stay-open
 

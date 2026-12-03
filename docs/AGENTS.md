@@ -30,7 +30,11 @@ Keep statements that contribute necessary behavior, relationships, rationale, re
 
 Where a positive rule can state the same contract more directly, prefer explicit scope, triggers, and state effects over an enumeration of excluded alternatives. Preserve a negative clarification or further explaination ONLY in situations that readers cannot anticipate while reading documentation.
 
-After drafting or during reviewing, ask: "What useful information or connection would the reader lose if this sentence were removed?" Delete sentences with no defensible contribution. Keep editorial explanations and deletion justifications outside the finished document.
+After drafting or during reviewing, ask: "What useful information or connection would the reader lose if this sentence were removed?" Delete sentences with no defensible contribution. Keep editorial explanations and deletion justifications outside the finished document. For example, in `config migration`, the following paragraph is rejected because the preceding paragraph already precisely describes the migration content, and readers generally do not expect there to be any migration content beyond what is described:
+
+```
+any other value is retained; a missing or non-object `spatialSelector`, and a missing, `null`, non-number or malformed numeric stroke, are not repaired by this step.
+```
 
 ## When to update
 
