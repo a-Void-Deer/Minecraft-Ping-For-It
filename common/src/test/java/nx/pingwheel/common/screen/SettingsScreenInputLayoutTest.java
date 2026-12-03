@@ -85,6 +85,7 @@ import static org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT;
 class SettingsScreenInputLayoutTest {
 	private static final String DEADZONE_ID = "spatial_selector.deadzone";
 	private static final String STROKE_ID = "spatial_selector.stroke";
+	private static final String ROOT_DISTANCE_ID = "spatial_selector.root_distance";
 	private static final String SENSITIVITY_ID = "spatial_selector.virtual_pointer_sensitivity";
 	private static final BigDecimal OFF_STOP_SENSITIVITY = new BigDecimal("0.63");
 	private static final BigDecimal PROJECTED_SENSITIVITY_STOP = new BigDecimal("0.65");
@@ -578,6 +579,86 @@ class SettingsScreenInputLayoutTest {
 			releaseEscape(screen);
 			assertEquals(loweredCap, selector.getDeadzone(), "leaving the page must not flush a stale deadzone value");
 			assertEquals(saves, fixture.options().saves);
+		});
+	}
+
+	@Test
+	void raisingTheStrokeRaisesTheRootDistanceAndTheWheelPagesLowerStop() throws Exception {
+		withScreen(fixture -> {
+			var screen = fixture.screen();
+			var selector = fixture.config().getSpatialSelector();
+			keyboardOpenCategory(screen, Category.INPUT_INTERACTION);
+			var stroke = pageWidget(screen, STROKE_ID, AbstractSliderButton.class);
+			keyboardFocus(screen, stroke);
+			clickSliderAt(screen, stroke, 1.0);
+
+			assertEquals(SpatialSelectorSettings.MAX_STROKE, selector.getStroke());
+			assertEquals(SpatialSelectorSettings.MAX_STROKE, selector.getRootDistance(),
+				"raising the entry stroke raises the root menu distance to at least the stroke");
+
+			click(screen, primaryButton(screen, CommonComponents.GUI_BACK));
+			keyboardOpenCategory(screen, Category.WHEEL_APPEARANCE);
+			var root = pageWidget(screen, ROOT_DISTANCE_ID, AbstractSliderButton.class);
+			assertEquals(LanguageUtils.settings(ROOT_DISTANCE_ID)
+					.get(LanguageUtils.UNIT_PIXELS.get(SpatialSelectorSettings.MAX_STROKE)).getString(),
+				root.getMessage().getString());
+			int saves = fixture.options().saves;
+			clickSliderAt(screen, root, 0.0);
+
+			assertEquals(SpatialSelectorSettings.MAX_STROKE, selector.getRootDistance(),
+				"the Wheel page must not expose a root-distance stop below the current stroke");
+			assertEquals(saves, fixture.options().saves,
+				"the current stroke is the root slider's minimum, so its left stop is not an edit");
+		});
+	}
+
+	@Test
+	void wheelPageKeepsALegalRootDistanceAboveTheStrokeThroughNavigation() throws Exception {
+		withScreen(fixture -> {
+			var screen = fixture.screen();
+			var selector = fixture.config().getSpatialSelector();
+			selector.setStroke(80);
+			selector.setRootDistance(100);
+
+			keyboardOpenCategory(screen, Category.WHEEL_APPEARANCE);
+			var root = pageWidget(screen, ROOT_DISTANCE_ID, AbstractSliderButton.class);
+			assertEquals(LanguageUtils.settings(ROOT_DISTANCE_ID)
+					.get(LanguageUtils.UNIT_PIXELS.get(100)).getString(),
+				root.getMessage().getString());
+
+			click(screen, primaryButton(screen, CommonComponents.GUI_BACK));
+			keyboardOpenCategory(screen, Category.WHEEL_APPEARANCE);
+			var reopened = pageWidget(screen, ROOT_DISTANCE_ID, AbstractSliderButton.class);
+
+			assertEquals(100, selector.getRootDistance(),
+				"a legal root distance above the stroke survives rebuilding and navigation");
+			assertEquals(100, selector.snapshot().rootDistance());
+			assertEquals(root.getMessage().getString(), reopened.getMessage().getString());
+			assertEquals(0, fixture.options().saves,
+				"opening or rebuilding the page must not rewrite a legal root distance");
+		});
+	}
+
+	@ParameterizedTest
+	@ValueSource(ints = {32, 60, 80})
+	void oldSavedRootDistancesShowAtLeastTheLoadedStrokeInTheWheelPage(int savedRootDistance, @TempDir Path directory)
+		throws Exception {
+		Path path = directory.resolve("client-root-distance.json");
+		var handler = loadedClientHandler(path, new AtomicBoolean(false), """
+			{"pingforit-version":"0.5.0-pfi-beta1",
+			 "spatialSelector":{"deadzone":60,"stroke":80,"rootDistance":%d}}
+			""".formatted(savedRootDistance));
+
+		withScreen(handler, null, fixture -> {
+			var screen = fixture.screen();
+			keyboardOpenCategory(screen, Category.WHEEL_APPEARANCE);
+			var root = pageWidget(screen, ROOT_DISTANCE_ID, AbstractSliderButton.class);
+
+			assertEquals(LanguageUtils.settings(ROOT_DISTANCE_ID)
+					.get(LanguageUtils.UNIT_PIXELS.get(80)).getString(),
+				root.getMessage().getString());
+			assertEquals(80, handler.getConfig().getSpatialSelector().getRootDistance(),
+				"saved rootDistance=" + savedRootDistance + " must be raised to the loaded stroke");
 		});
 	}
 

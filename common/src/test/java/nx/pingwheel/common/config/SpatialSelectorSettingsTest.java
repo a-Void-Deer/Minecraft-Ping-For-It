@@ -126,6 +126,85 @@ class SpatialSelectorSettingsTest {
 	}
 
 	@Test
+	void rootDistanceSetterAndSnapshotKeepTheAbsoluteFloorWhenTheStrokeIsLower() {
+		SpatialSelectorSettings settings = new SpatialSelectorSettings();
+		settings.setStroke(SpatialSelectorSettings.MIN_STROKE);
+
+		settings.setRootDistance(SpatialSelectorSettings.MIN_ROOT_DISTANCE - 1);
+		assertEquals(SpatialSelectorSettings.MIN_ROOT_DISTANCE, settings.getRootDistance(),
+			"the absolute root-menu floor remains when the stroke is lower");
+
+		SpatialSelectorSettings loaded = new Gson().fromJson(
+			"{\"stroke\":" + SpatialSelectorSettings.MIN_STROKE + ",\"rootDistance\":"
+				+ (SpatialSelectorSettings.MIN_ROOT_DISTANCE - 1) + "}",
+			SpatialSelectorSettings.class);
+		assertEquals(SpatialSelectorSettings.MIN_ROOT_DISTANCE, loaded.snapshot().rootDistance(),
+			"the safe snapshot applies the absolute floor without an explicit validate()");
+	}
+
+	@Test
+	void legacyValidRootDistancesAreRaisedToTheLoadedEightyPixelStroke() {
+		for (int savedRootDistance : List.of(32, 60, 80)) {
+			SpatialSelectorSettings settings = new Gson().fromJson(
+				"{\"deadzone\":60,\"stroke\":80,\"rootDistance\":" + savedRootDistance + "}",
+				SpatialSelectorSettings.class);
+			assertEquals(savedRootDistance, settings.getRootDistance(),
+				"Gson keeps the raw saved value before validation");
+			assertEquals(80, settings.snapshot().rootDistance(),
+				"the safe snapshot applies the root/stroke floor without an explicit validate()");
+			assertEquals(SpatialSelectorSettings.MAX_DEADZONE, settings.snapshot().deadzone());
+
+			settings.validate();
+
+			assertEquals(80, settings.getRootDistance(),
+				"saved rootDistance=" + savedRootDistance + " must be raised to the current stroke");
+			assertEquals(80, settings.snapshot().rootDistance());
+			assertEquals(80, settings.getStroke());
+			assertEquals(SpatialSelectorSettings.MAX_DEADZONE, settings.getDeadzone(),
+				"the root/stroke floor must not change the still-legal deadzone");
+			assertEquals(SpatialSelectorSettings.MAX_DEADZONE, settings.maxDeadzone(),
+				"the deadzone keeps its own absolute cap");
+		}
+	}
+
+	@Test
+	void raisingTheStrokeRaisesTheRootDistanceWhileALegalHigherValueStays() {
+		SpatialSelectorSettings settings = new SpatialSelectorSettings();
+		settings.setStroke(SpatialSelectorSettings.MIN_STROKE);
+		settings.setDeadzone(SpatialSelectorSettings.MIN_DEADZONE);
+		settings.setRootDistance(40);
+
+		settings.setStroke(80);
+		assertEquals(80, settings.getRootDistance(),
+			"raising the stroke raises the root distance to the entry stroke");
+		assertEquals(SpatialSelectorSettings.MIN_DEADZONE, settings.getDeadzone(),
+			"the root/stroke floor must not disturb the deadzone");
+
+		settings.setRootDistance(40);
+		assertEquals(80, settings.getRootDistance(),
+			"setting a root distance below the stroke raises it to the stroke");
+
+		settings.setRootDistance(90);
+		settings.setStroke(SpatialSelectorSettings.MIN_STROKE);
+		assertEquals(90, settings.getRootDistance(),
+			"lowering the stroke retains an already-legal root distance");
+
+		settings.setRootDistance(80);
+		settings.setStroke(80);
+		assertEquals(80, settings.getRootDistance(), "a root distance equal to the stroke is valid");
+
+		settings.setStroke(SpatialSelectorSettings.MAX_STROKE);
+		assertEquals(SpatialSelectorSettings.MAX_STROKE, settings.getRootDistance(),
+			"another stroke increase raises the root distance again");
+		assertEquals(SpatialSelectorSettings.MAX_STROKE, settings.snapshot().rootDistance());
+
+		settings.setRootDistance(120);
+		settings.setStroke(SpatialSelectorSettings.MIN_STROKE);
+		assertEquals(120, settings.getRootDistance(),
+			"a legal maximum root distance survives a later stroke decrease");
+	}
+
+	@Test
 	void deadzoneUsesTheModelDefaultAndValidSavedValuesAreRetainedWithoutRescaling() {
 		int defaultDeadzone = SpatialSelectorSettings.DEFAULT_DEADZONE;
 		assertEquals(defaultDeadzone, new SpatialSelectorSettings().getDeadzone());
@@ -388,9 +467,10 @@ class SpatialSelectorSettingsTest {
 	}
 
 	@Test
-	void rootDistanceAndGesturePreferencesAreIndependentInBothMutationDirections() {
+	void rootDistanceEditsDoNotDisturbGesturePreferencesAndALegalValueSurvivesStrokeEdits() {
 		SpatialSelectorSettings settings = explicitSettings();
 		settings.setRootDistance(Integer.MAX_VALUE);
+		assertEquals(SpatialSelectorSettings.MAX_ROOT_DISTANCE, settings.getRootDistance());
 		assertEquals(28, settings.getDeadzone());
 		assertEquals(70, settings.getStroke());
 		assertEquals(200, settings.getDwellMillis());
@@ -404,7 +484,8 @@ class SpatialSelectorSettingsTest {
 		settings.setHoverMillis(Integer.MAX_VALUE);
 		settings.setHoverEnabled(false);
 		settings.validate();
-		assertEquals(90, settings.getRootDistance());
+		assertEquals(90, settings.getRootDistance(),
+			"a legal root distance survives unrelated gesture edits and validation");
 	}
 
 	@Test

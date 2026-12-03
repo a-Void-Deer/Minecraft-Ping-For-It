@@ -14,8 +14,10 @@ import java.math.BigDecimal;
  * JSON members receive model defaults; legacy wheel radii are never a source
  * for these values.
  *
- * <p>The stroke bounds the effective deadzone maximum. Lowering it clamps the
- * current deadzone; raising it does not restore an earlier value.
+ * <p>The stroke bounds the effective deadzone maximum and the effective root
+ * distance minimum. Lowering it clamps the current deadzone and lowers the
+ * root distance floor; raising it does not restore an earlier deadzone and
+ * raises the current root distance to the new floor.
  *
  * <p>{@link #snapshot()} supplies a validated immutable set for one held
  * gesture. Editing the live configuration cannot change an existing snapshot.
@@ -42,7 +44,7 @@ public final class SpatialSelectorSettings {
 	public static final int DEFAULT_DWELL_MILLIS = ConfigDefaults.Client.SpatialSelector.DWELL_MILLIS;
 	public static final int DWELL_MILLIS_STEP = 10;
 
-	/** Visual root-node distance, independent from every gesture threshold. */
+	/** Absolute visual root-node distance floor; the effective minimum is {@link #minRootDistance()}. */
 	public static final int MIN_ROOT_DISTANCE = 32;
 	public static final int MAX_ROOT_DISTANCE = 120;
 	public static final int DEFAULT_ROOT_DISTANCE = ConfigDefaults.Client.SpatialSelector.ROOT_DISTANCE;
@@ -129,13 +131,14 @@ public final class SpatialSelectorSettings {
 
 	/**
 	 * Clamps numeric preferences without changing boolean choices. The stroke is
-	 * normalized first because it bounds the effective center deadzone.
+	 * normalized first because it bounds the effective center deadzone and the
+	 * effective root distance minimum.
 	 */
 	public void validate() {
 		stroke = clampStroke(stroke);
 		deadzone = clampDeadzone(deadzone, stroke);
 		dwellMillis = clampDwellMillis(dwellMillis);
-		rootDistance = clampRootDistance(rootDistance);
+		rootDistance = clampRootDistance(rootDistance, stroke);
 		submenuRadiusScale = clampSubmenuRadiusScale(submenuRadiusScale);
 		inventoryMaxWidthFraction = clampInventoryMaxWidthFraction(inventoryMaxWidthFraction);
 		inventoryMaxHeightFraction = clampInventoryMaxHeightFraction(inventoryMaxHeightFraction);
@@ -149,13 +152,18 @@ public final class SpatialSelectorSettings {
 
 	public void setDeadzone(int value) { deadzone = clampDeadzone(value, stroke); }
 
-	/** Lowering the stroke also lowers the current deadzone; raising it does not restore. */
+	/**
+	 * Lowering the stroke also lowers the current deadzone; raising it does not
+	 * restore an earlier deadzone. Raising the stroke raises the current root
+	 * distance to the new minimum; lowering it leaves the root distance alone.
+	 */
 	public void setStroke(int value) {
 		stroke = clampStroke(value);
 		deadzone = clampDeadzone(deadzone, stroke);
+		rootDistance = clampRootDistance(rootDistance, stroke);
 	}
 	public void setDwellMillis(int value) { dwellMillis = clampDwellMillis(value); }
-	public void setRootDistance(int value) { rootDistance = clampRootDistance(value); }
+	public void setRootDistance(int value) { rootDistance = clampRootDistance(value, stroke); }
 	public void setSubmenuRadiusScale(@Nullable BigDecimal value) { submenuRadiusScale = clampSubmenuRadiusScale(value); }
 	public void setInventoryMaxWidthFraction(@Nullable BigDecimal value) { inventoryMaxWidthFraction = clampInventoryMaxWidthFraction(value); }
 	public void setInventoryMaxHeightFraction(@Nullable BigDecimal value) { inventoryMaxHeightFraction = clampInventoryMaxHeightFraction(value); }
@@ -202,8 +210,27 @@ public final class SpatialSelectorSettings {
 		return Math.clamp(value, MIN_DWELL_MILLIS, MAX_DWELL_MILLIS);
 	}
 
+	/** Inclusive minimum root distance at the current stroke, after clamping the stroke. */
+	public int minRootDistance() {
+		return minRootDistanceForStroke(stroke);
+	}
+
+	/** Minimum root distance for a stroke, clamping the stroke first; equality is valid. */
+	private static int minRootDistanceForStroke(int stroke) {
+		return Math.max(MIN_ROOT_DISTANCE, clampStroke(stroke));
+	}
+
+	/**
+	 * Absolute-range clamp for callers that need only the global bounds; model
+	 * and editing paths use the stroke-aware form. Delegating at
+	 * {@link #MIN_STROKE} keeps the absolute floor as the effective minimum.
+	 */
 	public static int clampRootDistance(int value) {
-		return Math.clamp(value, MIN_ROOT_DISTANCE, MAX_ROOT_DISTANCE);
+		return clampRootDistance(value, MIN_STROKE);
+	}
+
+	public static int clampRootDistance(int value, int stroke) {
+		return Math.clamp(value, minRootDistanceForStroke(stroke), MAX_ROOT_DISTANCE);
 	}
 
 	public static BigDecimal clampSubmenuRadiusScale(@Nullable BigDecimal value) {
@@ -261,7 +288,7 @@ public final class SpatialSelectorSettings {
 	public Snapshot snapshot() {
 		int clampedStroke = clampStroke(stroke);
 		return new Snapshot(clampDeadzone(deadzone, clampedStroke), clampedStroke,
-			clampDwellMillis(dwellMillis), clampRootDistance(rootDistance),
+			clampDwellMillis(dwellMillis), clampRootDistance(rootDistance, clampedStroke),
 			hoverEnabled, clampHoverMillis(hoverMillis),
 			showTrail, reduceMotion, clampPreciseCapturePeriodTicks(preciseCapturePeriodTicks),
 			clampSubmenuRadiusScale(submenuRadiusScale),

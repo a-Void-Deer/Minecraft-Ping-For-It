@@ -2813,7 +2813,7 @@ public class SettingsScreen extends OptionsSubScreen {
 
 	private OptionInstance<Integer> getSpatialRootDistanceOption() {
 		SpatialSelectorSettings selector = config.getSpatialSelector();
-		return this.spatialDistanceOption("root_distance", MIN_ROOT_DISTANCE, MAX_ROOT_DISTANCE, ROOT_DISTANCE_STEP,
+		return this.spatialDistanceOption("root_distance", selector.minRootDistance(), MAX_ROOT_DISTANCE, ROOT_DISTANCE_STEP,
 			selector::getRootDistance, selector::setRootDistance);
 	}
 
