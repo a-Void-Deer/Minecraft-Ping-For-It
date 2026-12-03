@@ -31,10 +31,16 @@ diagnostic seams are inventoried under
 
 ## Direction-indicator placement
 
-`DirectionIndicatorGeometryTest` feeds the production placement seam from a real
-perspective projection, including behind-camera points with negative depth, and
-checks the resulting edge and safe-zone bearings across asymmetric and symmetric
-insets. The
+`DirectionIndicatorGeometryTest` drives the production placement seam from a real
+perspective projection. It covers `OFF` suppression, on-screen and
+viewport-boundary suppression, and the distinct `CROSSHAIR` and `SCREEN_EDGE`
+placements: fixed GUI-radius crosshair anchors, with separate camera-plane
+zero-depth and negative-depth mirror regressions; forward and behind safe-zone
+bearings across asymmetric and symmetric insets; and independent per-side
+render-time inset clamps for short and odd viewports. It also builds frame-local
+viewports so a resize uses the new rectangle rather than a previous one. These
+are CPU geometry checks; no GPU submission, rendered HUD frame, window
+interaction or GUI-scale behavior is exercised. The
 [direction-indicator safe area](../../config/client.md#direction-indicator-safe-area)
 owns the behavior.
 
@@ -175,6 +181,11 @@ covered separately.
 
 ## Known automated gaps
 
+- off-screen direction-indicator placement in a live HUD across real window sizes
+  and GUI scales, including front and behind targets, rendered crosshair and edge
+  anchors, and on-screen suppression; the geometry suite is CPU-only and the
+  assembled settings cases do not render the overlay
+  ([manual scenario](manual-integration.md#direction-indicator));
 - continuous list/item crosshair handoff and crosshair/trail feedback during a
   direct active-list detached exit, aligned with the list presentation contract;
 - repeated-ping HUD compositing for one target: winner selection and independent

@@ -1,7 +1,8 @@
 package nx.pingwheel.common.screen;
 
-import nx.pingwheel.common.screen.SettingsNavigationModel.Category;
+import nx.pingwheel.common.config.DirectionIndicatorPosition;
 import nx.pingwheel.common.config.InventoryConfigValues.Field;
+import nx.pingwheel.common.screen.SettingsNavigationModel.Category;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
@@ -30,7 +31,12 @@ public final class SettingsCategoryCatalog {
 		MARKER_DISPLAY_DURATION("marker_display_duration"),
 		PING_SIZE("ping_size"),
 		ITEM_ICON_VISIBLE("item_icon_visible"),
-		DIRECTION_INDICATOR_VISIBLE("direction_indicator_visible"),
+		DIRECTION_INDICATOR_POSITION("direction_indicator_position"),
+		DIRECTION_INDICATOR_RADIUS("direction_indicator_radius"),
+		SAFE_ZONE_TOP("safe_zone_top"),
+		SAFE_ZONE_BOTTOM("safe_zone_bottom"),
+		SAFE_ZONE_LEFT("safe_zone_left"),
+		SAFE_ZONE_RIGHT("safe_zone_right"),
 		PLAYER_INFO_MODE("player_info_mode"),
 		TEAM_COLOR_MODE("team_color_mode"),
 		MARK_TRANSPARENT_BLOCKS("mark_transparent_blocks"),
@@ -127,15 +133,23 @@ public final class SettingsCategoryCatalog {
 		}
 	}
 
-	/** One semantic row, never an implicitly packed half-row. */
+	/** One semantic row, always visible within its section unless a mode is required. */
 	@NotNullByDefault
-	public record Row(@Unmodifiable List<Setting> settings) {
+	public record Row(@Unmodifiable List<Setting> settings, @Nullable DirectionIndicatorPosition requiredIndicatorPosition) {
 		public Row {
 			settings = List.copyOf(settings);
 			if (settings.isEmpty() || settings.size() > 2
 				|| settings.size() == 2 && settings.getFirst() == settings.getLast()) {
 				throw new IllegalArgumentException("a row requires one or two distinct settings");
 			}
+		}
+
+		public Row(@Unmodifiable List<Setting> settings) {
+			this(settings, null);
+		}
+
+		public boolean visibleFor(DirectionIndicatorPosition indicatorPosition) {
+			return this.requiredIndicatorPosition == null || this.requiredIndicatorPosition == indicatorPosition;
 		}
 
 		public static Row single(Setting setting) {
@@ -232,7 +246,10 @@ public final class SettingsCategoryCatalog {
 		var sections = new EnumMap<Category, @Unmodifiable List<Section>>(Category.class);
 		sections.put(Category.MARKER_DISPLAY, List.of(
 			section("marker_range_lifetime", Row.single(Setting.PING_DISTANCE), Row.single(Setting.MARKER_DISPLAY_DURATION)),
-			section("marker_display", Row.single(Setting.PING_SIZE), Row.pair(Setting.ITEM_ICON_VISIBLE, Setting.DIRECTION_INDICATOR_VISIBLE)),
+			section("marker_display", Row.single(Setting.PING_SIZE), Row.pair(Setting.ITEM_ICON_VISIBLE, Setting.DIRECTION_INDICATOR_POSITION),
+				new Row(List.of(Setting.DIRECTION_INDICATOR_RADIUS), DirectionIndicatorPosition.CROSSHAIR),
+				new Row(List.of(Setting.SAFE_ZONE_TOP, Setting.SAFE_ZONE_BOTTOM), DirectionIndicatorPosition.SCREEN_EDGE),
+				new Row(List.of(Setting.SAFE_ZONE_LEFT, Setting.SAFE_ZONE_RIGHT), DirectionIndicatorPosition.SCREEN_EDGE)),
 			section("player_labels", Row.pair(Setting.PLAYER_INFO_MODE, Setting.TEAM_COLOR_MODE))));
 		sections.put(Category.TARGET_SELECTION, List.of(section("target_selection",
 			Row.single(Setting.MARK_TRANSPARENT_BLOCKS), Row.single(Setting.MARK_BLACKLISTED_TARGETS), Row.single(Setting.MARK_FLUIDS))));

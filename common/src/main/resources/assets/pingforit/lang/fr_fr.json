@@ -97,8 +97,18 @@
 	"settings.pingforit.ping_distance.tooltip": "Distance maximale à laquelle une cible peut être marquée.\nDiminuer : choisir des cibles plus proches.\nAugmenter : marquer des cibles plus éloignées.",
 	"settings.pingforit.item_icon_visible": "Icônes d'Objets",
 	"settings.pingforit.item_icon_visible.tooltip": "Icônes d'objets sur les marqueurs.\nDésactivé : utiliser l'icône de ping ordinaire.\nActivé : afficher l'icône de l'objet quand elle est disponible.",
-	"settings.pingforit.direction_indicator_visible": "Indicateur de Direction",
-	"settings.pingforit.direction_indicator_visible.tooltip": "Indicateurs de direction vers les marqueurs hors champ.\nDésactivé : les masquer.\nActivé : pointer vers les marqueurs hors champ.",
+	"settings.pingforit.direction_indicator_position": "Position du pointeur de cible hors écran",
+	"settings.pingforit.direction_indicator_position.tooltip": "Où apparaissent les pointeurs de cible hors écran.\nDésactivé : les masquer.\nRéticule : les afficher autour du réticule, au rayon défini.\nBord de l'écran : les afficher vers l'intérieur depuis le bord, dans les marges.",
+	"settings.pingforit.direction_indicator_radius": "Rayon du pointeur de cible hors écran : %s",
+	"settings.pingforit.direction_indicator_radius.tooltip": "Distance entre le réticule et les pointeurs de cible hors écran (20–80 px).\nDiminuer : garder les pointeurs plus près du réticule.\nAugmenter : les placer plus loin.\nUtilisé uniquement par la position Réticule ; Bord de l'écran suit les marges.",
+	"settings.pingforit.safe_zone_top": "Marge supérieure : %s",
+	"settings.pingforit.safe_zone_top.tooltip": "Distance entre les pointeurs de cible hors écran et le bord supérieur de l'écran.\nDiminuer : autoriser les pointeurs plus près du bord supérieur.\nAugmenter : les déplacer plus vers l'intérieur.\nAu plus 40 % de la hauteur de l'interface au rendu ; la valeur enregistrée reste inchangée.",
+	"settings.pingforit.safe_zone_bottom": "Marge inférieure : %s",
+	"settings.pingforit.safe_zone_bottom.tooltip": "Distance entre les pointeurs de cible hors écran et le bord inférieur de l'écran.\nDiminuer : autoriser les pointeurs plus près du bord inférieur.\nAugmenter : les déplacer plus vers l'intérieur.\nAu plus 40 % de la hauteur de l'interface au rendu ; la valeur enregistrée reste inchangée.",
+	"settings.pingforit.safe_zone_left": "Marge gauche : %s",
+	"settings.pingforit.safe_zone_left.tooltip": "Distance entre les pointeurs de cible hors écran et le bord gauche de l'écran.\nDiminuer : autoriser les pointeurs plus près du bord gauche.\nAugmenter : les déplacer plus vers l'intérieur.\nAu plus 40 % de la largeur de l'interface au rendu ; la valeur enregistrée reste inchangée.",
+	"settings.pingforit.safe_zone_right": "Marge droite : %s",
+	"settings.pingforit.safe_zone_right.tooltip": "Distance entre les pointeurs de cible hors écran et le bord droit de l'écran.\nDiminuer : autoriser les pointeurs plus près du bord droit.\nAugmenter : les déplacer plus vers l'intérieur.\nAu plus 40 % de la largeur de l'interface au rendu ; la valeur enregistrée reste inchangée.",
 	"settings.pingforit.mark_transparent_blocks": "Marquer les blocs transparents",
 	"settings.pingforit.mark_transparent_blocks.tooltip": "Sélectionner les blocs selon leur forme de contour.\nDésactivé : utiliser la forme visible dans Minecraft.\nActivé : utiliser la forme de contour, pour pouvoir sélectionner les décorations.",
 	"settings.pingforit.mark_blacklisted_targets": "Marquer les cibles de la liste noire",
@@ -544,6 +554,9 @@
   ,"settings.pingforit.spatial_selector.trail_opacity.tooltip": "Visibilité de la trace du geste.\nDiminuer : trace plus discrète ; 0 la masque.\nAugmenter : trace plus visible."
   ,"unit.pingforit.points": "%s points"
   ,"value.pingforit.off": "Désactivé"
+  ,"value.pingforit.direction_indicator_position.off": "Désactivé"
+  ,"value.pingforit.direction_indicator_position.crosshair": "Réticule"
+  ,"value.pingforit.direction_indicator_position.screen_edge": "Bord de l'écran"
   ,"settings.pingforit.double_click_danger_window_millis": "Fenêtre de danger de double-clic : %s"
   ,"settings.pingforit.double_click_danger_window_millis.tooltip": "Écart maximal entre deux clics pour un ping Danger répété.\nDiminuer : cliquer plus vite.\nAugmenter : autoriser des clics plus lents."
   ,"settings.pingforit.double_click_danger_angle_degrees": "Angle de danger de double-clic : %s"

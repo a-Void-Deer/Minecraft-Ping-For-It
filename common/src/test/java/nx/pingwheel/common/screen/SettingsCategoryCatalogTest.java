@@ -1,5 +1,6 @@
 package nx.pingwheel.common.screen;
 
+import nx.pingwheel.common.config.DirectionIndicatorPosition;
 import nx.pingwheel.common.config.InventoryConfigValues.Field;
 import nx.pingwheel.common.config.ServerConfigUpdate;
 import nx.pingwheel.common.screen.SettingsCategoryCatalog.Row;
@@ -67,7 +68,9 @@ class SettingsCategoryCatalogTest {
 	private static final @Unmodifiable Map<Category, List<ExpectedSection>> EXPECTED_SECTIONS = expectedSections();
 
 	private static final @Unmodifiable Set<Set<Setting>> EXPECTED_PAIRS = Set.of(
-		Set.of(Setting.ITEM_ICON_VISIBLE, Setting.DIRECTION_INDICATOR_VISIBLE),
+		Set.of(Setting.ITEM_ICON_VISIBLE, Setting.DIRECTION_INDICATOR_POSITION),
+		Set.of(Setting.SAFE_ZONE_TOP, Setting.SAFE_ZONE_BOTTOM),
+		Set.of(Setting.SAFE_ZONE_LEFT, Setting.SAFE_ZONE_RIGHT),
 		Set.of(Setting.PLAYER_INFO_MODE, Setting.TEAM_COLOR_MODE),
 		Set.of(Setting.SPATIAL_ROOT_DISTANCE, Setting.SPATIAL_SUBMENU_RADIUS_SCALE),
 		Set.of(Setting.SPATIAL_INVENTORY_MAX_WIDTH_FRACTION, Setting.SPATIAL_INVENTORY_MAX_HEIGHT_FRACTION),
@@ -95,7 +98,7 @@ class SettingsCategoryCatalogTest {
 
 	@Test
 	void everySettingAppearsExactlyOnceInItsApprovedCategory() {
-		assertEquals(80, Setting.values().length, "the approved catalog has 80 entries");
+		assertEquals(85, Setting.values().length, "the approved catalog has 85 entries");
 		assertEquals(EnumSet.allOf(Category.class), EnumSet.copyOf(EXPECTED_SECTIONS.keySet()),
 			"the approved section map must cover every settings category");
 
@@ -116,9 +119,9 @@ class SettingsCategoryCatalogTest {
 		}
 
 		assertEquals(EnumSet.allOf(Setting.class), all);
-		assertEquals(78L, all.stream()
+		assertEquals(83L, all.stream()
 			.filter(setting -> setting != Setting.OPEN_CLIENT_CONFIG && setting != Setting.PRESENTATION_SERVER_POLICY)
-			.count(), "only the file action and presentation editor are outside the 78 value controls");
+			.count(), "only the file action and presentation editor are outside the value controls");
 	}
 
 	@Test
@@ -200,6 +203,24 @@ class SettingsCategoryCatalogTest {
 		for (Set<Setting> forbidden : FORBIDDEN_PAIRS) {
 			assertFalse(actualPairs.contains(forbidden),
 				() -> "unrelated settings must not share a row: " + forbidden);
+		}
+	}
+
+	@Test
+	void markerPresentationFiltersOnlyTheRowsOwnedByTheCurrentIndicatorPosition() {
+		var section = SettingsCategoryCatalog.sections(Category.MARKER_DISPLAY).stream()
+			.filter(candidate -> candidate.headingKey().equals(MARKER_DISPLAY_HEADING)).findFirst().orElseThrow();
+		for (DirectionIndicatorPosition position : DirectionIndicatorPosition.values()) {
+			var actual = section.rows().stream().filter(row -> row.visibleFor(position))
+				.flatMap(row -> row.settings().stream()).toList();
+			var expected = new ArrayList<>(List.of(Setting.PING_SIZE, Setting.ITEM_ICON_VISIBLE, Setting.DIRECTION_INDICATOR_POSITION));
+			switch (position) {
+				case OFF -> { }
+				case CROSSHAIR -> expected.add(Setting.DIRECTION_INDICATOR_RADIUS);
+				case SCREEN_EDGE -> expected.addAll(List.of(Setting.SAFE_ZONE_TOP, Setting.SAFE_ZONE_BOTTOM,
+					Setting.SAFE_ZONE_LEFT, Setting.SAFE_ZONE_RIGHT));
+			}
+			assertEquals(expected, actual, position.name());
 		}
 	}
 
@@ -400,7 +421,10 @@ class SettingsCategoryCatalogTest {
 				row(Setting.MARKER_DISPLAY_DURATION)),
 			section(MARKER_DISPLAY_HEADING,
 				row(Setting.PING_SIZE),
-				row(Setting.ITEM_ICON_VISIBLE, Setting.DIRECTION_INDICATOR_VISIBLE)),
+				row(Setting.ITEM_ICON_VISIBLE, Setting.DIRECTION_INDICATOR_POSITION),
+				row(Setting.DIRECTION_INDICATOR_RADIUS),
+				row(Setting.SAFE_ZONE_TOP, Setting.SAFE_ZONE_BOTTOM),
+				row(Setting.SAFE_ZONE_LEFT, Setting.SAFE_ZONE_RIGHT)),
 			section(PLAYER_LABELS_HEADING,
 				row(Setting.PLAYER_INFO_MODE, Setting.TEAM_COLOR_MODE))));
 		expected.put(Category.TARGET_SELECTION, List.of(

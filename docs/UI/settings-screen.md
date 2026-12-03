@@ -59,8 +59,11 @@ The client scope has eight categories:
 
 - **Markers & Range**:
   - Reach and display duration: Ping Distance, then Marker Display Duration.
-  - Marker presentation: Ping Size, then paired Item Icons and Direction
-    Indicator.
+  - Marker presentation: Ping Size, then paired Item Icons and Off-Screen Target
+    Pointer Position, followed by the mode-specific rows: Off-Screen Target
+    Pointer Radius for Crosshair; paired Top Margin and Bottom Margin, then
+    paired Left Margin and Right Margin, for Screen Edge; Off shows no
+    mode-specific row.
   - Author presentation: paired Player Info and Team Color.
 - **Target Selection**: Mark Transparent Blocks, Mark Blacklisted
   Targets, and Mark Fluids under a target-selection heading.
@@ -123,10 +126,14 @@ Each option's value semantics and persisted form remain owned by the
 configuration catalogues. This page owns their UI placement, layout and help,
 and whether a group edits local or server policy.
 
-The screen exposes no controls for the hidden native raycast cap or the four
-direction-indicator safe-area insets; their file semantics remain in the client
-catalogue. The retired wheel radius and wheel timeout keys are also absent from
-the screen and have no persisted meaning
+Changing the Off-Screen Target Pointer Position mode updates its mode-specific
+rows immediately on the same page; values hidden by the switch are retained. Its
+persisted keys and placement behavior are owned by
+[client configuration](../config/client.md#direction-indicator-safe-area).
+
+The screen exposes no control for the hidden native raycast cap; its file
+semantics remain in the client catalogue. The retired wheel radius and wheel
+timeout keys are absent from the screen and have no persisted meaning
 ([client configuration](../config/client.md#obsolete-keys)). There is no
 user-facing reload control.
 

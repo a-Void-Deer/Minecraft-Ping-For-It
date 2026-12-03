@@ -27,7 +27,11 @@ public final class ConfigDefaults {
 		public static final int PING_DISTANCE = 2048;
 		public static final int PING_SIZE = 100;
 		public static final boolean ITEM_ICON_VISIBLE = true;
-		public static final boolean DIRECTION_INDICATOR_VISIBLE = true;
+		/** Default direction-indicator placement; the indicator stays visible. */
+		public static final DirectionIndicatorPosition DIRECTION_INDICATOR_POSITION =
+			DirectionIndicatorPosition.SCREEN_EDGE;
+		/** Direction-indicator radius in GUI-scaled pixels. */
+		public static final int DIRECTION_INDICATOR_RADIUS = 50;
 		public static final boolean MARK_TRANSPARENT_BLOCKS = true;
 		public static final boolean MARK_BLACKLISTED_TARGETS = false;
 		public static final boolean MARK_FLUIDS = false;

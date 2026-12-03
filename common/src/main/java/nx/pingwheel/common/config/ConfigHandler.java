@@ -603,18 +603,22 @@ public class ConfigHandler <T extends IConfig> {
 		List.of("presentationReceive", "presentationDisplay");
 	private static final List<String> LEGACY_FLAT_PRESENTATION_KEYS =
 		List.of("white", "black", "whitelistOnly");
+	private static final String LEGACY_DIRECTION_INDICATOR_VISIBLE_KEY = "directionIndicatorVisible";
+	private static final String DIRECTION_INDICATOR_POSITION_KEY = "directionIndicatorPosition";
 
 	/**
 	 * Same-version raw-shape and preference reconciliation. Only exact obsolete
 	 * shapes or explicitly conflicting client preferences are rewritten:
 	 * the legacy flat server policy is copied to every target type
 	 * when the new map is absent, the new map wins and drops the flat keys when
-	 * present, the old memory scalar becomes an explicit finite limit, and the
-	 * removed client presentation keys are stripped. A future or
-	 * unrecognized shape is preserved for the version guard, and no unrelated
-	 * user data is touched. Returns a non-null description only when the raw root
-	 * changed, so an untouched file is never rewritten. Client gesture
-	 * reconciliation also uses this preservation base and changed-source guard.
+	 * present, the old memory scalar becomes an explicit finite limit, the
+	 * removed client presentation keys are stripped, and the retired
+	 * direction-indicator visibility boolean becomes its position enum, with a
+	 * present position key authoritative. A future or unrecognized shape is
+	 * preserved for the version guard, and no unrelated user data is touched.
+	 * Returns a non-null description only when the raw root changed, so an
+	 * untouched file is never rewritten. Client gesture reconciliation also uses
+	 * this preservation base and changed-source guard.
 	 */
 	private @Nullable String normalizeRawShape(JsonObject root) {
 		if (configType == ServerConfig.class) {
@@ -627,6 +631,7 @@ public class ConfigHandler <T extends IConfig> {
 
 		if (configType == ClientConfig.class) {
 			boolean changed = removeKeys(root, REMOVED_CLIENT_PRESENTATION_KEYS);
+			changed |= normalizeLegacyDirectionIndicatorPosition(root);
 			// Reconcile only an explicit conflicting pair, through the same guarded
 			// writeback as other normalization. Future/protected files never reach it.
 			if (isTrue(root.get("longPressCompatibilityMode")) && root.has("spatialSelector")
@@ -659,6 +664,34 @@ public class ConfigHandler <T extends IConfig> {
 		}
 
 		return null;
+	}
+
+	/**
+	 * Translates the retired visibility boolean to the position enum. A present
+	 * position member is authoritative even when its value is {@code null} or an
+	 * unknown name that typed validation recovers to the enum default; the old
+	 * member is only decoded when the new member is absent. Keep the existing
+	 * Gson boolean semantics for the old form, including its string handling and
+	 * invalid-type errors, so malformed legacy data still reaches invalid-file
+	 * recovery rather than being silently coerced.
+	 */
+	private boolean normalizeLegacyDirectionIndicatorPosition(JsonObject root) {
+		@Nullable JsonElement legacy = root.get(LEGACY_DIRECTION_INDICATOR_VISIBLE_KEY);
+		if (legacy == null) return false;
+
+		if (root.has(DIRECTION_INDICATOR_POSITION_KEY)) {
+			root.remove(LEGACY_DIRECTION_INDICATOR_VISIBLE_KEY);
+			return true;
+		}
+
+		// The old default was visible, so an absent/null value becomes SCREEN_EDGE.
+		@Nullable Boolean visible = gson.fromJson(legacy, Boolean.class);
+		DirectionIndicatorPosition position = Boolean.FALSE.equals(visible)
+			? DirectionIndicatorPosition.OFF
+			: DirectionIndicatorPosition.SCREEN_EDGE;
+		root.addProperty(DIRECTION_INDICATOR_POSITION_KEY, position.name());
+		root.remove(LEGACY_DIRECTION_INDICATOR_VISIBLE_KEY);
+		return true;
 	}
 
 	/** Only the former memory scalar is accepted; other IntLimit fields still require objects. */

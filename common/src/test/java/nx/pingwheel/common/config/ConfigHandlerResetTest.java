@@ -49,7 +49,7 @@ class ConfigHandlerResetTest {
 		assertNotSame(staleSelector, independent.getSpatialSelector());
 		assertNotSame(staleChannels, independent.getServerChannels());
 		changed.setPingVolume(1);
-		changed.setDirectionIndicatorVisible(false);
+		changed.setDirectionIndicatorPosition(DirectionIndicatorPosition.OFF);
 		changed.setWheelFontSize(450);
 		changed.setWheelTargetFontSize(20);
 		changed.setLongPressCompatibilityMode(true);
@@ -60,6 +60,11 @@ class ConfigHandlerResetTest {
 
 		ClientConfig reset = handler.getConfig();
 		assertNotSame(changed, reset);
+		assertEquals(50, reset.getDirectionIndicatorRadius());
+		assertEquals(5, reset.getSafeZoneTop());
+		assertEquals(5, reset.getSafeZoneLeft());
+		assertEquals(5, reset.getSafeZoneRight());
+		assertEquals(60, reset.getSafeZoneBottom());
 		ClientConfig defaults = new ClientConfig();
 		assertEquals(defaults, reset);
 		assertNotSame(staleSelector, reset.getSpatialSelector());
