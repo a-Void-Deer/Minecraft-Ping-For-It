@@ -28,7 +28,7 @@ When drafting a message or any other material on behalf of the user to be sent t
 
 Keep statements that contribute necessary behavior, relationships, rationale, reference information, evidence, or navigation. Omit generic assurances and statements about unaffected subsystems unless they specify a requirement or resolve a plausible ambiguity in the page.
 
-Where a positive rule can state the same contract more directly, prefer explicit scope, triggers, and state effects over an enumeration of excluded alternatives. Preserve a negative clarification only in situations that readers cannot anticipate while reading documentation.
+Where a positive rule can state the same contract more directly, prefer explicit scope, triggers, and state effects over an enumeration of excluded alternatives. Preserve a negative clarification or further explaination ONLY in situations that readers cannot anticipate while reading documentation.
 
 After drafting or during reviewing, ask: "What useful information or connection would the reader lose if this sentence were removed?" Delete sentences with no defensible contribution. Keep editorial explanations and deletion justifications outside the finished document.
 
@@ -51,6 +51,4 @@ The main agent decides which changes are needed, then makes them or delegates a 
 
 ## Explaining documentation
 
-When explaining implemented behavior, consult the owning documentation and relevant code when available. Distinguish the documented contract from verified implementation behavior, and report discrepancies or missing evidence.
-
-Include an in-game example or scenario when it clarifies the behavior.
+When explaining implemented behavior, consult the owning documentation and relevant code when available. Include an in-game example or scenario when it clarifies the behavior.
