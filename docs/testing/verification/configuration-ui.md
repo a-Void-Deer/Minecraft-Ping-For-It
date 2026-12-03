@@ -19,6 +19,13 @@ headless model, handler, filesystem, command and resource fixtures; the
 reset-isolation, isolated-defaults, distance-validation and
 transparent-selection cases are source-reviewed and await a passing run.
 
+`ClientConfigDirectionIndicatorTest` covers the canonical position enum
+roundtrip, missing/null/unknown recovery, and the four margin clamps.
+`DirectionIndicatorPositionMigrationTest` covers the real handler migration of
+the legacy visibility boolean under
+[same-version shape normalization](../../architecture/config/revisioning.md#same-version-shape-normalization),
+including present-position precedence and guarded writeback.
+
 The transformation and recovery contracts remain owned by
 [configuration revisioning](../../architecture/config/revisioning.md#ordered-migration-and-writeback);
 the selection grammar by [client configuration](../../config/client.md).
@@ -185,6 +192,14 @@ grouping rules.
 `ClientConfigValidationTest` cover layout, native widget/list, focus, codec,
 formatting and cooldown-feedback coverage.
 
+`SettingsCategoryCatalogTest` also covers the off-screen pointer position entry
+and its mode-filtered marker-presentation rows: `OFF` adds neither radius nor
+margins, `CROSSHAIR` adds the radius, and `SCREEN_EDGE` adds the two paired
+margin rows. `SettingsEnumOptionTest` covers the position captions and shared
+tooltip, while `SettingsLocalizationCoverageTest` covers the position value
+labels and the formatted radius and margin labels and help in all eight bundled
+locales.
+
 `SteppedSliderTest` covers headless integer and float slider projection,
 off-stop value and caption retention, and value codecs. The integer edit cases
 distinguish no-op and stop-crossing input from direct option edits by counting
@@ -211,6 +226,16 @@ through resize and re-entry. They distinguish same-stop input from drag and
 keyboard edits, and compare an unchanged source file on untouched close with
 the persisted final value after editing.
 
+The same fixture covers the off-screen pointer controls through native dispatch:
+switching the position rebuilds the mode-specific rows while retaining focus,
+list scroll and values hidden by the previous mode, and exposes the radius or
+paired margin sliders for the active mode. Radius and margin sliders check
+formatted captions and attached help, one-GUI-pixel arrow steps and endpoint
+clicks; the four margin controls also check narrow-viewport pair stacking,
+while the radius stays a single row. Editing a control, switching to a mode
+that hides it, and then finishing with Done saves the hidden edit, while
+returning to the overview with Back alone does not write.
+
 The seven caption-reflow cases' execution is recorded in the
 [combined Java run](build-checks.md#recipientless-tracking-diagnostics-and-caption-reflow-verification),
 which also built all three loaders. The additional binding, close and
@@ -228,6 +253,11 @@ resize cases. Execution evidence is scoped in the
 
 - Logging-profile controls still need live Alt/Option activation, keyboard and
   wheel delivery, rendered localized help and a live profile switch.
+- Off-screen target pointer controls have headless model, catalog and
+  assembled-screen coverage; live rendered tooltip and focus appearance and
+  live mode switching remain unexercised. HUD window-size and GUI-scale
+  behavior is inventoried in
+  [rendering verification](rendering.md#known-automated-gaps).
 - The complete settings screen still needs native-list reflow and input, enum
   captions and tooltips, assembled resize behavior, font-driven pair stacking,
   rendered help, wrapping, text entry, footer traversal, GUI-scale resizing,

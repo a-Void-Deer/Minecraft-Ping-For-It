@@ -60,7 +60,8 @@ Numbers use JSON numeric form. Units are stated where meaningful.
 | `pingVolume` | number | Local ping-sound volume. |
 | `pingDistance` | number | Local capture-distance preference. [Range](../architecture/picking/range.md) owns its interaction with native and server limits. |
 | `itemIconVisible` | boolean | Whether item-icon presentation is visible. |
-| `directionIndicatorVisible` | boolean | Whether the off-screen direction indicator is visible. |
+| `directionIndicatorPosition` | `OFF`, `CROSSHAIR`, or `SCREEN_EDGE` | Local off-screen direction-indicator mode; [Direction-indicator safe area](#direction-indicator-safe-area) owns its behavior. |
+| `directionIndicatorRadius` | number, GUI pixels | Crosshair-mode arrow-anchor distance from the viewport center. |
 | `pingSize` | number | Local visual scale for marker and direction-indicator presentation. |
 | `configurationNoticeSize` | number | Local visual size for target-selection toggle notices. |
 | `cooldownFeedback` | `ACTIONBAR`, `CHAT`, or `HIDDEN` | Local placement of the courtesy-cooldown notice: the action bar, the chat, or no visible notice. This is a display preference and does not change the courtesy gate; [ping feedback](../UI/ping-feedback.md#courtesy-cooldown-notice) owns the notice's trigger, text, and color. Its persisted spelling uses the uppercase enum value. When decoding persisted input, an explicit `null` or unknown value normalizes to the default placement; a missing field is initialized by the config model. |
@@ -357,17 +358,43 @@ sent. A successful local save is not a server acknowledgement; see
 
 ### Direction-indicator safe area
 
+`directionIndicatorPosition` selects the mode of the off-screen direction
+indicator. `OFF` draws none. `CROSSHAIR` anchors the arrow on the target's
+bearing from the viewport center at `directionIndicatorRadius`; it draws no
+visible ring and applies no avoidance offset. `SCREEN_EDGE` anchors the arrow on
+the safe-area boundary. The default mode is `SCREEN_EDGE`.
+
+In `CROSSHAIR` and `SCREEN_EDGE`, a target in front of the camera is indicated
+only while its projected position lies outside the complete viewport; a target
+behind the camera is indicated as well.
+
+In `SCREEN_EDGE` mode, a target behind the camera uses the camera's projection
+center for its bearing and the safe-area boundary for its placement. An
+off-screen target in front of the camera uses the center of the safe area for its
+bearing instead. The four insets are used only in `SCREEN_EDGE` mode; each is an
+independent inset measured inward from its named screen edge. At render time,
+each side is clamped to a limit for its corresponding GUI width or height;
+shrinking the window does not rewrite the persisted inset.
+
 | Key | JSON form | Local meaning |
 | --- | --- | --- |
-| `safeZoneLeft` | number, GUI-scaled inset | Left screen inset for off-screen direction-indicator placement. |
-| `safeZoneRight` | number, GUI-scaled inset | Right inset, measured from screen width. |
-| `safeZoneTop` | number, GUI-scaled inset | Top screen inset for off-screen direction-indicator placement. |
-| `safeZoneBottom` | number, GUI-scaled inset | Bottom inset, measured from screen height. |
+| `safeZoneLeft` | number, GUI pixels | Left inset from the screen's left edge. |
+| `safeZoneRight` | number, GUI pixels | Right inset from the screen's right edge. |
+| `safeZoneTop` | number, GUI pixels | Top inset from the screen's top edge. |
+| `safeZoneBottom` | number, GUI pixels | Bottom inset from the screen's bottom edge. |
 
-For a target behind the camera, the arrow uses the camera's projection center
-for its bearing and the safe-area boundary for its placement. For an off-screen
-target in front of the camera, the arrow uses the center of the safe area for its
-bearing instead.
+The default bottom inset keeps the pointer above the armor row in the ordinary
+vanilla single-row health HUD. Vanilla HUD elements such as the hotbar keep their
+draw priority, so a smaller custom bottom inset can leave the pointer covered.
+Insets use logical GUI coordinates that follow GUI Scale; the render-time
+per-axis limit still applies.
+
+When `directionIndicatorPosition` is absent, the legacy
+`directionIndicatorVisible` value selects `OFF` for `false` and `SCREEN_EDGE`
+for `true`. A present `directionIndicatorPosition` takes precedence: `null` or
+an unknown enum name uses the default, while a value that cannot be decoded as
+an enum follows normal invalid-file recovery. Existing side insets within the
+allowed range are retained; ordinary client validation clamps out-of-range values.
 
 The [configuration UI](../UI/settings-screen.md) owns which file fields have
 interactive controls. `blockDisplayPolicy` is derived transient state, not a
