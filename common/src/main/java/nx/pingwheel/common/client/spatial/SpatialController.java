@@ -174,6 +174,8 @@ public final class SpatialController {
 	 * session's centre radius in GUI pixels, exposed so the renderer can draw
 	 * the matching deadzone circle and its shared sector boundaries; {@code 0}
 	 * means the caller supplied no radius and no centre guides are drawn.
+	 * {@code entryStroke} is the frozen stroke in GUI pixels, exposed as the
+	 * minimum resting submenu radius; {@code 0} means no stroke was supplied.
 	 * {@code radialStrokeReached} reports whether the logical pointer is at
 	 * least the frozen stroke distance from the active radial menu's origin;
 	 * it is false on external surfaces and says nothing about gesture admission.
@@ -186,12 +188,21 @@ public final class SpatialController {
 		@Unmodifiable List<MenuView> menus,
 		double hoverProgress,
 		double deadzone,
+		double entryStroke,
 		boolean radialStrokeReached,
 		long trailSequence,
 		long trailEpoch,
 		long trailAlignment,
 		long trailAlignmentSequence
 	) {
+		/** Compatibility form for projections that do not supply a stroke distance. */
+		public Snapshot(boolean active, @Nullable Point pointer, @Unmodifiable List<Point> trail, @Nullable String focusId,
+			@Unmodifiable List<MenuView> menus, double hoverProgress, double deadzone, boolean radialStrokeReached,
+			long trailSequence, long trailEpoch, long trailAlignment, long trailAlignmentSequence) {
+			this(active, pointer, trail, focusId, menus, hoverProgress, deadzone, 0.0, radialStrokeReached,
+				trailSequence, trailEpoch, trailAlignment, trailAlignmentSequence);
+		}
+
 		/** Caller-built projections without native sample identity may be sampled once per frame. */
 		public Snapshot(boolean active, @Nullable Point pointer, @Unmodifiable List<Point> trail, @Nullable String focusId,
 			@Unmodifiable List<MenuView> menus, double hoverProgress, double deadzone, boolean radialStrokeReached) {
@@ -630,7 +641,7 @@ public final class SpatialController {
 	/** The renderer read model for the current frame. */
 	public Snapshot snapshot() {
 		if (!active) {
-			return new Snapshot(false, pointer, List.of(), null, List.of(), 0.0, tuning.deadzone(), false,
+			return new Snapshot(false, pointer, List.of(), null, List.of(), 0.0, tuning.deadzone(), tuning.stroke(), false,
 				trailSequence, trailEpoch, trailAlignment, trailAlignmentSequence);
 		}
 
@@ -664,7 +675,7 @@ public final class SpatialController {
 		MenuState currentMenu = activeMenu();
 		boolean radialStrokeReached = !currentMenu.surface && distance(currentMenu.origin, pointer) >= tuning.stroke();
 		return new Snapshot(true, pointer, List.copyOf(trail), focusId, List.copyOf(menus), hoverProgress,
-			tuning.deadzone(), radialStrokeReached, trailSequence, trailEpoch, trailAlignment, trailAlignmentSequence);
+			tuning.deadzone(), tuning.stroke(), radialStrokeReached, trailSequence, trailEpoch, trailAlignment, trailAlignmentSequence);
 	}
 
 	private void rebaseInternal(Point point, long nowMillis) {

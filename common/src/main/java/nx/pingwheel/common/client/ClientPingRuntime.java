@@ -1662,7 +1662,8 @@ public final class ClientPingRuntime {
 		}
 		private double measuredItemMenuClearance(SpatialOverlayRenderer.Style style, int guiWidth, int guiHeight) {
 			double backLabelWidth = Game.font.width(Component.translatable("pingforit.spatial.back"));
-			return SpatialOverlayRenderer.itemMenuClearance(guiWidth, guiHeight, Game.font.lineHeight, backLabelWidth, style);
+			return SpatialOverlayRenderer.itemMenuClearance(guiWidth, guiHeight, Game.font.lineHeight, backLabelWidth,
+				style, selectorSettings.stroke());
 		}
 		public void resetInput() {
 			InputUtils.resetPingInteraction();

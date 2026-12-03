@@ -195,9 +195,10 @@ public final class SpatialOverlayRenderer {
 	 * sector underlay, while target opacity reaches every text-bearing frame
 	 * (radial nodes, inventory panel, rows, header and footer) and its label.
 	 * {@code submenuRadiusScale} multiplies the viewport-derived non-root orbit
-	 * only; the root menu keeps its caller distance and the inventory list keeps
-	 * its own content-driven size, capped by the held inventory proportions of
-	 * the current GUI viewport without shrinking its readable text/icon minimum.
+	 * before the frozen stroke floors the result. The root menu keeps its caller
+	 * distance and the inventory list keeps its own content-driven size, capped
+	 * by the held inventory proportions of the current GUI viewport without
+	 * shrinking its readable text/icon minimum.
 	 */
 	public record Style(int opacityPercent, int targetOpacityPercent, double optionTextScale, double inventoryTextScale,
 		double rootDistance, double submenuRadiusScale, boolean showTrail, boolean reduceMotion,
@@ -520,9 +521,8 @@ public final class SpatialOverlayRenderer {
 	 * title frames keep the ordinary natural single-line bounds and are not
 	 * measured against it.
 	 */
-	static double preciseNodeExtentBudget(double viewportOrbit, double submenuRadiusScale) {
-		double radius = viewportOrbit * submenuRadiusScale;
-		double chord = 2.0 * radius * Math.sin(Math.PI / PRECISE_SLOT_COUNT);
+	private static double preciseNodeExtentBudget(double baseRadius) {
+		double chord = 2.0 * baseRadius * Math.sin(Math.PI / PRECISE_SLOT_COUNT);
 		return Math.max(MIN_BOX_WIDTH, PRECISE_NODE_EXTENT_FRACTION * chord);
 	}
 
@@ -1130,7 +1130,8 @@ public final class SpatialOverlayRenderer {
 			boolean fullActionFocus = actionableFocus && strokeReached;
 			double menuX = centerX + menu.origin().x();
 			double menuY = centerY + menu.origin().y();
-			double baseRadius = nodeRadius(i, orbit, rootDistance, submenuRadiusScale, false);
+			double baseRadius = nodeRadius(i, orbit, rootDistance, submenuRadiusScale, snapshot.entryStroke(), false);
+			double outerRadius = sectorRadius(baseRadius);
 			if (deadzone > 0.0 && !visible.isEmpty()) {
 				// Centre guides are chrome for their own menu: only the menu's
 				// transition fade dims them, and an ancestor menu dims like its
@@ -1138,11 +1139,11 @@ public final class SpatialOverlayRenderer {
 				// stays the defined centre guide of the remaining wheel.
 				add(targets, new VisualKey("guide", menu.menuId(), ""), menuX, menuY, 1.0,
 					nodeAlpha(active, false, false), 0.0, menuX, menuY,
-					new GuidePaint(menuBoundaries(visible, deadzone, sectorRadius(baseRadius)),
+					new GuidePaint(menuBoundaries(visible, deadzone, outerRadius),
 						circleSegments(deadzone)));
 			}
 			double maxExtent = visible.stream().anyMatch(choice -> choice.id().startsWith("precise:"))
-				? preciseNodeExtentBudget(orbit, submenuRadiusScale) : Double.POSITIVE_INFINITY;
+				? preciseNodeExtentBudget(baseRadius) : Double.POSITIVE_INFINITY;
 			for (SpatialController.ChoiceView choice : visible) {
 				double bearing = Math.toRadians(choice.startDegrees() + choice.spanDegrees() / 2.0);
 				boolean pointed = choice == focus;
@@ -1161,7 +1162,7 @@ public final class SpatialOverlayRenderer {
 					// Keep the underlay's transition target the same on both sides of the stroke threshold.
 					add(targets, new VisualKey("sector", menu.menuId(), choice.id()),
 						menuX, menuY, 1.0, nodeAlpha(active, pointed, disabledOrReserved), sectorCoverage, menuX, menuY,
-						new SectorPaint(choice, sectorRadius(baseRadius)));
+						new SectorPaint(choice, outerRadius));
 				}
 				boolean follows = fullActionFocus && pointed && pointer != null
 					&& Math.hypot(pointer.x() - menu.origin().x(), pointer.y() - menu.origin().y()) > deadzone;
@@ -1411,17 +1412,18 @@ public final class SpatialOverlayRenderer {
 			|| backgroundLayerAlpha(data, stateBackgroundAlpha, style) > 0.0;
 	}
 
-	/**
-	 * Base node radius before the selected push. The root keeps its caller
-	 * distance unscaled; every non-root menu multiplies the viewport-derived
-	 * orbit by the frozen submenu radius scale, and its sector underlay follows
-	 * that same orbit.
-	 */
+	/** Compatibility geometry for callers without a stroke distance. */
 	static double nodeRadius(int menuIndex, double viewportOrbit, double rootDistance,
 		double submenuRadiusScale, boolean selected) {
+		return nodeRadius(menuIndex, viewportOrbit, rootDistance, submenuRadiusScale, 0.0, selected);
+	}
+
+	/** The root keeps its caller distance; submenus scale first, then apply the stroke floor. */
+	static double nodeRadius(int menuIndex, double viewportOrbit, double rootDistance,
+		double submenuRadiusScale, double entryStroke, boolean selected) {
 		double base = menuIndex == 0
 			? (rootDistance > 0.0 ? rootDistance : viewportOrbit)
-			: viewportOrbit * submenuRadiusScale;
+			: Math.max(viewportOrbit * submenuRadiusScale, entryStroke);
 		return base + (selected ? ORBIT_SELECTED_PUSH : 0.0);
 	}
 
@@ -1674,15 +1676,21 @@ public final class SpatialOverlayRenderer {
 		return text -> widths.applyAsInt(fallback.equals(text) ? message : text);
 	}
 
+	/** Compatibility measurement for callers without a frozen stroke distance. */
+	public static double itemMenuClearance(int guiWidth, int guiHeight, int fontLineHeight,
+		double backLabelWidth, Style style) {
+		return itemMenuClearance(guiWidth, guiHeight, fontLineHeight, backLabelWidth, style, 0.0);
+	}
+
 	/**
 	 * Sole renderer-owned clearance metric: the distance from the inventory
 	 * panel's forward edge to the item menu's centre at which the item menu's
 	 * geometry and its toward-panel Back frame stay clear of the panel.
 	 *
-	 * <p>The result is at least the larger of {@code 1.1 * outerSectorRadius} —
-	 * the non-root item orbit including the selected push and its sector focus
-	 * margin — and the pushed Back-node centre distance plus the rounded title
-	 * frame's larger half extent at the maximum existing Back scale
+	 * <p>One bound is the outer sector radius conservatively extended by the
+	 * selected push and multiplied by {@link #CLEARANCE_OUTER_FACTOR}. The other
+	 * is the pushed Back-node centre distance plus the rounded title frame's
+	 * larger half extent at the maximum existing Back scale
 	 * ({@link #NODE_SELECTED_SCALE}; Back is never an eligible 1.2 follower)
 	 * plus a conservative rounding margin. The caller measures the actual
 	 * localized Back label; its frame uses the option text scale, never the
@@ -1690,7 +1698,7 @@ public final class SpatialOverlayRenderer {
 	 * only consume the resulting distance.
 	 */
 	public static double itemMenuClearance(int guiWidth, int guiHeight, int fontLineHeight,
-		double backLabelWidth, Style style) {
+		double backLabelWidth, Style style, double entryStroke) {
 		if (guiWidth <= 0 || guiHeight <= 0) {
 			throw new IllegalArgumentException("gui dimensions must be positive");
 		}
@@ -1700,8 +1708,11 @@ public final class SpatialOverlayRenderer {
 		if (!Double.isFinite(backLabelWidth) || backLabelWidth < 0.0) {
 			throw new IllegalArgumentException("back label width must be finite and non-negative");
 		}
+		if (!Double.isFinite(entryStroke) || entryStroke < 0.0) {
+			throw new IllegalArgumentException("entry stroke must be finite and non-negative");
+		}
 		double orbit = orbitFor(Math.min(guiWidth, guiHeight));
-		double backCenter = nodeRadius(1, orbit, 0.0, style.submenuRadiusScale(), true);
+		double backCenter = nodeRadius(1, orbit, 0.0, style.submenuRadiusScale(), entryStroke, true);
 		double outerBound = CLEARANCE_OUTER_FACTOR * sectorRadius(backCenter);
 		NodeLayout back = nodeLayout(backLabelWidth, fontLineHeight, style.optionTextScale());
 		double halfExtent = Math.max(Math.max(Math.abs(back.left()), back.right()),

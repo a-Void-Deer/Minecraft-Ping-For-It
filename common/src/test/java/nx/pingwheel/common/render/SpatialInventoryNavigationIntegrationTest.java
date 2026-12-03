@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Consumer;
 import java.util.stream.IntStream;
 
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -12,6 +13,8 @@ import net.minecraft.client.StringSplitter;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FormattedText;
 import net.minecraft.network.chat.contents.TranslatableContents;
+import org.jetbrains.annotations.Nullable;
+import org.jetbrains.annotations.Unmodifiable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -54,6 +57,7 @@ class SpatialInventoryNavigationIntegrationTest {
 		final List<SpatialOverlayRenderer.NodePaint> nodes = new ArrayList<>();
 		final List<SpatialOverlayRenderer.SectorPaint> sectors = new ArrayList<>();
 		final List<Draw> draws = new ArrayList<>();
+		@Nullable Component itemBackLabel;
 		boolean localizedInventoryLabels;
 		boolean pointerHidden;
 		public int lineHeight() { return 9; }
@@ -64,6 +68,7 @@ class SpatialInventoryNavigationIntegrationTest {
 			return (int) Math.ceil(FONT.stringWidth(text));
 		}
 		Component label(SpatialController.ChoiceView choice) {
+			if (itemBackLabel != null && choice.back() && choice.id().contains(":item:")) return itemBackLabel;
 			return Component.literal(localizedInventoryLabels && choice.back() ? "Back" : choice.label());
 		}
 		public StringSplitter splitter() { return FONT; }
@@ -126,6 +131,14 @@ class SpatialInventoryNavigationIntegrationTest {
 
 		Fixture(int width, int height, boolean reduced, int propertyCount, int deadzone, boolean hover,
 			boolean contentIntent, double maxWidthFraction, double maxHeightFraction) {
+			this(width, height, reduced, propertyCount, deadzone, hover, contentIntent, maxWidthFraction, maxHeightFraction,
+				ignored -> {});
+		}
+
+		Fixture(int width, int height, boolean reduced, int propertyCount, int deadzone, boolean hover,
+			boolean contentIntent, double maxWidthFraction, double maxHeightFraction,
+			Consumer<SpatialSelectorSettings> radialPreferences) {
+			radialPreferences.accept(preferences); // Supply the stroke before setting the dependent deadzone.
 			preferences.setReduceMotion(reduced);
 			preferences.setDeadzone(deadzone);
 			preferences.setHoverEnabled(hover);
@@ -282,12 +295,13 @@ class SpatialInventoryNavigationIntegrationTest {
 			assertTrue(input.onScroll(7, 0, -rows, nativeFrame, now + 1));
 			now++;
 		}
-		SpatialSelectorSession.ListGeometry measureGeometry(SpatialInventoryView view) {
+		SpatialSelectorSession.ListGeometry measureGeometry(@Nullable SpatialInventoryView view) {
+			Component backLabel = painter.itemBackLabel == null ? Component.literal("Back") : painter.itemBackLabel;
 			return SpatialSelectorSession.ListGeometry.fromMetrics(SpatialInventoryLayout.measure(
 				view, nativeFrame.guiWidth(), nativeFrame.guiHeight(), painter.lineHeight(), style.inventoryTextScale(),
 				style.inventoryMaxWidthFraction(), style.inventoryMaxHeightFraction(), painter::width),
 				SpatialOverlayRenderer.itemMenuClearance(nativeFrame.guiWidth(), nativeFrame.guiHeight(), painter.lineHeight(),
-					painter.width(Component.literal("Back")), style));
+					painter.width(backLabel), style, settings.stroke()));
 		}
 		void prepareGeometry() {
 			session.prepareInventoryGeometry(view -> geometry = measureGeometry(view),
@@ -1006,6 +1020,103 @@ class SpatialInventoryNavigationIntegrationTest {
 		assertEquals(item, f.menu().menuId());
 		assertSharedInventoryPanel(f);
 		assertItemClearOfEveryPaintedPanel(f, item, "resized custom dimensions");
+	}
+
+	@ParameterizedTest
+	@CsvSource({"false, 4", "true, 4", "false, 40", "true, 40"})
+	void inventoryForwardPlacementKeepsTheStrokeFlooredItemClearOnBothResizeDirections(boolean leftEntry, int backLength) {
+		var f = new Fixture(1000, 700, false, 0, 60, false, true, 0.65, 0.85, preferences -> {
+			preferences.setStroke(80);
+			preferences.setSubmenuRadiusScale(new BigDecimal("1.5"));
+			preferences.setDwellMillis(300); // Let the selected Back frame settle before a dwell can return.
+		});
+		f.painter.localizedInventoryLabels = true;
+		f.painter.itemBackLabel = Component.literal("B".repeat(backLength));
+		publishLongNames(f);
+		f.openList(false, leftEntry);
+		f.scroll(15);
+		f.settle();
+		double forward = leftEntry ? -1 : 1;
+		assertEquals(-forward, f.backSign(), "the reached inventory list has the requested orientation");
+		f.side(forward, f.settings.stroke() + 1);
+		f.settle();
+		String item = f.menu().menuId();
+		assertTrue(item.contains(":item:"), "real Forward stroke opens the row's item submenu");
+		assertFlooredItemFrame(f, item, forward, 111, "wide resting");
+
+		// Editing the next hold's settings cannot change the currently painted/item clearance basis.
+		f.preferences.setStroke(100);
+		f.preferences.setSubmenuRadiusScale(new BigDecimal("2.0"));
+		assertFlooredItemResize(f, item, forward, 320, 240, 92);
+
+		var menu = f.menu();
+		var back = menu.choices().stream().filter(SpatialController.ChoiceView::back).findFirst().orElseThrow();
+		f.moveTo(menu.origin().x() - forward * 100, menu.origin().y(), f.now + 1);
+		assertEquals(back.id(), f.snapshot().radial().focusId(), "the physical stroke faces the panel-side Back sector");
+		f.settle();
+		assertTrue(f.painter.nodes.stream().anyMatch(node -> node.choice().id().equals(back.id()) && node.selected()),
+			"check clearance against the enlarged, pushed Back frame, not just its resting text");
+		assertFlooredItemFrame(f, item, forward, 92, "shrunk, selected Back");
+
+		// Grow with the pointer stationary on Back. Moving it to the origin would submit a physical Back turn.
+		assertFlooredItemResize(f, item, forward, 1000, 700, 111);
+	}
+
+	private static void assertFlooredItemResize(Fixture f, String item, double forward, int width, int height, double outer) {
+		var rowAnchor = f.menu().parentOrigin();
+		f.resize(width, height);
+		long resized = f.now;
+		String phase = width + "x" + height + " resize";
+		assertFlooredItemFrame(f, item, forward, outer, phase + " first");
+		double firstViewX = f.snapshot().viewport().viewX();
+		double centeredViewX = -f.menu().origin().x();
+		f.frame(resized + 80);
+		double midViewX = f.snapshot().viewport().viewX();
+		assertTrue(midViewX > Math.min(firstViewX, centeredViewX) && midViewX < Math.max(firstViewX, centeredViewX),
+			phase + ": the intermediate frame is actually panning");
+		assertFlooredItemFrame(f, item, forward, outer, phase + " intermediate");
+		f.frame(resized + 160);
+		assertEquals(centeredViewX, f.snapshot().viewport().viewX(), 1e-9, phase + ": settled pan centers the item menu");
+		assertEquals(rowAnchor, f.menu().parentOrigin(), phase + ": the row anchor stays fixed");
+		assertFlooredItemFrame(f, item, forward, outer, phase + " settled");
+	}
+
+	private static void assertFlooredItemFrame(Fixture f, String item, double forward, double expectedOuter, String phase) {
+		assertEquals(item, f.menu().menuId(), phase + ": resize is not navigation");
+		assertEquals("k15", f.snapshot().inventoryView().retainedRowKey(), phase + ": the item stays row-anchored");
+		assertItemClearOfEveryPaintedPanel(f, item, phase);
+		@Unmodifiable List<Draw> draws = f.painter.draws.stream()
+			.filter(draw -> draw.state().present() && draw.state().key().owner().equals(item)).toList();
+		var guide = draws.stream().filter(draw -> draw.state().data() instanceof SpatialOverlayRenderer.GuidePaint)
+			.findFirst().orElseThrow().state();
+		var panel = f.painter.draws.stream().filter(draw -> draw.state().present()
+			&& draw.state().data() instanceof SpatialOverlayRenderer.PanelPaint).findFirst().orElseThrow().state();
+		double width = ((SpatialOverlayRenderer.PanelPaint) panel.data()).width() * panel.scale();
+		double panelEdge = panel.x() + forward * width / 2;
+		assertTrue(forward * (guide.x() - panelEdge) >= expectedOuter - 1e-9,
+			phase + ": edge-to-centre room must cover the new outer radius in the forward direction");
+		var back = draws.stream().filter(draw -> draw.state().data() instanceof SpatialOverlayRenderer.NodePaint node
+			&& node.choice().back()).findFirst().orElseThrow();
+		assertEquals(f.painter.itemBackLabel, ((SpatialOverlayRenderer.NodePaint) back.state().data()).label(),
+			phase + ": placement and painting use the same measured Back label");
+		var title = back.layout();
+		var bounds = transformedBounds(back, title.left(), title.top(), title.right(), title.bottom());
+		double nearBackEdge = forward > 0 ? bounds.left() : bounds.right();
+		assertTrue(forward * (nearBackEdge - panelEdge) > 0, phase + ": the actual Back rectangle clears the forward edge");
+		@Unmodifiable List<SpatialOverlayTransitions.State<SpatialOverlayRenderer.VisualKey, SpatialOverlayRenderer.Paint>> sectors =
+			draws.stream().map(Draw::state).filter(state -> state.data() instanceof SpatialOverlayRenderer.SectorPaint).toList();
+		assertEquals(2, sectors.size(), "the item action and its Back both paint sectors");
+		for (var state : sectors) {
+			assertEquals(expectedOuter, ((SpatialOverlayRenderer.SectorPaint) state.data()).radius(), 1e-9, phase);
+			assertEquals(guide.x(), state.x(), 1e-9, phase);
+			assertEquals(guide.y(), state.y(), 1e-9, phase);
+		}
+		@Unmodifiable List<SpatialOverlayRenderer.GuideLine> boundaries = ((SpatialOverlayRenderer.GuidePaint) guide.data()).boundaries();
+		assertEquals(2, boundaries.size(), phase + ": the item guide paints both shared edges");
+		for (var edge : boundaries) {
+			assertEquals(60, Math.hypot(edge.x1(), edge.y1()), 1e-9, phase + ": frozen deadzone");
+			assertEquals(expectedOuter, Math.hypot(edge.x2(), edge.y2()), 1e-9, phase + ": the divider reaches the underlay edge");
+		}
 	}
 
 	@Test

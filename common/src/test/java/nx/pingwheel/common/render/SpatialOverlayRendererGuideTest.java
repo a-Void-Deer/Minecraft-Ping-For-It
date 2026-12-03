@@ -3,16 +3,24 @@ package nx.pingwheel.common.render;
 import java.util.ArrayList;
 import java.util.List;
 
+import net.minecraft.client.StringSplitter;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.FormattedText;
+import org.jetbrains.annotations.Nullable;
+import org.jetbrains.annotations.Unmodifiable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import nx.pingwheel.common.client.spatial.SpatialController;
 import nx.pingwheel.common.client.spatial.SpatialMenu;
+import nx.pingwheel.common.config.SpatialSelectorSettings;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -182,8 +190,128 @@ class SpatialOverlayRendererGuideTest {
 		assertEquals(4, childPaint.boundaries().size());
 		for (int i = 0; i < 4; i++) {
 			double start = snapshot.menus().getLast().choices().get(i).startDegrees();
-			assertIndependentEndpoints(childPaint.boundaries().get(i), start, 22.0, 44.0);
+			assertIndependentEndpoints(childPaint.boundaries().get(i), start, 22.0, 62.0);
 		}
+	}
+
+	@Test
+	void shortRootDistanceRisesWithTheHeldStrokeWithoutBlockingReleaseInsideThePaintedSector() {
+		var preferences = new SpatialSelectorSettings();
+		preferences.setStroke(32);
+		preferences.setRootDistance(32);
+		assertEquals(32, preferences.snapshot().rootDistance(), "the short root distance was legal before the stroke edit");
+		preferences.setStroke(80);
+		preferences.setDeadzone(60);
+		preferences.setReduceMotion(true);
+		var held = preferences.snapshot();
+		assertEquals(80, held.rootDistance(), "raising the stroke also raises the held root distance");
+		var controller = controller(new SpatialController.Tuning(held.deadzone(), held.stroke(), held.dwellMillis(),
+			held.hoverEnabled(), held.hoverMillis(), held.trailLength()));
+		var style = new SpatialOverlayRenderer.Style(100, 100, 1, 1, held.rootDistance(),
+			held.submenuRadiusScale().doubleValue(), held.showTrail(), held.reduceMotion());
+
+		controller.movePhysical(0, -60, 10);
+		assertNull(controller.snapshot().focusId(), "the deadzone is inclusive on the Danger bearing");
+		controller.movePhysical(0, -10, 20);
+		assertEquals("danger", controller.snapshot().focusId(), "70px is in the Danger sector beyond the deadzone");
+		assertFalse(controller.snapshot().radialStrokeReached(), "the leaf does not require a full entry stroke");
+
+		var frame = recordFrame(new SpatialOverlayRenderer.Session(), controller, style, 320, 240, 20_000_000);
+		assertPaintedMenu(frame, "root", 8, 60, 80); // All eight underlays end at 92, as do the divider tips.
+		assertTrue(frame.stream().anyMatch(state -> state.present() && state.data() instanceof SpatialOverlayRenderer.SectorPaint sector
+			&& sector.choice().id().equals("danger") && 70 < sector.radius() * state.scale()),
+			"Danger's recorded underlay reaches beyond the release point");
+		assertEquals(new SpatialController.Release.Committed("danger", "ping:danger"), controller.release(21),
+			"releasing over the painted Danger underlay commits the focused leaf");
+	}
+
+	@ParameterizedTest
+	@CsvSource({
+		"320, 240, 60, 80, 1.0, 80", // Old outer radius 44 < deadzone: dividers used to disappear.
+		"320, 240, 60, 80, 1.5, 80", // Old outer radius 60 == deadzone: dividers still disappeared.
+		"320, 240, 60, 80, 2.0, 80", // Scaling the floor itself would produce 160, not 80.
+		"320, 240, 60, 60, 1.0, 60", // The inclusive deadzone can also equal the frozen stroke.
+		"640, 400, 60, 80, 2.0, 88", // The 44px viewport orbit is already sufficient after scaling.
+		"400, 640, 60, 80, 2.0, 88", // Portrait uses the same short edge.
+		"1000, 700, 60, 80, 1.5, 99", // The large viewport orbit is 66px before scaling.
+		"1000, 700, 60, 80, 2.0, 132"
+	})
+	void childTitlesSectorsAndDividersShareTheScaledThenStrokeFlooredOrbit(
+		int width, int height, double deadzone, double stroke, double multiplier, double expectedOrbit) {
+		var child = SpatialMenu.of("child", SpatialMenu.Choice.leaf("a", "A", "a"),
+			SpatialMenu.Choice.leaf("b", "B", "b"), SpatialMenu.Choice.leaf("c", "C", "c"));
+		var root = SpatialMenu.of("root", SpatialMenu.Choice.branch("branch", "Branch", child).withSector(90, 360));
+		var controller = new SpatialController(root, new SpatialController.Tuning(deadzone, stroke, 180, false, 500));
+		controller.start(0);
+		var style = new SpatialOverlayRenderer.Style(100, 100, 1, 1, ROOT_DISTANCE, multiplier, false, true);
+		var renderer = new SpatialOverlayRenderer.Session();
+		var rootPaint = recordFrame(renderer, controller, style, width, height, 0);
+		assertPaintedMenu(rootPaint, "root", 1, deadzone, ROOT_DISTANCE);
+
+		controller.movePhysical(110, 0, 10);
+		assertEquals("branch", controller.snapshot().focusId(), "the physical stroke reaches the branch");
+		controller.tick(200);
+		assertEquals("child", controller.snapshot().menus().getLast().menuId(), "ordinary dwell enters the child");
+		assertNull(controller.snapshot().focusId(), "the new menu is painted at rest");
+		var childPaint = recordFrame(renderer, controller, style, width, height, 200_000_000);
+		assertPaintedMenu(childPaint, "child", 4, deadzone, expectedOrbit);
+	}
+
+	private static void assertPaintedMenu(List<SpatialOverlayTransitions.State<SpatialOverlayRenderer.VisualKey,
+		SpatialOverlayRenderer.Paint>> frame, String menu, int entryCount, double deadzone, double orbit) {
+		@Unmodifiable List<SpatialOverlayTransitions.State<SpatialOverlayRenderer.VisualKey, SpatialOverlayRenderer.Paint>> entries =
+			frame.stream().filter(state -> state.present() && state.key().owner().equals(menu)).toList();
+		var guide = entries.stream().filter(state -> state.data() instanceof SpatialOverlayRenderer.GuidePaint)
+			.findFirst().orElseThrow();
+		var guides = (SpatialOverlayRenderer.GuidePaint) guide.data();
+		assertFalse(guides.circle().isEmpty(), "the frozen deadzone circle still paints");
+		for (var line : guides.circle()) {
+			assertEquals(deadzone, Math.hypot(line.x1(), line.y1()), EPSILON);
+			assertEquals(deadzone, Math.hypot(line.x2(), line.y2()), EPSILON);
+		}
+		@Unmodifiable List<SpatialOverlayTransitions.State<SpatialOverlayRenderer.VisualKey, SpatialOverlayRenderer.Paint>> sectors =
+			entries.stream().filter(state -> state.data() instanceof SpatialOverlayRenderer.SectorPaint).toList();
+		assertEquals(entryCount, sectors.size());
+		assertEquals(entryCount == 1 ? 0 : entryCount, guides.boundaries().size());
+		for (var state : sectors) {
+			var sector = (SpatialOverlayRenderer.SectorPaint) state.data();
+			assertEquals(guide.x(), state.x(), EPSILON);
+			assertEquals(guide.y(), state.y(), EPSILON);
+			assertEquals(orbit + 12, sector.radius() * state.scale(), EPSILON, "outer padding follows the resting orbit");
+			var title = entries.stream().filter(element -> element.data() instanceof SpatialOverlayRenderer.NodePaint node
+				&& node.choice().id().equals(sector.choice().id())).findFirst().orElseThrow();
+			double middle = Math.toRadians(sector.choice().startDegrees() + sector.choice().spanDegrees() / 2);
+			assertEquals(Math.sin(middle) * orbit, title.x() - guide.x(), EPSILON, "resting title X");
+			assertEquals(-Math.cos(middle) * orbit, title.y() - guide.y(), EPSILON, "resting title Y");
+			if (entryCount == 1) continue;
+			double start = Math.toRadians(sector.choice().startDegrees());
+			var line = guides.boundaries().stream().filter(edge ->
+				Math.abs(edge.x1() - Math.sin(start) * deadzone) < EPSILON
+					&& Math.abs(edge.y1() + Math.cos(start) * deadzone) < EPSILON).findFirst().orElseThrow();
+			assertIndependentEndpoints(line, sector.choice().startDegrees(), deadzone, sector.radius() * state.scale());
+		}
+	}
+
+	private static List<SpatialOverlayTransitions.State<SpatialOverlayRenderer.VisualKey, SpatialOverlayRenderer.Paint>>
+		recordFrame(SpatialOverlayRenderer.Session renderer, SpatialController controller, SpatialOverlayRenderer.Style style,
+			int width, int height, long now) {
+		var frame = new ArrayList<SpatialOverlayTransitions.State<SpatialOverlayRenderer.VisualKey, SpatialOverlayRenderer.Paint>>();
+		var snapshot = controller.snapshot();
+		var viewport = renderer.prepareViewport(snapshot, width, height, style, now);
+		renderer.drawFrame(snapshot, null, choice -> Component.literal(choice.back() ? "Back" : choice.label()),
+			null, style, now, viewport, width, height, new SpatialOverlayRenderer.FramePainter() {
+				private final StringSplitter font = new StringSplitter((point, textStyle) -> 6.0f);
+				public int lineHeight() { return 9; }
+				public int width(FormattedText text) { return (int) font.stringWidth(text); }
+				public StringSplitter splitter() { return font; }
+				public boolean paint(SpatialOverlayTransitions.State<SpatialOverlayRenderer.VisualKey, SpatialOverlayRenderer.Paint> state,
+					SpatialOverlayRenderer.@Nullable NodeLayout layout, SpatialOverlayRenderer.Style frameStyle) {
+					frame.add(state);
+					return true;
+				}
+				public void connector(SpatialOverlayRenderer.GuideLine line, double alpha) {}
+			});
+		return frame;
 	}
 
 	@Test
@@ -318,6 +446,10 @@ class SpatialOverlayRendererGuideTest {
 	}
 
 	private static SpatialController controller(double deadzone) {
+		return controller(new SpatialController.Tuning(deadzone, 50.0, 180L, false, 500L));
+	}
+
+	private static SpatialController controller(SpatialController.Tuning tuning) {
 		SpatialMenu root = SpatialMenu.of("root",
 			SpatialMenu.Choice.leaf("danger", "Danger", "ping:danger").withSector(0.0, 55.0),
 			SpatialMenu.Choice.reserved("reserved-ne", "Reserved").withSector(45.0, 35.0),
@@ -327,8 +459,7 @@ class SpatialOverlayRendererGuideTest {
 			SpatialMenu.Choice.leaf("precise", "Precise", "precise").withSector(225.0, 35.0),
 			SpatialMenu.Choice.leaf("intent", "Intent", "intent").withSector(270.0, 55.0),
 			SpatialMenu.Choice.leaf("settings", "Settings", "settings").withSector(315.0, 35.0));
-		SpatialController controller = new SpatialController(root,
-			new SpatialController.Tuning(deadzone, 50.0, 180L, false, 500L));
+		SpatialController controller = new SpatialController(root, tuning);
 		controller.start(0L);
 		return controller;
 	}
