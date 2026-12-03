@@ -94,7 +94,18 @@
 	"settings.pingforit.ping_volume": "標記音量：%s",
 	"settings.pingforit.ping_distance": "標記距離：%s",
 	"settings.pingforit.item_icon_visible": "物品圖示",
-	"settings.pingforit.direction_indicator_visible": "方向指示器",
+	"settings.pingforit.direction_indicator_position": "螢幕外目標指標位置",
+	"settings.pingforit.direction_indicator_position.tooltip": "關閉：隱藏螢幕外指標。\n十字準星：以準星為圓心，依設定半徑指向各個目標。\n螢幕邊緣：在四側安全區圍成的邊界上指向目標。",
+	"settings.pingforit.direction_indicator_radius": "螢幕外目標指標位置半徑：%s",
+	"settings.pingforit.direction_indicator_radius.tooltip": "螢幕外目標指標與十字準星的距離（20–80 像素）。\n減少值：指標更靠近十字準星。\n增加值：指標離十字準星更遠。\n僅十字準星位置使用；螢幕邊緣位置由邊距決定。",
+	"settings.pingforit.safe_zone_top": "上側安全區：%s",
+	"settings.pingforit.safe_zone_top.tooltip": "螢幕外目標指標與螢幕上緣之間的距離。\n減少值：允許指標更靠近上緣。\n增加值：指標進一步向螢幕內側移動。\n繪製時最多為 GUI 高度的 40%；儲存值不變。",
+	"settings.pingforit.safe_zone_bottom": "下側安全區：%s",
+	"settings.pingforit.safe_zone_bottom.tooltip": "螢幕外目標指標與螢幕下緣之間的距離。\n減少值：允許指標更靠近下緣。\n增加值：指標進一步向螢幕內側移動。\n繪製時最多為 GUI 高度的 40%；儲存值不變。",
+	"settings.pingforit.safe_zone_left": "左側安全區：%s",
+	"settings.pingforit.safe_zone_left.tooltip": "螢幕外目標指標與螢幕左緣之間的距離。\n減少值：允許指標更靠近左緣。\n增加值：指標進一步向螢幕內側移動。\n繪製時最多為 GUI 寬度的 40%；儲存值不變。",
+	"settings.pingforit.safe_zone_right": "右側安全區：%s",
+	"settings.pingforit.safe_zone_right.tooltip": "螢幕外目標指標與螢幕右緣之間的距離。\n減少值：允許指標更靠近右緣。\n增加值：指標進一步向螢幕內側移動。\n繪製時最多為 GUI 寬度的 40%；儲存值不變。",
 	"settings.pingforit.mark_transparent_blocks": "標記透明方塊",
 	"settings.pingforit.mark_blacklisted_targets": "標記黑名單目標",
 	"settings.pingforit.mark_fluids": "標記流體",
@@ -509,6 +520,9 @@
   ,"settings.pingforit.spatial_selector.trail_opacity.tooltip": "手勢軌跡的明顯程度。\n減少值：軌跡較淡；0 隱藏軌跡。\n增加值：軌跡更明顯。"
   ,"unit.pingforit.points": "%s 點"
   ,"value.pingforit.off": "已關閉"
+  ,"value.pingforit.direction_indicator_position.off": "關閉"
+  ,"value.pingforit.direction_indicator_position.crosshair": "十字準星"
+  ,"value.pingforit.direction_indicator_position.screen_edge": "螢幕邊緣"
   ,"settings.pingforit.double_click_danger_window_millis": "雙擊危險時間窗：%s"
   ,"settings.pingforit.double_click_danger_window_millis.tooltip": "連續點擊形成危險標記時，兩次點擊之間允許的最長間隔。\n減少值：需要點得更快。\n增加值：允許點得更慢。"
   ,"settings.pingforit.double_click_danger_angle_degrees": "雙擊危險角度：%s"
@@ -518,7 +532,6 @@
   ,"settings.pingforit.ping_volume.tooltip": "標記提示音音量。\n減少值：音量較低；0 為靜音。\n增加值：音量較高。"
   ,"settings.pingforit.ping_distance.tooltip": "能標記的目標最遠距離。\n減少值：選擇較近的目標。\n增加值：能標記更遠的目標。"
   ,"settings.pingforit.item_icon_visible.tooltip": "標記上的物品圖示。\n關閉：使用一般標記圖示。\n開啟：有物品圖示時顯示該物品的圖示。"
-  ,"settings.pingforit.direction_indicator_visible.tooltip": "畫面外標記的方向指示。\n關閉：隱藏方向指示。\n開啟：指向畫面外的標記。"
   ,"settings.pingforit.mark_transparent_blocks.tooltip": "依外框形狀選擇方塊。\n關閉：使用 Minecraft 中看到的形狀。\n開啟：使用外框形狀，可選中裝飾物。"
   ,"settings.pingforit.mark_blacklisted_targets.tooltip": "黑名單實體是否可被選擇。\n關閉：略過黑名單實體。\n開啟：可選擇它們。"
   ,"settings.pingforit.mark_fluids.tooltip": "流體是否可被選擇。\n關閉：忽略流體。\n開啟：可選擇流體。"

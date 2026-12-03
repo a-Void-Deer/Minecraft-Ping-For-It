@@ -3,9 +3,12 @@ package nx.pingwheel.common.render;
 import net.minecraft.client.gui.GuiGraphics;
 import nx.pingwheel.common.client.marker.MarkerOverlayState;
 import nx.pingwheel.common.config.ClientConfig;
+import org.jetbrains.annotations.NotNullByDefault;
+import org.jetbrains.annotations.Nullable;
 
 import static nx.pingwheel.common.CommonClient.Game;
 
+@NotNullByDefault
 public class OverlayRenderer {
 	private OverlayRenderer() {}
 
@@ -19,12 +22,9 @@ public class OverlayRenderer {
 
 		final var m = guiGraphics.pose();
 		final var ctx = new DrawContext(guiGraphics);
-		final var showDirectionIndicator = config.isDirectionIndicatorVisible();
+		@Nullable DirectionIndicatorRenderer.Frame indicatorFrame =
+			DirectionIndicatorRenderer.prepare(guiGraphics, config);
 		final var currentDimension = Game.level.dimension().location().toString();
-
-		if (showDirectionIndicator) {
-			DirectionIndicatorRenderer.prepareSafeZone();
-		}
 
 		m.pushPose();
 		m.translate(0f, 0f, -renderViews.size() * 16f);
@@ -38,14 +38,14 @@ public class OverlayRenderer {
 
 			final var behindCamera = screenPos.isBehindCamera();
 
-			if (behindCamera && !showDirectionIndicator) {
+			if (behindCamera && indicatorFrame == null) {
 				continue;
 			}
 
 			m.translate(0f, 0f, 16f);
 
-			if (showDirectionIndicator) {
-				DirectionIndicatorRenderer.draw(ctx, view);
+			if (indicatorFrame != null) {
+				DirectionIndicatorRenderer.draw(ctx, view, indicatorFrame);
 			}
 
 			if (!behindCamera) {

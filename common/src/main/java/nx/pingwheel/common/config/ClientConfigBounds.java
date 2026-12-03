@@ -81,6 +81,14 @@ public final class ClientConfigBounds {
 	public static final int MAX_MARKER_DISPLAY_DURATION = ServerConfigBounds.MAX_PING_DURATION;
 	public static final int MARKER_DISPLAY_DURATION_STEP = 1;
 
+	/** Direction-indicator radius range in GUI-scaled pixels. */
+	public static final int MIN_DIRECTION_INDICATOR_RADIUS = 20;
+	public static final int MAX_DIRECTION_INDICATOR_RADIUS = 80;
+
+	/** Shared direction-indicator safe-area inset range in GUI-scaled pixels. */
+	public static final int MIN_SAFE_ZONE = 5;
+	public static final int MAX_SAFE_ZONE = 100;
+
 	private ClientConfigBounds() {}
 
 	public record WheelRadii(int innerRadius, int outerRadius) {}
@@ -193,6 +201,19 @@ public final class ClientConfigBounds {
 			value,
 			FOLLOW_SERVER_MARKER_DISPLAY_DURATION,
 			MAX_MARKER_DISPLAY_DURATION);
+	}
+
+	/**
+	 * Clamps the direction-indicator radius without deriving it from the current
+	 * window or GUI viewport size.
+	 */
+	public static int clampDirectionIndicatorRadius(int value) {
+		return Math.clamp(value, MIN_DIRECTION_INDICATOR_RADIUS, MAX_DIRECTION_INDICATOR_RADIUS);
+	}
+
+	/** Clamps one safe-area inset without deriving it from the current window size. */
+	public static int clampSafeZone(int value) {
+		return Math.clamp(value, MIN_SAFE_ZONE, MAX_SAFE_ZONE);
 	}
 
 	/**

@@ -7,6 +7,7 @@ import com.google.gson.stream.JsonToken;
 import net.minecraft.network.chat.Component;
 import nx.pingwheel.common.config.ChannelMode;
 import nx.pingwheel.common.config.CooldownFeedbackMode;
+import nx.pingwheel.common.config.DirectionIndicatorPosition;
 import nx.pingwheel.common.config.EntityBlockRenderMode;
 import nx.pingwheel.common.config.PlayerInfoMode;
 import nx.pingwheel.common.config.TeamColorMode;
@@ -77,6 +78,11 @@ class SettingsLocalizationCoverageTest {
 		Setting.PING_DISTANCE,
 		Setting.MARKER_DISPLAY_DURATION,
 		Setting.PING_SIZE,
+		Setting.DIRECTION_INDICATOR_RADIUS,
+		Setting.SAFE_ZONE_TOP,
+		Setting.SAFE_ZONE_BOTTOM,
+		Setting.SAFE_ZONE_LEFT,
+		Setting.SAFE_ZONE_RIGHT,
 		Setting.SPATIAL_ROOT_DISTANCE,
 		Setting.SPATIAL_SUBMENU_RADIUS_SCALE,
 		Setting.SPATIAL_INVENTORY_MAX_WIDTH_FRACTION,
@@ -178,6 +184,14 @@ class SettingsLocalizationCoverageTest {
 				assertLocalizedFormat(root, locale, key, List.of());
 			}
 		}
+	}
+
+	@Test
+	void simplifiedChineseDirectionIndicatorOffLabelDoesNotReplaceSharedOffLabel() throws IOException {
+		String locale = "zh_cn";
+		JsonObject root = read(locale);
+		assertEquals("关闭", requireString(root, locale, "value.pingforit.direction_indicator_position.off"));
+		assertEquals("已关闭", requireString(root, locale, "value.pingforit.off"));
 	}
 
 	@Test
@@ -340,6 +354,9 @@ class SettingsLocalizationCoverageTest {
 		for (ChannelMode mode : ChannelMode.values()) ids.add(mode.toString());
 		for (EntityBlockRenderMode mode : EntityBlockRenderMode.values()) ids.add(mode.toString());
 		for (CooldownFeedbackMode mode : CooldownFeedbackMode.values()) ids.add(mode.toString());
+		for (DirectionIndicatorPosition position : DirectionIndicatorPosition.values()) {
+			ids.add(Setting.DIRECTION_INDICATOR_POSITION.id() + "." + position);
+		}
 		for (LoggingProfile profile : LoggingProfile.values()) ids.add(profile.name().toLowerCase(Locale.ROOT));
 		ids.add(TeamContext.VANILLA_TEAM.toString());
 		ids.add("global");

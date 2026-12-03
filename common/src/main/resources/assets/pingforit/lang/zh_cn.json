@@ -97,8 +97,18 @@
 	"settings.pingforit.ping_distance.tooltip": "能标记的目标的最远距离。\n减少值：选择更近的目标。\n增加值：能标记更远的目标。",
 	"settings.pingforit.item_icon_visible": "物品图标",
 	"settings.pingforit.item_icon_visible.tooltip": "标记上的物品图标。\n关闭：使用普通标记图标。\n开启：有物品图标时显示该物品的图标。",
-	"settings.pingforit.direction_indicator_visible": "方向指示器",
-	"settings.pingforit.direction_indicator_visible.tooltip": "屏幕外标记的方向指示。\n关闭：隐藏方向指示。\n开启：指向屏幕外的标记。",
+	"settings.pingforit.direction_indicator_position": "屏幕外目标指针位置",
+	"settings.pingforit.direction_indicator_position.tooltip": "关闭：隐藏屏外指针。\n十字指针：围绕准星，按设定半径指向各个目标。\n屏幕边缘：在四侧安全区围成的边界上指向目标。",
+	"settings.pingforit.direction_indicator_radius": "屏外目标指针位置半径: %s",
+	"settings.pingforit.direction_indicator_radius.tooltip": "屏幕外目标指针到十字指针的距离（20–80 像素）。\n减少值：指针更靠近十字指针。\n增加值：指针离十字指针更远。\n仅十字指针位置使用；屏幕边缘位置由边距决定。",
+	"settings.pingforit.safe_zone_top": "上侧安全区：%s",
+	"settings.pingforit.safe_zone_top.tooltip": "屏幕外目标指针与屏幕上边缘之间的距离。\n减少值：允许指针更靠近上边缘。\n增加值：指针进一步向屏幕内侧移动。\n渲染时最多为 GUI 高度的 40%；保存值不变。",
+	"settings.pingforit.safe_zone_bottom": "下侧安全区：%s",
+	"settings.pingforit.safe_zone_bottom.tooltip": "屏幕外目标指针与屏幕下边缘之间的距离。\n减少值：允许指针更靠近下边缘。\n增加值：指针进一步向屏幕内侧移动。\n渲染时最多为 GUI 高度的 40%；保存值不变。",
+	"settings.pingforit.safe_zone_left": "左侧安全区：%s",
+	"settings.pingforit.safe_zone_left.tooltip": "屏幕外目标指针与屏幕左边缘之间的距离。\n减少值：允许指针更靠近左边缘。\n增加值：指针进一步向屏幕内侧移动。\n渲染时最多为 GUI 宽度的 40%；保存值不变。",
+	"settings.pingforit.safe_zone_right": "右侧安全区：%s",
+	"settings.pingforit.safe_zone_right.tooltip": "屏幕外目标指针与屏幕右边缘之间的距离。\n减少值：允许指针更靠近右边缘。\n增加值：指针进一步向屏幕内侧移动。\n渲染时最多为 GUI 宽度的 40%；保存值不变。",
 	"settings.pingforit.mark_transparent_blocks": "标记透明方块",
 	"settings.pingforit.mark_transparent_blocks.tooltip": "按轮廓形状选择方块。\n关闭：使用 Minecraft 中看到的形状。\n开启：使用轮廓形状，可选中装饰物。",
 	"settings.pingforit.mark_blacklisted_targets": "标记黑名单目标",
@@ -543,6 +553,9 @@
   ,"settings.pingforit.spatial_selector.trail_opacity.tooltip": "手势轨迹的可见程度。\n减少值：轨迹更淡；0 隐藏轨迹。\n增加值：轨迹更明显。"
   ,"unit.pingforit.points": "%s 点"
   ,"value.pingforit.off": "已关闭"
+  ,"value.pingforit.direction_indicator_position.off": "关闭"
+  ,"value.pingforit.direction_indicator_position.crosshair": "十字指针"
+  ,"value.pingforit.direction_indicator_position.screen_edge": "屏幕边缘"
   ,"settings.pingforit.double_click_danger_window_millis": "双击危险时间窗：%s"
   ,"settings.pingforit.double_click_danger_window_millis.tooltip": "连续点击形成危险标记时，两次点击之间允许的最长间隔。\n减少值：需要点得更快。\n增加值：允许点得更慢。"
   ,"settings.pingforit.double_click_danger_angle_degrees": "双击危险角度：%s"

@@ -1,55 +1,74 @@
 package nx.pingwheel.common.render;
 
-import net.minecraft.world.phys.Vec2;
+import net.minecraft.client.gui.GuiGraphics;
 import nx.pingwheel.common.client.marker.MarkerView;
 import nx.pingwheel.common.config.ClientConfig;
+import nx.pingwheel.common.config.DirectionIndicatorPosition;
 import nx.pingwheel.common.math.MathUtils;
+import org.jetbrains.annotations.NotNullByDefault;
+import org.jetbrains.annotations.Nullable;
 
-import static nx.pingwheel.common.CommonClient.Game;
-
+@NotNullByDefault
 public class DirectionIndicatorRenderer {
 	private DirectionIndicatorRenderer() {}
 
-	private static Vec2 screenSize;
-	private static Vec2 safeZoneTopLeft;
-	private static Vec2 safeZoneBottomRight;
+	/**
+	 * Builds the frame-local indicator state from the current GUI viewport and
+	 * client configuration. Returns {@code null} when the indicator is off.
+	 */
+	static @Nullable Frame prepare(GuiGraphics guiGraphics, ClientConfig config) {
+		final var position = config.getDirectionIndicatorPosition();
 
-	public static void prepareSafeZone() {
-		final var wnd = Game.getWindow();
-		final var config = ClientConfig.HANDLER.getConfig();
+		if (position == DirectionIndicatorPosition.OFF) {
+			return null;
+		}
 
-		screenSize = new Vec2(wnd.getGuiScaledWidth(), wnd.getGuiScaledHeight());
-		safeZoneTopLeft = new Vec2(config.getSafeZoneLeft(), config.getSafeZoneTop());
-		safeZoneBottomRight = new Vec2(screenSize.x - config.getSafeZoneRight(), screenSize.y - config.getSafeZoneBottom());
+		return new Frame(
+			position,
+			(float)config.getDirectionIndicatorRadius(),
+			DirectionIndicatorGeometry.viewport(
+				guiGraphics.guiWidth(),
+				guiGraphics.guiHeight(),
+				(float)config.getSafeZoneLeft(),
+				(float)config.getSafeZoneRight(),
+				(float)config.getSafeZoneTop(),
+				(float)config.getSafeZoneBottom()));
 	}
 
-	public static void draw(DrawContext ctx, MarkerView ping) {
-		final var config = ClientConfig.HANDLER.getConfig();
+	static void draw(DrawContext ctx, MarkerView ping, Frame frame) {
 		final var screenPos = ping.getScreenPos();
 
 		if (screenPos == null) {
 			return;
 		}
 
-		final var behindCamera = screenPos.isBehindCamera();
-		final var isOffScreen = behindCamera || !screenPos.isInBounds(Vec2.ZERO, screenSize);
+		final var placement = DirectionIndicatorGeometry.placeIfRequired(
+			frame.position(),
+			screenPos,
+			frame.viewport(),
+			frame.radius());
 
-		if (!isOffScreen) {
-			return;
+		if (placement != null) {
+			drawPlacement(ctx, ping, placement);
 		}
+	}
 
-		final var placement = DirectionIndicatorGeometry.place(screenPos, screenSize, safeZoneTopLeft, safeZoneBottomRight);
+	private static void drawPlacement(
+		DrawContext ctx,
+		MarkerView ping,
+		DirectionIndicatorGeometry.Placement placement) {
+		final var config = ClientConfig.HANDLER.getConfig();
 		final var m = ctx.getMatrices();
 		final var pingScale = ping.getScale();
 		final var pingSize = config.getPingSize() / 100f;
 		final var pingAngle = placement.angle();
-		final var edgePosition = placement.edgePosition();
+		final var anchor = placement.anchor();
 		final var indicatorOffsetX = Math.cos(pingAngle + Math.PI) * 12;
 		final var indicatorOffsetY = Math.sin(pingAngle + Math.PI) * 12;
 
 		m.pushPose();
 		{
-			m.translate(edgePosition.x, edgePosition.y, 0f);
+			m.translate(anchor.x, anchor.y, 0f);
 
 			final var pingColor = RenderColorPolicy.markerColor(ping.getPingColor());
 
@@ -74,4 +93,10 @@ public class DirectionIndicatorRenderer {
 		}
 		m.popPose();
 	}
+
+	@NotNullByDefault
+	record Frame(
+		DirectionIndicatorPosition position,
+		float radius,
+		DirectionIndicatorGeometry.Viewport viewport) {}
 }

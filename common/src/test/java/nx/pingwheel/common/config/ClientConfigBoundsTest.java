@@ -135,6 +135,24 @@ class ClientConfigBoundsTest {
 	}
 
 	@Test
+	void directionIndicatorRadiusClampsAtItsOwnEndpoints() {
+		assertEquals(ClientConfigBounds.MIN_DIRECTION_INDICATOR_RADIUS,
+			ClientConfigBounds.clampDirectionIndicatorRadius(Integer.MIN_VALUE));
+		assertEquals(ClientConfigBounds.MIN_DIRECTION_INDICATOR_RADIUS + 1,
+			ClientConfigBounds.clampDirectionIndicatorRadius(ClientConfigBounds.MIN_DIRECTION_INDICATOR_RADIUS + 1));
+		assertEquals(ClientConfigBounds.MAX_DIRECTION_INDICATOR_RADIUS,
+			ClientConfigBounds.clampDirectionIndicatorRadius(Integer.MAX_VALUE));
+	}
+
+	@Test
+	void safeZoneClampUsesTheSharedInsetRange() {
+		assertEquals(ClientConfigBounds.MIN_SAFE_ZONE, ClientConfigBounds.clampSafeZone(Integer.MIN_VALUE));
+		assertEquals(ClientConfigBounds.MIN_SAFE_ZONE + 1,
+			ClientConfigBounds.clampSafeZone(ClientConfigBounds.MIN_SAFE_ZONE + 1));
+		assertEquals(ClientConfigBounds.MAX_SAFE_ZONE, ClientConfigBounds.clampSafeZone(Integer.MAX_VALUE));
+	}
+
+	@Test
 	void markerDisplayDurationKeepsFollowServerSentinelAndClampsCustomValues() {
 		assertEquals(0, ClientConfigBounds.clampMarkerDisplayDuration(Integer.MIN_VALUE));
 		assertEquals(0, ClientConfigBounds.clampMarkerDisplayDuration(0));

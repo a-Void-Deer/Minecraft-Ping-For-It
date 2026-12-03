@@ -30,6 +30,7 @@ import net.minecraft.network.chat.MutableComponent;
 import nx.pingwheel.common.CommonClient;
 import nx.pingwheel.common.config.ClientConfig;
 import nx.pingwheel.common.config.CooldownFeedbackMode;
+import nx.pingwheel.common.config.DirectionIndicatorPosition;
 import nx.pingwheel.common.config.EntityBlockRenderMode;
 import nx.pingwheel.common.config.PlayerInfoMode;
 import nx.pingwheel.common.config.ServerConfigSnapshot;
@@ -79,6 +80,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.BiFunction;
+import java.util.function.IntConsumer;
 import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 import java.util.function.ToIntFunction;
@@ -713,13 +715,16 @@ public class SettingsScreen extends OptionsSubScreen {
 			}
 		}
 
+		final DirectionIndicatorPosition indicatorPosition = this.config.getDirectionIndicatorPosition();
 		for (var section : SettingsCategoryCatalog.sections(category)) {
 			if (!this.sectionVisible(category, section)) continue;
 			var heading = this.addHeading(Component.translatable(section.headingKey()));
 			if (category == Category.SERVER_PRESENTATION) {
 				heading.setTooltip(Tooltip.create(LanguageUtils.settings("presentation.server.tooltip").get()));
 			}
-			for (Row row : section.rows()) this.addSettingRow(row);
+			for (Row row : section.rows()) {
+				if (row.visibleFor(indicatorPosition)) this.addSettingRow(row);
+			}
 			if (section.content() == SettingsCategoryCatalog.Content.CLIENT_METRICS) {
 				this.addClientMonitorMetricRows();
 			}
@@ -827,12 +832,29 @@ public class SettingsScreen extends OptionsSubScreen {
 			return this.createServerMonitorButton(setting, this.serverSettings::trackingMonitorEnabled,
 				this.serverSettings::setTrackingMonitorEnabled);
 		}
+		return switch (setting) {
+			case DIRECTION_INDICATOR_RADIUS -> new SettingsPixelSlider(LanguageUtils.settings(setting.id()),
+				MIN_DIRECTION_INDICATOR_RADIUS, MAX_DIRECTION_INDICATOR_RADIUS,
+				config::getDirectionIndicatorRadius, config::setDirectionIndicatorRadius);
+			case SAFE_ZONE_TOP -> this.createSafeZoneSlider(setting, config::getSafeZoneTop, config::setSafeZoneTop);
+			case SAFE_ZONE_BOTTOM -> this.createSafeZoneSlider(setting, config::getSafeZoneBottom, config::setSafeZoneBottom);
+			case SAFE_ZONE_LEFT -> this.createSafeZoneSlider(setting, config::getSafeZoneLeft, config::setSafeZoneLeft);
+			case SAFE_ZONE_RIGHT -> this.createSafeZoneSlider(setting, config::getSafeZoneRight, config::setSafeZoneRight);
+			default -> this.createClientOptionWidget(setting);
+		};
+	}
+
+	private AbstractWidget createSafeZoneSlider(Setting setting, IntSupplier getter, IntConsumer setter) {
+		return new SettingsPixelSlider(LanguageUtils.settings(setting.id()), MIN_SAFE_ZONE, MAX_SAFE_ZONE, getter, setter);
+	}
+
+	private AbstractWidget createClientOptionWidget(Setting setting) {
 		final OptionInstance<?> option = switch (setting) {
 			case PING_DISTANCE -> this.getPingDistanceOption();
 			case MARKER_DISPLAY_DURATION -> this.getMarkerDisplayDurationOption();
 			case PING_SIZE -> this.getPingSizeOption();
 			case ITEM_ICON_VISIBLE -> this.getItemIconsVisibleOption();
-			case DIRECTION_INDICATOR_VISIBLE -> this.getDirectionIndicatorVisibleOption();
+			case DIRECTION_INDICATOR_POSITION -> this.getDirectionIndicatorPositionOption();
 			case PLAYER_INFO_MODE -> this.getPlayerInfoModeOption();
 			case TEAM_COLOR_MODE -> this.getTeamColorModeOption();
 			case MARK_TRANSPARENT_BLOCKS -> this.getMarkTransparentBlocksOption();
@@ -2714,10 +2736,17 @@ public class SettingsScreen extends OptionsSubScreen {
 			() -> LanguageUtils.settings("mark_fluids.tooltip").get());
 	}
 
-	private OptionInstance<Boolean> getDirectionIndicatorVisibleOption() {
-		return OptionUtils.ofBool(LanguageUtils.settings("direction_indicator_visible").getKey(),
-			config::isDirectionIndicatorVisible, config::setDirectionIndicatorVisible,
-			() -> LanguageUtils.settings("direction_indicator_visible.tooltip").get());
+	OptionInstance<DirectionIndicatorPosition> getDirectionIndicatorPositionOption() {
+		final var text = LanguageUtils.settings(Setting.DIRECTION_INDICATOR_POSITION.id());
+		final ClientConfig pageConfig = this.config;
+		return OptionUtils.ofEnum(text.getKey(), DirectionIndicatorPosition.class,
+			position -> LanguageUtils.of("value", Setting.DIRECTION_INDICATOR_POSITION.id(), position.toString()).get(),
+			position -> text.path("tooltip").get(),
+			pageConfig::getDirectionIndicatorPosition,
+			position -> {
+				pageConfig.setDirectionIndicatorPosition(position);
+				this.inputActions.runAfterDispatch(() -> this.rebuildPage(true));
+			});
 	}
 
 	OptionInstance<PlayerInfoMode> getPlayerInfoModeOption() {
