@@ -15,11 +15,13 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import nx.pingwheel.common.client.spatial.SpatialController;
 import nx.pingwheel.common.client.spatial.SpatialController.ChoiceView;
 import nx.pingwheel.common.client.spatial.SpatialController.MenuView;
 import nx.pingwheel.common.client.spatial.SpatialController.Point;
 import nx.pingwheel.common.client.spatial.SpatialController.Snapshot;
 import nx.pingwheel.common.client.spatial.SpatialController.Viewport;
+import nx.pingwheel.common.client.spatial.SpatialMenu;
 import nx.pingwheel.common.render.RecordingWheelGraphics.Batch;
 import nx.pingwheel.common.render.RecordingWheelGraphics.MarkerFont;
 import nx.pingwheel.common.render.RecordingWheelGraphics.Vertex;
@@ -31,6 +33,7 @@ import nx.pingwheel.common.render.SpatialOverlayRenderer.Style;
 import nx.pingwheel.common.render.SpatialOverlayRenderer.VisualKey;
 import nx.pingwheel.common.render.SpatialOverlayTransitions.State;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -101,7 +104,7 @@ class SpatialOverlayRendererHighContrastTest {
 		assertCardinalCircle(ancestor, 220, 340, 0x2DFFFFFF);
 		assertCardinalCircle(child, 320, 240, 0x66FFFFFF);
 		assertFalse(ancestor.containsKey(new Pixel(155, 240)), "the root breadcrumb alone creates no divider");
-		assertEquals(0x2DFFFFFF, ancestor.get(new Pixel(220, 258)), "retained branch and Back share the north divider");
+		assertFalse(ancestor.containsKey(new Pixel(220, 258)), "the old branch/Back north divider is not drawn");
 		assertFalse(ancestor.containsKey(new Pixel(255, 340)), "hidden parent sector adds no east divider");
 		assertFalse(ancestor.containsKey(new Pixel(185, 340)), "hidden parent sector adds no west divider");
 		for (Pixel tip : List.of(new Pixel(320, 158), new Pixel(402, 240), new Pixel(320, 322), new Pixel(238, 240))) {
@@ -136,6 +139,150 @@ class SpatialOverlayRendererHighContrastTest {
 			assertTrue(containsQuad(on, 260, 295, 1, 11, 0x80FFFFFF), "Back keeps the vertical crosshair arm");
 			assertTrue(containsQuad(on, 259, 299, 3, 3, 0x80FFFFFF), "Back keeps the crosshair center");
 		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void nestedDwellAndBackRestoreActiveRadialChromeWithoutLeakingAncestorChrome(boolean highContrast)
+		throws ReflectiveOperationException {
+		var grandchild = SpatialMenu.of("grandchild",
+			SpatialMenu.Choice.leaf("leaf", "A", "action"),
+			SpatialMenu.Choice.disabled("disabled", "D"), SpatialMenu.Choice.reserved("reserved", "R"));
+		// With Back centered west, the first of four equal slots is centered north;
+		// its northwest edge really is shared with the parent's Back sector.
+		var parent = SpatialMenu.of("parent", SpatialMenu.Choice.branch("open-grandchild", "Child", grandchild),
+			SpatialMenu.Choice.leaf("east", "E", "east"), SpatialMenu.Choice.leaf("south", "S", "south"));
+		var root = SpatialMenu.of("root", SpatialMenu.Choice.branch("open-parent", "Parent", parent).withSector(90, 180),
+			SpatialMenu.Choice.leaf("west", "W", "west").withSector(270, 180));
+		var controller = new SpatialController(root, new SpatialController.Tuning(DEADZONE_RADIUS, 70, 180, true, 800));
+		var session = new Session();
+		var style = Style.fromLegacyFontSizes(100, 100, 100, 100, 88, 1, false, false, 24, 100, .7, .7, highContrast);
+	var cache = new GuideStrokeRaster.Cache();
+		controller.start(0);
+		var rootFrame = settledFrame(session, controller, style, cache, 0);
+		int activeCore = highContrast ? 0xCCFFFFFF : 0x448A8A8A;
+		var rootGuides = pixelsOf(rootFrame, activeCore);
+		assertCardinalCircle(rootGuides, 320, 240, activeCore);
+		assertTrue(rootGuides.containsKey(new Pixel(320, 140)), "active root paints the north shared edge");
+		assertTrue(rootGuides.containsKey(new Pixel(320, 340)), "active root paints the south shared edge");
+
+		controller.movePhysical(150, 0, 210);
+		controller.tick(400);
+		assertEquals("parent", controller.snapshot().menus().getLast().menuId(), "east dwell enters the parent");
+		var parentFrame = settledFrame(session, controller, style, cache, 400);
+		assertActiveSubmenu(parentFrame, activeCore, 250, 240);
+		assertFalse(hasBackProgress(parentFrame), "resting Back does not show a return timer");
+
+		controller.movePhysical(0, -150, 610);
+		controller.tick(800);
+		assertEquals("grandchild", controller.snapshot().menus().getLast().menuId(), "north dwell enters the grandchild");
+		settledFrame(session, controller, style, cache, 800);
+		controller.movePhysical(0, 30, 1010);
+		controller.tick(1410);
+		assertEquals("grandchild:back", controller.snapshot().focusId());
+		assertEquals(.5, controller.snapshot().hoverProgress(), 1.0e-9);
+		var deepFrame = settledFrame(session, controller, style, cache, 1410);
+		assertActiveSubmenu(deepFrame, activeCore, 320, 310);
+		assertBackProgressAt(deepFrame, 320, 310);
+
+		controller.tick(1810);
+		assertEquals("parent", controller.snapshot().menus().getLast().menuId(), "the active Back returns one level");
+		var returnedFrame = settledFrame(session, controller, style, cache, 1810);
+		assertActiveSubmenu(returnedFrame, activeCore, 250, 240);
+		assertFalse(hasBackProgress(returnedFrame), "the departed Back timer does not restart on the returned parent");
+		// Return alignment alone cannot clear a held-Back block. Physically move
+		// inside the deadzone before the next independent Back focus.
+		controller.movePhysical(0, -6, 2015);
+		controller.movePhysical(-30, 6, 2020);
+		controller.tick(2420);
+		assertEquals("parent:back", controller.snapshot().focusId());
+		assertBackProgressAt(settledFrame(session, controller, style, cache, 2420), 250, 240);
+
+		// The deep frame is viewed after exits settle. The two earlier origins lie
+		// at (170,390) and (320,390) after the rigid pan, not at GUI center.
+		int ancestorCore = highContrast ? 0x59FFFFFF : 0x1E8A8A8A;
+		IntPredicate ancestorInk = color -> color == ancestorCore || highContrast && color == 0x59101010;
+		var ancestors = guidePixels(deepFrame, ancestorInk, new Grid(0, 0, 1, 1, 0), false);
+		assertCardinalCircle(ancestors, 170, 390, ancestorCore);
+		assertCardinalCircle(ancestors, 320, 390, ancestorCore);
+		var links = pixelsOf(deepFrame, 0x558A8A8A);
+		assertTrue(links.containsKey(new Pixel(245, 390)), "the link from root to parent still paints");
+		assertTrue(links.containsKey(new Pixel(320, 315)), "the link from parent to grandchild still paints");
+		assertTrue(hasTitleNear(deepFrame, 170, 390), "the root path title remains at its own origin");
+		assertTrue(hasTitleNear(deepFrame, 320, 390), "the parent path title remains at its own origin");
+		assertAll("settled ancestor chrome",
+			() -> assertFalse(ancestors.containsKey(new Pixel(290, 360)), "the old branch/Back shared edge left a northwest streak"),
+			() -> {
+				@Unmodifiable List<Pixel> outside = ancestors.keySet().stream()
+					.filter(pixel -> !nearCircle(pixel, 170, 390) && !nearCircle(pixel, 320, 390)).limit(8).toList();
+				assertTrue(outside.isEmpty(), () -> "ancestor guide submissions outside their deadzone circles: " + outside);
+			},
+			() -> assertFalse(hasTitleNear(deepFrame, 250, 390), "the old parent Back still submitted a title"),
+			() -> assertFalse(hasUnderlayAt(deepFrame, 320, 390), "the old parent Back still submitted a sector underlay"));
+	}
+
+	private static @Unmodifiable List<Batch> settledFrame(Session session, SpatialController controller, Style style,
+		GuideStrokeRaster.Cache cache, long nowMillis) throws ReflectiveOperationException {
+		var snapshot = controller.snapshot();
+		long now = nowMillis * 1_000_000L;
+		var initial = session.prepareViewport(snapshot, 640, 480, style, now);
+		var discarded = new RecordingWheelGraphics();
+		session.drawFrame(snapshot, null, choice -> Component.literal(choice.back() ? "Back" : choice.label()), null,
+			style, now, initial, 640, 480, SpatialOverlayRenderer.nativePainter(discarded, new MarkerFont(), cache));
+		long settled = now + 200_000_000L;
+		var viewport = session.prepareViewport(snapshot, 640, 480, style, settled);
+		controller.constrainPointer(viewport, nowMillis + 200);
+		var graphics = new RecordingWheelGraphics();
+		session.drawFrame(controller.snapshot(), null, choice -> Component.literal(choice.back() ? "Back" : choice.label()), null,
+			style, settled, viewport, 640, 480, SpatialOverlayRenderer.nativePainter(graphics, new MarkerFont(), cache));
+		return graphics.batches();
+	}
+
+	private static void assertActiveSubmenu(@Unmodifiable List<Batch> frame, int core, int backX, int backY) {
+		var guides = pixelsOf(frame, core);
+		assertCardinalCircle(guides, 320, 240, core);
+		// At rest the 70px stroke floors the viewport orbit; the shared edges end
+		// at the sector's 82px radius (58px rounded on each axis of a diagonal).
+		for (Pixel tip : List.of(new Pixel(262, 182), new Pixel(378, 182), new Pixel(378, 298), new Pixel(262, 298))) {
+			assertTrue(guides.containsKey(tip), "missing active shared edge tip: " + tip);
+		}
+		assertTrue(hasUnderlayAt(frame, 320, 240), "the active menu still has its radial underlays");
+		assertTrue(hasTitleNear(frame, backX, backY), "the active Back title is submitted in its own sector");
+	}
+
+	private static Map<Pixel, Integer> pixelsOf(@Unmodifiable List<Batch> frame, int argb) {
+		return guidePixels(frame, color -> color == argb, new Grid(0, 0, 1, 1, 0), false);
+	}
+
+	private static boolean nearCircle(Pixel pixel, int x, int y) {
+		// Allow raster rounding on both axes and the one-pixel square rim.
+		return Math.abs(Math.hypot(pixel.x() - x, pixel.y() - y) - DEADZONE_RADIUS) <= 3;
+	}
+
+	private static boolean hasTitleNear(@Unmodifiable List<Batch> frame, int x, int y) {
+		return frame.stream().filter(batch -> batch.type() == RecordingWheelGraphics.foreignType())
+			.flatMap(batch -> batch.vertices().stream()).anyMatch(v -> nearTitle(v, x, y));
+	}
+
+	private static boolean hasUnderlayAt(@Unmodifiable List<Batch> frame, int x, int y) {
+		// The underlay pass precedes foreground submissions. Nonzero center
+		// vertices distinguish an actual sector mesh from an empty/transparent draw.
+		return frame.getFirst().vertices().stream().anyMatch(v -> v.x() == x && v.y() == y
+			&& (v.argb() & WHITE) == WHITE && v.argb() >>> 24 > 0);
+	}
+
+	private static boolean hasBackProgress(@Unmodifiable List<Batch> frame) {
+		return frame.stream().flatMap(batch -> batch.vertices().stream()).anyMatch(v -> (v.argb() & WHITE) == 0xBAFFD2);
+	}
+
+	private static void assertBackProgressAt(@Unmodifiable List<Batch> frame, int backX, int backY) {
+		assertTrue(hasBackProgress(frame), "focused Back submits a return timer");
+		assertTrue(frame.stream().flatMap(batch -> batch.vertices().stream()).filter(v -> (v.argb() & WHITE) == 0xBAFFD2)
+			.allMatch(v -> nearTitle(v, backX, backY)), "return progress is drawn only at the active Back title");
+	}
+
+	private static boolean nearTitle(Vertex v, int x, int y) {
+		return Math.abs(v.x() - x) <= 25 && Math.abs(v.y() - y) <= 12;
 	}
 
 	@Test

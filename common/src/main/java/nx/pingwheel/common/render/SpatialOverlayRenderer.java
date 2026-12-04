@@ -74,10 +74,10 @@ import nx.pingwheel.common.presentation.inventory.client.ClientItemDisplay;
  * nodes. On reaching the stroke radius, an eligible action or branch scales to
  * the selection scale and its current-menu siblings shrink. Back's sector hint
  * continues without following the pointer. Each ancestor of the active
- * path keeps only the breadcrumb entry that opened the next child plus its Back
- * navigation, so every other sibling frame and sector leaves planning and fades
- * through the ordinary exit; the controller's logical choices and selection
- * geometry are never changed by this presentation filter.
+ * path keeps only the breadcrumb entry that opened the next child, so every
+ * other sibling frame, its Back frame and every sector underlay leave planning
+ * and fade through the ordinary exit; the controller's logical choices and
+ * selection geometry are never changed by this presentation filter.
  *
  * <p>{@link #drawFrame} is the complete-frame entry point: it transitions radial
  * nodes, list content and outgoing content together with caller-owned time and
@@ -1164,9 +1164,9 @@ public final class SpatialOverlayRenderer {
 			SpatialController.MenuView menu = menus.get(i);
 			boolean active = i == menus.size() - 1;
 			@Nullable String childEntry = active ? null : menus.get(i + 1).entryChoiceId();
-			// An ancestor keeps only the choice that opened the next child plus its
-			// Back navigation; hidden sibling frames and sectors leave planning and
-			// fade through the ordinary exit without ever becoming interactive.
+			// An ancestor keeps only the choice that opened the next child; hidden
+			// sibling, Back and sector entries leave planning and fade through the
+			// ordinary exit without ever becoming interactive.
 			List<SpatialController.ChoiceView> visible = active ? menu.choices() : breadcrumbChoices(menu, childEntry);
 			SpatialController.@Nullable ChoiceView focus = active ? focusedChoice(menu) : null;
 			boolean actionableFocus = focus != null && actionable(focus);
@@ -1200,8 +1200,8 @@ public final class SpatialOverlayRenderer {
 				double boxCoverage = backgroundCoverage(BOX_BACKGROUND_PERCENT,
 					backgroundGain(fullActionFocus, selected, BOX_FOCUSED_GAIN), structural);
 				// The ancestor entry that opened the next child keeps its frame but
-				// never its sector underlay; Back frames and underlays stay.
-				if (active || choice.back() || !choice.id().equals(childEntry)) {
+				// never its sector underlay; an ancestor paints no sector at all.
+				if (active) {
 					// Keep the underlay's transition target the same on both sides of the stroke threshold.
 					add(targets, new VisualKey("sector", menu.menuId(), choice.id()),
 						menuX, menuY, 1.0, nodeAlpha(active, pointed, disabledOrReserved), sectorCoverage, menuX, menuY,
@@ -1235,17 +1235,15 @@ public final class SpatialOverlayRenderer {
 	}
 
 	/**
-	 * Ancestor levels of the active path keep only the entry choice that leads to
-	 * the next child plus Back navigation. The controller still owns the complete
-	 * logical menu, so this filter changes presentation only; a caller-built view
-	 * without a radial entry keeps its Back choices alone.
+	 * An ancestor presents the entry that opened its child. An externally opened
+	 * child without a radial entry has no breadcrumb frame on that level.
 	 */
-	static List<SpatialController.ChoiceView> breadcrumbChoices(SpatialController.MenuView menu, String childEntryChoiceId) {
-		List<SpatialController.ChoiceView> visible = new ArrayList<>(2);
+	static @Unmodifiable List<SpatialController.ChoiceView> breadcrumbChoices(SpatialController.MenuView menu,
+		@Nullable String childEntryChoiceId) {
 		for (SpatialController.ChoiceView choice : menu.choices()) {
-			if (choice.back() || choice.id().equals(childEntryChoiceId)) visible.add(choice);
+			if (!choice.back() && choice.id().equals(childEntryChoiceId)) return List.of(choice);
 		}
-		return visible;
+		return List.of();
 	}
 
 	/** The logical focus, which need not use the selected node presentation. */
@@ -1599,15 +1597,19 @@ public final class SpatialOverlayRenderer {
 		add(targets, new VisualKey("footer", owner, ""), x, footerY, 1.0, 1.0, 0.0, x, footerY + 4.0,
 			new FooterPaint(layout.width(), footerHeight, view.backLeft(), view.backAffordance(),
 				view.forwardAvailable(), source));
-		var back = inventoryBackLayout(layout, painter, style, view.backLeft());
-		boolean focused = listActive && view.backAffordance().focused();
-		var affordance = focused ? view.backAffordance() : SpatialInventoryView.BackAffordance.NONE;
-		add(targets, new VisualKey("inventory-back-sector", owner, ""), back.originX(), y, 1.0, 1.0,
-			backgroundCoverage(SECTOR_BACKGROUND_PERCENT, focused ? SECTOR_FOCUSED_GAIN : 1.0, 1.0),
-			back.originX(), y, new InventoryBackSectorPaint(back.radius(), view.backLeft() ? 180.0 : 0.0, source));
-		add(targets, new VisualKey("inventory-back", owner, ""), back.frameX(), y, 1.0, 1.0,
-			backgroundCoverage(BOX_BACKGROUND_PERCENT, 1.0, 1.0), back.frameX(), y,
-			new InventoryBackPaint(Component.translatable("pingforit.spatial.inventory.back"), back.width(), back.height(), affordance, source));
+		// The panel remains; the exterior Back title, half-disc and progress belong to
+		// the active list layer only.
+		if (listActive) {
+			var back = inventoryBackLayout(layout, painter, style, view.backLeft());
+			boolean focused = view.backAffordance().focused();
+			add(targets, new VisualKey("inventory-back-sector", owner, ""), back.originX(), y, 1.0, 1.0,
+				backgroundCoverage(SECTOR_BACKGROUND_PERCENT, focused ? SECTOR_FOCUSED_GAIN : 1.0, 1.0),
+				back.originX(), y, new InventoryBackSectorPaint(back.radius(), view.backLeft() ? 180.0 : 0.0, source));
+			add(targets, new VisualKey("inventory-back", owner, ""), back.frameX(), y, 1.0, 1.0,
+				backgroundCoverage(BOX_BACKGROUND_PERCENT, 1.0, 1.0), back.frameX(), y,
+				new InventoryBackPaint(Component.translatable("pingforit.spatial.inventory.back"), back.width(), back.height(),
+					focused ? view.backAffordance() : SpatialInventoryView.BackAffordance.NONE, source));
+		}
 	}
 
 	/** Back's half-disc starts just outside the panel; its measured frame stays within that outward half. */

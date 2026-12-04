@@ -490,8 +490,9 @@ class SpatialOverlayRendererBackgroundTest {
 		assertEquals(0.21, nodeCoverage(targets, "content"), 1.0e-12, "60% * the ancestor 0.35 factor");
 		assertTrue(targets.stream().noneMatch(target -> target.data() instanceof SpatialOverlayRenderer.SectorPaint sector
 			&& sector.choice().id().equals("content")), "the ancestor breadcrumb contributes no sector");
-		assertEquals(0.21, nodeCoverage(targets, "content:back"), 1.0e-12, "the ancestor Back keeps its frame");
-		assertEquals(0.105, sectorCoverage(targets, "content:back"), 1.0e-12, "and its sector");
+		assertEquals(0.21, nodeCoverage(targets, "child"), 1.0e-12, "the second breadcrumb uses the same structural dimming");
+		assertTrue(targets.stream().noneMatch(target -> target.key().entry().equals("content:back")),
+			"the ancestor Back contributes neither foreground nor background coverage");
 		assertFalse(nodeCoverage(targets, "content") == 0.6 * 0.35 * 0.8,
 			"the foreground unselected 0.8 factor is not applied a second time");
 		assertTrue(targets.stream().noneMatch(target -> target.data() instanceof SpatialOverlayRenderer.NodePaint node
@@ -562,7 +563,7 @@ class SpatialOverlayRendererBackgroundTest {
 	}
 
 	@Test
-	void rootSubmenuAncestorBackAndDetachedExitUseTheProductionGradientRoute() {
+	void rootActiveSubmenuBackAndDetachedExitUseTheProductionGradientRoute() {
 		var painter = new Painter();
 		var session = new SpatialOverlayRenderer.Session();
 		var style = new SpatialOverlayRenderer.Style(50, 70, 1, 1, 88, 1, false, true);
@@ -596,10 +597,13 @@ class SpatialOverlayRendererBackgroundTest {
 			List.of(childChoice, childBack), "content");
 		var nested = snapshot(List.of(root, child), p(0, 0));
 		frame(session, nested, painter, style, 2, null);
-		assertEquals(3, painter.gradients.size(), "only ancestor Back and the active submenu's two sectors remain");
-		assertEquals(0.105, painter.gradient("root", "root:back").coverage(), 1.0e-12);
+		assertEquals(2, painter.gradients.size(), "only the active submenu's two sectors remain");
 		assertEquals(37, painter.gradient("child", "child:leaf").start());
 		assertEquals(180, painter.gradient("child", "child:leaf").span());
+		assertEquals(217, painter.gradient("child", "child:back").start());
+		assertEquals(180, painter.gradient("child", "child:back").span());
+		assertEquals(0.30, painter.gradient("child", "child:back").coverage(), 1.0e-12,
+			"the active Back keeps its resting underlay coverage");
 		assertUnderlayBatch(painter);
 
 		var animated = new SpatialOverlayRenderer.Style(50, 70, 1, 1, 88, 1, false, false);
@@ -607,7 +611,7 @@ class SpatialOverlayRendererBackgroundTest {
 		frame(session, nested, painter, animated, 0, null);
 		frame(session, nested, painter, animated, DURATION, null);
 		frame(session, null, painter, animated, DURATION + 1, null);
-		assertEquals(3, painter.gradients.size());
+		assertEquals(2, painter.gradients.size());
 		assertTrue(painter.gradients.stream().noneMatch(value -> value.state().present()));
 		frame(session, null, painter, animated, DURATION + 1 + DURATION / 2, null);
 		assertEquals(0.15, painter.gradient("child", "child:leaf").coverage(), 1.0e-12);
@@ -616,7 +620,7 @@ class SpatialOverlayRendererBackgroundTest {
 	}
 
 	@Test
-	void inventoryBackHalvesAndItemRadialShareTheBatchWithoutFadingRectangularSurfaces() {
+	void activeInventoryBackAndActiveItemSectorsUseTheGradientBatchInTheirOwnModes() {
 		for (boolean backLeft : new boolean[] {true, false}) {
 			var painter = new Painter();
 			var session = new SpatialOverlayRenderer.Session();
@@ -638,8 +642,10 @@ class SpatialOverlayRendererBackgroundTest {
 			assertEquals(foreground, painter.foreground(), "Back frame, panel, row/icon and progress keep their own appearance");
 
 			frame(session, itemSnapshot(), painter, style, 2, view.withNavigation("r0", true, true));
-			assertEquals(2, painter.gradients.size(), "the item's radial entry and retained inventory Back share one phase");
+			assertEquals(1, painter.gradients.size(), "the inactive list no longer submits its Back semicircle beside the item sector");
 			assertEquals(54, painter.gradient("item", "item:leaf").centerAlpha());
+			assertFalse(painter.hasPresentData(SpatialOverlayRenderer.InventoryBackPaint.class));
+			assertTrue(painter.hasPresentData(SpatialOverlayRenderer.PanelPaint.class), "only the exterior affordance is hidden");
 			assertUnderlayBatch(painter);
 
 			frame(session, listSnapshot(p(90, 0)), painter,

@@ -2,6 +2,7 @@ package nx.pingwheel.common.render;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -33,6 +34,7 @@ import nx.pingwheel.common.domain.Target;
 import nx.pingwheel.common.domain.TargetTypeCatalog;
 import nx.pingwheel.common.presentation.PresentationPropertyRef;
 import nx.pingwheel.common.presentation.PresentationValue;
+import nx.pingwheel.common.presentation.inventory.InventoryResourceKind;
 import nx.pingwheel.common.render.SpatialInventoryView.Status;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -343,12 +345,16 @@ class SpatialInventoryNavigationIntegrationTest {
 		assertEquals(layout.width(), paint.width(), "production panel paint uses the same measured edge");
 		assertEquals(layout.height(), paint.height(), "panel chrome and complete row capacity share the held height");
 		assertEquals(fixture.geometry.visibleRows(), view.visibleRows(), "the input model receives the measured row capacity");
-		var back = fixture.painter.draws.stream().filter(draw -> draw.state().present()
-			&& draw.state().data() instanceof SpatialOverlayRenderer.InventoryBackPaint).findFirst().orElseThrow();
-		var backPaint = (SpatialOverlayRenderer.InventoryBackPaint) back.state().data();
+	}
+
+	private static void assertActiveListBackOutsidePanel(Fixture fixture) {
+		var panel = inventoryLayer(fixture.painter, SpatialOverlayRenderer.PanelPaint.class);
+		var paint = (SpatialOverlayRenderer.PanelPaint) panel.data();
+		var back = inventoryLayer(fixture.painter, SpatialOverlayRenderer.InventoryBackPaint.class);
+		var backPaint = (SpatialOverlayRenderer.InventoryBackPaint) back.data();
 		double sign = fixture.backSign();
-		assertTrue(sign * (back.state().x() - panel.state().x()) - backPaint.width() * back.state().scale() / 2
-			>= paint.width() * panel.state().scale() / 2, "the complete Back frame lies outside the capped content panel");
+		assertTrue(sign * (back.x() - panel.x()) - backPaint.width() * back.scale() / 2
+			>= paint.width() * panel.scale() / 2, "the complete Back frame lies outside the capped content panel");
 	}
 
 	@ParameterizedTest
@@ -362,6 +368,7 @@ class SpatialInventoryNavigationIntegrationTest {
 		assertEquals(Math.floor(1000 * maxWidth), f.geometry.width(), "long content reaches the independently configured width cap");
 		assertEquals((int) Math.floor((700 * maxHeight - 41) / 22), f.geometry.visibleRows());
 		assertSharedInventoryPanel(f);
+		assertActiveListBackOutsidePanel(f);
 
 		double sign = f.backSign(), axis = f.snapshot().inventory().axisX();
 		f.moveTo(axis + sign * (f.geometry.width() / 2 - 1), f.snapshot().radial().pointer().y(), f.now + 1);
@@ -402,6 +409,7 @@ class SpatialInventoryNavigationIntegrationTest {
 		assertEquals(650, f.geometry.width());
 		assertEquals(25, f.geometry.visibleRows());
 		assertSharedInventoryPanel(f);
+		assertActiveListBackOutsidePanel(f);
 		var before = f.snapshot();
 		f.resize(500, 350); f.settle();
 		assertEquals(325, f.geometry.width(), "the new GUI viewport is measured with the held 0.65 proportion");
@@ -410,6 +418,7 @@ class SpatialInventoryNavigationIntegrationTest {
 		assertEquals(before.inventory().selectedKey(), f.snapshot().inventory().selectedKey());
 		assertEquals(before.inventory().direction(), f.snapshot().inventory().direction());
 		assertSharedInventoryPanel(f);
+		assertActiveListBackOutsidePanel(f);
 		assertTrue(f.menu().menuId().endsWith(":inventory"), "resize is not navigation");
 		assertEquals(0, f.snapshot().radial().hoverProgress());
 	}
@@ -663,6 +672,155 @@ class SpatialInventoryNavigationIntegrationTest {
 		f.settle(); f.assertSelected(15);
 		f.moveToOption(18); f.assertSelected(18);
 		f.moveToOption(15); f.assertSelected(15);
+	}
+
+	@ParameterizedTest
+	@CsvSource({"false, ITEM", "true, ITEM", "false, FLUID", "true, FLUID"})
+	void itemOrFluidMenuHidesListBackWithoutLosingTheRetainedWindow(boolean reduced, InventoryResourceKind kind)
+		throws ReflectiveOperationException {
+		RecordingWheelGraphics.bootstrap();
+		var f = new Fixture(640, 480, reduced, 0, 18, true);
+		f.painter.localizedInventoryLabels = true;
+		var attention = PingTypeCatalog.builtIn().findById("attention").orElseThrow();
+		var group = new SpatialSelectorSession.InventoryGroup(kind, kind.name(), Status.READY, List.of(attention), attention, false);
+		@Unmodifiable List<SpatialSelectorSession.InventoryRow<String>> rows = IntStream.range(0, 30).mapToObj(index ->
+			new SpatialSelectorSession.InventoryRow<>(kind, "k" + index, "k" + index, 100L - index,
+				kind == InventoryResourceKind.ITEM ? "minecraft:stone" : "minecraft:water", null, Status.READY, "opaque:" + index)).toList();
+		f.pending = new SpatialSelectorSession.ContentProjection<>(f.fence, f.revision++, false, Status.READY, f.properties,
+			new SpatialSelectorSession.InventoryPreview<>("inventory", Status.READY, rows, List.of(attention), attention, List.of(group)));
+		f.openList(false);
+		f.scroll(15);
+		f.settle();
+		var before = f.snapshot();
+		assertEquals("k15", before.inventory().selectedKey());
+		assertTrue(before.inventory().windowFirst() > 0, "exercise a noninitial row window");
+		var originalWindow = paintedWindow(f.painter);
+		assertTrue(originalWindow.size() > 1, "the selected row has neighbors that must return");
+		@Unmodifiable List<Bounds> furniture = inventoryFurniture(f.painter);
+
+		// Seed visible list progress before crossing to Forward, so even a detached
+		// copy of the formerly focused title must not draw the old timer.
+		f.side(f.backSign(), f.settings.deadzone() + 1);
+		f.frame(f.now + f.settings.hoverMillis() / 2);
+		assertTrue(f.snapshot().inventoryView().backAffordance().focused());
+		assertTrue(paintsBackProgress(f.style, listBackDraws(f.painter)), "the active list submitted progress before entry");
+		f.side(-f.backSign(), f.settings.stroke() + 1);
+		var item = f.menu();
+		assertTrue(item.menuId().contains(":item:"), "Forward opens the selected resource menu");
+		f.frame(f.now + 1);
+		long firstItemFrame = f.now;
+		var firstItemBack = listBackDraws(f.painter);
+		f.frame(firstItemFrame + 80);
+		var leavingBack = listBackDraws(f.painter);
+		f.frame(firstItemFrame + 160);
+		var settledBack = listBackDraws(f.painter);
+		assertEquals(furniture, inventoryFurniture(f.painter), "panel, header and footer keep their geometry relative to the panel origin");
+		assertItemClearOfEveryPaintedPanel(f, item.menuId(), "settled resource menu");
+		assertEquals(List.of("k15"), paintedWindow(f.painter), "only the entered row is painted");
+		assertEquals(List.of("k15"), f.painter.selectedRows);
+		var retained = f.snapshot();
+		assertEquals("k15", retained.inventoryView().retainedRowKey());
+		assertEquals(kind, retained.inventoryView().rows().get(retained.inventoryView().selectedIndex()).resourceKind());
+		assertEquals(before.inventory().entries(), retained.inventory().entries());
+		assertEquals(before.inventory().windowFirst(), retained.inventory().windowFirst());
+
+		var back = item.choices().stream().filter(SpatialController.ChoiceView::back).findFirst().orElseThrow();
+		assertTrue(f.painter.paintedNodes.contains(back.id()), "the active resource's own radial Back title paints");
+		assertTrue(f.painter.sectors.stream().anyMatch(sector -> sector.choice().id().equals(back.id())), "its radial Back sector paints");
+		double bearing = Math.toRadians(back.startDegrees() + back.spanDegrees() / 2);
+		double distance = f.settings.deadzone() + 3;
+		f.moveTo(item.origin().x() + Math.sin(bearing) * distance, item.origin().y() - Math.cos(bearing) * distance, f.now + 1);
+		assertEquals(back.id(), f.snapshot().radial().focusId());
+		long backStarted = f.now;
+		f.frame(backStarted + f.settings.hoverMillis() / 2);
+		@Unmodifiable List<Draw> resourceBack = f.painter.draws.stream().filter(draw -> draw.state().present()
+			&& draw.state().data() instanceof SpatialOverlayRenderer.NodePaint node && node.choice().id().equals(back.id())).toList();
+		assertTrue(paintsBackProgress(f.style, resourceBack), "the active radial Back still submits its own timer");
+		var duringResourceHover = listBackDraws(f.painter);
+		f.frame(backStarted + f.settings.hoverMillis());
+		f.settle();
+		assertTrue(f.menu().menuId().endsWith(":inventory"), "the resource Back returns exactly one level");
+		var returned = f.snapshot();
+		assertEquals(before.inventory().entries(), returned.inventory().entries());
+		assertEquals(before.inventory().selectedKey(), returned.inventory().selectedKey());
+		assertEquals(before.inventory().windowFirst(), returned.inventory().windowFirst());
+		assertEquals(before.inventory().direction(), returned.inventory().direction());
+		assertNull(returned.inventoryView().retainedRowKey());
+		assertEquals(originalWindow, paintedWindow(f.painter), "the original visible rows return in screen order");
+		assertEquals(List.of("k15"), f.painter.selectedRows);
+		assertEquals(furniture, inventoryFurniture(f.painter));
+		var restoredBack = listBackDraws(f.painter);
+		assertEquals(2, restoredBack.size());
+		assertTrue(restoredBack.stream().allMatch(draw -> draw.state().present()));
+		assertTrue(restoredBack.stream().anyMatch(draw -> draw.state().data() instanceof SpatialOverlayRenderer.InventoryBackPaint),
+			"the list Back title returns");
+		assertTrue(restoredBack.stream().anyMatch(draw -> draw.state().data() instanceof SpatialOverlayRenderer.InventoryBackSectorPaint),
+			"the list Back semicircle returns");
+		assertActiveListBackOutsidePanel(f);
+		assertFalse(paintsBackProgress(f.style, restoredBack), "the old timer does not resume on return");
+		assertAll("inactive list Back",
+			() -> {
+				if (reduced) assertTrue(firstItemBack.isEmpty(), "reduced motion immediately hides the exterior Back");
+				else assertTrue(firstItemBack.stream().noneMatch(draw -> draw.state().present()), "any Back exit paint is detached");
+			},
+			() -> assertFalse(paintsBackProgress(f.style, leavingBack), "the formerly focused list Back does not submit stale progress"),
+			() -> assertFalse(settledBack.stream().anyMatch(draw -> draw.state().data() instanceof SpatialOverlayRenderer.InventoryBackPaint),
+				"the list Back rectangle does not survive the finite exit"),
+			() -> assertFalse(settledBack.stream().anyMatch(draw -> draw.state().data() instanceof SpatialOverlayRenderer.InventoryBackSectorPaint),
+				"the list Back semicircle does not survive the finite exit"),
+			() -> assertTrue(duringResourceHover.isEmpty(), "item Back focus does not restore the hidden list Back"));
+	}
+
+	private static @Unmodifiable List<String> paintedWindow(Painter painter) {
+		// Batch order can legitimately put the retained row ahead of newly restored rows.
+		return painter.draws.stream().map(Draw::state).filter(state -> state.data() instanceof SpatialOverlayRenderer.RowPaint)
+			.sorted(Comparator.comparingDouble(state -> state.y()))
+			.map(state -> ((SpatialOverlayRenderer.RowPaint) state.data()).row().key()).toList();
+	}
+
+	private static @Unmodifiable List<Draw> listBackDraws(Painter painter) {
+		return painter.draws.stream().filter(draw -> draw.state().data() instanceof SpatialOverlayRenderer.InventoryBackPaint
+			|| draw.state().data() instanceof SpatialOverlayRenderer.InventoryBackSectorPaint).toList();
+	}
+
+	private static boolean paintsBackProgress(SpatialOverlayRenderer.Style style, @Unmodifiable List<Draw> draws)
+		throws ReflectiveOperationException {
+		var graphics = new RecordingWheelGraphics();
+		var nativePainter = SpatialOverlayRenderer.nativePainter(graphics, new RecordingWheelGraphics.MarkerFont());
+		for (Draw draw : draws) {
+			if (draw.state().data() instanceof SpatialOverlayRenderer.InventoryBackSectorPaint) continue;
+			nativePainter.paint(draw.state(), draw.layout(), style);
+		}
+		nativePainter.finish();
+		return graphics.batches().stream().flatMap(batch -> batch.vertices().stream())
+			.anyMatch(vertex -> (vertex.argb() & 0xFFFFFF) == 0xBAFFD2);
+	}
+
+	private static @Unmodifiable List<Bounds> inventoryFurniture(Painter painter) {
+		var panel = inventoryLayer(painter, SpatialOverlayRenderer.PanelPaint.class);
+		var panelBox = (SpatialOverlayRenderer.PanelPaint) panel.data();
+		var header = inventoryLayer(painter, SpatialOverlayRenderer.HeaderPaint.class);
+		var headerBox = (SpatialOverlayRenderer.HeaderPaint) header.data();
+		var footer = inventoryLayer(painter, SpatialOverlayRenderer.FooterPaint.class);
+		var footerBox = (SpatialOverlayRenderer.FooterPaint) footer.data();
+		return List.of(inventoryBounds(panel, panel, panelBox.width(), panelBox.height()),
+			inventoryBounds(header, panel, headerBox.width(), headerBox.height()),
+			inventoryBounds(footer, panel, footerBox.width(), footerBox.height()));
+	}
+
+	private static SpatialOverlayTransitions.State<SpatialOverlayRenderer.VisualKey, SpatialOverlayRenderer.Paint>
+		inventoryLayer(Painter painter, Class<? extends SpatialOverlayRenderer.Paint> type) {
+		return painter.draws.stream().map(Draw::state).filter(state -> state.present() && type.isInstance(state.data()))
+			.findFirst().orElseThrow(() -> new AssertionError("missing retained " + type.getSimpleName()));
+	}
+
+	private static Bounds inventoryBounds(
+		SpatialOverlayTransitions.State<SpatialOverlayRenderer.VisualKey, SpatialOverlayRenderer.Paint> state,
+		SpatialOverlayTransitions.State<SpatialOverlayRenderer.VisualKey, SpatialOverlayRenderer.Paint> panel,
+		double width, double height) {
+		double x = state.x() - panel.x(), y = state.y() - panel.y();
+		double halfWidth = width * state.scale() / 2, halfHeight = height * state.scale() / 2;
+		return new Bounds(x - halfWidth, y - halfHeight, x + halfWidth, y + halfHeight);
 	}
 
 	@ParameterizedTest
@@ -1136,7 +1294,12 @@ class SpatialInventoryNavigationIntegrationTest {
 
 		assertTrue(f.painter.paintedNodes.contains("content"), "the root keeps only its content breadcrumb");
 		assertTrue(f.painter.paintedNodes.contains(inventoryId), "the content keeps its inventory breadcrumb");
-		assertTrue(f.painter.paintedNodes.contains(contentBack), "the content keeps its Back navigation");
+		assertFalse(f.painter.paintedNodes.contains(contentBack), "inactive Details does not show its radial Back title");
+		assertTrue(f.painter.sectors.stream().noneMatch(sector -> sector.choice().id().equals(contentBack)),
+			"inactive Details does not show its radial Back underlay");
+		assertTrue(f.painter.draws.stream().anyMatch(draw -> draw.state().present()
+			&& draw.state().data() instanceof SpatialOverlayRenderer.InventoryBackPaint),
+			"the active list's separate Back title is unaffected");
 		assertTrue(f.painter.paintedNodes.stream().noneMatch(id -> id.contains(":property:")),
 			"hidden content options are not planned");
 		assertTrue(f.painter.paintedNodes.stream().noneMatch(id -> List.of("danger", "precise", "intent", "settings",
@@ -1153,6 +1316,7 @@ class SpatialInventoryNavigationIntegrationTest {
 		assertTrue(f.painter.rows.stream().allMatch(row -> row.outlineColor() == null),
 			"the retained item row does not advertise a direct list release");
 		assertTrue(f.painter.paintedNodes.contains(inventoryId), "the content ancestor keeps its inventory breadcrumb");
+		assertFalse(f.painter.paintedNodes.contains(contentBack), "Details stays inactive beneath the item's radial submenu");
 		assertTrue(f.painter.paintedNodes.stream().noneMatch(id -> id.contains(":property:")));
 		assertEquals(3, f.snapshot().radial().menus().get(1).choices().stream()
 			.filter(choice -> choice.id().contains(":property:")).count(), "navigation remains complete");

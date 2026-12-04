@@ -176,7 +176,8 @@ class SpatialOverlayRendererFocusScaleTest {
 		var rootMenu = menu("root", p(0, 0), p(0, 0), null, List.of(content), null);
 		var contentMenu = menu("content", p(0, 200), p(0, 0), null, List.of(inventory, back("content:back")), "content");
 		var surfaceMenu = menu("content:inventory", p(0, 200), p(0, 200), null, List.of(), "content:inventory");
-		var itemMenu = menu("item", p(90, 200), p(0, 200), "item:attention", List.of(leaf("item:attention")), null);
+		var itemMenu = menu("item", p(90, 200), p(0, 200), "item:attention",
+			List.of(leaf("item:attention"), back("item:back")), null);
 		var radial = new SpatialController.Snapshot(true, p(180, 200), List.of(p(90, 200), p(180, 200)),
 			"item:attention", List.of(rootMenu, contentMenu, surfaceMenu, itemMenu), 0, 12, true);
 		var list = new SpatialInventoryView("list", true,
@@ -192,6 +193,8 @@ class SpatialOverlayRendererFocusScaleTest {
 		assertEquals(1.0, painter.row("row").state().scale(), 1.0e-9, "inventory list rows never participate");
 		assertTrue(painter.hasPresent("content"), "the root breadcrumb stays");
 		assertTrue(painter.hasPresent("content:inventory"), "the content breadcrumb stays");
-		assertTrue(painter.hasPresent("content:back"), "the ancestor Back navigation stays");
+		assertFalse(painter.hasPresent("content:back"), "an ancestor of the active item radial no longer supplies its Back");
+		assertEquals(SpatialOverlayRenderer.NODE_FOCUSED_SIBLING_SCALE, painter.present("item:back").state().scale(), 1.0e-9,
+			"the active radial Back still participates in sibling scale emphasis");
 	}
 }
