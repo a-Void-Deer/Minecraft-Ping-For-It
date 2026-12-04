@@ -295,10 +295,16 @@ class SpatialOverlayRendererGuideTest {
 	private static List<SpatialOverlayTransitions.State<SpatialOverlayRenderer.VisualKey, SpatialOverlayRenderer.Paint>>
 		recordFrame(SpatialOverlayRenderer.Session renderer, SpatialController controller, SpatialOverlayRenderer.Style style,
 			int width, int height, long now) {
+		return recordFrame(renderer, controller, null, style, width, height, now);
+	}
+
+	private static List<SpatialOverlayTransitions.State<SpatialOverlayRenderer.VisualKey, SpatialOverlayRenderer.Paint>>
+		recordFrame(SpatialOverlayRenderer.Session renderer, SpatialController controller, @Nullable SpatialInventoryView inventory,
+			SpatialOverlayRenderer.Style style, int width, int height, long now) {
 		var frame = new ArrayList<SpatialOverlayTransitions.State<SpatialOverlayRenderer.VisualKey, SpatialOverlayRenderer.Paint>>();
 		var snapshot = controller.snapshot();
 		var viewport = renderer.prepareViewport(snapshot, width, height, style, now);
-		renderer.drawFrame(snapshot, null, choice -> Component.literal(choice.back() ? "Back" : choice.label()),
+		renderer.drawFrame(snapshot, inventory, choice -> Component.literal(choice.back() ? "Back" : choice.label()),
 			null, style, now, viewport, width, height, new SpatialOverlayRenderer.FramePainter() {
 				private final StringSplitter font = new StringSplitter((point, textStyle) -> 6.0f);
 				public int lineHeight() { return 9; }
@@ -312,6 +318,47 @@ class SpatialOverlayRendererGuideTest {
 				public void connector(SpatialOverlayRenderer.GuideLine line, double alpha) {}
 			});
 		return frame;
+	}
+
+	@Test
+	void entrylessExternalListKeepsItsRadialParentsDeadzoneButDrawsNoCircleOfItsOwn() {
+		double deadzone = 22.0;
+		var parent = SpatialMenu.of("parent", SpatialMenu.Choice.leaf("action", "Action", "action"));
+		var root = SpatialMenu.of("root", SpatialMenu.Choice.branch("open-parent", "Parent", parent).withSector(90, 360));
+		var controller = new SpatialController(root, new SpatialController.Tuning(deadzone, 50, 180, false, 500));
+		controller.start(0);
+		controller.movePhysical(120, 0, 10);
+		controller.tick(200);
+		assertEquals("parent", controller.snapshot().menus().getLast().menuId());
+		assertTrue(controller.snapshot().menus().getLast().choices().stream().anyMatch(SpatialController.ChoiceView::back));
+
+		controller.enterExternal(SpatialMenu.of("list"), 180, 60, 210);
+		controller.useExternalSurface();
+		var surface = controller.snapshot().menus().getLast();
+		assertNull(surface.entryChoiceId(), "the caller-pushed surface was not opened through a parent choice");
+		assertTrue(surface.choices().isEmpty());
+		var inventory = new SpatialInventoryView("list", true, List.of(), -1, 0, 1, true,
+			SpatialInventoryView.Status.READY, 180, 60);
+		var style = new SpatialOverlayRenderer.Style(100, 100, 1, 1, ROOT_DISTANCE, 1, false, true);
+		var frame = recordFrame(new SpatialOverlayRenderer.Session(), controller, inventory, style, 400, 300, 210_000_000);
+		assertTrue(frame.stream().anyMatch(state -> state.data() instanceof SpatialOverlayRenderer.PanelPaint));
+		assertFalse(frame.stream().anyMatch(state -> state.key().owner().equals("list")
+			&& state.data() instanceof SpatialOverlayRenderer.GuidePaint), "an empty list is not a radial deadzone");
+		assertFalse(frame.stream().anyMatch(state -> state.key().owner().equals("parent")
+			&& (state.data() instanceof SpatialOverlayRenderer.NodePaint || state.data() instanceof SpatialOverlayRenderer.SectorPaint)),
+			"without a child entry the ancestor has no breadcrumb, Back or sector underlay");
+		var guide = frame.stream().filter(state -> state.key().owner().equals("parent")
+			&& state.data() instanceof SpatialOverlayRenderer.GuidePaint).findFirst()
+			.orElseThrow(() -> new AssertionError("the nonempty radial parent's deadzone circle must still paint"));
+		assertEquals(140.0, guide.x(), EPSILON, "the parent keeps its own origin after the view centers on the list");
+		assertEquals(90.0, guide.y(), EPSILON);
+		var paint = (SpatialOverlayRenderer.GuidePaint) guide.data();
+		assertTrue(paint.boundaries().isEmpty(), "no adjacent ancestor sectors are drawn");
+		assertFalse(paint.circle().isEmpty());
+		for (var line : paint.circle()) {
+			assertEquals(deadzone, Math.hypot(line.x1(), line.y1()) * guide.scale(), EPSILON);
+			assertEquals(deadzone, Math.hypot(line.x2(), line.y2()) * guide.scale(), EPSILON);
+		}
 	}
 
 	@Test

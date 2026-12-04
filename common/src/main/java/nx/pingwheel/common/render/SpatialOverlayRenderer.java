@@ -1176,11 +1176,10 @@ public final class SpatialOverlayRenderer {
 			double menuY = centerY + menu.origin().y();
 			double baseRadius = nodeRadius(i, orbit, rootDistance, submenuRadiusScale, snapshot.entryStroke(), false);
 			double outerRadius = sectorRadius(baseRadius);
-			if (deadzone > 0.0 && !visible.isEmpty()) {
-				// Centre guides are chrome for their own menu: only the menu's
-				// transition fade dims them, and an ancestor menu dims like its
-				// nodes. Hidden options contribute no divider; the deadzone circle
-				// stays the defined centre guide of the remaining wheel.
+			if (deadzone > 0.0 && !menu.choices().isEmpty()) {
+				// Centre guides belong to a real radial menu, even when an external
+				// child leaves its ancestor with no visible breadcrumb. Dividers use
+				// only visible choices; only the menu's transition fade dims guides.
 				add(targets, new VisualKey("guide", menu.menuId(), ""), menuX, menuY, 1.0,
 					nodeAlpha(active, false, false), 0.0, menuX, menuY,
 					new GuidePaint(menuBoundaries(visible, deadzone, outerRadius), deadzone));
