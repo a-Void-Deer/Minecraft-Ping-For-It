@@ -23,21 +23,13 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * The 0.5.2-pfi-beta1 step revises only an exact nested
- * {@code spatialSelector.stroke} JSON number 50 to the revised default 32. The
- * ordered step condition scopes the rewrite to a stored version older than the
- * step target while the running version includes that target. The step never
- * injects a selector or member, coerces strings, or truncates another number;
- * model initialization, typed deserialization and invalid-file recovery remain
- * the existing owners of missing, null and malformed input.
- */
+/** Tests the 0.5.2-pfi-beta1 stroke migration in raw JSON and persisted client configuration. */
 @NotNullByDefault
 class SpatialSelectorStrokeMigrationTest {
 	private static final String SELECTOR_KEY = "spatialSelector";
 	private static final String STROKE_KEY = "stroke";
 	private static final int LEGACY_STROKE = 50;
-	private static final int REVISED_STROKE = 32;
+	private static final int REVISED_STROKE = 42;
 	private static final String PREVIOUS = "0.5.1-pfi-beta2";
 	private static final String TARGET = "0.5.2-pfi-beta1";
 	private static final String AFTER_TARGET = "0.5.2-pfi-beta2";
@@ -236,23 +228,25 @@ class SpatialSelectorStrokeMigrationTest {
 	}
 
 	@Test
-	void handlerKeepsANonFiftyStrokeThroughTheVersionUpgrade(@TempDir Path directory) throws IOException {
-		Path path = directory.resolve("client-custom-stroke.json");
-		Files.writeString(path, "{\"pingforit-version\":\"" + PREVIOUS + "\","
-			+ "\"spatialSelector\":{\"stroke\":49},\"unknown\":true}", StandardCharsets.UTF_8);
+	void handlerKeepsAnExplicitNonFiftyStrokeThroughTheVersionUpgrade(@TempDir Path directory) throws IOException {
+		for (int stroke : List.of(32, 49)) {
+			Path path = directory.resolve("client-custom-stroke-" + stroke + ".json");
+			Files.writeString(path, "{\"pingforit-version\":\"" + PREVIOUS + "\","
+				+ "\"spatialSelector\":{\"stroke\":" + stroke + "},\"unknown\":true}", StandardCharsets.UTF_8);
 
-		ConfigHandler<ClientConfig> handler = new ConfigHandler<>(ClientConfig.class, path, TARGET);
-		handler.load();
+			ConfigHandler<ClientConfig> handler = new ConfigHandler<>(ClientConfig.class, path, TARGET);
+			handler.load();
 
-		assertEquals(49, handler.getConfig().getSpatialSelector().getStroke());
-		JsonObject persisted = read(path);
-		assertEquals(49, element(selector(persisted), STROKE_KEY).getAsInt());
-		assertEquals(TARGET, element(persisted, ConfigVersionUpdater.VERSION_KEY).getAsString());
-		assertTrue(element(persisted, "unknown").getAsBoolean());
+			assertEquals(stroke, handler.getConfig().getSpatialSelector().getStroke());
+			JsonObject persisted = read(path);
+			assertEquals(stroke, element(selector(persisted), STROKE_KEY).getAsInt());
+			assertEquals(TARGET, element(persisted, ConfigVersionUpdater.VERSION_KEY).getAsString());
+			assertTrue(element(persisted, "unknown").getAsBoolean());
 
-		ConfigHandler<ClientConfig> reloaded = new ConfigHandler<>(ClientConfig.class, path, TARGET);
-		reloaded.load();
-		assertEquals(49, reloaded.getConfig().getSpatialSelector().getStroke());
+			ConfigHandler<ClientConfig> reloaded = new ConfigHandler<>(ClientConfig.class, path, TARGET);
+			reloaded.load();
+			assertEquals(stroke, reloaded.getConfig().getSpatialSelector().getStroke());
+		}
 	}
 
 	@Test

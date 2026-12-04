@@ -37,7 +37,8 @@ final class ConfigVersionUpdater {
 	private static final String SPATIAL_SELECTOR_KEY = "spatialSelector";
 	private static final String SPATIAL_SELECTOR_STROKE_KEY = "stroke";
 	private static final int LEGACY_SPATIAL_SELECTOR_STROKE = 50;
-	private static final int REVISED_SPATIAL_SELECTOR_STROKE = 32;
+	/** Historical migration target; deliberately independent of the current model default. */
+	private static final int REVISED_SPATIAL_SELECTOR_STROKE = 42;
 
 	private static final List<MigrationStep> MIGRATION_STEPS = orderedSteps(List.of(
 		new MigrationStep(
@@ -59,7 +60,7 @@ final class ConfigVersionUpdater {
 			SPATIAL_SELECTOR_STROKE_REVISED_VERSION,
 			ClientConfig.class,
 			ConfigVersionUpdater::migrateClientSpatialSelectorStroke,
-			"client: spatialSelector.stroke legacy default 50 -> 32")
+			"client: spatialSelector.stroke legacy default 50 -> 42")
 	));
 
 	private ConfigVersionUpdater() {}

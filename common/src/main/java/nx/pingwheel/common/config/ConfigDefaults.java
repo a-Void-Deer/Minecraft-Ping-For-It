@@ -73,7 +73,7 @@ public final class ConfigDefaults {
 		public static final class SpatialSelector {
 
 			public static final int DEADZONE = 24;
-			public static final int STROKE = 32;
+			public static final int STROKE = 42;
 			public static final int DWELL_MILLIS = 180;
 			public static final int ROOT_DISTANCE = 55;
 			public static final BigDecimal SUBMENU_RADIUS_SCALE = new BigDecimal("1.5");

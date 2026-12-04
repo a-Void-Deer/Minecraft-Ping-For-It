@@ -298,6 +298,8 @@ class SpatialSelectorSettingsTest {
 		SpatialSelectorSettings missingStroke = new Gson().fromJson("{\"deadzone\":60}",
 			SpatialSelectorSettings.class);
 		missingStroke.validate();
+		assertEquals(SpatialSelectorSettings.DEFAULT_STROKE, missingStroke.getStroke(),
+			"a missing stroke keeps the current model default");
 		assertEquals(SpatialSelectorSettings.DEFAULT_STROKE, missingStroke.getDeadzone(),
 			"the initialized default stroke still bounds a saved deadzone");
 
