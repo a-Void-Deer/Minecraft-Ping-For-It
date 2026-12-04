@@ -357,59 +357,6 @@ class SpatialSelectorSessionTest {
 		assertEquals(snapshot.settings().deadzone(), snapshot.radial().deadzone(), 1e-12);
 	}
 
-	@Test
-	void inventorySurfaceHandoffPreservesBranchEntryReceiptThroughRepeatedSnapshotReads() {
-		var target = target("ordinary", "entity_block", true);
-		var port = new Content();
-		port.next = inventory(target, 1, false, List.of(row("a", 5L)));
-		var session = session(target, Map.of(), false, port);
-		session.open(0);
-		focus(session, "content", 10);
-		var content = assertInstanceOf(SpatialController.DwellRun.class, session.takeDwellFrameForPaint().active());
-		session.tick(130);
-		assertEquals(content.targetMenuId(), current(session).menuId());
-		String inventory = current(session).choices().stream().filter(choice -> choice.id().endsWith(":inventory"))
-			.findFirst().orElseThrow().id();
-		focus(session, inventory, 150);
-		var radialPaint = session.takeDwellFrameForPaint();
-		var inventoryRun = assertInstanceOf(SpatialController.DwellRun.class, radialPaint.active());
-		assertEquals(new SpatialController.DwellEnd(content.episode(), 130, SpatialController.DwellEndReason.ENTERED),
-			radialPaint.ended());
-		assertEquals(inventory, inventoryRun.targetMenuId());
-
-		session.tick(270);
-		assertTrue(session.snapshot().inventory().open());
-		assertTrue(session.snapshot().radial().menus().getLast().choices().isEmpty(), "the list is now the external surface");
-		assertEquals(new SpatialController.DwellFrame(null,
-			new SpatialController.DwellEnd(inventoryRun.episode(), 270, SpatialController.DwellEndReason.ENTERED)),
-			session.takeDwellFrameForPaint());
-		assertEquals(SpatialController.DwellFrame.NONE, session.takeDwellFrameForPaint());
-	}
-
-	@Test
-	void contentSyncRetainsAnEqualBranchAndWithdrawsAnInvalidatedOneAtPublicationTime() {
-		var target = target("ordinary", "entity_block", true);
-		var port = new Content();
-		port.next = inventory(target, 1, false, List.of(row("a", 5L)));
-		var session = session(target, Map.of(), false, port);
-		session.open(0);
-		enter(session, "content", 10);
-		String inventory = current(session).choices().stream().filter(choice -> choice.id().endsWith(":inventory"))
-			.findFirst().orElseThrow().id();
-		focus(session, inventory, 150);
-		var run = assertInstanceOf(SpatialController.DwellRun.class, session.takeDwellFrameForPaint().active());
-
-		assertTrue(session.updateContent(inventory(target, 2, false, List.of(row("b", 8L))), 160));
-		assertEquals(new SpatialController.DwellFrame(run, null), session.takeDwellFrameForPaint());
-		assertTrue(session.updateContent(inventory(target, 3, Status.UNAVAILABLE, false), 170));
-		assertEquals(inventory, session.snapshot().radial().focusId());
-		assertEquals(new SpatialController.DwellFrame(null,
-			new SpatialController.DwellEnd(run.episode(), 170, SpatialController.DwellEndReason.WITHDRAWN)),
-			session.takeDwellFrameForPaint());
-		session.tick(1000);
-		assertFalse(session.snapshot().inventory().open());
-	}
-
 	@ParameterizedTest
 	@CsvSource({"LEFT, false", "RIGHT, false", "LEFT, true", "RIGHT, true"})
 	void listExteriorBoundariesUseTheHeldNondefaultSnapshotOnBothNavigationSides(

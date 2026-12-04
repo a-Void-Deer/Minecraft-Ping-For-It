@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
-import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 
@@ -48,23 +47,6 @@ public final class SpatialController {
 
 	/** Bounded cumulative placement notification; a zero-distance user return still advances the sequence. */
 	public record UserReturnPlacement(long sequence, Point totalTranslation) {}
-
-	/** The current continuously admitted branch dwell, using the controller's time base. */
-	@NotNullByDefault
-	public record DwellRun(long episode, String menuId, String choiceId, String targetMenuId,
-		long startedAtMillis, long durationMillis) {}
-
-	/** Settlement of a previously painted episode, at the input or timer sample that ended it. */
-	@NotNullByDefault
-	public record DwellEnd(long episode, long atMillis, DwellEndReason reason) {}
-
-	public enum DwellEndReason { ENTERED, WITHDRAWN }
-
-	/** The live run and, independently, the one observable settlement since the last paint. */
-	@NotNullByDefault
-	public record DwellFrame(@Nullable DwellRun active, @Nullable DwellEnd ended) {
-		public static final DwellFrame NONE = new DwellFrame(null, null);
-	}
 
 	/** Immutable projection shared by interaction and paint; bounds include the last GUI pixel. */
 	public record Viewport(int width, int height, double viewX, double viewY) {
@@ -237,26 +219,14 @@ public final class SpatialController {
 	private final List<Point> trail = new ArrayList<>();
 	private final List<MenuState> stack = new ArrayList<>();
 	private double hoverProgress;
-	private @Nullable Viewport viewport;
-	private @Nullable Point pendingReturn;
+	private Viewport viewport;
+	private Point pendingReturn;
 	private long hoverAlignment;
 	private long trailSequence;
 	private long trailEpoch;
 	private long trailAlignment;
 	private long trailAlignmentSequence;
 	private UserReturnPlacement userReturnPlacement = new UserReturnPlacement(0L, new Point(0.0, 0.0));
-	private long lastSettledAtMillis;
-
-	// One live admission and one paint-observable settlement. Input only writes fields;
-	// the detached values are materialized when the HUD asks to paint them.
-	private @Nullable MenuState dwellMenu;
-	private @Nullable String dwellChoiceId;
-	private @Nullable String dwellTargetMenuId;
-	private long dwellEpisode;
-	private boolean dwellTakenForPaint;
-	private long endedDwellEpisode;
-	private long endedDwellAtMillis;
-	private @Nullable DwellEndReason endedDwellReason;
 
 	public SpatialController(SpatialMenu root, Tuning tuning) {
 		this.root = Objects.requireNonNull(root, "root");
@@ -271,7 +241,6 @@ public final class SpatialController {
 
 	/** Starts a fresh session at the root centre with the frozen tuning. */
 	public void start(long nowMillis) {
-		endDwell(nowMillis, DwellEndReason.WITHDRAWN);
 		active = true;
 		pointer = confined(new Point(0.0, 0.0));
 		pendingReturn = null;
@@ -294,19 +263,6 @@ public final class SpatialController {
 
 	public boolean isActive() {
 		return active;
-	}
-
-	Point pointer() { return pointer; }
-
-	double hoverProgress() { return hoverProgress; }
-
-	@Nullable String activeMenuId() { return active ? activeMenu().menu.id() : null; }
-
-	boolean hasMenu(String id) {
-		for (int index = 0; index < stack.size(); index++) {
-			if (stack.get(index).menu.id().equals(id)) return true;
-		}
-		return false;
 	}
 
 	/** Placement changes since this hold began, independent of stack-depth and pointer-sample changes. */
@@ -374,7 +330,7 @@ public final class SpatialController {
 			return;
 		}
 
-		@Nullable Resolved before = menu.focus;
+		Resolved before = menu.focus;
 		double radiusBefore = distance(menu.origin, previous);
 		boolean branchable = before != null && !before.disabled() && (before.branch() || before.back());
 
@@ -417,7 +373,7 @@ public final class SpatialController {
 		}
 
 		setFocus(nowMillis);
-		@Nullable Resolved after = menu.focus;
+		Resolved after = menu.focus;
 
 		if (!Objects.equals(after == null ? null : after.id(), before == null ? null : before.id())) {
 			menu.candidate = null;
@@ -453,7 +409,7 @@ public final class SpatialController {
 		}
 
 		MenuState menu = activeMenu();
-		@Nullable Resolved choice = focusAt(menu);
+		Resolved choice = focusAt(menu);
 		Release result;
 
 		if (choice == null) {
@@ -472,22 +428,17 @@ public final class SpatialController {
 			result = new Release.Committed(choice.id(), choice.action());
 		}
 
-		endSession(nowMillis);
+		endSession();
 		return result;
 	}
 
-	/** Cancels at the last settled controller time when the caller has no timestamp. */
-	public boolean cancel() {
-		return cancel(lastSettledAtMillis);
-	}
-
 	/** Cancels the session without an action; returns whether one was active. */
-	public boolean cancel(long nowMillis) {
+	public boolean cancel() {
 		if (!active) {
 			return false;
 		}
 
-		endSession(nowMillis);
+		endSession();
 		return true;
 	}
 
@@ -581,15 +532,9 @@ public final class SpatialController {
 		}
 	}
 
-	/** Compatibility form for callers without a new timestamp. */
-	public void useExternalSurface() {
-		useExternalSurface(lastSettledAtMillis);
-	}
-
 	/** Keeps this controller as the sole pointer and hover owner for a list surface. */
-	public void useExternalSurface(long nowMillis) {
+	public void useExternalSurface() {
 		if (!active) return;
-		endDwell(nowMillis, DwellEndReason.WITHDRAWN);
 		MenuState state = activeMenu();
 		state.surface = true;
 		state.focus = null;
@@ -671,7 +616,7 @@ public final class SpatialController {
 		if (!active) return;
 		for (int index = 0; index < stack.size(); index++) {
 			MenuState state = stack.get(index);
-			@Nullable SpatialMenu next = findMenu(replacement, state.menu.id());
+			SpatialMenu next = findMenu(replacement, state.menu.id());
 			if (next == null && !state.external) {
 				stack.subList(index, stack.size()).clear();
 				pendingReturn = null;
@@ -683,26 +628,14 @@ public final class SpatialController {
 		setFocus(nowMillis);
 	}
 
-	private static @Nullable SpatialMenu findMenu(SpatialMenu menu, String id) {
+	private static SpatialMenu findMenu(SpatialMenu menu, String id) {
 		if (menu.id().equals(id)) return menu;
 		for (SpatialMenu.Choice choice : menu.choices()) {
 			if (choice.children() == null || choice.disabled()) continue;
-			@Nullable SpatialMenu found = findMenu(choice.children(), id);
+			SpatialMenu found = findMenu(choice.children(), id);
 			if (found != null) return found;
 		}
 		return null;
-	}
-
-	/** Takes at most one settlement and acknowledges the current run for this actual paint. */
-	public DwellFrame takeDwellFrameForPaint() {
-		@Nullable DwellEnd ended = endedDwellReason == null ? null
-			: new DwellEnd(endedDwellEpisode, endedDwellAtMillis, endedDwellReason);
-		endedDwellReason = null;
-		if (dwellMenu == null) return ended == null ? DwellFrame.NONE : new DwellFrame(null, ended);
-		dwellTakenForPaint = true;
-		DwellRun run = new DwellRun(dwellEpisode, dwellMenu.menu.id(), Objects.requireNonNull(dwellChoiceId),
-			Objects.requireNonNull(dwellTargetMenuId), Math.max(dwellMenu.lastMovement, dwellMenu.enteredAt), tuning.dwellMillis());
-		return new DwellFrame(run, ended);
 	}
 
 	/** The renderer read model for the current frame. */
@@ -817,8 +750,7 @@ public final class SpatialController {
 		updateHover(nowMillis);
 	}
 
-	private void endSession(long nowMillis) {
-		endDwell(nowMillis, DwellEndReason.WITHDRAWN);
+	private void endSession() {
 		active = false;
 		stack.clear();
 		trail.clear();
@@ -834,9 +766,9 @@ public final class SpatialController {
 
 	private void setFocus(long nowMillis) {
 		MenuState menu = activeMenu();
-		@Nullable Resolved next = focusAt(menu);
-		@Nullable String currentId = menu.focus == null ? null : menu.focus.id();
-		@Nullable String nextId = next == null ? null : next.id();
+		Resolved next = focusAt(menu);
+		String currentId = menu.focus == null ? null : menu.focus.id();
+		String nextId = next == null ? null : next.id();
 
 		if (!Objects.equals(currentId, nextId)) {
 			menu.enteredAt = nowMillis;
@@ -844,10 +776,9 @@ public final class SpatialController {
 			menu.candidateId = null;
 		}
 		menu.focus = next;
-		updateDwell(menu, nowMillis);
 	}
 
-	private @Nullable Resolved focusAt(MenuState menu) {
+	private Resolved focusAt(MenuState menu) {
 		if (menu.surface) return null;
 		double dx = pointer.x() - menu.origin.x();
 		double dy = pointer.y() - menu.origin.y();
@@ -872,7 +803,6 @@ public final class SpatialController {
 	}
 
 	private boolean updateHover(long nowMillis, boolean physicalMovement) {
-		lastSettledAtMillis = nowMillis;
 		MenuState menu = activeMenu();
 		boolean backFocused = menu.surface ? menu.externalBackFocus : menu.focus != null && menu.focus.back();
 		Result result = hover.update(menu.menu.id() + ":alignment:" + hoverAlignment, backFocused, nowMillis, physicalMovement);
@@ -887,51 +817,33 @@ public final class SpatialController {
 		return false;
 	}
 
-	/** Non-time gates shared by navigation and paint; only navigation admits Back. */
-	private @Nullable Resolved dwellChoice(MenuState menu) {
-		@Nullable Resolved choice = menu.focus;
-		if (choice == null || choice.disabled() || choice.reserved()) return null;
-		if (choice.back() ? tuning.hoverEnabled() : !choice.branch()) return null;
-		if (menu.freshStrokeRequired && menu.traveled < tuning.stroke()) return null;
-		if (distance(menu.origin, pointer) < tuning.stroke() || menu.traveled < DWELL_MIN_TRAVEL) return null;
-		return choice;
-	}
-
-	private void updateDwell(MenuState menu, long nowMillis) {
-		lastSettledAtMillis = nowMillis;
-		@Nullable Resolved choice = dwellChoice(menu);
-		if (choice == null || choice.back()) {
-			endDwell(nowMillis, DwellEndReason.WITHDRAWN);
-			return;
-		}
-		String targetMenuId = Objects.requireNonNull(choice.children()).id();
-		if (dwellMenu == menu && choice.id().equals(dwellChoiceId) && targetMenuId.equals(dwellTargetMenuId)) return;
-		endDwell(nowMillis, DwellEndReason.WITHDRAWN);
-		dwellMenu = menu;
-		dwellChoiceId = choice.id();
-		dwellTargetMenuId = targetMenuId;
-		dwellEpisode++;
-	}
-
-	private void endDwell(long nowMillis, DwellEndReason reason) {
-		lastSettledAtMillis = nowMillis;
-		if (dwellMenu == null) return;
-		// Unpainted episodes cannot replace the settlement the renderer is waiting for.
-		if (dwellTakenForPaint) {
-			endedDwellEpisode = dwellEpisode;
-			endedDwellAtMillis = nowMillis;
-			endedDwellReason = reason;
-		}
-		dwellTakenForPaint = false;
-		dwellMenu = null;
-		dwellChoiceId = null;
-		dwellTargetMenuId = null;
-	}
-
 	private void maybeDwell(long nowMillis) {
 		MenuState menu = activeMenu();
-		@Nullable Resolved choice = dwellChoice(menu);
-		if (choice == null) return;
+		Resolved choice = menu.focus;
+
+		if (choice == null || choice.disabled() || choice.reserved()) {
+			return;
+		}
+
+		if (choice.back()) {
+			if (tuning.hoverEnabled()) {
+				return;
+			}
+		} else if (!choice.branch()) {
+			return;
+		}
+
+		if (menu.freshStrokeRequired && menu.traveled < tuning.stroke()) {
+			return;
+		}
+
+		if (distance(menu.origin, pointer) < tuning.stroke()) {
+			return;
+		}
+
+		if (menu.traveled < DWELL_MIN_TRAVEL) {
+			return;
+		}
 
 		if (nowMillis - menu.lastMovement < tuning.dwellMillis()) {
 			return;
@@ -958,10 +870,8 @@ public final class SpatialController {
 
 	private void enterAt(Resolved choice, Point origin, long nowMillis, boolean physicalMovement) {
 		MenuState parent = activeMenu();
-		// A physical turn can enter the old focus before the new pointer focus is settled.
-		endDwell(nowMillis, DwellEndReason.ENTERED);
 		pendingReturn = null;
-		MenuState child = new MenuState(Objects.requireNonNull(choice.children()), origin, parent.origin);
+		MenuState child = new MenuState(choice.children(), origin, parent.origin);
 		child.entryChoiceId = choice.id();
 		child.enteredAt = nowMillis;
 		child.lastMovement = nowMillis;
@@ -1007,7 +917,6 @@ public final class SpatialController {
 		parent.freshStrokeRequired = true;
 		parent.candidate = null;
 		parent.candidateId = null;
-		updateDwell(parent, nowMillis);
 		return true;
 	}
 
@@ -1161,19 +1070,19 @@ public final class SpatialController {
 		SpatialMenu menu;
 		Point origin;
 		Point parentOrigin;
-		@Nullable Resolved focus;
+		Resolved focus;
 		long enteredAt;
 		long lastMovement;
 		double traveled;
 		boolean freshStrokeRequired;
-		@Nullable Point candidate;
-		@Nullable String candidateId;
+		Point candidate;
+		String candidateId;
 		boolean rowAnchored;
 		boolean external;
 		boolean surface;
 		boolean externalBackFocus;
 		/** Parent-menu choice that opened this menu; null for the root and external pushes. */
-		@Nullable String entryChoiceId;
+		String entryChoiceId;
 
 		MenuState(SpatialMenu menu, Point origin, Point parentOrigin) {
 			this.menu = menu;
@@ -1185,15 +1094,15 @@ public final class SpatialController {
 	/** One entry with resolved sector geometry. */
 	private record Resolved(
 		String id,
-		@Nullable String label,
-		@Nullable String action,
-		@Nullable SpatialMenu children,
+		String label,
+		String action,
+		SpatialMenu children,
 		boolean back,
 		boolean disabled,
 		boolean reserved,
 		double startDegrees,
 		double spanDegrees,
-		@Nullable Integer outlineColor
+		Integer outlineColor
 	) {
 		boolean branch() {
 			return children != null && !children.choices().isEmpty();

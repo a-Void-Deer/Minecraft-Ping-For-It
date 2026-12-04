@@ -8,7 +8,6 @@ import java.util.Set;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
@@ -1275,7 +1274,7 @@ public final class ClientPingRuntime {
 		finishSelector(hard, activeInteraction.currentContext().orElse(null));
 	}
 
-	private void finishSelector(boolean hard, @Nullable CapturedPingContext closingCapture) {
+	private void finishSelector(boolean hard, CapturedPingContext closingCapture) {
 		long closingToken = closingCapture == null ? 0L : closingCapture.token().sequence();
 		PingInteractionPhase closingPhase = machine.phase();
 		inventorySelectionStay.close();
@@ -1293,7 +1292,6 @@ public final class ClientPingRuntime {
 		selectorContent = null;
 		selectorContexts.clear(); wheelSelection = WheelSelection.NONE;
 		if (hard) selectorPaint.reset();
-		else selectorPaint.clearDwellArrows();
 		try { if (old != null) old.close(); }
 		catch (RuntimeException | LinkageError unavailable) {
 			reportSelectorPreviewCloseFailure(closingToken, closingPhase, localTick, hard, unavailable);
@@ -1335,18 +1333,16 @@ public final class ClientPingRuntime {
 		var inputFrame = interactionAccess.inputFrame();
 		if (inputFrame.isEmpty()) return;
 		if (selectorStyle == null || (selector == null && !selectorPaint.isAnimating())) return;
-		long nowMillis = timeSource.nowMillis();
-		constrainSelector(inputFrame.get(), nowMillis);
-		@Nullable SpatialSelectorSession<ClientInventory.PreviewEntryReference> opened = selector;
-		SpatialSelectorSession.@Nullable Snapshot snapshot = opened == null ? null : opened.snapshot();
-		@Nullable Function<SpatialController.ChoiceView, @Nullable Component> details = snapshot == null ? null
+		constrainSelector(inputFrame.get(), timeSource.nowMillis());
+		var opened = selector;
+		var snapshot = opened == null ? null : opened.snapshot();
+		Function<SpatialController.ChoiceView, Component> details = snapshot == null ? null
 			: new SelectorPreciseTargetLabels(snapshot, selectorTargetNames::resolve)::detail;
 		selectorPaint.drawFrame(graphics, snapshot == null ? null : snapshot.radial(),
 			snapshot == null ? null : snapshot.inventoryView(), this::selectorChoiceLabel, details, selectorStyle,
-			TimeUnit.MILLISECONDS.toNanos(nowMillis),
-			snapshot == null ? selectorPaint.lastViewport(inputFrame.get().guiWidth(), inputFrame.get().guiHeight()) : snapshot.viewport(),
-			() -> opened == null ? SpatialController.DwellFrame.NONE : opened.takeDwellFrameForPaint());
-		if (snapshot != null) acknowledgeSelectorPaint(opened, snapshot, selectorPaint.paintedChoiceIds());
+			java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(timeSource.nowMillis()),
+			snapshot == null ? selectorPaint.lastViewport(inputFrame.get().guiWidth(), inputFrame.get().guiHeight()) : snapshot.viewport());
+		acknowledgeSelectorPaint(opened, snapshot, selectorPaint.paintedChoiceIds());
 	}
 
 	/**
@@ -1365,7 +1361,7 @@ public final class ClientPingRuntime {
 	void acknowledgeSelectorPaint(SpatialSelectorSession.Snapshot snapshot, Set<String> paintedChoiceIds) {
 		acknowledgeSelectorPaint(selector, snapshot, paintedChoiceIds);
 	}
-	private void acknowledgeSelectorPaint(@Nullable SpatialSelectorSession<ClientInventory.PreviewEntryReference> opened,
+	private void acknowledgeSelectorPaint(SpatialSelectorSession<ClientInventory.PreviewEntryReference> opened,
 		SpatialSelectorSession.Snapshot snapshot, Set<String> paintedChoiceIds) {
 		if (opened == null || selector != opened || baselineToken == null || !activeInteraction.isCurrent(baselineToken)) return;
 		opened.markPresented(snapshot, paintedChoiceIds).ifPresent(frame ->
