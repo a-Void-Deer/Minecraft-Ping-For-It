@@ -663,7 +663,7 @@ class SettingsScreenInputLayoutTest {
 	}
 
 	@Test
-	void allMountedOpacitySlidersUseTheExpandedRangeAndPreserveLegalOffStopValues() throws Exception {
+	void mountedOpacitySlidersUseTheirExpandedRangesAndRetainLegalOffStopValues() throws Exception {
 		withScreen(fixture -> {
 			var screen = fixture.screen();
 			var config = fixture.config();
@@ -673,9 +673,9 @@ class SettingsScreenInputLayoutTest {
 			selector.setTrailOpacity(147);
 			keyboardOpenCategory(screen, Category.WHEEL_APPEARANCE);
 
-			assertMountedOpacitySlider(fixture, "wheel_opacity", config::getWheelOpacity);
-			assertMountedOpacitySlider(fixture, "wheel_target_opacity", config::getWheelTargetOpacity);
-			assertMountedOpacitySlider(fixture, "spatial_selector.trail_opacity", selector::getTrailOpacity);
+			assertMountedOpacitySlider(fixture, "wheel_opacity", config::getWheelOpacity, 20);
+			assertMountedOpacitySlider(fixture, "wheel_target_opacity", config::getWheelTargetOpacity, 20);
+			assertMountedOpacitySlider(fixture, "spatial_selector.trail_opacity", selector::getTrailOpacity, 0);
 		});
 	}
 
@@ -1139,18 +1139,20 @@ class SettingsScreenInputLayoutTest {
 		assertEquals(position, sliderPosition(slider), 1e-12, "the handle must project over the current deadzone range");
 	}
 
-	private static void assertMountedOpacitySlider(Fixture fixture, String id, IntSupplier getValue)
+	private static void assertMountedOpacitySlider(Fixture fixture, String id, IntSupplier getValue, int minimum)
 		throws ReflectiveOperationException {
 		var screen = fixture.screen();
 		var slider = pageWidget(screen, id, AbstractSliderButton.class);
 		keyboardFocus(screen, slider);
 		int saves = fixture.options().saves;
-		// Among the 31 five-percent stops from 0 to 150, 147 projects to the 145 stop.
-		double projectedStop = 29.5 / 31.0;
+		// Among the five-percent stops from the slider minimum to 150, 147 projects to the 145 stop.
+		int minimumIndex = minimum / 5;
+		int maximumIndex = 150 / 5;
+		double projectedStop = (145 / 5 - minimumIndex + 0.5) / (maximumIndex - minimumIndex + 1);
 		assertEquals(projectedStop, sliderPosition(slider), 1e-12);
 		assertEquals(LanguageUtils.settings(id).get(LanguageUtils.UNIT_PERCENT.get(147)).getString(),
 			slider.getMessage().getString());
-		clickSliderAt(screen, slider, projectedStop + 0.25 / 31.0);
+		clickSliderAt(screen, slider, projectedStop + 0.25 / (maximumIndex - minimumIndex + 1));
 		assertEquals(147, getValue.getAsInt(), id + " must keep the off-stop value when staying in the same bin");
 		assertEquals(saves, fixture.options().saves);
 		clickSliderAt(screen, slider, 1.0);
@@ -1158,7 +1160,7 @@ class SettingsScreenInputLayoutTest {
 		clickSliderAt(screen, slider, projectedStop);
 		assertEquals(145, getValue.getAsInt(), id + " must step down from 150 by five percent");
 		clickSliderAt(screen, slider, 0.0);
-		assertEquals(0, getValue.getAsInt(), id + " must still reach Off");
+		assertEquals(minimum, getValue.getAsInt(), id + " must reach its configured minimum");
 		assertEquals(saves + 3, fixture.options().saves);
 	}
 

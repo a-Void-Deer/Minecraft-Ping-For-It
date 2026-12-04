@@ -213,7 +213,7 @@ class ClientConfigValidationTest {
 				+ ",\"longPressCompatibilityMode\":true,\"longPressCompatibilitySliceMillis\":"
 				+ ClientConfigBounds.MIN_LONG_PRESS_COMPATIBILITY_SLICE_MILLIS
 				+ ",\"cancelHalfConeAngleDegrees\":" + Integer.MIN_VALUE
-				+ ",\"wheelOpacity\":" + Integer.MIN_VALUE
+				+ ",\"wheelOpacity\":0"
 				+ ",\"wheelTargetOpacity\":" + Integer.MAX_VALUE
 				+ ",\"wheelFontSize\":" + Integer.MAX_VALUE
 				+ ",\"wheelTargetFontSize\":" + Integer.MIN_VALUE + "}",
@@ -237,7 +237,7 @@ class ClientConfigValidationTest {
 				new ClampWarning("wheelHoldMillis", Integer.MIN_VALUE, ClientConfigBounds.MIN_WHEEL_HOLD_MILLIS),
 				new ClampWarning("cancelHalfConeAngleDegrees", Integer.MIN_VALUE,
 					ClientConfigBounds.MIN_CANCEL_HALF_CONE_ANGLE_DEGREES),
-				new ClampWarning("wheelOpacity", Integer.MIN_VALUE, ClientConfigBounds.MIN_WHEEL_OPACITY),
+				new ClampWarning("wheelOpacity", 0, ClientConfigBounds.MIN_WHEEL_OPACITY),
 				new ClampWarning("wheelTargetOpacity", Integer.MAX_VALUE, ClientConfigBounds.MAX_WHEEL_TARGET_OPACITY),
 				new ClampWarning("wheelFontSize", Integer.MAX_VALUE, ClientConfigBounds.MAX_WHEEL_FONT_SIZE),
 				new ClampWarning("wheelTargetFontSize", Integer.MIN_VALUE,

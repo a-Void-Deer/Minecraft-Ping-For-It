@@ -7,8 +7,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ClientConfigBoundsTest {
 	@Test
-	void wheelOpacitySettersClampAndRetainExplicitValues() {
+	void wheelOpacitySettersClampTheFormerOffValueAndRetainExplicitValues() {
 		ClientConfig config = new ClientConfig();
+		config.setWheelOpacity(0);
+		assertEquals(20, config.getWheelOpacity(), "the former Off value is below the preference floor");
 		config.setWheelOpacity(ClientConfigBounds.MIN_WHEEL_OPACITY - 1);
 		assertEquals(ClientConfigBounds.MIN_WHEEL_OPACITY, config.getWheelOpacity());
 		config.setWheelOpacity(127);
@@ -16,6 +18,8 @@ class ClientConfigBoundsTest {
 		config.setWheelOpacity(ClientConfigBounds.MAX_WHEEL_OPACITY + 1);
 		assertEquals(ClientConfigBounds.MAX_WHEEL_OPACITY, config.getWheelOpacity());
 
+		config.setWheelTargetOpacity(0);
+		assertEquals(20, config.getWheelTargetOpacity(), "the former Off value is below the preference floor");
 		config.setWheelTargetOpacity(ClientConfigBounds.MIN_WHEEL_TARGET_OPACITY - 1);
 		assertEquals(ClientConfigBounds.MIN_WHEEL_TARGET_OPACITY, config.getWheelTargetOpacity());
 		config.setWheelTargetOpacity(149);

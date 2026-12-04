@@ -50,11 +50,13 @@ public final class ClientConfigBounds {
 	public static final int MIN_WHEEL_ANNULUS_THICKNESS = 8;
 
 	public static final int DEFAULT_WHEEL_OPACITY = ConfigDefaults.Client.WHEEL_OPACITY;
-	public static final int MIN_WHEEL_OPACITY = 0;
+	/** Preference floor only; render-side opacity inputs still accept zero. */
+	public static final int MIN_WHEEL_OPACITY = 20;
 	public static final int MAX_WHEEL_OPACITY = 150;
 	public static final int WHEEL_OPACITY_STEP = 5;
 	public static final int DEFAULT_WHEEL_TARGET_OPACITY = ConfigDefaults.Client.WHEEL_TARGET_OPACITY;
-	public static final int MIN_WHEEL_TARGET_OPACITY = 0;
+	/** Preference floor only; render-side opacity inputs still accept zero. */
+	public static final int MIN_WHEEL_TARGET_OPACITY = 20;
 	public static final int MAX_WHEEL_TARGET_OPACITY = 150;
 	public static final int WHEEL_TARGET_OPACITY_STEP = 5;
 

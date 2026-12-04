@@ -3011,9 +3011,7 @@ public class SettingsScreen extends OptionsSubScreen {
 	private OptionInstance<Integer> getWheelOpacityOption() {
 		final var text = LanguageUtils.settings("wheel_opacity");
 		return OptionUtils.ofInt(text.getKey(), MIN_WHEEL_OPACITY, MAX_WHEEL_OPACITY, WHEEL_OPACITY_STEP,
-			value -> value == 0
-				? text.get(CommonComponents.OPTION_OFF)
-				: text.get(LanguageUtils.UNIT_PERCENT.get(value)),
+			value -> text.get(LanguageUtils.UNIT_PERCENT.get(value)),
 			() -> text.path("tooltip").get(),
 			config::getWheelOpacity,
 			config::setWheelOpacity);
@@ -3023,7 +3021,7 @@ public class SettingsScreen extends OptionsSubScreen {
 		final var text = LanguageUtils.settings("wheel_target_opacity");
 		return OptionUtils.ofInt(text.getKey(), MIN_WHEEL_TARGET_OPACITY, MAX_WHEEL_TARGET_OPACITY,
 			WHEEL_TARGET_OPACITY_STEP,
-			value -> value == 0 ? text.get(CommonComponents.OPTION_OFF) : text.get(LanguageUtils.UNIT_PERCENT.get(value)),
+			value -> text.get(LanguageUtils.UNIT_PERCENT.get(value)),
 			() -> text.path("tooltip").get(),
 			config::getWheelTargetOpacity,
 			config::setWheelTargetOpacity);

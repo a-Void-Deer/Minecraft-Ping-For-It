@@ -252,7 +252,8 @@ public final class SpatialOverlayRenderer {
 
 		public Style {
 			opacityPercent = WheelOpacity.clampPercent(opacityPercent);
-			targetOpacityPercent = ClientConfigBounds.clampWheelTargetOpacity(targetOpacityPercent);
+			// The persisted preference floor is not an alpha floor for composing paints.
+			targetOpacityPercent = Math.clamp(targetOpacityPercent, 0, ClientConfigBounds.MAX_WHEEL_TARGET_OPACITY);
 			trailOpacityPercent = SpatialSelectorSettings.clampTrailOpacity(trailOpacityPercent);
 			if (trailLength <= 0 || trailLength > 512) throw new IllegalArgumentException("invalid trail bound");
 			if (!Double.isFinite(optionTextScale) || optionTextScale <= 0.0

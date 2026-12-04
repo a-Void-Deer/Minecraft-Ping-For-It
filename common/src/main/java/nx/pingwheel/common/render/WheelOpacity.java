@@ -6,16 +6,19 @@ import nx.pingwheel.common.config.ClientConfigBounds;
  * Pure alpha handling for the wheel overlay.
  *
  * <p>Wheel opacity changes alpha without changing RGB or selection semantics.
- * A boost can exceed the output range until the final byte is packed.
+ * A boost can exceed the output range until the final byte is packed. The
+ * persisted preference has a higher floor than these render inputs so an
+ * internal zero can still suppress an underlay or text-bearing frame.
  */
 public final class WheelOpacity {
 
+	private static final int MIN_RENDER_OPACITY = 0;
 	private static final int MIN_FONT_ALPHA = 4;
 
 	private WheelOpacity() {}
 
 	public static int clampPercent(int percent) {
-		return ClientConfigBounds.clampWheelOpacity(percent);
+		return Math.clamp(percent, MIN_RENDER_OPACITY, ClientConfigBounds.MAX_WHEEL_OPACITY);
 	}
 
 	/**
@@ -40,7 +43,7 @@ public final class WheelOpacity {
 	/** The unrounded alpha of a coverage-authored fill (not an ARGB-authored alpha). */
 	static double coverageAlpha(double coverage, double opacityPercent) {
 		return 255.0 * Math.clamp(coverage, 0.0, 1.0)
-			* Math.clamp(opacityPercent, ClientConfigBounds.MIN_WHEEL_OPACITY, ClientConfigBounds.MAX_WHEEL_OPACITY) / 100.0;
+			* Math.clamp(opacityPercent, MIN_RENDER_OPACITY, ClientConfigBounds.MAX_WHEEL_OPACITY) / 100.0;
 	}
 
 	/** Quantizes and saturates only the fully composed output alpha. */
