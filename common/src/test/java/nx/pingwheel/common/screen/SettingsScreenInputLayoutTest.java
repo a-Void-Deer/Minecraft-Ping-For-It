@@ -86,6 +86,7 @@ class SettingsScreenInputLayoutTest {
 	private static final String DEADZONE_ID = "spatial_selector.deadzone";
 	private static final String STROKE_ID = "spatial_selector.stroke";
 	private static final String ROOT_DISTANCE_ID = "spatial_selector.root_distance";
+	private static final String HIGH_CONTRAST_ID = "spatial_selector.high_contrast_enabled";
 	private static final String SENSITIVITY_ID = "spatial_selector.virtual_pointer_sensitivity";
 	private static final BigDecimal OFF_STOP_SENSITIVITY = new BigDecimal("0.63");
 	private static final BigDecimal PROJECTED_SENSITIVITY_STOP = new BigDecimal("0.65");
@@ -686,10 +687,10 @@ class SettingsScreenInputLayoutTest {
 			var selector = fixture.config().getSpatialSelector();
 			keyboardOpenCategory(screen, Category.WHEEL_APPEARANCE);
 			var frozen = selector.snapshot();
-			var toggle = assertInstanceOf(CycleButton.class, widgets(screen).stream()
-				.filter(CycleButton.class::isInstance).findFirst().orElseThrow());
+			var toggle = keyedWidget(screen, HIGH_CONTRAST_ID, CycleButton.class);
 
 			assertFalse(selector.isHighContrastEnabled());
+			keyboardFocus(screen, toggle);
 			click(screen, toggle);
 
 			assertTrue(selector.isHighContrastEnabled());
@@ -1286,6 +1287,15 @@ class SettingsScreenInputLayoutTest {
 	private static <T extends AbstractWidget> T pageWidget(SettingsScreen screen, String id, Class<T> widgetType) {
 		return widgets(screen).stream().filter(widgetType::isInstance).map(widgetType::cast)
 			.filter(widget -> hasKey(widget, "settings.pingforit." + id)).findFirst().orElseThrow();
+	}
+
+	/** Exact id lookup from the screen's keyed page layout; boolean cycle captions hide the setting key. */
+	private static <T extends AbstractWidget> T keyedWidget(SettingsScreen screen, String id, Class<T> widgetType)
+		throws ReflectiveOperationException {
+		@SuppressWarnings("unchecked")
+		Map<String, AbstractWidget> keyedWidgets = (Map<String, AbstractWidget>)
+			assertInstanceOf(Map.class, getField(SettingsScreen.class, screen, "keyedWidgets"));
+		return widgetType.cast(Objects.requireNonNull(keyedWidgets.get(id), id));
 	}
 
 	private static InventorySizeOption.InventorySizeSlider sizeSlider(SettingsScreen screen, Field field) {
