@@ -126,8 +126,12 @@ class ClientConfigBoundsTest {
 			ClientConfigBounds.clampWheelTargetOpacity(Integer.MAX_VALUE));
 		assertEquals(ClientConfigBounds.MIN_WHEEL_FONT_SIZE, ClientConfigBounds.clampWheelFontSize(Integer.MIN_VALUE));
 		assertEquals(100, ClientConfigBounds.clampWheelFontSize(100));
+		assertEquals(400, ClientConfigBounds.clampWheelFontSize(400), "the 400% ceiling is a legal value");
+		assertEquals(400, ClientConfigBounds.clampWheelFontSize(1000), "the former 1000% value clamps to the ceiling");
 		assertEquals(ClientConfigBounds.MAX_WHEEL_FONT_SIZE, ClientConfigBounds.clampWheelFontSize(Integer.MAX_VALUE));
 		assertEquals(ClientConfigBounds.MIN_WHEEL_TARGET_FONT_SIZE, ClientConfigBounds.clampWheelTargetFontSize(Integer.MIN_VALUE));
+		assertEquals(400, ClientConfigBounds.clampWheelTargetFontSize(1000),
+			"the target setting shares the persisted-percent ceiling but not the option label's actual scale");
 		assertEquals(ClientConfigBounds.MAX_WHEEL_TARGET_FONT_SIZE, ClientConfigBounds.clampWheelTargetFontSize(Integer.MAX_VALUE));
 	}
 

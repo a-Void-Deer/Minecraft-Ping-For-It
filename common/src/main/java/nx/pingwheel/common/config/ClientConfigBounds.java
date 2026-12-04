@@ -62,10 +62,11 @@ public final class ClientConfigBounds {
 
 	public static final int DEFAULT_WHEEL_FONT_SIZE = ConfigDefaults.Client.WHEEL_FONT_SIZE;
 	public static final int MIN_WHEEL_FONT_SIZE = 10;
-	public static final int MAX_WHEEL_FONT_SIZE = 1000;
+	/** Shared persisted-percent ceiling; option and target labels use different actual text scales. */
+	public static final int MAX_WHEEL_FONT_SIZE = 400;
 	public static final int WHEEL_FONT_SIZE_STEP = 10;
 
-	/** The target-name setting uses the same shared font bounds as option labels. */
+	/** Shares the persisted-percent font bounds; the target's actual text scale differs. */
 	public static final int DEFAULT_WHEEL_TARGET_FONT_SIZE = ConfigDefaults.Client.WHEEL_TARGET_FONT_SIZE;
 	public static final int MIN_WHEEL_TARGET_FONT_SIZE = MIN_WHEEL_FONT_SIZE;
 	public static final int MAX_WHEEL_TARGET_FONT_SIZE = MAX_WHEEL_FONT_SIZE;

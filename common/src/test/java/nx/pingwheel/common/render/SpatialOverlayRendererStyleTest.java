@@ -50,6 +50,13 @@ class SpatialOverlayRendererStyleTest {
 	}
 
 	@Test
+	void fourHundredPercentFontPreferencesMapToIndependentActualTextScales() {
+		var style = SpatialOverlayRenderer.Style.fromLegacyFontSizes(37, 400, 400, 88.0, true, false);
+		assertEquals(2.0, style.optionTextScale(), 1.0e-12);
+		assertEquals(4.0, style.inventoryTextScale(), 1.0e-12);
+	}
+
+	@Test
 	void oldFontPercentagesRemainIndependentAndScaleProportionally() {
 		var smallerOptions = SpatialOverlayRenderer.Style.fromLegacyFontSizes(37, 80, 140, 88.0, true, false);
 		var largerOptions = SpatialOverlayRenderer.Style.fromLegacyFontSizes(37, 160, 140, 88.0, false, true);

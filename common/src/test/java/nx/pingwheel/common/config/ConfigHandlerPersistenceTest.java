@@ -139,6 +139,22 @@ class ConfigHandlerPersistenceTest {
 	}
 
 	@Test
+	void legacyFontSizesClampToTheFourHundredPercentCeilingWithoutRewritingTheSource(@TempDir Path directory)
+		throws IOException {
+		Path path = directory.resolve("client-font-size.json");
+		byte @Unmodifiable [] original = """
+			{"pingforit-version":"1.0.0-pfi-beta1","wheelFontSize":1000,"wheelTargetFontSize":1000}
+			""".getBytes(StandardCharsets.UTF_8);
+		Files.write(path, original);
+		var handler = new ConfigHandler<>(ClientConfig.class, path, VERSION);
+		handler.load();
+
+		assertEquals(400, handler.getConfig().getWheelFontSize());
+		assertEquals(400, handler.getConfig().getWheelTargetFontSize());
+		assertArrayEquals(original, Files.readAllBytes(path), "same-version clamping must not rewrite the source");
+	}
+
+	@Test
 	void successfulWriteUsesTheModelAfterOnUpdateAsItsNoopBaseline(@TempDir Path directory) throws IOException {
 		Path path = directory.resolve("callback-edit.json");
 		Files.writeString(path, "{\"pingforit-version\":\"" + VERSION + "\",\"rateLimit\":11}");

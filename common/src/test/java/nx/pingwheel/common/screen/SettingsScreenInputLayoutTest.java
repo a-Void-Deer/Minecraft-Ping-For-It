@@ -680,6 +680,20 @@ class SettingsScreenInputLayoutTest {
 	}
 
 	@Test
+	void mountedFontSizeSlidersCapDisplayedValuesAtFourHundredPercent() throws Exception {
+		withScreen(fixture -> {
+			var screen = fixture.screen();
+			var config = fixture.config();
+			config.setWheelFontSize(1000);
+			config.setWheelTargetFontSize(1000);
+			keyboardOpenCategory(screen, Category.WHEEL_APPEARANCE);
+
+			assertMountedFontSizeSlider(fixture, "wheel_font_size", config::getWheelFontSize);
+			assertMountedFontSizeSlider(fixture, "wheel_target_font_size", config::getWheelTargetFontSize);
+		});
+	}
+
+	@Test
 	void offStopSensitivityKeepsItsExactCaptionAndValueThroughResizeNavigationAndDone(@TempDir Path directory)
 		throws Exception {
 		Path path = directory.resolve("client.json");
@@ -1162,6 +1176,20 @@ class SettingsScreenInputLayoutTest {
 		clickSliderAt(screen, slider, 0.0);
 		assertEquals(minimum, getValue.getAsInt(), id + " must reach its configured minimum");
 		assertEquals(saves + 3, fixture.options().saves);
+	}
+
+	private static void assertMountedFontSizeSlider(Fixture fixture, String id, IntSupplier getValue)
+		throws ReflectiveOperationException {
+		var screen = fixture.screen();
+		var slider = pageWidget(screen, id, AbstractSliderButton.class);
+		assertEquals(400, getValue.getAsInt(), id + " must clamp the former 1000% value");
+		assertEquals(LanguageUtils.settings(id).get(LanguageUtils.UNIT_PERCENT.get(400)).getString(),
+			slider.getMessage().getString(), id + " must display the 400% ceiling");
+		keyboardFocus(screen, slider);
+		clickSliderAt(screen, slider, 0.0);
+		assertEquals(10, getValue.getAsInt(), id + " must keep its 10% minimum");
+		clickSliderAt(screen, slider, 1.0);
+		assertEquals(400, getValue.getAsInt(), id + " must reach the 400% ceiling");
 	}
 
 	private static double sliderPosition(AbstractSliderButton slider) throws ReflectiveOperationException {
