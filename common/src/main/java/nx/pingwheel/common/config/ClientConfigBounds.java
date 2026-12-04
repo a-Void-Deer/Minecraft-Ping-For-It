@@ -160,7 +160,9 @@ public final class ClientConfigBounds {
 
 	/**
 	 * Clamps the local marker display duration, retaining zero as the explicit
-	 * follow-server sentinel and constraining custom values to one minute.
+	 * follow-server sentinel and constraining custom values to the supported
+	 * range defined by {@link #MAX_MARKER_DISPLAY_DURATION} (currently one
+	 * hour, 3600 seconds).
 	 */
 	public static int clampMarkerDisplayDuration(int value) {
 		return Math.clamp(

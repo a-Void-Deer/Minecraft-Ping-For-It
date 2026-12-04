@@ -24,6 +24,7 @@ import nx.pingwheel.common.client.marker.MarkerOverlayState;
 import nx.pingwheel.common.client.duration.ClientMarkerDisplayDuration;
 import nx.pingwheel.common.client.rate.ClientCreateRateLimiter;
 import nx.pingwheel.common.client.rate.ClientRateLimitPolicy;
+import nx.pingwheel.common.interaction.state.WheelSelectionDiagnostics;
 import nx.pingwheel.common.chat.PingChatBuilder;
 import nx.pingwheel.common.config.ClientConfig;
 import nx.pingwheel.common.core.GameContext;
@@ -156,6 +157,8 @@ public final class ClientPingRuntime {
 
 	private long localTick;
 	private WheelSelection wheelSelection = WheelSelection.NONE;
+	/** True when the HUD pass refreshed {@link #wheelSelection} since the last machine advance. */
+	private boolean wheelSelectionFresh;
 	/**
 	 * The ray captured at the current press edge. It remains available while an
 	 * asynchronous target resolution is pending and is cleared when that
@@ -282,7 +285,8 @@ public final class ClientPingRuntime {
 				() -> ClientConfig.HANDLER.getConfig().getCancelHalfConeAngleDegrees()),
 			logger,
 			() -> ClientConfig.HANDLER.getConfig().getWheelHoldMillis(),
-			() -> ClientConfig.HANDLER.getConfig().getWheelTimeoutMillis());
+			() -> ClientConfig.HANDLER.getConfig().getWheelTimeoutMillis(),
+			ClientPingRuntime::wheelSelectionDiagnostics);
 
 		return new ClientPingRuntime(
 			new ClientMarkerStore(FALLBACK_EXPIRY_GRACE_TICKS, displayDurationPolicy),
@@ -448,14 +452,14 @@ public final class ClientPingRuntime {
 
 	private void observeWorldContinuity(Minecraft game) {
 		ClientLevel currentLevel = game.level;
-		String currentDimension = currentLevel.dimension().location().toString();
+		String currentDimension = currentLevel.dimension().identifier().toString();
 
 		if (observedLevel != null
 			&& (observedLevel != currentLevel || !Objects.equals(observedDimension, currentDimension))) {
 			compatibilityController.abort();
 			InputUtils.resetPingHold();
 			pendingRay = null;
-			wheelSelection = WheelSelection.NONE;
+			clearWheelSelection();
 		}
 
 		observedLevel = currentLevel;
@@ -512,7 +516,7 @@ public final class ClientPingRuntime {
 		// remains open; it is preserved between open frames by the runtime's normal
 		// wheel input path.
 		if (machine.phase() != PingInteractionPhase.WHEEL_OPEN) {
-			wheelSelection = WheelSelection.NONE;
+			clearWheelSelection();
 		}
 
 		if (machine.phase() == PingInteractionPhase.IDLE) {
@@ -526,7 +530,7 @@ public final class ClientPingRuntime {
 	private void baselineAbort() {
 		machine.abort();
 		pendingRay = null;
-		wheelSelection = WheelSelection.NONE;
+		clearWheelSelection();
 		wheelMouseCapture.close(Game);
 	}
 
@@ -573,19 +577,77 @@ public final class ClientPingRuntime {
 		}
 	}
 
+	/**
+	 * Chooses the wheel selection used by one machine advance.
+	 *
+	 * <p>On Forge the HUD extraction runs before {@code RenderTickEvent.Pre}, so
+	 * a raw release can observe a selection that the previous frame already
+	 * consumed. In that case keep the last selection held by the state machine
+	 * instead of committing the empty sentinel (which would close the wheel
+	 * with no ping).
+	 */
+	static WheelSelection resolveWheelReleaseSelection(
+		boolean keyDown,
+		PingInteractionPhase phase,
+		boolean selectionFresh,
+		WheelSelection consumedSelection,
+		WheelSelection lastSelection,
+		boolean hudHidden
+	) {
+		if (!keyDown && phase == PingInteractionPhase.WHEEL_OPEN && hudHidden) {
+			return WheelSelection.NONE;
+		}
+		if (!keyDown && phase == PingInteractionPhase.WHEEL_OPEN && !selectionFresh) {
+			return lastSelection;
+		}
+
+		return consumedSelection;
+	}
+
 	private Optional<PingInteractionAction> advanceInteraction(boolean keyDown) {
 		return advanceInteraction(keyDown, null);
 	}
 
 	private Optional<PingInteractionAction> advanceInteraction(boolean keyDown, Long observedTimeMillis) {
 		if (machine.phase() == PingInteractionPhase.IDLE) {
-			wheelSelection = WheelSelection.NONE;
+			clearWheelSelection();
 			pendingRay = null;
 			return Optional.empty();
 		}
 
 		WheelSelection consumedSelection = wheelSelection;
-		wheelSelection = WheelSelection.NONE;
+		boolean selectionFresh = wheelSelectionFresh;
+		clearWheelSelection();
+
+		boolean wheelReleaseWithHiddenHud = false;
+
+		if (!keyDown && machine.phase() == PingInteractionPhase.WHEEL_OPEN) {
+			Minecraft game = Minecraft.getInstance();
+			wheelReleaseWithHiddenHud = game != null
+				&& game.gui != null
+				&& game.gui.hud != null
+				&& game.gui.hud.isHidden();
+		}
+
+		boolean staleRelease = !keyDown
+			&& machine.phase() == PingInteractionPhase.WHEEL_OPEN
+			&& !selectionFresh
+			&& !wheelReleaseWithHiddenHud;
+
+		if (wheelReleaseWithHiddenHud) {
+			logger.debug("wheel release suppressed: HUD hidden");
+		}
+
+		consumedSelection = resolveWheelReleaseSelection(
+			keyDown, machine.phase(), selectionFresh, consumedSelection, machine.selection(),
+			wheelReleaseWithHiddenHud);
+
+		if (staleRelease) {
+			// A raw release can arrive after the render-frame advance but before the
+			// HUD pass has refreshed the selection. Reuse the last hovered value
+			// instead of committing an empty sample (which would close with no ping).
+			logger.debug("wheel release: no fresh HUD selection, using last={}", consumedSelection);
+		}
 		// Cancellation is resolved only when the open wheel is released.  While
 		// pressed, including every hover/selection frame, the machine only needs
 		// O(1) state advancement and the empty sentinel below.
@@ -603,7 +665,7 @@ public final class ClientPingRuntime {
 
 		if (machine.phase() == PingInteractionPhase.IDLE) {
 			pendingRay = null;
-			wheelSelection = WheelSelection.NONE;
+			clearWheelSelection();
 		}
 
 		return action;
@@ -659,11 +721,11 @@ public final class ClientPingRuntime {
 	private Optional<CapturedRay> capturePressRay() {
 		Minecraft game = Game;
 
-		if (game == null || game.cameraEntity == null || game.level == null) {
+		if (game == null || game.getCameraEntity() == null || game.level == null) {
 			return Optional.empty();
 		}
 
-		var cameraEntity = game.cameraEntity;
+		var cameraEntity = game.getCameraEntity();
 		var rayOrigin = cameraEntity.getEyePosition(1.0f);
 		var cameraDirection = cameraEntity.getViewVector(1.0f);
 
@@ -679,13 +741,13 @@ public final class ClientPingRuntime {
 	private void captureImmediately(InteractionToken token, CapturedRay pressRay) {
 		Minecraft game = Game;
 
-		if (game == null || game.cameraEntity == null || game.level == null) {
+		if (game == null || game.getCameraEntity() == null || game.level == null) {
 			activeInteraction.invalidate(token);
 			return;
 		}
 
 		ClientLevel level = game.level;
-		var cameraEntity = game.cameraEntity;
+		var cameraEntity = game.getCameraEntity();
 		var rayOrigin = new Vec3(
 			pressRay.origin().x(),
 			pressRay.origin().y(),
@@ -781,7 +843,7 @@ public final class ClientPingRuntime {
 					"hit_location", hitResult.getLocation(),
 					"projected_position", projectedPos);
 				completeCapture(token, TargetSnapshotFactory.location(
-					game.level.dimension().location().toString(),
+					game.level.dimension().identifier().toString(),
 					projectedPos.x, projectedPos.y, projectedPos.z), pressRay);
 				return;
 			}
@@ -874,7 +936,7 @@ public final class ClientPingRuntime {
 		var level = game.level;
 
 		UUID ownerId = player.getUUID();
-		String dimensionId = level.dimension().location().toString();
+		String dimensionId = level.dimension().identifier().toString();
 		CapturedRay frozenRay = pendingRay;
 
 		if (frozenRay == null && machine.phase() == PingInteractionPhase.WHEEL_OPEN) {
@@ -927,7 +989,7 @@ public final class ClientPingRuntime {
 			}
 		} else if (target instanceof Target.ExternalBlockTarget external
 			&& Game != null && Game.level != null
-			&& currentDimension.equals(Game.level.dimension().location().toString())) {
+			&& currentDimension.equals(Game.level.dimension().identifier().toString())) {
 			Optional<Vec3> livePosition = SableClientProvider.resolvePosition(Game.level, external, 1.0F);
 
 			if (livePosition.isPresent()) {
@@ -1003,6 +1065,11 @@ public final class ClientPingRuntime {
 			sendCreatedChat(packet, snapshot, targetName);
 		}
 
+		// M4 acceptance line: one INFO per applied marker so a normal launch proves
+		// the server-authoritative create reached the client store.
+		logger.info("marker created: markerId=" + snapshot.id().value()
+			+ " kind=" + snapshot.target().kind()
+			+ " pingType=" + snapshot.pingTypeId());
 		logger.debug("marker created applied: markerId={} kind={} targetType={} pingType={}",
 			snapshot.id().value(),
 			snapshot.target().kind(),
@@ -1021,7 +1088,7 @@ public final class ClientPingRuntime {
 			return;
 		}
 
-		if (!snapshot.target().dimensionId().equals(game.level.dimension().location().toString())) {
+		if (!snapshot.target().dimensionId().equals(game.level.dimension().identifier().toString())) {
 			return;
 		}
 
@@ -1084,7 +1151,7 @@ public final class ClientPingRuntime {
 
 			Component message = PingChatBuilder.build(
 				template, packet.ownerName(), pingType.get(), resolvedTargetName);
-			game.player.displayClientMessage(message, false);
+			game.player.sendSystemMessage(message);
 		} catch (RuntimeException exception) {
 			logger.debugException("marker chat display failed: malformed server payload", exception);
 		}
@@ -1248,6 +1315,12 @@ public final class ClientPingRuntime {
 	 */
 	public void setWheelSelection(WheelSelection selection) {
 		this.wheelSelection = Objects.requireNonNull(selection, "selection");
+		this.wheelSelectionFresh = true;
+	}
+
+	private void clearWheelSelection() {
+		wheelSelection = WheelSelection.NONE;
+		wheelSelectionFresh = false;
 	}
 
 	/**
@@ -1258,6 +1331,34 @@ public final class ClientPingRuntime {
 		Objects.requireNonNull(store, "store");
 		Objects.requireNonNull(markerId, "markerId");
 		return store.marker(markerId).isEmpty();
+	}
+
+	/**
+	 * Presentation-only diagnostics for the INFO wheel-select line (M6.5): the
+	 * GUI scale factor and the cursor position in GUI-scaled coordinates, read
+	 * from the same {@code MouseHandler#getScaledXPos/YPos} source as the wheel
+	 * hit test, so a normal launch proves which scale the sector ran at.
+	 *
+	 * <p>Consulted once per committed wheel selection, never per frame.
+	 */
+	private static WheelSelectionDiagnostics wheelSelectionDiagnostics() {
+		Minecraft game = Minecraft.getInstance();
+
+		if (game == null || game.mouseHandler == null) {
+			return null;
+		}
+
+		var window = game.getWindow();
+
+		if (window.getScreenWidth() <= 0 || window.getScreenHeight() <= 0
+			|| window.getGuiScaledWidth() <= 0 || window.getGuiScaledHeight() <= 0) {
+			return null;
+		}
+
+		return new WheelSelectionDiagnostics(
+			window.getGuiScale(),
+			game.mouseHandler.getScaledXPos(window),
+			game.mouseHandler.getScaledYPos(window));
 	}
 
 	private static TargetKind targetKindOf(TargetKey targetKey) {

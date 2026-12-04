@@ -2,7 +2,7 @@ package nx.pingwheel.forge.platform;
 
 import io.netty.buffer.Unpooled;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.network.EventNetworkChannel;
 import net.minecraftforge.network.PacketDistributor;
@@ -12,43 +12,44 @@ import nx.pingwheel.common.platform.IPlatformNetworkService;
 import java.util.HashMap;
 import java.util.Map;
 
-import static nx.pingwheel.common.CommonClient.Game;
-
 public class PlatformNetworkServiceImpl implements IPlatformNetworkService {
 
-	public static final Map<ResourceLocation, EventNetworkChannel> CHANNEL_MAP = new HashMap<>();
+	private static final Map<Identifier, EventNetworkChannel> CHANNEL_MAP = new HashMap<>();
+	private static volatile Map<Identifier, EventNetworkChannel> sealedChannels;
 
-	@Override
-	public void sendToServer(IPacket packet) {
-		var connection = Game.getConnection();
-
-		if (connection == null) {
-			return;
+	/** Registers one channel during mod construction; rejects writes after {@link #seal()}. */
+	public static void register(Identifier id, EventNetworkChannel channel) {
+		if (sealedChannels != null) {
+			throw new IllegalStateException("Forge network channels are already sealed");
 		}
 
-		var chan = CHANNEL_MAP.get(packet.getId());
+		CHANNEL_MAP.put(id, channel);
+	}
 
-		if (chan == null || !chan.isRemotePresent(connection.getConnection())) {
-			return;
+	/** Publishes the immutable channel snapshot once all 14 channels are registered. */
+	public static void seal() {
+		if (sealedChannels == null) {
+			sealedChannels = Map.copyOf(CHANNEL_MAP);
 		}
+	}
 
-		var buf = new FriendlyByteBuf(Unpooled.buffer());
-		packet.write(buf);
+	/** Read-only lookup; null until sealed or for an unknown packet id. */
+	static EventNetworkChannel channel(Identifier id) {
+		var channels = sealedChannels;
 
-		chan.send(buf, PacketDistributor.SERVER.noArg());
+		return channels == null ? null : channels.get(id);
 	}
 
 	@Override
 	public void sendToClient(IPacket packet, ServerPlayer player) {
-		var chan = CHANNEL_MAP.get(packet.getId());
+		EventNetworkChannel channel = channel(packet.getId());
 
-		if (chan == null || !chan.isRemotePresent(player.connection.getConnection())) {
+		if (channel == null || !channel.isRemotePresent(player.connection.getConnection())) {
 			return;
 		}
 
-		var buf = new FriendlyByteBuf(Unpooled.buffer());
-		packet.write(buf);
-
-		chan.send(buf, PacketDistributor.PLAYER.with(player));
+		FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer());
+		packet.write(buffer);
+		channel.send(buffer, PacketDistributor.PLAYER.with(player));
 	}
 }

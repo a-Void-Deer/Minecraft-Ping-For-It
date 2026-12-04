@@ -38,7 +38,9 @@ public final class ServerConfigBounds {
 	private ServerConfigBounds() {}
 
 	/**
-	 * Clamps a ping duration in seconds to {@code [1, 60]}.
+	 * Clamps a ping duration in seconds to the supported inclusive range
+	 * ({@link #MIN_PING_DURATION}..{@link #MAX_PING_DURATION}; currently
+	 * 1-3600 seconds).
 	 */
 	public static int clampSyncDuration(int value) {
 		return Math.clamp(value, MIN_PING_DURATION, MAX_PING_DURATION);

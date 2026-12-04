@@ -4,9 +4,6 @@ import net.minecraft.network.FriendlyByteBuf;
 import net.minecraftforge.client.ConfigScreenHandler;
 import net.minecraftforge.client.event.RegisterClientCommandsEvent;
 import net.minecraftforge.client.event.RegisterClientReloadListenersEvent;
-import net.minecraftforge.common.MinecraftForge;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.ModLoadingContext;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import net.minecraftforge.network.EventNetworkChannel;
 import nx.pingwheel.common.CommonClient;
@@ -22,73 +19,80 @@ import nx.pingwheel.common.network.SyncDurationPolicyS2CPacket;
 import nx.pingwheel.common.resource.LanguageUtils;
 import nx.pingwheel.common.resource.ResourceReloadListener;
 import nx.pingwheel.common.screen.SettingsScreen;
-import nx.pingwheel.forge.integration.ForgeWorldAwareBlockModelOutlineAdapter;
 
 import java.util.function.Consumer;
 import java.util.function.Function;
 
-import static nx.pingwheel.forge.ForgeMain.MARKER_CREATED_CHANNEL_S2C;
-import static nx.pingwheel.forge.ForgeMain.MARKER_REJECTED_CHANNEL_S2C;
-import static nx.pingwheel.forge.ForgeMain.MARKER_REMOVED_CHANNEL_S2C;
-import static nx.pingwheel.forge.ForgeMain.MARKER_WINNER_CHANGED_CHANNEL_S2C;
-import static nx.pingwheel.forge.ForgeMain.PING_LOCATION_CHANNEL_S2C;
-import static nx.pingwheel.forge.ForgeMain.RATE_LIMIT_POLICY_CHANNEL_S2C;
-import static nx.pingwheel.forge.ForgeMain.SERVER_CONFIG_SNAPSHOT_CHANNEL_S2C;
-import static nx.pingwheel.forge.ForgeMain.SYNC_DURATION_POLICY_CHANNEL_S2C;
+/**
+ * Client-only Forge wiring.  This class is intentionally not referenced by
+ * {@link ForgeMain}; {@link ForgeClientBootstrap} loads it from the client
+ * branch of the mod constructor so a dedicated server never resolves Minecraft
+ * client classes.  Registration must happen there rather than in
+ * {@code FMLClientSetupEvent}: Forge 26.3 fires the HUD-layer, key-mapping and
+ * client-reload events earlier, during the {@code Minecraft} constructor.
+ */
+public final class ForgeClient {
+	private ForgeClient() {}
 
-public class ForgeClient {
-
-	public ForgeClient() {
+	public static void init(FMLJavaModLoadingContext context) {
 		CommonClient.INSTANCE.onInit();
-		ForgeWorldAwareBlockModelOutlineAdapter.register();
 
-		MinecraftForge.EVENT_BUS.register(this);
+		registerClientHandler(ForgeMain.PING_LOCATION_CHANNEL_S2C,
+			PingLocationS2CPacket::readSafe, CommonClient.INSTANCE::onPingLocationPacket);
+		registerClientHandler(ForgeMain.SERVER_CONFIG_SNAPSHOT_CHANNEL_S2C,
+			ServerConfigSnapshotS2CPacket::readSafe, CommonClient.INSTANCE::onServerConfigSnapshotPacket);
+		registerClientHandler(ForgeMain.MARKER_CREATED_CHANNEL_S2C,
+			MarkerCreatedS2CPacket::readSafe, CommonClient.INSTANCE::onMarkerCreatedPacket);
+		registerClientHandler(ForgeMain.MARKER_REMOVED_CHANNEL_S2C,
+			MarkerRemovedS2CPacket::readSafe, CommonClient.INSTANCE::onMarkerRemovedPacket);
+		registerClientHandler(ForgeMain.MARKER_REJECTED_CHANNEL_S2C,
+			MarkerRejectedS2CPacket::readSafe, CommonClient.INSTANCE::onMarkerRejectedPacket);
+		registerClientHandler(ForgeMain.MARKER_WINNER_CHANGED_CHANNEL_S2C,
+			MarkerWinnerChangedS2CPacket::readSafe, CommonClient.INSTANCE::onMarkerWinnerChangedPacket);
+		registerClientHandler(ForgeMain.RATE_LIMIT_POLICY_CHANNEL_S2C,
+			RateLimitPolicyS2CPacket::readSafe, CommonClient.INSTANCE::onRateLimitPolicyPacket);
+		registerClientHandler(ForgeMain.SYNC_DURATION_POLICY_CHANNEL_S2C,
+			SyncDurationPolicyS2CPacket::readSafe, CommonClient.INSTANCE::onSyncDurationPolicyPacket);
 
-		// packets
-		registerPacketHandler(PING_LOCATION_CHANNEL_S2C, PingLocationS2CPacket::readSafe, CommonClient.INSTANCE::onPingLocationPacket);
-		registerPacketHandler(MARKER_CREATED_CHANNEL_S2C, MarkerCreatedS2CPacket::readSafe, CommonClient.INSTANCE::onMarkerCreatedPacket);
-		registerPacketHandler(MARKER_REMOVED_CHANNEL_S2C, MarkerRemovedS2CPacket::readSafe, CommonClient.INSTANCE::onMarkerRemovedPacket);
-		registerPacketHandler(MARKER_REJECTED_CHANNEL_S2C, MarkerRejectedS2CPacket::readSafe, CommonClient.INSTANCE::onMarkerRejectedPacket);
-		registerPacketHandler(MARKER_WINNER_CHANGED_CHANNEL_S2C, MarkerWinnerChangedS2CPacket::readSafe, CommonClient.INSTANCE::onMarkerWinnerChangedPacket);
-		registerPacketHandler(RATE_LIMIT_POLICY_CHANNEL_S2C, RateLimitPolicyS2CPacket::readSafe, CommonClient.INSTANCE::onRateLimitPolicyPacket);
-		registerPacketHandler(SYNC_DURATION_POLICY_CHANNEL_S2C, SyncDurationPolicyS2CPacket::readSafe, CommonClient.INSTANCE::onSyncDurationPolicyPacket);
-		registerPacketHandler(SERVER_CONFIG_SNAPSHOT_CHANNEL_S2C, ServerConfigSnapshotS2CPacket::readSafe, CommonClient.INSTANCE::onServerConfigSnapshotPacket);
+		RegisterClientReloadListenersEvent.BUS.addListener(event ->
+			event.registerReloadListener(new ResourceReloadListener()));
 
-		// resource reload
-		FMLJavaModLoadingContext
-			.get()
-			.getModEventBus()
-			.addListener((RegisterClientReloadListenersEvent event) -> event.registerReloadListener(new ResourceReloadListener()));
+		RegisterClientCommandsEvent.BUS.addListener(event ->
+			event.getDispatcher().register(ClientCommandBuilder.build((commandContext, success, response) -> {
+				if (success) {
+					commandContext.getSource().sendSuccess(() -> LanguageUtils.withModPrefix(response), false);
+				} else {
+					commandContext.getSource().sendFailure(LanguageUtils.withModPrefix(response));
+				}
+			})));
 
-		// config screen
-		ModLoadingContext.get().registerExtensionPoint(
+		context.registerExtensionPoint(
 			ConfigScreenHandler.ConfigScreenFactory.class,
-			() -> new ConfigScreenHandler.ConfigScreenFactory((client, parent) -> new SettingsScreen(parent))
+			() -> new ConfigScreenHandler.ConfigScreenFactory((minecraft, parent) -> new SettingsScreen(parent))
 		);
 	}
 
-	public static <T> void registerPacketHandler(EventNetworkChannel channel, Function<FriendlyByteBuf, T> packetReader, Consumer<T> packetHandler) {
-		channel.addListener((event) -> {
-			var ctx = event.getSource();
-			var payload = event.getPayload();
+	private static <T> void registerClientHandler(
+		EventNetworkChannel channel,
+		Function<FriendlyByteBuf, T> reader,
+		Consumer<T> handler
+	) {
+		channel.addListener(event -> {
+			var context = event.getSource();
 
-			if (payload != null) {
-				var packet = packetReader.apply(payload);
-				ctx.enqueueWork(() -> packetHandler.accept(packet));
+			try {
+				var payload = event.getPayload();
+
+				if (payload != null) {
+					T packet = reader.apply(payload);
+					context.enqueueWork(() -> handler.accept(packet));
+				}
+			} finally {
+				// A malformed packet must not leave the channel unhandled and
+				// disconnect the client; the safe reader already returns a
+				// corrupt sentinel for recoverable payloads.
+				context.setPacketHandled(true);
 			}
-
-			ctx.setPacketHandled(true);
 		});
-	}
-
-	@SubscribeEvent
-	public void onRegisterClientCommands(RegisterClientCommandsEvent event) {
-		event.getDispatcher().register(ClientCommandBuilder.build((context, success, response) -> {
-			if (success) {
-				context.getSource().sendSuccess(() -> LanguageUtils.withModPrefix(response), false);
-			} else {
-				context.getSource().sendFailure(LanguageUtils.withModPrefix(response));
-			}
-		}));
 	}
 }

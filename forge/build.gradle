@@ -1,70 +1,195 @@
 plugins {
-    id "idea"
-    id "multiloader-loader"
-    id "net.minecraftforge.gradle" version "[6.0.24,6.2)"
-    id "org.spongepowered.mixin" version "0.7-SNAPSHOT"
+    id 'java-library'
+    id 'net.minecraftforge.gradle' version '7.0.40'
 }
 
-mixin {
-    config("${mod_id}.mixins.json")
+// :common is a separate MDG project.  Evaluate it before reading its source
+// set here; configuration-on-demand otherwise leaves sourceSets unavailable.
+evaluationDependsOn(':common')
+
+base {
+    archivesName = archive_name
+}
+
+version = mod_version
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(java_version)
 }
 
 minecraft {
-    mappings channel: "official", version: minecraft_version
-
-    reobf = false
-    copyIdeResources = true
+    mappings channel: 'official', version: minecraft_version
 
     runs {
         client {
-            workingDirectory file("runs/client")
-            ideaModule "${rootProject.name}.${project.name}.main"
-            taskName "Client"
-            mods {
-                modClientRun {
-                    source sourceSets.main
-                }
-            }
+            workingDir = rootProject.file('runs/forge-client')
         }
-
         server {
-            workingDirectory file("runs/server")
-            ideaModule "${rootProject.name}.${project.name}.main"
-            taskName "Server"
-            mods {
-                modServerRun {
-                    source sourceSets.main
-                }
-            }
-        }
-
-        data {
-            workingDirectory file("runs/data")
-            ideaModule "${rootProject.name}.${project.name}.main"
-            args "--mod", mod_id, "--all", "--output", file("src/generated/resources/"), "--existing", file("src/main/resources/")
-            taskName "Data"
-            mods {
-                modDataRun {
-                    source sourceSets.main
-                }
-            }
+            workingDir = rootProject.file('runs/forge-server')
         }
     }
 }
 
-sourceSets.main.resources.srcDir "src/generated/resources"
-
-dependencies {
-    minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
-    implementation("net.sf.jopt-simple:jopt-simple:5.0.4") { version { strictly "5.0.4" } }
+repositories {
+    minecraft.mavenizer(it)
+    maven fg.forgeMaven
+    maven fg.minecraftLibsMaven
+    mavenCentral()
 }
 
-sourceSets.each {
-    def dir = layout.buildDirectory.dir("sourcesSets/$it.name")
-    it.output.resourcesDir = dir
-    it.java.destinationDirectory = dir
+dependencies {
+    implementation minecraft.dependency("net.minecraftforge:forge:${minecraft_version}-${forge_version}")
+    implementation(project(':common')) {
+        transitive = false
+    }
+}
+
+// Generate META-INF/mods.toml from a template, keeping placeholders out of the
+// final jar.  This mirrors the Fabric/NeoForge metadata path and avoids
+// IntelliJ's Gradle MatchingCopyAction warning.
+def expandProps = [
+    'mod_author'              : mod_author,
+    'mod_name'                : mod_name,
+    'mod_id'                  : mod_id,
+    'archive_name'            : archive_name,
+    'contributors'            : contributors,
+    'license'                 : license,
+    'description'             : description,
+    'link_home'               : link_home,
+    'link_src'                : link_src,
+    'link_issues'             : link_issues,
+    'version'                 : version,
+    'java_version'            : java_version,
+    'minecraft_version'       : minecraft_version,
+    'forge_version'                  : forge_version,
+    'forge_version_range'            : forge_version_range,
+    'forge_language_loader_version'  : forge_language_loader_version,
+    'forge_compatible_range'         : forge_compatible_range,
+]
+
+def generateModMetadata = tasks.register('generateModMetadata', Sync) {
+    from 'src/main/templates'
+    into layout.buildDirectory.dir('generated/modMetadata')
+    inputs.properties(expandProps)
+    expand(expandProps)
+}
+sourceSets.main.resources.srcDir(generateModMetadata.flatMap { it.destinationDirectory })
+
+processResources {
+    dependsOn generateModMetadata
+
+    // Merge common assets once.  The Forge-local mixin config must win over
+    // common's config, which uses a newer compatibility level than vanilla
+    // Mixin 0.8.7 supports.
+    from(project(':common').sourceSets.main.resources) {
+        exclude("${mod_id}.mixins.json")
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
+// ForgeGradle's Slime Launcher exposes project classes and resources as two
+// separate classpath roots; FML then sees a "main" module and a separately
+// scanned mod metadata directory, which can produce duplicate package exports.
+// Build one development mod directory (classes + resources) and use it in
+// place of the two project output roots for client/server runs.
+def devModDir = layout.buildDirectory.dir('devmod')
+def devManifest = layout.buildDirectory.file('devmod/META-INF/MANIFEST.MF')
+
+// Forge's SecureModuleFinder logs a duplicate-module line for every LWJGL
+// natives jar whose classifier does not match the host. ForgeGradle puts both
+// amd64 and arm64 Windows natives on the dev classpath; drop the non-host set
+// on amd64 so the dev log stays focused. The shipped jar contains no natives.
+def hostArch = System.getProperty('os.arch')
+def dropForeignNatives = { files ->
+    if (hostArch != 'amd64' && hostArch != 'x86_64') {
+        return files
+    }
+    files.filter { file -> !file.name.endsWith('-natives-windows-arm64.jar') }
+}
+def prepareDevMod = tasks.register('prepareDevMod', Sync) {
+    from sourceSets.main.output
+    // Common classes must live in the same mod module as the Forge entrypoint;
+    // leaving common as a separate classpath jar splits net.minecraft types
+    // across class loaders and breaks Identifier fields at construction time.
+    from project(':common').sourceSets.main.output.classesDirs
+    dependsOn project(':common').tasks.named('classes')
+    into devModDir
+
+    // Mixin discovers configs from a container manifest.  The run classpath
+    // points at this directory, not the production jar, so add the manifest
+    // here; otherwise every common client mixin is silently absent in dev.
+    outputs.file(devManifest)
+    doLast {
+        def manifestFile = devManifest.get().asFile
+        manifestFile.parentFile.mkdirs()
+        manifestFile.text =
+            'Manifest-Version: 1.0\nMixinConfigs: pingforit.mixins.json\n'
+    }
+}
+
+tasks.matching { it.name == 'runClient' || it.name == 'runServer' }.configureEach { task ->
+    task.dependsOn prepareDevMod
+
+    // JDK 25 prints startup warnings for Forge's Unsafe use and for native
+    // libraries loaded by JNA/JLine/LWJGL. The latter are named modules in a
+    // child layer created by ModLauncher; a launch-time --enable-native-access
+    // cannot name them. --illegal-native-access=allow is the JDK's interim
+    // global opt-out; keep it dev-run only and remove it once Forge calls
+    // ModuleLayer.Controller::enableNativeAccess upstream. The shipped jar is
+    // unaffected either way.
+    if (task.hasProperty('jvmArgs')) {
+        task.jvmArgs('--sun-misc-unsafe-memory-access=allow')
+        task.jvmArgs('--illegal-native-access=allow')
+        // Netty 4.2 defaults to noUnsafe on Java 25, but Forge's allow flag
+        // flips that default; force the safe path to avoid Netty's DEBUG
+        // reflection/Unsafe probe stack traces in dev logs.
+        task.jvmArgs('-Dio.netty.noUnsafe=true')
+        // Keep Netty from probing unsupported native transports (kqueue/epoll)
+        // on Windows; those failed class initializers otherwise make the Log4j
+        // debug appender throw while formatting the stack trace.
+        task.jvmArgs('-Dio.netty.transport.noNative=true')
+    }
+
+    def commonProject = project(':common')
+    def commonJar = commonProject.tasks.named('jar').flatMap { it.archiveFile }
+    def excludedOutputs = sourceSets.main.output.files + commonProject.sourceSets.main.output.files
+    def externalRuntimeClasspath = dropForeignNatives(sourceSets.main.runtimeClasspath.filter { file ->
+        !excludedOutputs.contains(file) && file != commonJar.get().asFile
+    })
+
+    if (task.hasProperty('runtimeClasspath')) {
+        task.runtimeClasspath.setFrom(files(devModDir) + externalRuntimeClasspath)
+    }
+
+    task.doFirst {
+        def excluded = sourceSets.main.output.files + commonProject.sourceSets.main.output.files
+        def commonJarFile = commonJar.get().asFile
+        task.classpath = dropForeignNatives(files(devModDir) + task.classpath.filter { file ->
+            !excluded.contains(file) && file != commonJarFile
+        })
+    }
 }
 
 jar {
-    archiveClassifier = "${project.name}-${minecraft_version}"
+    archiveClassifier = 'forge-26.3'
+
+    manifest {
+        attributes 'MixinConfigs': "${mod_id}.mixins.json"
+    }
+
+    dependsOn project(':common').tasks.named('classes')
+    from project(':common').sourceSets.main.output.classesDirs
+
+    from(rootProject.file('LICENSE')) {
+        rename { it + '_pingforit' }
+    }
+    from(rootProject.file('THIRD-PARTY-NOTICES.md'))
+}
+
+// Skeleton phase: no mod tests yet.
+tasks.named('test') {
+    enabled = false
 }

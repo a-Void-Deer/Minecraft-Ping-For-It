@@ -8,8 +8,8 @@ hold the ping key when a choice is needed, and show friends what you mean.
 ## Release
 
 - Version: `0.4.2-pfi-beta1`
-- Minecraft: `1.21.1`
-- Java: `21`
+- Minecraft: `26.3`
+- Java: `25`
 - Loaders: Fabric, Forge, and NeoForge
 - Mod ID: `pingforit`
 
@@ -42,9 +42,9 @@ grammar, list defaults, and entity-block geometry modes are owned by the
 [client configuration](docs/config/client.md) and
 [VoxelShape geometry](docs/architecture/geometry/voxel_shape.md) contracts.
 
-On NeoForge, optional Create support can render an entity-block silhouette mask.
-It loads lazily and is a soft, compile-only integration; missing Create or
-Flywheel does not disable ordinary pings. Current optional-version gates and
+Optional NeoForge Create/Flywheel integration is **deferred for 26.3** until
+upstream 26.3 artifacts exist; it is not a hard dependency and missing optional
+content never disables ordinary pings. Current optional-version gates and
 routes are owned by the [Create integration](docs/integrations/create.md) and
 [compatibility](docs/compatibility.md).
 
@@ -84,12 +84,14 @@ are owned by the [client configuration](docs/config/client.md),
 
 ## Install, build, and verify
 
-Install the jar for your loader and Minecraft `1.21.1`; Fabric also requires
+Install the jar for your loader and Minecraft `26.3`; Fabric also requires
 Fabric API. Optional mods and registry content are soft dependencies.
 
-From the repository root with JDK 21, build and verify the three loader jars:
+From the repository root with **JDK 25** (set `JAVA_HOME` to a JDK 25 install;
+Loom requires the Gradle JVM itself to be 25, not only the Java toolchain):
 
 ```powershell
+$env:JAVA_HOME = '<path to JDK 25>'
 $env:GRADLE_OPTS = '-Dfile.encoding=UTF-8'
 .\gradlew.bat --no-daemon build
 .\gradlew.bat --no-daemon verifyModIdentity

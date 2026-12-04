@@ -2,7 +2,7 @@
 
 ## Platform and original mod
 
-The existing fork targets Minecraft **1.21.1** with the current supported loader
+The existing fork targets Minecraft **26.3** with the current supported loader
 structure of **Fabric, Forge and NeoForge**. The mod ID is **`pingforit`**,
 distinct from the original Minecraft-Ping-Wheel mod ID.
 

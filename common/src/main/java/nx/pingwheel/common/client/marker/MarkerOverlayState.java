@@ -120,7 +120,7 @@ public final class MarkerOverlayState {
 
 		syncNames(game.level.registryAccess(), nameStore);
 
-		String currentDimension = game.level.dimension().location().toString();
+		String currentDimension = game.level.dimension().identifier().toString();
 
 		for (MarkerView view : views.values()) {
 			if (view.getDimension().equals(currentDimension)) {
@@ -140,7 +140,12 @@ public final class MarkerOverlayState {
 		List<MarkerView> sorted = new ArrayList<>();
 
 		for (Map.Entry<MarkerId, MarkerView> entry : views.entrySet()) {
-			if (hudIds.contains(entry.getKey())) {
+			// Export only views that were updated for the current dimension.
+			// A view from another dimension has no valid screen position this
+			// frame; exporting it would draw a stale position after a dimension
+			// change (the renderer has no dimension check of its own).
+			if (hudIds.contains(entry.getKey())
+				&& entry.getValue().getDimension().equals(currentDimension)) {
 				sorted.add(entry.getValue());
 			}
 		}
