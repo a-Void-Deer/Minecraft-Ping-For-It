@@ -224,7 +224,11 @@ Center Deadzone and Entry Stroke Length form a linked pair: the deadzone
 slider's available maximum follows the current stroke, and moving either slider
 refreshes the pair on the same page without a rebuild. A lowered stroke
 therefore refreshes the deadzone slider's limit and any displayed value above
-that limit.
+that limit. Opening the Wheel Appearance category shows the Root Menu Distance
+slider's lower bound and displayed value for the current entry stroke. A lowered
+stroke leaves an already-legal root distance and its displayed value unchanged.
+The value relationship is owned by
+[client configuration](../config/client.md#spatial-selector-interaction).
 
 While compatibility mode is enabled, the gesture toggle displays OFF and both
 gesture controls are disabled; changing compatibility refreshes their displayed

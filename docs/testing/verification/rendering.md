@@ -110,6 +110,15 @@ seams. They inspect CPU-recorded vertices and queue state. The solid-batch cases
 also cover boosted underlay, target and trail contributions through the actual
 entry fade and composed-background saturation.
 
+`SpatialOverlayRendererGuideTest#childTitlesSectorsAndDividersShareTheScaledThenStrokeFlooredOrbit`
+drives the production controller and recorded frame path across viewport sizes
+and submenu multipliers to check that a non-root menu's title, sector and
+dividers share the same radial orbit, as specified by the
+[wheel's radial option-distance contract](../../architecture/picking/wheel.md#native-selector-presentation).
+`SpatialOverlayRendererGuideTest#shortRootDistanceRisesWithTheHeldStrokeWithoutBlockingReleaseInsideThePaintedSector`
+also covers release in the painted sector outside the deadzone when the root
+menu's sector underlay and divider are visible.
+
 `SpatialOverlayRendererFocusScaleTest` covers the scale emphasis once the stroke
 distance is reached, together with the established Back, disabled and reserved
 resting scales. `SpatialOverlayRendererBackgroundTest` adds recording-paint
@@ -139,7 +148,13 @@ brighten the base texture or glint beyond full strength.
 `SpatialInventoryBackTest`, `SpatialOverlayRendererAncestorBreadcrumbTest`,
 `SpatialInventoryClearanceTest` and `SpatialInventoryNavigationIntegrationTest`
 cover Back navigation, breadcrumb and clearance geometry, and native-normalized
-list input. Selection and item-return coverage is inventoried in
+list input.
+`SpatialInventoryNavigationIntegrationTest#inventoryForwardPlacementKeepsTheStrokeFlooredItemClearOnBothResizeDirections`
+records the headless session frame path to check the item submenu's clearance
+under the [inventory list's clearance contract](../../architecture/picking/wheel.md#inventory-list)
+at both orientations, with long Back labels, a selected Back frame and both
+resize directions under the held selector preferences. Selection and item-return
+coverage is inventoried in
 [interaction verification](interaction.md#inventory-list-gestures-and-navigation).
 
 `SpatialOverlayRendererFollowerTest`, `SpatialVisualTrailTest` and

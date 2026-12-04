@@ -84,6 +84,19 @@ only from the original sector geometry of its retained breadcrumb and Back
 choices; hidden choices contribute no divider, while the center circle remains.
 The center guides are interaction chrome.
 
+Radial option distances are visual placement and do not change the gesture
+gates. The root menu keeps the held root distance, whose configuration minimum
+follows the same entry stroke
+([client configuration](../../config/client.md#spatial-selector-interaction)).
+Every non-root radial menu first derives its option distance from the current
+GUI-scaled viewport and the held submenu multiplier, then raises that distance to
+at least the held entry stroke; the multiplier value itself is not rewritten.
+This applies to every ordinary radial submenu and to an inventory item's or
+fluid row's radial menu.
+The inventory list's own Back affordance is not a radial menu and does not use
+that distance. The [inventory list](#inventory-list) owns the item menu's
+clearance, which follows the child menu's actual placed radial layout.
+
 The root presents the fixed eight-sector layout:
 
 | Bearing | Span | Root entry |

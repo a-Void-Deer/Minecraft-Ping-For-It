@@ -37,9 +37,12 @@ selector settings, migrations, gesture-skip configuration and the
 inventory-panel fraction fixtures, including the obsolete keys catalogued by
 [client configuration](../../config/client.md#obsolete-keys). The settings
 cases include the stroke-bounded deadzone maximum, equality, frozen snapshots,
-non-restoring stroke edits and extended trail-opacity clamping; the stroke
-migration covers the 0.5.2 boundary, old-source-only rewrite, target and later
-retention, malformed-shape preservation and guarded handler writeback. Extended
+non-restoring stroke edits and extended trail-opacity clamping.
+`SpatialSelectorSettingsTest` covers root-distance normalization against the
+stroke; `SettingsScreenInputLayoutTest` covers the Wheel Appearance lower bound
+and displayed value after switching pages. The stroke migration covers the 0.5.2
+boundary, old-source-only rewrite, target and later retention, malformed-shape
+preservation and guarded handler writeback. Extended
 wheel and target opacity setter bounds are covered by `ClientConfigBoundsTest`;
 `ClientConfigValidationTest` covers all three opacity values through JSON
 validation and round trip, and `ConfigHandlerPersistenceTest` covers the
@@ -227,8 +230,8 @@ sensitivity-slider cases are source-reviewed, with no execution record here.
 The same headless fixture also covers the linked Center Deadzone and Entry
 Stroke Length sliders under mouse drag and keyboard edit, including immediate
 deadzone clamping, the refreshed slider cap and no restoration on a later
-increase, and the expanded wheel, target and trail opacity slider ranges with
-legal off-stop retention. The fixture injects snapshot, permission, parent-screen, file-writer
+increase. It also covers the expanded wheel, target and trail opacity slider
+ranges with legal off-stop retention. The fixture injects snapshot, permission, parent-screen, file-writer
 and failure state while bypassing GPU, mouse/window and title work.
 
 ## Assembled settings-screen resize
