@@ -5,8 +5,9 @@
 
 This page inventories name, geometry, presentation-subject, overlay and
 renderer-seam coverage and its known automated gaps. The suites below collect CPU
-geometry, recording-painter/queue or fake GL-state evidence; one offscreen
-readback adds GPU framebuffer evidence for stable native-selector frames.
+geometry, recording-painter/queue or fake GL-state evidence. Offscreen GPU
+readbacks cover stable native-selector frames and a root-wheel comparison
+during opening, steady display and closing.
 
 ## Name and geometry outcomes
 
@@ -100,8 +101,11 @@ case keeps the native texture alpha bound while only the composed fade changes.
 `WheelOverlayRendererLayoutTest`, `SpatialOverlayRendererStyleTest`,
 `SpatialOverlayRendererSectorTest`, `SpatialSquareProgressTest` and
 `WheelOpacityTest` cover CPU overlay timing, layout, Back-progress models,
-alpha-only opacity gain, final-byte saturation, the expanded wheel, target and
-trail opacity inputs, and chrome independence.
+alpha-only opacity gain, final-byte saturation, above-full-coverage input and
+chrome independence. Render inputs still accept zero alpha for an internal
+underlay or text composition; the persisted wheel and target preference floors,
+and the trail's own zero/Off value, are configuration coverage under
+[configuration verification](configuration-ui.md#inventory-and-spatial-selector-configuration).
 
 `SpatialOverlayRendererGuideTest`, `SpatialOverlayRendererGuideBatchTest`,
 `SpatialOverlayRendererSolidBatchTest` and `WheelQuadBatchTest` cover radial
@@ -129,14 +133,32 @@ handoff. `SpatialOverlayTransitionsBackgroundTest` and `RadialGradientTest` cove
 background interpolation and radial fill, including per-vertex saturation after
 a boosted falloff.
 
-At shared revision `55483bbe`, stable native-selector frames were read back from
-the production `SpatialController` snapshot and `Session.drawFrame` path, driven
-by synthetic displacement and clock, with the Minecraft 1.21.1 font and GUI
-shader in a hidden GLFW offscreen framebuffer. The recorded frames show the
-below-stroke sector-underlay hint with resting frames; the crosshair remained
-visible. They also cover the ordinary-entry follower, border, scale, connector
-and crosshair handoff at the stroke, the same-focus retreat, and both
-radial-Back ranges' sector-underlay hint, retained crosshair and hover edge.
+At shared revision `55483bbe`, stable native-selector frames were read back
+from the production `SpatialController` snapshot and
+`Session.drawFrame` path, driven by synthetic displacement and clock, with the
+Minecraft 1.21.1 font and GUI shader in a hidden GLFW offscreen framebuffer. The
+recorded frames show the below-stroke sector-underlay hint with resting frames;
+the crosshair remained visible. They also cover the ordinary-entry follower,
+border, scale, connector and crosshair handoff at the stroke, the same-focus
+retreat, and both radial-Back ranges' sector-underlay hint, retained crosshair
+and hover edge. This readback predates the high-contrast option.
+
+`SpatialOverlayRendererHighContrastTest` records native GUI submissions for child
+and ancestor composition: it checks the light-core/dark-rim guides against the
+legacy centerline, a single submission at circle/divider junctions, guide-tone
+independence from wheel, target and trail opacity, unchanged non-guide
+submissions and batch boundaries, hidden-divider omission, and cache reuse. It is
+CPU recording, not GPU rasterization or perceived contrast.
+
+A root-wheel GPU comparison of `528ad6d1` against `b595361d` exercised 20% and
+150% wheel opacity, with target opacity at 150% and both font preferences at
+400%. Over bright, dark and vanilla block-texture backgrounds, the missing-key
+and explicit-Off cases each matched the baseline pixel-for-pixel across 84 RGBA
+frames during opening, steady display and closing. With the mode On, pixels
+changed only along the dividers and deadzone ring. Their junctions showed no
+double brightening during the fade. In the ordinary test scene, native indexed
+draw counts stayed at six in managed mode and eight in unmanaged mode. Child
+menus, other GUI scales and player input were outside this offscreen comparison.
 
 `SpatialInventoryLayoutTest`, `SpatialInventoryRowDisplayTest`,
 `SpatialInventoryTextTest` and `SpatialInventoryQuantityPriorityTest` cover CPU
@@ -233,7 +255,7 @@ covered separately.
 - CPU frame cost and allocation for one, ten or fifty entity marks in a dense
   world at high frame rates.
 
-The offscreen readback above covers stable native-selector frames;
-running-client checks remain for in-game input and framebuffer readback, OS
-input, per-loader delivery, native font and GPU output under a live window,
-transition intermediate frames, and visibility through occluders.
+Beyond the stable-frame readback and root-wheel transition comparison, live
+checks remain for OS and in-game input, per-loader delivery, native font and
+GPU output in a game window, including intermediate frames, and visibility
+through occluders. Other GUI scales also remain unverified.

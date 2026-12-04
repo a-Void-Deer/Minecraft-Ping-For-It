@@ -84,6 +84,12 @@ only from the original sector geometry of its retained breadcrumb and Back
 choices; hidden choices contribute no divider, while the center circle remains.
 The center guides are interaction chrome.
 
+An opt-in local high-contrast preference changes only each radial menu's actual
+shared-boundary dividers and its center deadzone circle, giving them a light core
+inside a dark outer edge. The existing selector layers, focus, release and
+gesture rules otherwise apply unchanged; the preference key is owned by
+[client configuration](../../config/client.md#spatial-selector-interaction).
+
 Radial option distances are visual placement and do not change the gesture
 gates. The root menu keeps the held root distance, whose configuration minimum
 follows the same entry stroke

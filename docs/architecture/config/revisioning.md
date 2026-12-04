@@ -111,7 +111,7 @@ window value only for a source document at or before `0.5.1-pfi-beta1`:
   legacy boundary is therefore retained.
 
 The client step at `0.5.2-pfi-beta1` changes a `spatialSelector.stroke` JSON
-number from the legacy value `50` to `32`.
+number from the legacy value `50` to `42`.
 
 After the ordered steps, the migration stamps the current marker. Before the
 handler writes it, it compares the current on-disk bytes with the bytes read for

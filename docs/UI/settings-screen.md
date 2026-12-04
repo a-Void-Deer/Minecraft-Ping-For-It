@@ -67,8 +67,8 @@ The client scope has eight categories:
 - **Wheel Appearance**:
   - Layout: paired Root Menu Distance and Submenu Size, then paired Inventory
     Max Width and Inventory Max Height.
-  - Readability: paired Wheel Opacity and Wheel Target Opacity, then paired
-    Wheel Option Font Size and Wheel Target Font Size.
+  - Opacity & text: paired Wheel Opacity and Wheel Target Opacity, then paired
+    Wheel Option Font Size and Wheel Target Font Size, then High Contrast Mode.
   - Gesture trail: Show Gesture Trail, then paired Trail Length and Trail
     Opacity.
   - Motion: Reduce Selector Motion.
@@ -202,7 +202,9 @@ without input does not change its in-memory value. Disk persistence follows
 and the stored format.
 
 Wheel Opacity, Wheel Target Opacity, and Trail Opacity use percentage sliders
-that accept and display values above full coverage. [Wheel's presentation
+that accept and display values above full coverage. Wheel Opacity and Wheel
+Target Opacity have no Off stop and always display a percentage; Trail Opacity
+keeps its Off value at zero. [Wheel's presentation
 contract](../architecture/picking/wheel.md#native-selector-presentation) owns
 how those values render.
 

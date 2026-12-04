@@ -80,10 +80,17 @@ default.
 | `cancelHalfConeAngleDegrees` | number, degrees | Half-angle for local own-marker cancellation; [wheel](../architecture/picking/wheel.md#cancel-marker-selection) owns candidate selection. |
 | `doubleClickDangerWindowMs` | number, milliseconds | Adjacent-press window for deriving repeated short-press `danger` creates; [double-click Danger](../architecture/input/double-click-danger.md) owns qualification and the adjacent-edge comparison. |
 | `doubleClickDangerAngleDegrees` | number, degrees | Angular tolerance for that gesture; [double-click Danger](../architecture/input/double-click-danger.md) owns the comparison, its zero-disabled meaning and the angle derivation. It is independent of `cancelHalfConeAngleDegrees` and never configures own-marker cancellation. |
-| `wheelOpacity` | number | Local opacity input for the selector's visual underlay. Percentages above full coverage are accepted; [wheel](../architecture/picking/wheel.md#native-selector-presentation) owns coverage, layering and the rendered result. |
-| `wheelTargetOpacity` | number | Local opacity input for text-bearing selector frames, covering their labels and both their background and foreground composition. Percentages above full coverage are accepted; [wheel](../architecture/picking/wheel.md#native-selector-presentation) owns the layering and rendered result. |
+| `wheelOpacity` | number, percent | Local opacity input for the selector's visual underlay. |
+| `wheelTargetOpacity` | number, percent | Local opacity input for text-bearing selector frames, covering their labels and both their background and foreground composition. |
 | `wheelFontSize` | number | Local wheel-label text size. |
 | `wheelTargetFontSize` | number | Local target-label text size. |
+
+Both wheel opacity preferences are percentages. Neither has an Off or fully
+transparent setting: each supported interval begins above zero, and a loaded or
+edited value below its positive minimum, including zero, clamps to that minimum.
+Values above full coverage are accepted;
+[wheel](../architecture/picking/wheel.md#native-selector-presentation) owns
+coverage, layering and the rendered result.
 
 ### Target selection and entity-block presentation
 
@@ -122,6 +129,7 @@ validation and the preference relationships below.
 | `spatialSelector.trailLength` | integer, retained points | Maximum retained points in the shared trail history; a larger retained history can draw a longer trail when sufficient movement exists. |
 | `spatialSelector.trailOpacity` | integer, percent | Independent opacity multiplier applied only to the trail. Zero makes the trail fully invisible without changing its history or gesture selection. Percentages above full coverage are accepted; [wheel](../architecture/picking/wheel.md#native-selector-presentation) owns the rendered result. |
 | `spatialSelector.reduceMotion` | boolean | Reduces selector animation without changing gesture timing or selection. |
+| `spatialSelector.highContrastEnabled` | boolean | Local toggle for [high-contrast center guides](../architecture/picking/wheel.md#native-selector-presentation), disabled by default. Each hold uses the value from its press-time snapshot. |
 | `spatialSelector.preciseCapturePeriodTicks` | positive integer, ticks | Live candidate capture period for the Precise branch while it is active. A change applies to the next hold, not to the running one. |
 | `spatialSelector.contentIntentEnabled` | boolean | Whether the Details hierarchy offers its additional property and inventory-item Ping Type selection menus; while disabled, an otherwise selectable property or a directly released inventory item requests the Attention annotation instead, without changing the whole-marker Ping Type. Frozen into the held gesture's snapshot like the other selector preferences. |
 | `spatialSelector.inventorySelectionStayOpenEnabled` | boolean | Opt-in stay-open session for an open selector's inventory list and item menu, disabled by default. [Wheel](../architecture/picking/wheel.md#inventory-selection-stay-open) owns the behavior. |

@@ -138,6 +138,9 @@ rollback, mouse ownership and the mapped mixin contract. The ownership contract
 is [wheel interaction](../../architecture/picking/wheel.md#mouse-ownership).
 The level-change case drives the runtime entry directly, not the
 `LevelRenderer.setLevel` injection or a live game/heap unload.
+`ClientPingRuntimeInteractionTest` also covers the high-contrast preference
+frozen into the native paint style at press, with an edited preference observed
+on the next hold.
 
 ## Inventory list gestures and navigation
 
