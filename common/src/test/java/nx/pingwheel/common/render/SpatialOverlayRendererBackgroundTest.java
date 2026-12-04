@@ -2,6 +2,7 @@ package nx.pingwheel.common.render;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import net.minecraft.client.StringSplitter;
 import net.minecraft.network.chat.Component;
@@ -10,10 +11,12 @@ import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 import org.junit.jupiter.api.Test;
 
+import nx.pingwheel.common.client.spatial.InventoryListModel;
 import nx.pingwheel.common.client.spatial.SpatialController;
 import nx.pingwheel.common.client.spatial.SpatialMenu;
 import nx.pingwheel.common.render.SpatialInventoryView.Status;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -736,6 +739,47 @@ class SpatialOverlayRendererBackgroundTest {
 		frame(session, null, painter, NORMAL, DURATION + 1 + DURATION / 2, null);
 		assertEquals(0.3, painter.node("leaf").state().backgroundAlpha(), 1.0e-12,
 			"the detached coverage fades toward zero on its own interval");
+	}
+
+	@Test
+	void standaloneInventoryProjectionKeepsItsRestingExteriorBackAndListCoverage() {
+		var model = new InventoryListModel(2);
+		model.open(List.of(new InventoryListModel.Entry("selected", "Selected", 2L, null),
+			new InventoryListModel.Entry("other", "Other", 1L, null)), 0, 0, 0);
+		var snapshot = model.snapshot();
+		// Match drawInventoryList's legacy projection and style, with no radial
+		// menu and no retained resource row. Let the ordinary appearance settle.
+		var view = SpatialOverlayRenderer.inventoryView("legacy-list", snapshot, snapshot.entries().size(),
+			Map.of(), Status.fromName(snapshot.status().name()));
+		var session = new SpatialOverlayRenderer.Session();
+		var painter = new Painter();
+		frame(session, null, painter, SpatialOverlayRenderer.Style.NATIVE, 0, view);
+		frame(session, null, painter, SpatialOverlayRenderer.Style.NATIVE, DURATION, view);
+
+		var panel = painter.presentData(SpatialOverlayRenderer.PanelPaint.class).state();
+		// Compatibility oracle (3e821cb2): the standalone list uses resting
+		// coverage, not the emphasis granted to a controller's active list menu.
+		assertEquals(0.42, panel.backgroundAlpha(), 1.0e-12);
+		assertEquals(0.42, painter.presentData(SpatialOverlayRenderer.HeaderPaint.class).state().backgroundAlpha(), 1.0e-12);
+		assertEquals(0.42, painter.presentRow("selected").state().backgroundAlpha(), 1.0e-12);
+		assertEquals(0.0, painter.presentRow("other").state().backgroundAlpha(), 1.0e-12);
+		assertAll("standalone list exterior Back",
+			() -> {
+				assertTrue(painter.hasPresentData(SpatialOverlayRenderer.InventoryBackPaint.class), "the Back rectangle must paint");
+				var title = painter.presentData(SpatialOverlayRenderer.InventoryBackPaint.class).state();
+				var back = (SpatialOverlayRenderer.InventoryBackPaint) title.data();
+				assertFalse(back.back().focused());
+				assertEquals(0.0, back.back().progress());
+				assertTrue(title.x() + back.width() / 2 < panel.x() - ((SpatialOverlayRenderer.PanelPaint) panel.data()).width() / 2,
+					"the whole Back rectangle is outside the left panel edge");
+			},
+			() -> {
+				assertEquals(1, painter.gradients.size(), "the Back semicircle must reach the underlay emitter");
+				var half = painter.gradients.getFirst();
+				assertEquals(180.0, half.start(), "the outer underlay faces left");
+				assertEquals(180.0, half.span());
+				assertEquals(0.30, half.coverage(), 1.0e-12, "the Back underlay is not focus-enhanced");
+			});
 	}
 
 	@Test

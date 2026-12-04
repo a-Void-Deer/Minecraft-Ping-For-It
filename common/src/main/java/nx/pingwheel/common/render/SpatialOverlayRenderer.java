@@ -1597,11 +1597,11 @@ public final class SpatialOverlayRenderer {
 		add(targets, new VisualKey("footer", owner, ""), x, footerY, 1.0, 1.0, 0.0, x, footerY + 4.0,
 			new FooterPaint(layout.width(), footerHeight, view.backLeft(), view.backAffordance(),
 				view.forwardAvailable(), source));
-		// The panel remains; the exterior Back title, half-disc and progress belong to
-		// the active list layer only.
-		if (listActive) {
+		// The panel remains; only a retained resource submenu withdraws the exterior
+		// Back title, half-disc and progress.
+		if (retainedRowKey == null) {
 			var back = inventoryBackLayout(layout, painter, style, view.backLeft());
-			boolean focused = view.backAffordance().focused();
+			boolean focused = listActive && view.backAffordance().focused();
 			add(targets, new VisualKey("inventory-back-sector", owner, ""), back.originX(), y, 1.0, 1.0,
 				backgroundCoverage(SECTOR_BACKGROUND_PERCENT, focused ? SECTOR_FOCUSED_GAIN : 1.0, 1.0),
 				back.originX(), y, new InventoryBackSectorPaint(back.radius(), view.backLeft() ? 180.0 : 0.0, source));
