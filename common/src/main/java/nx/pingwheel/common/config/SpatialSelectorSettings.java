@@ -122,6 +122,7 @@ public final class SpatialSelectorSettings {
 	private int trailLength = ConfigDefaults.Client.SpatialSelector.TRAIL_LENGTH;
 	private int trailOpacity = ConfigDefaults.Client.SpatialSelector.TRAIL_OPACITY;
 	private boolean reduceMotion = ConfigDefaults.Client.SpatialSelector.REDUCE_MOTION;
+	private boolean highContrastEnabled = ConfigDefaults.Client.SpatialSelector.HIGH_CONTRAST_ENABLED;
 	private int preciseCapturePeriodTicks = ConfigDefaults.Client.SpatialSelector.PRECISE_CAPTURE_PERIOD_TICKS;
 	private boolean contentIntentEnabled = ConfigDefaults.Client.SpatialSelector.CONTENT_INTENT_ENABLED;
 	private boolean inventorySelectionStayOpenEnabled = ConfigDefaults.Client.SpatialSelector.INVENTORY_SELECTION_STAY_OPEN_ENABLED;
@@ -297,7 +298,7 @@ public final class SpatialSelectorSettings {
 			clampInventoryMaxWidthFraction(inventoryMaxWidthFraction),
 			clampInventoryMaxHeightFraction(inventoryMaxHeightFraction),
 			inventorySelectionStayOpenEnabled,
-			clampVirtualPointerSensitivity(virtualPointerSensitivity));
+			clampVirtualPointerSensitivity(virtualPointerSensitivity), highContrastEnabled);
 	}
 
 	public record Snapshot(int deadzone, int stroke, int dwellMillis, int rootDistance,
@@ -306,7 +307,23 @@ public final class SpatialSelectorSettings {
 		BigDecimal submenuRadiusScale, int trailLength, int trailOpacity,
 		boolean contentIntentEnabled, boolean gestureSkipHoldEnabled, int gestureSkipHoldMillis,
 		BigDecimal inventoryMaxWidthFraction, BigDecimal inventoryMaxHeightFraction,
-		boolean inventorySelectionStayOpenEnabled, BigDecimal virtualPointerSensitivity) {
+		boolean inventorySelectionStayOpenEnabled, BigDecimal virtualPointerSensitivity,
+		boolean highContrastEnabled) {
+
+		/** Previous snapshot forms keep the standard center-guide colors. */
+		public Snapshot(int deadzone, int stroke, int dwellMillis, int rootDistance,
+			boolean hoverEnabled, int hoverMillis,
+			boolean showTrail, boolean reduceMotion, int preciseCapturePeriodTicks,
+			BigDecimal submenuRadiusScale, int trailLength, int trailOpacity,
+			boolean contentIntentEnabled, boolean gestureSkipHoldEnabled, int gestureSkipHoldMillis,
+			BigDecimal inventoryMaxWidthFraction, BigDecimal inventoryMaxHeightFraction,
+			boolean inventorySelectionStayOpenEnabled, BigDecimal virtualPointerSensitivity) {
+			this(deadzone, stroke, dwellMillis, rootDistance, hoverEnabled,
+				hoverMillis, showTrail, reduceMotion, preciseCapturePeriodTicks, submenuRadiusScale,
+				trailLength, trailOpacity, contentIntentEnabled, gestureSkipHoldEnabled, gestureSkipHoldMillis,
+				inventoryMaxWidthFraction, inventoryMaxHeightFraction, inventorySelectionStayOpenEnabled,
+				virtualPointerSensitivity, ConfigDefaults.Client.SpatialSelector.HIGH_CONTRAST_ENABLED);
+		}
 
 		/** Previous snapshot forms keep the exact default virtual-pointer sensitivity. */
 		public Snapshot(int deadzone, int stroke, int dwellMillis, int rootDistance,

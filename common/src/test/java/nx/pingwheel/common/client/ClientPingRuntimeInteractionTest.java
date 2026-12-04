@@ -1717,6 +1717,20 @@ class ClientPingRuntimeInteractionTest {
 			settings.setInventoryMaxHeightFraction(oldHeight);
 		}
 	}
+	@Test void pressFreezesHighContrastIntoTheActualNativePaintStyleUntilNextHold() {
+		var settings = ClientConfig.HANDLER.getConfig().getSpatialSelector();
+		boolean oldHighContrast = settings.isHighContrastEnabled();
+		try {
+			settings.setHighContrastEnabled(true);
+			Fixture f = new Fixture(); f.press(0);
+			settings.setHighContrastEnabled(false);
+			f.frame(250, true);
+			assertTrue(f.access.selectorStyle.highContrastEnabled(), "the active hold keeps its press-time style");
+			f.runtime.abort(); f.press(300); f.frame(550, true);
+			assertFalse(f.access.selectorStyle.highContrastEnabled(), "the next hold adopts the edited preference");
+			f.runtime.abort();
+		} finally { settings.setHighContrastEnabled(oldHighContrast); }
+	}
 	@ParameterizedTest @ValueSource(booleans = {false, true})
 	void reentrantAbortInValidatorBlocksEveryReleasePacket(boolean menu) {
 		Fixture f = new Fixture(); f.press(0);

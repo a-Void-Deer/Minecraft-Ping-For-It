@@ -426,6 +426,8 @@
   ,"settings.pingforit.spatial_selector.show_trail.tooltip": "显示跟随指针和当前选项的轨迹。\n关闭：隐藏轨迹。\n开启：显示轨迹。"
   ,"settings.pingforit.spatial_selector.reduce_motion": "减少选择器动效"
   ,"settings.pingforit.spatial_selector.reduce_motion.tooltip": "减弱轮盘动画。\n关闭：使用完整动画。\n开启：使用更平缓的动画。"
+  ,"settings.pingforit.spatial_selector.high_contrast_enabled": "高对比度模式"
+  ,"settings.pingforit.spatial_selector.high_contrast_enabled.tooltip": "用亮色内芯和深色外缘绘制扇区分割线与中心死区圆。\n关闭：使用常规中心参考线颜色。\n开启：使用高对比度中心参考线。"
   ,"settings.pingforit.spatial_selector.content_intent_enabled": "为内容启用意图目标指示"
   ,"settings.pingforit.spatial_selector.content_intent_enabled.tooltip": "为物品或属性选择标记类型。\n关闭：直接发送注意标记。\n开启：发送前选择标记类型。"
   ,"pingforit.spatial.inventory.updating": "更新中…"

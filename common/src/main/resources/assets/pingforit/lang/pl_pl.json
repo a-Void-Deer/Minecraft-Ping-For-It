@@ -390,6 +390,8 @@
   ,"settings.pingforit.spatial_selector.show_trail.tooltip": "Pokazuj ślad podążający za wskaźnikiem i wybraną opcją.\nWyłączone: ukryj ślad.\nWłączone: pokazuj ślad."
   ,"settings.pingforit.spatial_selector.reduce_motion": "Ogranicz ruch selektora"
   ,"settings.pingforit.spatial_selector.reduce_motion.tooltip": "Ogranicz animacje koła.\nWyłączone: używaj pełnych animacji.\nWłączone: używaj spokojniejszych animacji."
+  ,"settings.pingforit.spatial_selector.high_contrast_enabled": "Tryb wysokiego kontrastu"
+  ,"settings.pingforit.spatial_selector.high_contrast_enabled.tooltip": "Rysuj separatory sektorów i środkowy okrąg martwej strefy z jasnym rdzeniem i ciemną krawędzią.\nWyłączone: używaj standardowych kolorów przewodników środkowych.\nWłączone: używaj kontrastowych przewodników środkowych."
   ,"settings.pingforit.spatial_selector.content_intent_enabled": "Włącz wybór intencji dla zawartości"
   ,"settings.pingforit.spatial_selector.content_intent_enabled.tooltip": "Wybierz typ pingu dla przedmiotu lub właściwości.\nWyłączone: wyślij od razu Uwagę.\nWłączone: wybierz typ pingu przed wysłaniem."
   ,"pingforit.spatial.inventory.updating": "Aktualizowanie…"

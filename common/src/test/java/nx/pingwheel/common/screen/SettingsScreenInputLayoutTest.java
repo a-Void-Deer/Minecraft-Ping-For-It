@@ -680,6 +680,26 @@ class SettingsScreenInputLayoutTest {
 	}
 
 	@Test
+	void mountedHighContrastToggleUpdatesTheSelectorPreferenceAndSnapshot() throws Exception {
+		withScreen(fixture -> {
+			var screen = fixture.screen();
+			var selector = fixture.config().getSpatialSelector();
+			keyboardOpenCategory(screen, Category.WHEEL_APPEARANCE);
+			var frozen = selector.snapshot();
+			var toggle = assertInstanceOf(CycleButton.class, widgets(screen).stream()
+				.filter(CycleButton.class::isInstance).findFirst().orElseThrow());
+
+			assertFalse(selector.isHighContrastEnabled());
+			click(screen, toggle);
+
+			assertTrue(selector.isHighContrastEnabled());
+			assertTrue(selector.snapshot().highContrastEnabled());
+			assertFalse(frozen.highContrastEnabled(), "a held snapshot keeps its press-time choice");
+			assertEquals(1, fixture.options().saves, "the native cycle action saves once");
+		});
+	}
+
+	@Test
 	void mountedFontSizeSlidersCapDisplayedValuesAtFourHundredPercent() throws Exception {
 		withScreen(fixture -> {
 			var screen = fixture.screen();

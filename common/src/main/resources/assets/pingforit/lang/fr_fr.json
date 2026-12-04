@@ -427,6 +427,8 @@
   ,"settings.pingforit.spatial_selector.show_trail.tooltip": "Afficher une trace qui suit le pointeur et l'option sélectionnée.\nDésactivé : masquer la trace.\nActivé : afficher la trace."
   ,"settings.pingforit.spatial_selector.reduce_motion": "Réduire les mouvements du sélecteur"
   ,"settings.pingforit.spatial_selector.reduce_motion.tooltip": "Réduire les animations de la roue.\nDésactivé : utiliser les animations complètes.\nActivé : utiliser des animations plus calmes."
+  ,"settings.pingforit.spatial_selector.high_contrast_enabled": "Mode à contraste élevé"
+  ,"settings.pingforit.spatial_selector.high_contrast_enabled.tooltip": "Dessiner les séparateurs de secteurs et le cercle central de zone morte avec un cœur clair et un bord sombre.\nDésactivé : utiliser les couleurs habituelles des repères centraux.\nActivé : utiliser des repères centraux à fort contraste."
   ,"settings.pingforit.spatial_selector.content_intent_enabled": "Activer la sélection d'intention pour le contenu"
   ,"settings.pingforit.spatial_selector.content_intent_enabled.tooltip": "Choisir le type de ping d'un objet ou d'une propriété.\nDésactivé : envoyer directement Attention.\nActivé : choisir le type de ping avant l'envoi."
   ,"pingforit.spatial.inventory.updating": "Mise à jour…"

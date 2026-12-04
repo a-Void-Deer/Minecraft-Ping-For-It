@@ -303,6 +303,7 @@ class ClientConfigLocalizationTest {
 			"settings.pingforit.spatial_selector.hover_enabled",
 			"settings.pingforit.spatial_selector.show_trail",
 			"settings.pingforit.spatial_selector.reduce_motion",
+			"settings.pingforit.spatial_selector.high_contrast_enabled",
 			"settings.pingforit.spatial_selector.content_intent_enabled",
 			"settings.pingforit.spatial_selector.inventory_selection_stay_open_enabled");
 		Set<String> expectedKeys = new java.util.HashSet<>();

@@ -392,6 +392,8 @@
   ,"settings.pingforit.spatial_selector.show_trail.tooltip": "顯示跟隨指標與目前選項的軌跡。\n關閉：隱藏軌跡。\n開啟：顯示軌跡。"
   ,"settings.pingforit.spatial_selector.reduce_motion": "減少選擇器動畫"
   ,"settings.pingforit.spatial_selector.reduce_motion.tooltip": "減少輪盤動畫。\n關閉：使用完整動畫。\n開啟：使用較平緩的動畫。"
+  ,"settings.pingforit.spatial_selector.high_contrast_enabled": "高對比度模式"
+  ,"settings.pingforit.spatial_selector.high_contrast_enabled.tooltip": "以亮色內芯和深色外緣繪製扇區分隔線與中心死區圓。\n關閉：使用一般中心參考線顏色。\n開啟：使用高對比度中心參考線。"
   ,"settings.pingforit.spatial_selector.content_intent_enabled": "啟用內容意圖選擇"
   ,"settings.pingforit.spatial_selector.content_intent_enabled.tooltip": "為物品或屬性選擇標記類型。\n關閉：直接發送注意標記。\n開啟：發送前選擇標記類型。"
   ,"pingforit.spatial.inventory.updating": "更新中…"

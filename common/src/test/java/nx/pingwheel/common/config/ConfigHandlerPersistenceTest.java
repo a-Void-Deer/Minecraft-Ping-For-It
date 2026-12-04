@@ -139,6 +139,36 @@ class ConfigHandlerPersistenceTest {
 	}
 
 	@Test
+	void clientHighContrastChoiceSurvivesLoadAndSave(@TempDir Path directory) throws IOException {
+		Path path = directory.resolve("client-high-contrast.json");
+		byte @Unmodifiable [] original = """
+			{"pingforit-version":"%s","spatialSelector":{}}
+			""".formatted(VERSION).getBytes(StandardCharsets.UTF_8);
+		Files.write(path, original);
+		var handler = new ConfigHandler<>(ClientConfig.class, path, VERSION);
+		handler.load();
+		var selector = Objects.requireNonNull(handler.getConfig().getSpatialSelector());
+
+		assertFalse(selector.isHighContrastEnabled(),
+			"a same-version document written before the preference existed keeps it disabled");
+		assertArrayEquals(original, Files.readAllBytes(path),
+			"a same-version load must not rewrite an absent additive member");
+
+		selector.setHighContrastEnabled(true);
+		assertTrue(handler.saveSafely());
+
+		var persistedSelector = JsonParser.parseString(Files.readString(path, StandardCharsets.UTF_8))
+			.getAsJsonObject().getAsJsonObject("spatialSelector");
+		assertTrue(persistedSelector.get("highContrastEnabled").getAsBoolean(),
+			"the enabled choice must be written to the saved JSON document");
+
+		var reloaded = new ConfigHandler<>(ClientConfig.class, path, VERSION);
+		reloaded.load();
+		assertTrue(Objects.requireNonNull(reloaded.getConfig().getSpatialSelector()).isHighContrastEnabled(),
+			"the enabled choice must survive a reload");
+	}
+
+	@Test
 	void legacyFontSizesClampToTheFourHundredPercentCeilingWithoutRewritingTheSource(@TempDir Path directory)
 		throws IOException {
 		Path path = directory.resolve("client-font-size.json");

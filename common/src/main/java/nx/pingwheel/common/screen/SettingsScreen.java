@@ -856,6 +856,7 @@ public class SettingsScreen extends OptionsSubScreen {
 			case SPATIAL_TRAIL_LENGTH -> this.getSpatialTrailLengthOption();
 			case SPATIAL_TRAIL_OPACITY -> this.getSpatialTrailOpacityOption();
 			case SPATIAL_REDUCE_MOTION -> this.getSpatialReduceMotionOption();
+			case SPATIAL_HIGH_CONTRAST_ENABLED -> this.getSpatialHighContrastEnabledOption();
 			case WHEEL_HOLD_MILLIS -> this.getWheelHoldMillisOption();
 			case SPATIAL_GESTURE_SKIP_HOLD_ENABLED -> this.getGestureSkipHoldEnabledOption();
 			case SPATIAL_GESTURE_SKIP_HOLD_MILLIS -> this.getGestureSkipHoldMillisOption();
@@ -3005,6 +3006,13 @@ public class SettingsScreen extends OptionsSubScreen {
 		SpatialSelectorSettings selector = config.getSpatialSelector();
 		final var text = LanguageUtils.settings("spatial_selector").path("reduce_motion");
 		return OptionUtils.ofBool(text.getKey(), selector::isReduceMotion, selector::setReduceMotion,
+			() -> text.path("tooltip").get());
+	}
+
+	private OptionInstance<Boolean> getSpatialHighContrastEnabledOption() {
+		SpatialSelectorSettings selector = config.getSpatialSelector();
+		final var text = LanguageUtils.settings("spatial_selector").path("high_contrast_enabled");
+		return OptionUtils.ofBool(text.getKey(), selector::isHighContrastEnabled, selector::setHighContrastEnabled,
 			() -> text.path("tooltip").get());
 	}
 

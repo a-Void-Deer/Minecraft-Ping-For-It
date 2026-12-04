@@ -75,6 +75,52 @@ class SpatialSelectorSettingsTest {
 	}
 
 	@Test
+	void highContrastDefaultsToDisabledForFreshMissingAndNullValues() {
+		assertFalse(new SpatialSelectorSettings().isHighContrastEnabled());
+		assertFalse(new SpatialSelectorSettings().snapshot().highContrastEnabled());
+
+		SpatialSelectorSettings missing = new Gson().fromJson("{}", SpatialSelectorSettings.class);
+		assertFalse(missing.isHighContrastEnabled());
+		assertFalse(missing.snapshot().highContrastEnabled());
+
+		SpatialSelectorSettings explicitNull = new Gson().fromJson(
+			"{\"highContrastEnabled\":null}", SpatialSelectorSettings.class);
+		explicitNull.validate();
+		assertFalse(explicitNull.isHighContrastEnabled());
+		assertFalse(explicitNull.snapshot().highContrastEnabled());
+	}
+
+	@Test
+	void explicitHighContrastChoicesAreRetainedAndFreezeIntoTheSnapshot() {
+		for (boolean saved : List.of(false, true)) {
+			SpatialSelectorSettings settings = new Gson().fromJson(
+				"{\"highContrastEnabled\":" + saved + "}", SpatialSelectorSettings.class);
+			assertEquals(saved, settings.isHighContrastEnabled());
+			SpatialSelectorSettings.Snapshot frozen = settings.snapshot();
+			assertEquals(saved, frozen.highContrastEnabled());
+
+			settings.setHighContrastEnabled(!saved);
+			assertEquals(saved, frozen.highContrastEnabled(),
+				"a held snapshot keeps its frozen high-contrast choice");
+			assertEquals(!saved, settings.snapshot().highContrastEnabled(),
+				"snapshot() supplies the live high-contrast choice");
+		}
+	}
+
+	@Test
+	void previousSnapshotConstructorFormsDefaultHighContrastDisabled() {
+		SpatialSelectorSettings.Snapshot previous = new SpatialSelectorSettings.Snapshot(18, 50, 180, 55,
+			false, 500, true, false, 25, new BigDecimal("2"), 64, 25, true, true, 100,
+			new BigDecimal("0.475"), new BigDecimal("0.825"), false, BigDecimal.ONE);
+		assertFalse(previous.highContrastEnabled());
+
+		SpatialSelectorSettings.Snapshot canonical = new SpatialSelectorSettings.Snapshot(18, 50, 180, 55,
+			false, 500, true, false, 25, new BigDecimal("2"), 64, 25, true, true, 100,
+			new BigDecimal("0.475"), new BigDecimal("0.825"), false, BigDecimal.ONE, true);
+		assertTrue(canonical.highContrastEnabled());
+	}
+
+	@Test
 	void previousSnapshotConstructorFormsDefaultTheContentIntentChoice() {
 		SpatialSelectorSettings.Snapshot eight = new SpatialSelectorSettings.Snapshot(18, 50, 180, 55,
 			false, 500, true, false);

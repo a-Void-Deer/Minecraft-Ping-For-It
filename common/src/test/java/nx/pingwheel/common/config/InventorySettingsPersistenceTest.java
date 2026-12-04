@@ -831,6 +831,7 @@ class InventorySettingsPersistenceTest {
 			.compareTo(selector.getSubmenuRadiusScale()));
 		assertEquals(SpatialSelectorSettings.DEFAULT_TRAIL_LENGTH, selector.getTrailLength());
 		assertEquals(SpatialSelectorSettings.DEFAULT_TRAIL_OPACITY, selector.getTrailOpacity());
+		assertFalse(selector.isHighContrastEnabled());
 		assertArrayEquals(original, Files.readAllBytes(configPath));
 	}
 
@@ -875,6 +876,8 @@ class InventorySettingsPersistenceTest {
 		assertEquals(SpatialSelectorSettings.DEFAULT_TRAIL_OPACITY, selector.get("trailOpacity").getAsInt());
 		assertTrue(selector.has("contentIntentEnabled"));
 		assertFalse(selector.get("contentIntentEnabled").getAsBoolean());
+		assertTrue(selector.has("highContrastEnabled"));
+		assertFalse(selector.get("highContrastEnabled").getAsBoolean());
 	}
 
 	@Test

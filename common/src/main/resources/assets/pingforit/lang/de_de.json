@@ -427,6 +427,8 @@
   ,"settings.pingforit.spatial_selector.show_trail.tooltip": "Eine Spur anzeigen, die deinem Zeiger und der ausgewählten Option folgt.\nAus: die Spur ausblenden.\nAn: die Spur anzeigen."
   ,"settings.pingforit.spatial_selector.reduce_motion": "Auswahlbewegung reduzieren"
   ,"settings.pingforit.spatial_selector.reduce_motion.tooltip": "Radanimationen reduzieren.\nAus: volle Animationen verwenden.\nAn: ruhigere Animationen verwenden."
+  ,"settings.pingforit.spatial_selector.high_contrast_enabled": "Modus mit hohem Kontrast"
+  ,"settings.pingforit.spatial_selector.high_contrast_enabled.tooltip": "Sektortrenner und den Mittelkreis der toten Zone mit hellem Kern und dunklem Rand zeichnen.\nAus: die üblichen Farben der Mittelführungen verwenden.\nAn: kontrastreiche Mittelführungen verwenden."
   ,"settings.pingforit.spatial_selector.content_intent_enabled": "Absichtsauswahl für Inhalte aktivieren"
   ,"settings.pingforit.spatial_selector.content_intent_enabled.tooltip": "Den Ping-Typ für einen Gegenstand oder eine Eigenschaft wählen.\nAus: direkt Achtung senden.\nAn: den Ping-Typ vor dem Senden wählen."
   ,"pingforit.spatial.inventory.updating": "Aktualisierung…"

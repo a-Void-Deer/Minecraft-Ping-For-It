@@ -390,6 +390,8 @@
   ,"settings.pingforit.spatial_selector.show_trail.tooltip": "İmlecinizi ve seçili seçeneği takip eden bir iz gösterir.\nKapalı: izi gizler.\nAçık: izi gösterir."
   ,"settings.pingforit.spatial_selector.reduce_motion": "Seçici hareketini azalt"
   ,"settings.pingforit.spatial_selector.reduce_motion.tooltip": "Çark animasyonlarını azaltır.\nKapalı: tam animasyonları kullanır.\nAçık: daha sakin animasyonlar kullanır."
+  ,"settings.pingforit.spatial_selector.high_contrast_enabled": "Yüksek kontrast modu"
+  ,"settings.pingforit.spatial_selector.high_contrast_enabled.tooltip": "Sektör ayırıcılarını ve merkez ölü bölge dairesini açık çekirdek ve koyu kenarla çizer.\nKapalı: standart merkez kılavuzu renklerini kullanır.\nAçık: yüksek kontrastlı merkez kılavuzlarını kullanır."
   ,"settings.pingforit.spatial_selector.content_intent_enabled": "İçerik için niyet seçimini etkinleştir"
   ,"settings.pingforit.spatial_selector.content_intent_enabled.tooltip": "Bir eşya veya özellik için Ping Türünü seçin.\nKapalı: doğrudan Dikkat gönderir.\nAçık: göndermeden önce Ping Türünü seçersiniz."
   ,"pingforit.spatial.inventory.updating": "Güncelleniyor…"

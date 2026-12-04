@@ -110,6 +110,8 @@ public final class SpatialOverlayRenderer {
 	static final int PANEL_HEADER_BACKGROUND = 0xD0181818;
 	static final int ROW_SELECTED_BACKGROUND = 0xD0303030;
 	static final int GUIDE_COLOR = 0x558A8A8A;
+	private static final int HIGH_CONTRAST_GUIDE_CORE = 0xFFFFFFFF;
+	private static final int HIGH_CONTRAST_GUIDE_EDGE = 0xFF101010;
 	static final int POINTER_COLOR = 0xFFFFFFFF;
 	static final int PROGRESS_COLOR = 0xFFBAFFD2;
 	static final int TRAIL_COLOR = 0x99FFFFFF;
@@ -202,7 +204,17 @@ public final class SpatialOverlayRenderer {
 	 */
 	public record Style(int opacityPercent, int targetOpacityPercent, double optionTextScale, double inventoryTextScale,
 		double rootDistance, double submenuRadiusScale, boolean showTrail, boolean reduceMotion,
-		int trailLength, int trailOpacityPercent, double inventoryMaxWidthFraction, double inventoryMaxHeightFraction) {
+		int trailLength, int trailOpacityPercent, double inventoryMaxWidthFraction, double inventoryMaxHeightFraction,
+		boolean highContrastEnabled) {
+
+		/** Compatibility form retains the legacy centre guides. */
+		public Style(int opacityPercent, int targetOpacityPercent, double optionTextScale, double inventoryTextScale,
+			double rootDistance, double submenuRadiusScale, boolean showTrail, boolean reduceMotion,
+			int trailLength, int trailOpacityPercent, double inventoryMaxWidthFraction, double inventoryMaxHeightFraction) {
+			this(opacityPercent, targetOpacityPercent, optionTextScale, inventoryTextScale, rootDistance, submenuRadiusScale,
+				showTrail, reduceMotion, trailLength, trailOpacityPercent, inventoryMaxWidthFraction, inventoryMaxHeightFraction,
+				false);
+		}
 
 		/** Compatibility form; native holds supply their frozen inventory proportions explicitly. */
 		public Style(int opacityPercent, int targetOpacityPercent, double optionTextScale, double inventoryTextScale,
@@ -309,15 +321,25 @@ public final class SpatialOverlayRenderer {
 				targetFontPercent / 100.0, rootDistance, submenuRadiusScale, showTrail, reduceMotion, trailLength, trailOpacityPercent);
 		}
 
-		/** Native full form: every value is resolved once by the press-time caller. */
+		/** Compatibility form retains the legacy centre guides. */
 		public static Style fromLegacyFontSizes(int opacityPercent, int targetOpacityPercent, int optionFontPercent,
 			int targetFontPercent, double rootDistance, double submenuRadiusScale,
 			boolean showTrail, boolean reduceMotion, int trailLength, int trailOpacityPercent,
 			double inventoryMaxWidthFraction, double inventoryMaxHeightFraction) {
+			return fromLegacyFontSizes(opacityPercent, targetOpacityPercent, optionFontPercent, targetFontPercent,
+				rootDistance, submenuRadiusScale, showTrail, reduceMotion, trailLength, trailOpacityPercent,
+				inventoryMaxWidthFraction, inventoryMaxHeightFraction, false);
+		}
+
+		/** Native full form: every value is resolved once by the press-time caller. */
+		public static Style fromLegacyFontSizes(int opacityPercent, int targetOpacityPercent, int optionFontPercent,
+			int targetFontPercent, double rootDistance, double submenuRadiusScale,
+			boolean showTrail, boolean reduceMotion, int trailLength, int trailOpacityPercent,
+			double inventoryMaxWidthFraction, double inventoryMaxHeightFraction, boolean highContrastEnabled) {
 			return new Style(opacityPercent, targetOpacityPercent,
 				WheelLabelLayout.BASE_TEXT_SCALE * optionFontPercent / 100.0,
 				targetFontPercent / 100.0, rootDistance, submenuRadiusScale, showTrail, reduceMotion, trailLength, trailOpacityPercent,
-				inventoryMaxWidthFraction, inventoryMaxHeightFraction);
+				inventoryMaxWidthFraction, inventoryMaxHeightFraction, highContrastEnabled);
 		}
 	}
 
@@ -411,10 +433,24 @@ public final class SpatialOverlayRenderer {
 	 * frozen deadzone radius. Painted at the menu origin and following only the
 	 * menu's transition fade, never the wheel or target opacity preference.
 	 */
-	record GuidePaint(List<GuideLine> boundaries, List<GuideLine> circle) implements Paint {
+	record GuidePaint(@Unmodifiable List<GuideLine> boundaries, double deadzoneRadius,
+		@Nullable @Unmodifiable List<GuideLine> explicitCircle) implements Paint {
 		GuidePaint {
 			boundaries = List.copyOf(boundaries);
-			circle = List.copyOf(circle);
+			if (explicitCircle != null) explicitCircle = List.copyOf(explicitCircle);
+		}
+
+		GuidePaint(List<GuideLine> boundaries, List<GuideLine> circle) {
+			this(boundaries, 0.0, circle);
+		}
+
+		GuidePaint(List<GuideLine> boundaries, double deadzoneRadius) {
+			this(boundaries, deadzoneRadius, null);
+		}
+
+		/** Runtime keys store just the radius; tessellate only when paint needs the chords. */
+		@Unmodifiable List<GuideLine> circle() {
+			return explicitCircle != null ? explicitCircle : circleSegments(deadzoneRadius);
 		}
 	}
 
@@ -704,6 +740,7 @@ public final class SpatialOverlayRenderer {
 		private final SpatialViewOffset viewOffset = new SpatialViewOffset(TRANSITION_NANOS);
 		private final SpatialVisualTrail<VisualKey> trail = new SpatialVisualTrail<>(TRANSITION_NANOS);
 		private final SpatialLabelAvoidance labelAvoidance = new SpatialLabelAvoidance();
+		private GuideStrokeRaster.@Nullable Cache centerGuideStrokes;
 		private SpatialController.Viewport publishedViewport;
 		/** One prior geometry sample, not a second animation/history or an input baseline. */
 		private FrameGeometry frameGeometry;
@@ -745,6 +782,7 @@ public final class SpatialOverlayRenderer {
 			trail.clear();
 			labelAvoidance.clear();
 			viewOffset.clear();
+			centerGuideStrokes = null;
 			publishedViewport = null;
 			frameGeometry = null;
 			paintedChoiceIds = Set.of();
@@ -776,8 +814,9 @@ public final class SpatialOverlayRenderer {
 			if (graphics == null || style == null) return RowLayout.NONE;
 			@Nullable Font font = font();
 			if (font == null) return RowLayout.NONE;
+			if (style.highContrastEnabled() && centerGuideStrokes == null) centerGuideStrokes = new GuideStrokeRaster.Cache();
 			return drawFrame(radial, inventory, labels, details, style, nowNanos, viewport,
-				graphics.guiWidth(), graphics.guiHeight(), nativePainter(graphics, font));
+				graphics.guiWidth(), graphics.guiHeight(), nativePainter(graphics, font, centerGuideStrokes));
 		}
 
 		/** Headless production frame seam; successful paint and actual title visibility gate acknowledgement. */
@@ -1021,6 +1060,10 @@ public final class SpatialOverlayRenderer {
 
 	/** One native painter and rectangle batch per frame, shared across all of its paint states. */
 	static FramePainter nativePainter(GuiGraphics graphics, Font font) {
+		return nativePainter(graphics, font, null);
+	}
+
+	static FramePainter nativePainter(GuiGraphics graphics, Font font, GuideStrokeRaster.@Nullable Cache centerGuideStrokes) {
 		return new FramePainter() {
 			private final WheelQuadBatch batch = new WheelQuadBatch(graphics);
 			private final List<TitleBounds> titles = new ArrayList<>();
@@ -1037,7 +1080,7 @@ public final class SpatialOverlayRenderer {
 				// A managed GuiGraphics may batch text separately from rectangles.
 				// Keep the focused node after all earlier batches, not just later in CPU order.
 				if (focused) flush();
-				SpatialOverlayRenderer.paint(batch, font, state, preference, layout);
+				SpatialOverlayRenderer.paint(batch, font, state, preference, layout, centerGuideStrokes);
 				if (focused) flush();
 				if (layout != null) {
 					titles.add(titleBounds(state, layout));
@@ -1140,8 +1183,7 @@ public final class SpatialOverlayRenderer {
 				// stays the defined centre guide of the remaining wheel.
 				add(targets, new VisualKey("guide", menu.menuId(), ""), menuX, menuY, 1.0,
 					nodeAlpha(active, false, false), 0.0, menuX, menuY,
-					new GuidePaint(menuBoundaries(visible, deadzone, outerRadius),
-						circleSegments(deadzone)));
+					new GuidePaint(menuBoundaries(visible, deadzone, outerRadius), deadzone));
 			}
 			double maxExtent = visible.stream().anyMatch(choice -> choice.id().startsWith("precise:"))
 				? preciseNodeExtentBudget(baseRadius) : Double.POSITIVE_INFINITY;
@@ -1441,7 +1483,7 @@ public final class SpatialOverlayRenderer {
 	 * gap between neighbours never gains a line either. Each shared bearing is
 	 * emitted exactly once, including the pair that wraps past bearing 0.
 	 */
-	static List<GuideLine> menuBoundaries(List<SpatialController.ChoiceView> choices,
+	static @Unmodifiable List<GuideLine> menuBoundaries(List<SpatialController.ChoiceView> choices,
 		double innerRadius, double outerRadius) {
 		if (choices.size() < 2 || !(innerRadius > 0.0) || !(outerRadius > innerRadius)) {
 			return List.of();
@@ -1470,7 +1512,7 @@ public final class SpatialOverlayRenderer {
 	 * exactly to the first vertex; a non-positive or non-finite radius yields no
 	 * segments.
 	 */
-	static List<GuideLine> circleSegments(double radius) {
+	static @Unmodifiable List<GuideLine> circleSegments(double radius) {
 		if (!(radius > 0.0) || !Double.isFinite(radius)) {
 			return List.of();
 		}
@@ -1729,7 +1771,8 @@ public final class SpatialOverlayRenderer {
 	}
 
 	private static void paint(WheelQuadBatch batch, Font font,
-		SpatialOverlayTransitions.State<VisualKey, Paint> state, Style style, @Nullable NodeLayout layout) {
+		SpatialOverlayTransitions.State<VisualKey, Paint> state, Style style, @Nullable NodeLayout layout,
+		GuideStrokeRaster.@Nullable Cache centerGuideStrokes) {
 		double alpha = layerAlpha(state.data(), state.alpha(), style);
 		double background = backgroundLayerAlpha(state.data(), state.backgroundAlpha(), style);
 		if (alpha <= 0.0 && background <= 0.0) {
@@ -1744,7 +1787,7 @@ public final class SpatialOverlayRenderer {
 			return;
 		}
 		if (state.data() instanceof GuidePaint guide) {
-			drawGuides(batch, guide, state, alpha);
+			drawGuides(batch, guide, state, alpha, style.highContrastEnabled(), centerGuideStrokes);
 			return;
 		}
 		if (state.data() instanceof ChromePaint chrome) {
@@ -2156,14 +2199,20 @@ public final class SpatialOverlayRenderer {
 	/**
 	 * Paints one menu's centre guides as straight one-pixel strokes at the
 	 * menu's own origin, under the same rigid view translation as its backdrop.
-	 * The shared guide grey is already combined with the transition-fade alpha.
+	 * Both styles use the guide's transition-fade alpha, never layer opacity.
 	 * Guides are ordinary fills: under a transparent underlay they may be the
 	 * frame's first fill and borrow the host GUI's stock queue, while only real
 	 * radial-underlay switches and focused draws hard-drain it.
 	 */
 	static void drawGuides(WheelQuadBatch batch, GuidePaint guide,
 		SpatialOverlayTransitions.State<VisualKey, Paint> state, double alpha) {
-		int color = withAlpha(GUIDE_COLOR, alpha);
+		drawGuides(batch, guide, state, alpha, false, null);
+	}
+
+	private static void drawGuides(WheelQuadBatch batch, GuidePaint guide,
+		SpatialOverlayTransitions.State<VisualKey, Paint> state, double alpha, boolean highContrastEnabled,
+		GuideStrokeRaster.@Nullable Cache centerGuideStrokes) {
+		int color = withAlpha(highContrastEnabled ? HIGH_CONTRAST_GUIDE_CORE : GUIDE_COLOR, alpha);
 		if ((color >>> 24) == 0) {
 			return;
 		}
@@ -2172,6 +2221,15 @@ public final class SpatialOverlayRenderer {
 		try {
 			pose.translate(state.x(), state.y(), 0.0);
 			pose.scale((float) state.scale(), (float) state.scale(), 1.0f);
+			if (highContrastEnabled) {
+				int edgeColor = withAlpha(HIGH_CONTRAST_GUIDE_EDGE, alpha);
+				@Unmodifiable List<GuideStrokeRaster.Run> runs = centerGuideStrokes == null
+					? GuideStrokeRaster.rasterize(guide) : centerGuideStrokes.runs(guide);
+				for (GuideStrokeRaster.Run run : runs) {
+					batch.fill(run.start(), run.y(), run.end(), run.y() + 1, run.core() ? color : edgeColor);
+				}
+				return;
+			}
 			for (GuideLine boundary : guide.boundaries()) {
 				line(batch, boundary.x1(), boundary.y1(), boundary.x2(), boundary.y2(), color, BORDER_THICKNESS);
 			}
