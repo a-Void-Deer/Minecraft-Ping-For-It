@@ -264,6 +264,14 @@ public class ClientConfig implements IConfig {
 		this.wheelTargetOpacity = ClientConfigBounds.clampWheelTargetOpacity(wheelTargetOpacity);
 	}
 
+	public void setWheelFontSize(int wheelFontSize) {
+		this.wheelFontSize = ClientConfigBounds.clampWheelFontSize(wheelFontSize);
+	}
+
+	public void setWheelTargetFontSize(int wheelTargetFontSize) {
+		this.wheelTargetFontSize = ClientConfigBounds.clampWheelTargetFontSize(wheelTargetFontSize);
+	}
+
 	public void setBlockDisplayWhitelist(@Nullable List<@Nullable String> entries) {
 		@Unmodifiable List<String> copy = validatedEntries(entries, "blockDisplayWhitelist");
 		BlockDisplayPolicy nextPolicy = BlockDisplayPolicy.compile(copy, blockShapeBlacklist);

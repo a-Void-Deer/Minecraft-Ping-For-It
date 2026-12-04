@@ -136,6 +136,24 @@ class ClientConfigBoundsTest {
 	}
 
 	@Test
+	void fontSettersClampTheSharedBoundsAndRetainLegalOffStopValues() {
+		ClientConfig config = new ClientConfig();
+		config.setWheelFontSize(397);
+		assertEquals(397, config.getWheelFontSize(), "a legal off-stop value must not be snapped by the setter");
+		config.setWheelFontSize(1000);
+		assertEquals(400, config.getWheelFontSize(), "the removed 1000% ceiling must clamp to the new ceiling");
+		config.setWheelFontSize(0);
+		assertEquals(10, config.getWheelFontSize(), "the 10% minimum must remain the floor");
+
+		config.setWheelTargetFontSize(397);
+		assertEquals(397, config.getWheelTargetFontSize(), "the target setter must also retain a legal off-stop value");
+		config.setWheelTargetFontSize(1000);
+		assertEquals(400, config.getWheelTargetFontSize(), "the target setter must use the shared 400% ceiling");
+		config.setWheelTargetFontSize(0);
+		assertEquals(10, config.getWheelTargetFontSize(), "the target minimum must remain 10%");
+	}
+
+	@Test
 	void doubleClickDangerClampsUseTheirOwnBounds() {
 		assertEquals(ClientConfigBounds.MIN_DOUBLE_CLICK_DANGER_WINDOW_MS,
 			ClientConfigBounds.clampDoubleClickDangerWindowMs(Integer.MIN_VALUE));

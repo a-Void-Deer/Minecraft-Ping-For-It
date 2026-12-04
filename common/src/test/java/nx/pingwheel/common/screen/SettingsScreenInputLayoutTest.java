@@ -686,6 +686,8 @@ class SettingsScreenInputLayoutTest {
 			var config = fixture.config();
 			config.setWheelFontSize(1000);
 			config.setWheelTargetFontSize(1000);
+			assertEquals(400, config.getWheelFontSize());
+			assertEquals(400, config.getWheelTargetFontSize());
 			keyboardOpenCategory(screen, Category.WHEEL_APPEARANCE);
 
 			assertMountedFontSizeSlider(fixture, "wheel_font_size", config::getWheelFontSize);
@@ -1182,7 +1184,7 @@ class SettingsScreenInputLayoutTest {
 		throws ReflectiveOperationException {
 		var screen = fixture.screen();
 		var slider = pageWidget(screen, id, AbstractSliderButton.class);
-		assertEquals(400, getValue.getAsInt(), id + " must clamp the former 1000% value");
+		assertEquals(400, getValue.getAsInt(), id + " must clamp the direct 1000% value");
 		assertEquals(LanguageUtils.settings(id).get(LanguageUtils.UNIT_PERCENT.get(400)).getString(),
 			slider.getMessage().getString(), id + " must display the 400% ceiling");
 		keyboardFocus(screen, slider);

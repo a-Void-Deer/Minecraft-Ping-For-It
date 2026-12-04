@@ -215,7 +215,7 @@ class ClientConfigValidationTest {
 				+ ",\"cancelHalfConeAngleDegrees\":" + Integer.MIN_VALUE
 				+ ",\"wheelOpacity\":0"
 				+ ",\"wheelTargetOpacity\":" + Integer.MAX_VALUE
-				+ ",\"wheelFontSize\":" + Integer.MAX_VALUE
+				+ ",\"wheelFontSize\":1000"
 				+ ",\"wheelTargetFontSize\":" + Integer.MIN_VALUE + "}",
 			ClientConfig.class);
 		List<ClampWarning> warnings = new ArrayList<>();
@@ -239,7 +239,7 @@ class ClientConfigValidationTest {
 					ClientConfigBounds.MIN_CANCEL_HALF_CONE_ANGLE_DEGREES),
 				new ClampWarning("wheelOpacity", 0, ClientConfigBounds.MIN_WHEEL_OPACITY),
 				new ClampWarning("wheelTargetOpacity", Integer.MAX_VALUE, ClientConfigBounds.MAX_WHEEL_TARGET_OPACITY),
-				new ClampWarning("wheelFontSize", Integer.MAX_VALUE, ClientConfigBounds.MAX_WHEEL_FONT_SIZE),
+				new ClampWarning("wheelFontSize", 1000, ClientConfigBounds.MAX_WHEEL_FONT_SIZE),
 				new ClampWarning("wheelTargetFontSize", Integer.MIN_VALUE,
 					ClientConfigBounds.MIN_WHEEL_TARGET_FONT_SIZE)),
 			warnings);
