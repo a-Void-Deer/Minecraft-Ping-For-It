@@ -81,6 +81,28 @@ class SpatialOverlayRendererSolidBatchTest {
 			"unmanaged drains shared Y and first guide A before fixed X; managed leaves Y/A/B and following H for its host");
 	}
 
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void cachedGuideKeepsFirstFillAndManagedHostOrder(boolean managed) throws ReflectiveOperationException {
+		var guide = new GuidePaint(List.of(new GuideLine(0, 0, 1, 0)), List.of());
+		var state = state(guide, 4, 5, 1, 0);
+		var cache = new GuideStrokeRaster.Cache();
+		var cached = new RecordingWheelGraphics();
+		var uncached = new RecordingWheelGraphics();
+		withHostMarkers(cached, managed, () -> {
+			var batch = new WheelQuadBatch(cached);
+			SpatialOverlayRenderer.drawGuides(batch, guide, state, 1, cache);
+			batch.finish();
+		});
+		withHostMarkers(uncached, managed, () -> {
+			var batch = new WheelQuadBatch(uncached);
+			SpatialOverlayRenderer.drawGuides(batch, guide, state, 1);
+			batch.finish();
+		});
+		assertEquals(uncached.events(), cached.events(),
+			"cached runs keep the same first fill and managed host order");
+	}
+
 	@SuppressWarnings("deprecation") // Exercise the real managed branch and its final drain.
 	private static void withHostMarkers(RecordingWheelGraphics graphics, boolean managed, Runnable paint) {
 		Runnable draw = () -> {
@@ -136,9 +158,16 @@ class SpatialOverlayRendererSolidBatchTest {
 		assertEquals(2, batches.size(), "host, then one uninterrupted run across guide and ordinary paints");
 		assertEquals(quad(0, -24, 1, 1, 0, HOST), batches.getFirst().vertices());
 		@Unmodifiable List<Vertex> run = batches.getLast().vertices();
-		assertQuad(run, 0, quad(4, 5, 1, 1, 0, 0x558A8A8A));
-		assertQuad(run, 3, quad(9, 5, 1, 1, 0, 0x2B8A8A8A));
-		@Unmodifiable List<Vertex> ordinary = run.subList(16, run.size());
+		int firstGuide = indexOfQuad(run, 3, 4, 4, 1, SpatialOverlayRenderer.DIVIDER_EDGE_COLOR);
+		assertTrue(firstGuide >= 0, "the first guide stroke is present");
+		assertDividerStroke(run, firstGuide, 4, 5, 1.0f);
+		int secondGuide = indexOfQuad(run, 7, 4, 4, 1,
+			SpatialOverlayRenderer.withAlpha(SpatialOverlayRenderer.DIVIDER_EDGE_COLOR, 0.5));
+		assertTrue(secondGuide > firstGuide, "the second visible guide uses its own origin and fade");
+		assertDividerStroke(run, secondGuide, 8, 5, 0.5f);
+		int ordinaryStart = indexOfQuad(run, 20, 20, 1, 1, SpatialOverlayRenderer.GUIDE_COLOR);
+		assertTrue(ordinaryStart > secondGuide, "the link run begins after both guide strokes");
+		@Unmodifiable List<Vertex> ordinary = run.subList(ordinaryStart * 4, run.size());
 		assertEquals((3 + 12 + 6) * 4, ordinary.size(), "one link, a 4×3 union and six panel rectangles");
 		for (int x = 0; x < 3; x++) assertQuad(ordinary, x, quad(20 + x, 20, 1, 1, 0, 0x558A8A8A));
 		// Two identical 3×3 footprints and one translated by a column. The middle sample
@@ -367,6 +396,28 @@ class SpatialOverlayRendererSolidBatchTest {
 
 	private static SpatialController.ChoiceView choice(String id, boolean back, boolean disabled) {
 		return new SpatialController.ChoiceView(id, id, null, back, false, disabled, false, false, 0, 360, null);
+	}
+
+	/** Finds a quad by a semantic corner/color instead of a raw vertex index. */
+	private static int indexOfQuad(@Unmodifiable List<Vertex> vertices, float left, float top,
+		float width, float height, int color) {
+		Vertex corner = quad(left, top, width, height, 0, color).getFirst();
+		for (int i = 0; i < vertices.size(); i += 4) {
+			if (vertices.subList(i, i + 4).contains(corner)) return i / 4;
+		}
+		return -1;
+	}
+
+	/** One horizontal divider fixture: four rim runs and one core run. */
+	private static void assertDividerStroke(@Unmodifiable List<Vertex> vertices, int start,
+		float x, float y, float alpha) {
+		int edge = SpatialOverlayRenderer.withAlpha(SpatialOverlayRenderer.DIVIDER_EDGE_COLOR, alpha);
+		int core = SpatialOverlayRenderer.withAlpha(SpatialOverlayRenderer.DIVIDER_CORE_COLOR, alpha);
+		assertQuad(vertices, start, quad(x - 1, y - 1, 4, 1, 0, edge));
+		assertQuad(vertices, start + 1, quad(x - 1, y, 1, 1, 0, edge));
+		assertQuad(vertices, start + 2, quad(x + 2, y, 1, 1, 0, edge));
+		assertQuad(vertices, start + 3, quad(x - 1, y + 1, 4, 1, 0, edge));
+		assertQuad(vertices, start + 4, quad(x, y, 2, 1, 0, core));
 	}
 
 	private static SpatialController.Snapshot snapshot() {

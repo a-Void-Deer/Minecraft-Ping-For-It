@@ -7,7 +7,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.function.ToIntFunction;
 
 import net.minecraft.client.Minecraft;
@@ -25,11 +27,15 @@ import org.jetbrains.annotations.Unmodifiable;
 
 import nx.pingwheel.common.client.spatial.InventoryListModel;
 import nx.pingwheel.common.client.spatial.SpatialController;
+import nx.pingwheel.common.client.spatial.SpatialController.DwellFrame;
+import nx.pingwheel.common.client.spatial.SpatialController.DwellRun;
 import nx.pingwheel.common.client.wheel.WheelLabelLayout;
 import nx.pingwheel.common.config.ClientConfigBounds;
 import nx.pingwheel.common.config.SpatialSelectorSettings;
 import nx.pingwheel.common.domain.PingTypeCatalog;
 import nx.pingwheel.common.presentation.inventory.client.ClientItemDisplay;
+import nx.pingwheel.common.render.SpatialDwellArrow.Afterimage;
+import nx.pingwheel.common.render.SpatialDwellArrow.TitleOwner;
 
 /**
  * Native Minecraft overlay for the spatial selector read models.
@@ -110,6 +116,9 @@ public final class SpatialOverlayRenderer {
 	static final int PANEL_HEADER_BACKGROUND = 0xD0181818;
 	static final int ROW_SELECTED_BACKGROUND = 0xD0303030;
 	static final int GUIDE_COLOR = 0x558A8A8A;
+	/** Shared-boundary divider stroke: a light core inside a dark rim, independent of wheel/target opacity. */
+	static final int DIVIDER_CORE_COLOR = 0xFFFFFFFF;
+	static final int DIVIDER_EDGE_COLOR = 0xFF101010;
 	static final int POINTER_COLOR = 0xFFFFFFFF;
 	static final int PROGRESS_COLOR = 0xFFBAFFD2;
 	static final int TRAIL_COLOR = 0x99FFFFFF;
@@ -703,6 +712,9 @@ public final class SpatialOverlayRenderer {
 			new SpatialOverlayTransitions<>(TRANSITION_NANOS, TRANSITION_CAPACITY, APPEARANCE_SCALE);
 		private final SpatialViewOffset viewOffset = new SpatialViewOffset(TRANSITION_NANOS);
 		private final SpatialVisualTrail<VisualKey> trail = new SpatialVisualTrail<>(TRANSITION_NANOS);
+		private final SpatialDwellArrow dwellArrow = new SpatialDwellArrow();
+		/** Bounded geometry-only reuse for static divider pixel runs; colours, poses and fades stay per draw. */
+		private final GuideStrokeRaster.Cache dividerStrokes = new GuideStrokeRaster.Cache();
 		private final SpatialLabelAvoidance labelAvoidance = new SpatialLabelAvoidance();
 		private SpatialController.Viewport publishedViewport;
 		/** One prior geometry sample, not a second animation/history or an input baseline. */
@@ -743,12 +755,16 @@ public final class SpatialOverlayRenderer {
 		public void reset() {
 			transitions.clear();
 			trail.clear();
+			clearDwellArrows();
 			labelAvoidance.clear();
 			viewOffset.clear();
 			publishedViewport = null;
 			frameGeometry = null;
 			paintedChoiceIds = Set.of();
 		}
+
+		/** Actual close drops dwell chrome immediately, not the other normal exit transitions. */
+		public void clearDwellArrows() { dwellArrow.clear(); }
 
 		/** Whether inactive frames still need painting/cleanup, not an input-active predicate. */
 		public boolean isAnimating() {
@@ -769,23 +785,51 @@ public final class SpatialOverlayRenderer {
 
 		/** Paint the already-published projection without resampling pan or mutating interaction. */
 		public RowLayout drawFrame(@Nullable GuiGraphics graphics, SpatialController.@Nullable Snapshot radial,
-			@Nullable SpatialInventoryView inventory, @Nullable Function<SpatialController.ChoiceView, Component> labels,
-			@Nullable Function<SpatialController.ChoiceView, Component> details, @Nullable Style style, long nowNanos,
+			@Nullable SpatialInventoryView inventory, @Nullable Function<SpatialController.ChoiceView, @Nullable Component> labels,
+			@Nullable Function<SpatialController.ChoiceView, @Nullable Component> details, @Nullable Style style, long nowNanos,
 			SpatialController.@Nullable Viewport viewport) {
+			return drawFrame(graphics, radial, inventory, labels, details, style, nowNanos, viewport, DwellFrame.NONE);
+		}
+
+		public RowLayout drawFrame(@Nullable GuiGraphics graphics, SpatialController.@Nullable Snapshot radial,
+			@Nullable SpatialInventoryView inventory, @Nullable Function<SpatialController.ChoiceView, @Nullable Component> labels,
+			@Nullable Function<SpatialController.ChoiceView, @Nullable Component> details, @Nullable Style style, long nowNanos,
+			SpatialController.@Nullable Viewport viewport, DwellFrame dwell) {
+			return drawFrame(graphics, radial, inventory, labels, details, style, nowNanos, viewport, () -> dwell);
+		}
+
+		/** Claim the input receipt only once a native frame can reach its painter. */
+		public RowLayout drawFrame(@Nullable GuiGraphics graphics, SpatialController.@Nullable Snapshot radial,
+			@Nullable SpatialInventoryView inventory, @Nullable Function<SpatialController.ChoiceView, @Nullable Component> labels,
+			@Nullable Function<SpatialController.ChoiceView, @Nullable Component> details, @Nullable Style style, long nowNanos,
+			SpatialController.@Nullable Viewport viewport, Supplier<DwellFrame> dwell) {
 			paintedChoiceIds = Set.of();
 			if (graphics == null || style == null) return RowLayout.NONE;
 			@Nullable Font font = font();
 			if (font == null) return RowLayout.NONE;
+			double width = viewport == null ? graphics.guiWidth() : viewport.width();
+			double height = viewport == null ? graphics.guiHeight() : viewport.height();
 			return drawFrame(radial, inventory, labels, details, style, nowNanos, viewport,
-				graphics.guiWidth(), graphics.guiHeight(), nativePainter(graphics, font));
+				width, height, nativePainter(graphics, font, dividerStrokes), dwell.get());
 		}
 
 		/** Headless production frame seam; successful paint and actual title visibility gate acknowledgement. */
-		RowLayout drawFrame(SpatialController.Snapshot radial, SpatialInventoryView inventory,
-			Function<SpatialController.ChoiceView, Component> labels,
-			Function<SpatialController.ChoiceView, Component> details, Style style, long nowNanos,
-			SpatialController.Viewport viewport, double width, double height, FramePainter painter) {
+		RowLayout drawFrame(SpatialController.@Nullable Snapshot radial, @Nullable SpatialInventoryView inventory,
+			@Nullable Function<SpatialController.ChoiceView, @Nullable Component> labels,
+			@Nullable Function<SpatialController.ChoiceView, @Nullable Component> details, Style style, long nowNanos,
+			SpatialController.@Nullable Viewport viewport, double width, double height, FramePainter painter) {
+			return drawFrame(radial, inventory, labels, details, style, nowNanos, viewport, width, height, painter, DwellFrame.NONE);
+		}
+
+		RowLayout drawFrame(SpatialController.@Nullable Snapshot radial, @Nullable SpatialInventoryView inventory,
+			@Nullable Function<SpatialController.ChoiceView, @Nullable Component> labels,
+			@Nullable Function<SpatialController.ChoiceView, @Nullable Component> details, Style style, long nowNanos,
+			SpatialController.@Nullable Viewport viewport, double width, double height, FramePainter painter, DwellFrame dwell) {
 			paintedChoiceIds = Set.of();
+			long nowMillis = TimeUnit.NANOSECONDS.toMillis(nowNanos);
+			SpatialController.@Nullable Point origin = activeOrigin(radial);
+			if (origin == null) clearDwellArrows();
+			long dwellRevision = dwellArrow.begin(dwell, nowMillis);
 			// The active list keeps its moving crosshair but hides every trail
 			// paint; an item radial keeps the ordinary follower/trail rules.
 			boolean listActive = activeInventoryList(radial, inventory);
@@ -796,7 +840,6 @@ public final class SpatialOverlayRenderer {
 			double guiHeight = viewport == null ? height : viewport.height();
 			double centerX = guiWidth / 2.0;
 			double centerY = guiHeight / 2.0;
-			SpatialController.Point origin = activeOrigin(radial);
 			var geometry = new FrameGeometry(guiWidth, guiHeight,
 				origin != null && inventory != null && inventory.open() && inventory.retainedRowKey() != null
 					? radial.menus().getLast().menuId() : null, origin,
@@ -833,19 +876,19 @@ public final class SpatialOverlayRenderer {
 				// The shared pan and all non-position channels keep their transitions.
 				transitions.update(targets, nowNanos, style.reduceMotion(), relayout));
 			// Links share chrome's detached geometry/fade but live below all text.
-			var linkSource = states.stream().filter(state -> state.data() instanceof ChromePaint).findFirst().orElse(null);
-			if (linkSource != null && ((ChromePaint) linkSource.data()).snapshot().menus().size() > 1)
+			SpatialOverlayTransitions.@Nullable State<VisualKey, Paint> chromeState =
+				states.stream().filter(state -> state.data() instanceof ChromePaint).findFirst().orElse(null);
+			if (chromeState != null && ((ChromePaint) chromeState.data()).snapshot().menus().size() > 1)
 				states.add(new SpatialOverlayTransitions.State<>(new VisualKey("links", "radial", ""),
-					linkSource.x(), linkSource.y(), linkSource.scale(), linkSource.alpha(), linkSource.present(),
-					new LinkPaint(((ChromePaint) linkSource.data()).snapshot().menus()), 0.0));
+					chromeState.x(), chromeState.y(), chromeState.scale(), chromeState.alpha(), chromeState.present(),
+					new LinkPaint(((ChromePaint) chromeState.data()).snapshot().menus()), 0.0));
 			// Share chrome's finite fade/projection, not its payload or topmost paint rank.
 			// No second history or transition-cache entry is needed, even at capacity.
-			if (style.showTrail() && style.trailOpacityPercent() > 0 && !historicalTrail.points().isEmpty()
-				&& !listActive) {
-				var chrome = states.stream().filter(state -> state.data() instanceof ChromePaint).findFirst().orElse(null);
-				if (chrome != null) states.add(new SpatialOverlayTransitions.State<>(new VisualKey("trail", "radial", ""),
-					chrome.x(), chrome.y(), chrome.scale(), chrome.alpha(), chrome.present(), historicalTrail,
-					chrome.backgroundAlpha()));
+			if (chromeState != null && style.showTrail() && style.trailOpacityPercent() > 0
+				&& !historicalTrail.points().isEmpty() && !listActive) {
+				states.add(new SpatialOverlayTransitions.State<>(new VisualKey("trail", "radial", ""),
+					chromeState.x(), chromeState.y(), chromeState.scale(), chromeState.alpha(), chromeState.present(), historicalTrail,
+					chromeState.backgroundAlpha()));
 			}
 			SpatialController.Point trailOrigin = trailOrigin(states, viewport, centerX, centerY, viewX, viewY);
 			if (origin == null && transitions.isEmpty()) {
@@ -857,7 +900,55 @@ public final class SpatialOverlayRenderer {
 			}
 			RowLayout selected = RowLayout.NONE;
 			Set<String> painted = new HashSet<>();
-			String activeMenu = origin == null ? null : radial.menus().getLast().menuId();
+			SpatialController.@Nullable MenuView activeMenuView = origin == null || radial == null ? null : radial.menus().getLast();
+			@Nullable String activeMenu = activeMenuView == null ? null : activeMenuView.menuId();
+			@Unmodifiable List<SpatialOverlayTransitions.State<VisualKey, Paint>> ordered =
+				states.stream().sorted(Comparator.comparingInt(value -> paintRank(value, activeMenu))).toList();
+			@Nullable DwellRun run = dwell.active();
+			@Unmodifiable List<Afterimage> afterimages = dwellArrow.afterimages(nowMillis);
+			boolean hasDwellPaint = run != null || !afterimages.isEmpty();
+			var ordinaryArrows = new DwellLayer(guiWidth, guiHeight);
+			Map<VisualKey, DwellLayer> titleArrows = hasDwellPaint ? new java.util.HashMap<>() : Map.of();
+			Map<VisualKey, NodeLayout> dwellLayouts = hasDwellPaint ? new java.util.HashMap<>() : Map.of();
+			SpatialDwellArrow.@Nullable Pose activeArrow = null;
+			@Nullable TitleOwner activeArrowTitle = null;
+			DwellLayer activeLayer = ordinaryArrows;
+			if (run != null && activeMenuView != null && run.menuId().equals(activeMenu)
+				&& run.choiceId().equals(activeMenuView.focusId()) && origin != null && chromeState != null) {
+				for (var state : states) {
+					if (state.present() && state.key().owner().equals(run.menuId()) && state.key().entry().equals(run.choiceId())
+						&& state.data() instanceof NodePaint node) {
+						NodeLayout layout = nodeLayout(node, painter::width, painter.lineHeight(), style, painter.splitter());
+						dwellLayouts.put(state.key(), layout);
+						activeArrow = SpatialDwellArrow.plan(run, nowMillis, style.reduceMotion(), chromeState.alpha(),
+							centerX + origin.x() + viewX, centerY + origin.y() + viewY,
+							state.x() + viewX, state.y() + viewY, state.scale(), layout);
+						if (activeArrow != null && activeArrow.insideTitle()
+							&& renders(state.data(), state.alpha(), state.backgroundAlpha(), style)) {
+							activeArrowTitle = new TitleOwner(run.menuId(), run.choiceId());
+							activeLayer = new DwellLayer(guiWidth, guiHeight);
+							titleArrows.put(state.key(), activeLayer);
+						}
+						activeLayer.active = activeArrow;
+						break;
+					}
+				}
+			}
+			if (!afterimages.isEmpty()) {
+				Map<TitleOwner, @Nullable VisualKey> titleKeys = new java.util.HashMap<>();
+				for (Afterimage image : afterimages) {
+					@Nullable TitleOwner title = image.title();
+					@Nullable VisualKey key = null;
+					if (title != null) {
+						if (!titleKeys.containsKey(title)) titleKeys.put(title, findDwellTitle(ordered, title, dwellLayouts,
+							painter, style, viewX, viewY, guiWidth, guiHeight));
+						key = titleKeys.get(title);
+					}
+					DwellLayer layer = key == null ? ordinaryArrows
+						: titleArrows.computeIfAbsent(key, ignored -> new DwellLayer(guiWidth, guiHeight));
+					layer.add(image);
+				}
+			}
 			boolean hidePointer = false;
 			String retainedRowKey = inventory == null ? null : inventory.retainedRowKey();
 			String selectedRowKey = listActive && inventory.selectedIndex() >= 0
@@ -866,7 +957,8 @@ public final class SpatialOverlayRenderer {
 			SpatialController.Point followerPoint = null;
 			Map<InventoryGeometry, SpatialInventoryLayout> inventoryLayouts = new java.util.IdentityHashMap<>();
 			boolean underlayBatch = false;
-			for (var state : states.stream().sorted(Comparator.comparingInt(value -> paintRank(value, activeMenu))).toList()) {
+			boolean arrowLayerPainted = false;
+			for (var state : ordered) {
 				state = remeasureInventory(state, guiWidth, guiHeight, painter, style, inventoryLayouts);
 				if (state == null) continue;
 				// While an item submenu is active every other row, including its
@@ -921,9 +1013,19 @@ public final class SpatialOverlayRenderer {
 					painter.flush();
 					underlayBatch = underlay;
 				}
-				NodeLayout layout = state.data() instanceof NodePaint node
-					? nodeLayout(node, painter::width, painter.lineHeight(), style, painter.splitter()) : null;
-				if (!painter.paint(displayed, layout, style)) continue;
+				if (!arrowLayerPainted && paintRank(state, activeMenu) >= FIRST_CONTENT_RANK) {
+					// After underlays/guides/trail, before every panel, title, preview or pointer.
+					ordinaryArrows.paint(painter);
+					arrowLayerPainted = true;
+				}
+				@Nullable NodeLayout layout = dwellLayouts.get(state.key());
+				if (layout == null && state.data() instanceof NodePaint node)
+					layout = nodeLayout(node, painter::width, painter.lineHeight(), style, painter.splitter());
+				@Nullable DwellLayer titleLayer = titleArrows.get(state.key());
+				boolean paintedState = titleLayer != null && layout != null
+					? painter.paintTitleWithDwell(displayed, layout, style, titleLayer)
+					: painter.paint(displayed, layout, style);
+				if (!paintedState) continue;
 				if (state.data() instanceof NodePaint && titleFrameIntersectsViewport(displayed, layout, guiWidth, guiHeight)
 					&& (withAlpha(BORDER_COLOR, targetAlpha(state.alpha(), style)) >>> 24) != 0
 					&& (origin == null ? !state.present() && state.key().equals(trail.owner())
@@ -944,10 +1046,29 @@ public final class SpatialOverlayRenderer {
 				}
 			}
 			if (underlayBatch) painter.flush();
+			if (!arrowLayerPainted) ordinaryArrows.paint(painter);
 			painter.finish();
+			if (activeLayer.submittedAlpha > 0 && run != null && activeArrow != null)
+				dwellArrow.commit(dwellRevision, run.episode(), activeArrow, activeLayer.submittedAlpha, activeArrowTitle);
 			paintedChoiceIds = Set.copyOf(painted);
 			if (!listActive) trail.commit(radial, desiredOwner, followerPoint, nowNanos, style.reduceMotion());
 			return selected;
+		}
+
+		/** Select the last drawable representation of this same logical title, not the old follower/resting key. */
+		private @Nullable VisualKey findDwellTitle(@Unmodifiable List<SpatialOverlayTransitions.State<VisualKey, Paint>> ordered,
+			TitleOwner title, Map<VisualKey, NodeLayout> layouts, FramePainter painter, Style style,
+			double viewX, double viewY, double width, double height) {
+			for (var state : ordered.reversed()) {
+				if (!(state.data() instanceof NodePaint node) || !state.key().owner().equals(title.menuId())
+					|| !state.key().entry().equals(title.choiceId()) || !renders(node, state.alpha(), state.backgroundAlpha(), style)) continue;
+				NodeLayout layout = layouts.computeIfAbsent(state.key(), ignored ->
+					nodeLayout(node, painter::width, painter.lineHeight(), style, painter.splitter()));
+				var displayed = new SpatialOverlayTransitions.State<>(state.key(), state.x() + viewX, state.y() + viewY,
+					state.scale(), state.alpha(), state.present(), state.data(), state.backgroundAlpha());
+				if (titleFrameIntersectsViewport(displayed, layout, width, height)) return state.key();
+			}
+			return null;
 		}
 
 		private void avoidLabels(List<SpatialOverlayTransitions.Target<VisualKey, Paint>> targets,
@@ -1006,6 +1127,30 @@ public final class SpatialOverlayRenderer {
 		List<SpatialController.Point> trailPoints() { return trail.points(); }
 	}
 
+	/** A single existing paint layer; paint frozen arrows in withdrawal order, then the active one. */
+	static final class DwellLayer {
+		private final double width, height;
+		private @Nullable List<Afterimage> afterimages;
+		private SpatialDwellArrow.@Nullable Pose active;
+		private int submittedAlpha;
+
+		private DwellLayer(double width, double height) {
+			this.width = width;
+			this.height = height;
+		}
+
+		private void add(Afterimage image) {
+			if (afterimages == null) afterimages = new ArrayList<>();
+			afterimages.add(image);
+		}
+
+		private void paint(FramePainter painter) {
+			if (afterimages != null) for (Afterimage image : afterimages)
+				painter.entryArrow(image.pose(), image.alpha(), width, height);
+			if (active != null) submittedAlpha = painter.entryArrow(active, active.alpha(), width, height);
+		}
+	}
+
 	/** Production frame port: the same planned layout is painted and used by its connector. */
 	interface FramePainter {
 		int lineHeight();
@@ -1016,14 +1161,28 @@ public final class SpatialOverlayRenderer {
 		/** Close the frame's last paint segment before publishing paint acknowledgement. */
 		default void finish() {}
 		boolean paint(SpatialOverlayTransitions.State<VisualKey, Paint> state, @Nullable NodeLayout layout, Style style);
+		default boolean paintTitleWithDwell(SpatialOverlayTransitions.State<VisualKey, Paint> state, NodeLayout layout,
+			Style style, DwellLayer arrows) {
+			arrows.paint(this);
+			return paint(state, layout, style);
+		}
 		void connector(GuideLine line, double alpha);
+		/** Alpha byte actually submitted, or zero if the raster had no visible pixels. */
+		default int entryArrow(SpatialDwellArrow.Pose pose, double alpha, double width, double height) { return 0; }
 	}
 
 	/** One native painter and rectangle batch per frame, shared across all of its paint states. */
 	static FramePainter nativePainter(GuiGraphics graphics, Font font) {
+		return nativePainter(graphics, font, null);
+	}
+
+	/** Native painter with an optional Session-owned divider geometry cache. */
+	static FramePainter nativePainter(GuiGraphics graphics, Font font,
+		GuideStrokeRaster.@Nullable Cache dividerStrokes) {
 		return new FramePainter() {
 			private final WheelQuadBatch batch = new WheelQuadBatch(graphics);
 			private final List<TitleBounds> titles = new ArrayList<>();
+			private @Nullable Map<Integer, List<GuideStrokeRaster.Run>> arrowRows;
 			@Override public int lineHeight() { return font.lineHeight; }
 			@Override public int width(FormattedText text) { return font.width(text); }
 			@Override public StringSplitter splitter() { return font.getSplitter(); }
@@ -1033,11 +1192,22 @@ public final class SpatialOverlayRenderer {
 			@Override
 			public boolean paint(SpatialOverlayTransitions.State<VisualKey, Paint> state,
 				@Nullable NodeLayout layout, Style preference) {
+				return paintState(state, layout, preference, null);
+			}
+
+			@Override
+			public boolean paintTitleWithDwell(SpatialOverlayTransitions.State<VisualKey, Paint> state,
+				NodeLayout layout, Style preference, DwellLayer arrows) {
+				return paintState(state, layout, preference, () -> arrows.paint(this));
+			}
+
+			private boolean paintState(SpatialOverlayTransitions.State<VisualKey, Paint> state,
+				@Nullable NodeLayout layout, Style preference, @Nullable Runnable titleDwell) {
 				boolean focused = state.present() && state.data() instanceof NodePaint node && node.selected();
 				// A managed GuiGraphics may batch text separately from rectangles.
 				// Keep the focused node after all earlier batches, not just later in CPU order.
 				if (focused) flush();
-				SpatialOverlayRenderer.paint(batch, font, state, preference, layout);
+				SpatialOverlayRenderer.paint(batch, font, state, preference, layout, titleDwell, dividerStrokes);
 				if (focused) flush();
 				if (layout != null) {
 					titles.add(titleBounds(state, layout));
@@ -1053,11 +1223,40 @@ public final class SpatialOverlayRenderer {
 			}
 
 			@Override
+			public int entryArrow(SpatialDwellArrow.Pose pose, double alpha, double width, double height) {
+				int core = withAlpha(DIVIDER_CORE_COLOR, alpha);
+				int submittedAlpha = core >>> 24;
+				if (submittedAlpha == 0) return 0;
+				int edge = withAlpha(DIVIDER_EDGE_COLOR, alpha);
+				boolean painted = false;
+				// Use the submitted core and rim, not an analytic bounding box: a
+				// single rim pixel on screen is enough, but a box can be a false hit.
+				for (var run : GuideStrokeRaster.rasterize(entryArrowStrokes(pose.tailX(), pose.tailY(), pose.headX(), pose.headY(),
+					pose.wingLength(), SpatialDwellArrow.WING_DEGREES))) {
+					if (run.start() >= width || run.end() <= 0 || run.y() >= height || run.y() < 0) continue;
+					batch.fill(run.start(), run.y(), run.end(), run.y() + 1, run.core() ? core : edge);
+					if (arrowRows == null) arrowRows = new java.util.HashMap<>();
+					arrowRows.computeIfAbsent(run.y(), ignored -> new ArrayList<>()).add(run);
+					painted = true;
+				}
+				return painted ? submittedAlpha : 0;
+			}
+
+			@Override
 			public void connector(GuideLine stroke, double alpha) {
 				// The connector is admitted only after successful paint. Exclude
-				// painted frames so even translucent titles cannot be crossed by it.
+				// painted frames and previews, then let the actual arrow core and
+				// rim win over its one-pixel samples (including on a diagonal).
+				@Nullable Map<Integer, List<GuideStrokeRaster.Run>> rows = arrowRows;
+				FillPainter connector = rows == null ? batch : (left, top, right, bottom, color) -> {
+					@Nullable List<GuideStrokeRaster.Run> occupied = rows.get(top);
+					if (occupied != null) for (var run : occupied) {
+						if (left >= run.start() && left < run.end()) return;
+					}
+					batch.fill(left, top, right, bottom, color);
+				};
 				for (GuideLine visible : uncoveredLine(stroke, titles))
-					line(batch, visible.x1(), visible.y1(), visible.x2(), visible.y2(), withAlpha(GUIDE_COLOR, alpha), BORDER_THICKNESS);
+					line(connector, visible.x1(), visible.y1(), visible.x2(), visible.y2(), withAlpha(GUIDE_COLOR, alpha), BORDER_THICKNESS);
 			}
 		};
 	}
@@ -1493,18 +1692,20 @@ public final class SpatialOverlayRenderer {
 		return Math.min(difference, 360.0 - difference);
 	}
 
+	private static final int FIRST_CONTENT_RANK = 3;
+
 	/** Historical trail lies above underlays/guides but below ALL text-bearing paints. */
 	static int paintRank(Object data) {
 		if (data instanceof SectorPaint || data instanceof InventoryBackSectorPaint) return 0;
 		if (data instanceof GuidePaint || data instanceof LinkPaint) return 1;
 		if (data instanceof TrailPaint) return 2;
-		if (data instanceof PanelPaint) return 3;
+		if (data instanceof PanelPaint) return FIRST_CONTENT_RANK;
 		if (data instanceof ChromePaint) return 6; // current-frame successful nodes decide pointer visibility
 		return 4;
 	}
 
 	/** Only the current menu's current focus is promoted; detached former focus never covers it. */
-	static int paintRank(SpatialOverlayTransitions.State<VisualKey, Paint> state, String activeMenu) {
+	static int paintRank(SpatialOverlayTransitions.State<VisualKey, Paint> state, @Nullable String activeMenu) {
 		return state.present() && state.key().owner().equals(activeMenu)
 			&& state.data() instanceof NodePaint node && node.selected() ? 5 : paintRank(state.data());
 	}
@@ -1729,14 +1930,15 @@ public final class SpatialOverlayRenderer {
 	}
 
 	private static void paint(WheelQuadBatch batch, Font font,
-		SpatialOverlayTransitions.State<VisualKey, Paint> state, Style style, @Nullable NodeLayout layout) {
+		SpatialOverlayTransitions.State<VisualKey, Paint> state, Style style, @Nullable NodeLayout layout,
+		@Nullable Runnable titleDwell, GuideStrokeRaster.@Nullable Cache dividerStrokes) {
 		double alpha = layerAlpha(state.data(), state.alpha(), style);
 		double background = backgroundLayerAlpha(state.data(), state.backgroundAlpha(), style);
 		if (alpha <= 0.0 && background <= 0.0) {
 			return;
 		}
 		if (state.data() instanceof NodePaint node) {
-			drawNode(batch, font, node, state, alpha, layout, style);
+			drawNode(batch, font, node, state, alpha, layout, style, titleDwell);
 			return;
 		}
 		if (isRadialUnderlay(state.data())) {
@@ -1744,7 +1946,7 @@ public final class SpatialOverlayRenderer {
 			return;
 		}
 		if (state.data() instanceof GuidePaint guide) {
-			drawGuides(batch, guide, state, alpha);
+			drawGuides(batch, guide, state, alpha, dividerStrokes);
 			return;
 		}
 		if (state.data() instanceof ChromePaint chrome) {
@@ -2012,7 +2214,8 @@ public final class SpatialOverlayRenderer {
 		SpatialOverlayTransitions.State<VisualKey, Paint> state,
 		double alpha,
 		NodeLayout layout,
-		Style style
+		Style style,
+		@Nullable Runnable titleDwell
 	) {
 		SpatialController.ChoiceView choice = node.choice();
 		boolean selected = node.selected();
@@ -2040,6 +2243,18 @@ public final class SpatialOverlayRenderer {
 				dashedRect(batch, left, top, right, bottom, withAlpha(borderColor, alpha * DISABLED_ALPHA_FACTOR));
 			} else {
 				strokeRect(batch, left, top, right, bottom, withAlpha(borderColor, alpha));
+			}
+
+			if (titleDwell != null) {
+				// The shaft and outlined wings still use integer GUI pixels, not the
+				// expanded title's local scale. Rejoin its pose before submitting glyphs.
+				pose.popPose();
+				try { titleDwell.run(); }
+				finally {
+					pose.pushPose();
+					pose.translate(state.x(), state.y(), 0.0);
+					pose.scale((float) state.scale(), (float) state.scale(), 1.0f);
+				}
 			}
 
 			int textColor = choice.disabled() ? TEXT_DISABLED_COLOR : selected ? TEXT_COLOR : TEXT_DIMMED_COLOR;
@@ -2156,15 +2371,27 @@ public final class SpatialOverlayRenderer {
 	/**
 	 * Paints one menu's centre guides as straight one-pixel strokes at the
 	 * menu's own origin, under the same rigid view translation as its backdrop.
-	 * The shared guide grey is already combined with the transition-fade alpha.
-	 * Guides are ordinary fills: under a transparent underlay they may be the
-	 * frame's first fill and borrow the host GUI's stock queue, while only real
-	 * radial-underlay switches and focused draws hard-drain it.
+	 * The shared-boundary dividers use the high-contrast light-core/dark-rim
+	 * pixel stroke; the closed deadzone circle keeps the shared translucent
+	 * guide grey. The guide colours are already combined with the transition
+	 * fade. Guides are ordinary fills: under a transparent underlay they may be
+	 * the frame's first fill and borrow the host GUI's stock queue, while only
+	 * real radial-underlay switches and focused draws hard-drain it.
 	 */
 	static void drawGuides(WheelQuadBatch batch, GuidePaint guide,
 		SpatialOverlayTransitions.State<VisualKey, Paint> state, double alpha) {
-		int color = withAlpha(GUIDE_COLOR, alpha);
-		if ((color >>> 24) == 0) {
+		drawGuides(batch, guide, state, alpha, null);
+	}
+
+	static void drawGuides(WheelQuadBatch batch, GuidePaint guide,
+		SpatialOverlayTransitions.State<VisualKey, Paint> state, double alpha,
+		GuideStrokeRaster.@Nullable Cache dividerStrokes) {
+		int circleColor = withAlpha(GUIDE_COLOR, alpha);
+		int coreColor = withAlpha(DIVIDER_CORE_COLOR, alpha);
+		int edgeColor = withAlpha(DIVIDER_EDGE_COLOR, alpha);
+		boolean drawDividers = (coreColor >>> 24) != 0;
+		boolean drawCircle = (circleColor >>> 24) != 0;
+		if (!drawDividers && !drawCircle) {
 			return;
 		}
 		var pose = batch.graphics().pose();
@@ -2172,15 +2399,51 @@ public final class SpatialOverlayRenderer {
 		try {
 			pose.translate(state.x(), state.y(), 0.0);
 			pose.scale((float) state.scale(), (float) state.scale(), 1.0f);
-			for (GuideLine boundary : guide.boundaries()) {
-				line(batch, boundary.x1(), boundary.y1(), boundary.x2(), boundary.y2(), color, BORDER_THICKNESS);
+			if (drawDividers) {
+				if (dividerStrokes == null) {
+					GuideStrokeRaster.drawStrokes(batch, guide.boundaries(), coreColor, edgeColor);
+				} else {
+					dividerStrokes.paint(batch, guide.boundaries(), coreColor, edgeColor);
+				}
 			}
-			for (GuideLine segment : guide.circle()) {
-				line(batch, segment.x1(), segment.y1(), segment.x2(), segment.y2(), color, BORDER_THICKNESS);
+			if (drawCircle) {
+				for (GuideLine segment : guide.circle()) {
+					line(batch, segment.x1(), segment.y1(), segment.x2(), segment.y2(), circleColor, BORDER_THICKNESS);
+				}
 			}
 		} finally {
 			pose.popPose();
 		}
+	}
+
+	/**
+	 * Pure arrow geometry along the arbitrary ray from tail to head: the shaft
+	 * plus two backward wings of {@code wingLength} GUI pixels at
+	 * {@code wingDegrees} either side of the reversed ray. Returns no strokes
+	 * for a degenerate ray or wing.
+	 */
+	static @Unmodifiable List<GuideLine> entryArrowStrokes(double tailX, double tailY, double headX, double headY,
+		double wingLength, double wingDegrees) {
+		double dx = headX - tailX;
+		double dy = headY - tailY;
+		double length = Math.hypot(dx, dy);
+		if (!(length > 0.0) || !Double.isFinite(length) || !(wingLength > 0.0)
+			|| !Double.isFinite(wingLength) || !Double.isFinite(wingDegrees)) {
+			return List.of();
+		}
+		double backX = -dx / length;
+		double backY = -dy / length;
+		double radians = Math.toRadians(wingDegrees);
+		double cosine = Math.cos(radians);
+		double sine = Math.sin(radians);
+		double wingAX = headX + (backX * cosine - backY * sine) * wingLength;
+		double wingAY = headY + (backX * sine + backY * cosine) * wingLength;
+		double wingBX = headX + (backX * cosine + backY * sine) * wingLength;
+		double wingBY = headY + (-backX * sine + backY * cosine) * wingLength;
+		return List.of(
+			new GuideLine(tailX, tailY, headX, headY),
+			new GuideLine(headX, headY, wingAX, wingAY),
+			new GuideLine(headX, headY, wingBX, wingBY));
 	}
 
 	/**
