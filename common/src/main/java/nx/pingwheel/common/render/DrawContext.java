@@ -76,10 +76,20 @@ public class DrawContext {
 	}
 
 	void renderPing(@Nullable ItemStack itemStack, PingIcon icon, int color) {
+		renderPing(itemStack, icon, color, null);
+	}
+
+	void renderPing(@Nullable ItemStack itemStack, PingIcon icon, int color, @Nullable CrosshairIndicatorBatch batch) {
 		switch (icon) {
 			case ITEM -> renderGuiItemModel(Objects.requireNonNull(itemStack));
-			case TEXTURE -> renderTexture(PING_TEXTURE_ID, icon.size, color);
-			case DEFAULT -> renderDefaultPingIcon(color);
+			case TEXTURE -> {
+				if (batch == null) renderTexture(PING_TEXTURE_ID, icon.size, color);
+				else batch.texture(matrices.last().pose(), false, icon.size, color);
+			}
+			case DEFAULT -> {
+				if (batch == null) renderDefaultPingIcon(color);
+				else renderDefaultPingIcon(color, batch);
+			}
 		}
 	}
 
@@ -89,12 +99,17 @@ public class DrawContext {
 	}
 
 	public void renderDefaultPingIcon(int color) {
+		renderDefaultPingIcon(color, null);
+	}
+
+	private void renderDefaultPingIcon(int color, @Nullable CrosshairIndicatorBatch batch) {
 		final var icon = PingIcon.DEFAULT;
 		final var offset = -icon.size / 2.0;
 		matrices.pushPose();
 		MathUtils.rotateZ(matrices, icon.rotation);
 		matrices.translate(offset, offset, 0);
-		guiGraphics.fill(0, 0, icon.size, icon.size, color);
+		if (batch == null) guiGraphics.fill(0, 0, icon.size, icon.size, color);
+		else batch.fill(matrices.last().pose(), icon.size, color);
 		matrices.popPose();
 	}
 
@@ -129,6 +144,11 @@ public class DrawContext {
 
 	public void renderArrowIcon(int color) {
 		renderTexture(ARROW_TEXTURE_ID, ARROW_ICON_SIZE, color);
+	}
+
+	void renderArrowIcon(int color, @Nullable CrosshairIndicatorBatch batch) {
+		if (batch == null) renderArrowIcon(color);
+		else batch.texture(matrices.last().pose(), true, ARROW_ICON_SIZE, color);
 	}
 
 	@NotNullByDefault
