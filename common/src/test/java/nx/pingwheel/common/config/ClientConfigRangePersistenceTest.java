@@ -5,6 +5,8 @@ import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Unmodifiable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -57,6 +59,44 @@ class ClientConfigRangePersistenceTest {
 		assertEquals(defaults.getPingDistance(), reloaded.getConfig().getPingDistance());
 		assertEquals(0, reloaded.getConfig().getRaycastDistance());
 		assertEquals(43, reloaded.getConfig().getPingVolume());
+	}
+
+	@ParameterizedTest(name = "pingSize {0} loads as {1} without a same-version rewrite")
+	@CsvSource({
+		"500, 400",
+		"401, 400",
+		"400, 400",
+		"350, 350",
+		"100, 100",
+		"39, 39",
+		"-1, -1"
+	})
+	void pingSizeLoadCapsOnlyTheUpperBoundWithoutRewrite(int supplied, int expected, @TempDir Path directory)
+		throws IOException {
+		Path path = directory.resolve("pingforit-" + supplied + ".json");
+		byte @Unmodifiable [] original = ("{\"pingforit-version\":\"" + VERSION
+			+ "\",\"pingSize\":" + supplied + ",\"pingVolume\":42}\n").getBytes(StandardCharsets.UTF_8);
+		Files.write(path, original);
+		var handler = new ConfigHandler<>(ClientConfig.class, path, VERSION);
+
+		handler.load();
+
+		assertEquals(expected, handler.getConfig().getPingSize());
+		assertArrayEquals(original, Files.readAllBytes(path),
+			"a same-version load must not rewrite the source");
+		assertTrue(handler.saveSafely());
+		assertArrayEquals(original, Files.readAllBytes(path),
+			"an untouched sanitized model must not rewrite the source");
+
+		handler.getConfig().setPingVolume(43);
+		assertTrue(handler.saveSafely());
+		var persisted = JsonParser.parseString(Files.readString(path)).getAsJsonObject();
+		assertEquals(expected, persisted.get("pingSize").getAsInt());
+		assertEquals(43, persisted.get("pingVolume").getAsInt());
+
+		var reloaded = new ConfigHandler<>(ClientConfig.class, path, VERSION);
+		reloaded.load();
+		assertEquals(expected, reloaded.getConfig().getPingSize());
 	}
 
 	@Test

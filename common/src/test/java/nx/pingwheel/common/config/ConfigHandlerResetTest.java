@@ -54,6 +54,7 @@ class ConfigHandlerResetTest {
 		changed.setWheelTargetFontSize(20);
 		changed.setLongPressCompatibilityMode(true);
 		changed.setLongPressCompatibilitySliceMillis(100);
+		changed.setPingSize(500);
 		handler.save();
 
 		handler.resetToDefaults();
@@ -65,7 +66,9 @@ class ConfigHandlerResetTest {
 		assertEquals(5, reset.getSafeZoneLeft());
 		assertEquals(5, reset.getSafeZoneRight());
 		assertEquals(60, reset.getSafeZoneBottom());
+		assertEquals(150, reset.getPingSize());
 		ClientConfig defaults = new ClientConfig();
+		assertEquals(150, defaults.getPingSize(), "fresh configs use the confirmed default");
 		assertEquals(defaults, reset);
 		assertNotSame(staleSelector, reset.getSpatialSelector());
 		assertNotSame(staleChannels, reset.getServerChannels());
