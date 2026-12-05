@@ -31,12 +31,36 @@ inventory budget, size-scale and persistence model. `ByteMultiplierDefaultsTest`
 covers owning-field fallback, explicit values, unlimited mode and compatibility
 APIs; it is source-reviewed and awaits a passing run.
 
-`SpatialSelectorSettingsTest`, `SpatialSelectorMigrationTest` and
-`GestureSkipHoldConfigTest` cover selector settings, migrations, gesture-skip
-configuration and the inventory-panel fraction fixtures, including the obsolete
-keys catalogued by [client configuration](../../config/client.md#obsolete-keys).
-These are headless model, persistence and handler fixtures; the inventory-panel
-fraction fixtures are source-reviewed and await recorded runs.
+`SpatialSelectorSettingsTest`, `SpatialSelectorMigrationTest`,
+`SpatialSelectorStrokeMigrationTest` and `GestureSkipHoldConfigTest` cover
+selector settings, migrations, gesture-skip configuration and the
+inventory-panel fraction fixtures, including the obsolete keys catalogued by
+[client configuration](../../config/client.md#obsolete-keys). The settings
+cases include the stroke-bounded deadzone maximum, equality, frozen snapshots,
+non-restoring stroke edits and extended trail-opacity clamping.
+`SpatialSelectorSettingsTest` covers root-distance normalization against the
+stroke; `SettingsScreenInputLayoutTest` covers the Wheel Appearance lower bound
+and displayed value after switching pages. The stroke migration covers the 0.5.2
+boundary, old-source-only rewrite, target and later retention, malformed-shape
+preservation and guarded handler writeback. The positive wheel and target
+opacity preference floors and clamping of an explicit zero are covered by
+`ClientConfigBoundsTest`; `ClientConfigValidationTest` covers JSON validation and
+round trip across those floors alongside a trail-opacity value;
+`SpatialSelectorSettingsTest` covers trail-opacity clamping including its zero
+Off value, and `ConfigHandlerPersistenceTest` covers the combined load/save
+round trip. These are headless model, persistence and handler fixtures; the
+inventory-panel fraction fixtures are source-reviewed and await recorded runs.
+`ClientConfigBoundsTest` also covers the 400% wheel and target font-size ceilings
+and the former 1000% value clamping to them; `SettingsScreenInputLayoutTest`
+covers both mounted font-size sliders displaying and reaching the 400% ceiling.
+`SpatialSelectorSettingsTest` covers the high-contrast default Off for fresh,
+missing and null input, explicit choices and held-snapshot freezing;
+`ConfigHandlerPersistenceTest` covers its load/save round trip;
+`SettingsScreenInputLayoutTest` covers the mounted toggle updating the preference.
+These are headless model, persistence and mounted-screen cases; in-game behavior
+remains outside their scope. The render seam's separate zero-alpha inputs are
+inventoried under
+[selector overlay layout and frame rendering](rendering.md#selector-overlay-layout-and-frame-rendering).
 
 `VirtualPointerSensitivityScaleTest` covers stop ordering, spacing and index
 round trips, including out-of-range, nearest-stop and midpoint inputs.
@@ -215,8 +239,13 @@ The seven caption-reflow cases' execution is recorded in the
 [combined Java run](build-checks.md#recipientless-tracking-diagnostics-and-caption-reflow-verification),
 which also built all three loaders. The additional binding, close and
 sensitivity-slider cases are source-reviewed, with no execution record here.
-The fixture injects snapshot, permission, parent-screen, file-writer and failure
-state while bypassing GPU, mouse/window and title work.
+The same headless fixture also covers the linked Center Deadzone and Entry
+Stroke Length sliders under mouse drag and keyboard edit, including immediate
+deadzone clamping, the refreshed slider cap and no restoration on a later
+increase. It also covers the mounted Wheel and Wheel Target Opacity sliders at
+their positive minimum, the Trail Opacity slider at zero, and legal off-stop
+retention. The fixture injects snapshot, permission, parent-screen, file-writer
+and failure state while bypassing GPU, mouse/window and title work.
 
 ## Assembled settings-screen resize
 
@@ -233,7 +262,8 @@ resize cases. Execution evidence is scoped in the
   rendered help, wrapping, text entry, footer traversal, GUI-scale resizing,
   Performance monitor mouse dispatch, localized tooltip layout and translation
   quality.
-- Client inventory-cap sliders, gesture OFF/disabled presentation and
+- Client inventory-cap sliders, the Wheel and Wheel Target Opacity floor
+  captions, the Trail Opacity Off stop, gesture OFF/disabled presentation and
   compatibility refresh, the constructed disabled state and zero-angle label,
   stay-open input and the local marker display duration label need assembled
   live-screen coverage. Their model, codec, catalog, resource and filesystem

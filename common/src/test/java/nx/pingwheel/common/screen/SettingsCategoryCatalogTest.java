@@ -95,7 +95,7 @@ class SettingsCategoryCatalogTest {
 
 	@Test
 	void everySettingAppearsExactlyOnceInItsApprovedCategory() {
-		assertEquals(80, Setting.values().length, "the approved catalog has 80 entries");
+		assertEquals(81, Setting.values().length, "the approved catalog has 81 entries");
 		assertEquals(EnumSet.allOf(Category.class), EnumSet.copyOf(EXPECTED_SECTIONS.keySet()),
 			"the approved section map must cover every settings category");
 
@@ -116,9 +116,9 @@ class SettingsCategoryCatalogTest {
 		}
 
 		assertEquals(EnumSet.allOf(Setting.class), all);
-		assertEquals(78L, all.stream()
+		assertEquals(79L, all.stream()
 			.filter(setting -> setting != Setting.OPEN_CLIENT_CONFIG && setting != Setting.PRESENTATION_SERVER_POLICY)
-			.count(), "only the file action and presentation editor are outside the 78 value controls");
+			.count(), "only the file action and presentation editor are outside the 79 value controls");
 	}
 
 	@Test
@@ -414,7 +414,8 @@ class SettingsCategoryCatalogTest {
 				row(Setting.SPATIAL_INVENTORY_MAX_WIDTH_FRACTION, Setting.SPATIAL_INVENTORY_MAX_HEIGHT_FRACTION)),
 			section(WHEEL_READABILITY_HEADING,
 				row(Setting.WHEEL_OPACITY, Setting.WHEEL_TARGET_OPACITY),
-				row(Setting.WHEEL_OPTION_FONT_SIZE, Setting.WHEEL_TARGET_FONT_SIZE)),
+				row(Setting.WHEEL_OPTION_FONT_SIZE, Setting.WHEEL_TARGET_FONT_SIZE),
+				row(Setting.SPATIAL_HIGH_CONTRAST_ENABLED)),
 			section(GESTURE_TRAIL_HEADING,
 				row(Setting.SPATIAL_SHOW_TRAIL),
 				row(Setting.SPATIAL_TRAIL_LENGTH, Setting.SPATIAL_TRAIL_OPACITY)),

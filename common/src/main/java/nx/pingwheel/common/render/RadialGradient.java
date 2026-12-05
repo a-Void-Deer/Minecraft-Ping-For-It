@@ -14,8 +14,8 @@ import net.minecraft.client.renderer.RenderType;
  *
  * <p>Coverage is preserved at the center and fades with inverse smoothstep to
  * zero at the outer radius. RGB is unchanged; the supplied color's alpha byte
- * is ignored. Coverage, the opacity percentage and falloff remain fractional
- * until each vertex's final alpha-byte rounding.
+ * is ignored. Coverage, the opacity percentage and falloff are combined
+ * before rounding and saturating each vertex's alpha byte.
  */
 final class RadialGradient {
 
@@ -89,7 +89,7 @@ final class RadialGradient {
 			float innerStartY = 0.0f;
 			float innerEndX = 0.0f;
 			float innerEndY = 0.0f;
-			int innerColor = color | ((int) Math.round(peak) << 24);
+			int innerColor = color | (WheelOpacity.alphaChannel(peak) << 24);
 			for (int band = 1; band <= RADIAL_BANDS; band++) {
 				double fraction = band / (double) RADIAL_BANDS;
 				double outerRadius = radius * fraction;
@@ -98,7 +98,7 @@ final class RadialGradient {
 				float outerEndX = (float) (outerRadius * lastSin);
 				float outerEndY = (float) (-outerRadius * lastCos);
 				double falloff = 1.0 - fraction * fraction * (3.0 - 2.0 * fraction);
-				int outerColor = color | ((int) Math.round(peak * falloff) << 24);
+				int outerColor = color | (WheelOpacity.alphaChannel(peak * falloff) << 24);
 				sink.vertex(innerStartX, innerStartY, innerColor);
 				sink.vertex(innerEndX, innerEndY, innerColor);
 				sink.vertex(outerEndX, outerEndY, outerColor);
@@ -125,8 +125,7 @@ final class RadialGradient {
 			|| !Double.isFinite(coverage) || !Double.isFinite(opacityPercent)) {
 			return 0.0;
 		}
-		return 255.0 * Math.max(0.0, Math.min(1.0, coverage))
-			* Math.max(0.0, Math.min(100.0, opacityPercent)) / 100.0;
+		return WheelOpacity.coverageAlpha(coverage, opacityPercent);
 	}
 
 	private static double normalizeDegrees(double degrees) {

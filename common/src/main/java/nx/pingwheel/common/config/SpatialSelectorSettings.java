@@ -14,6 +14,11 @@ import java.math.BigDecimal;
  * JSON members receive model defaults; legacy wheel radii are never a source
  * for these values.
  *
+ * <p>The stroke bounds the effective deadzone maximum and the effective root
+ * distance minimum. Lowering it clamps the current deadzone and lowers the
+ * root distance floor; raising it does not restore an earlier deadzone and
+ * raises the current root distance to the new floor.
+ *
  * <p>{@link #snapshot()} supplies a validated immutable set for one held
  * gesture. Editing the live configuration cannot change an existing snapshot.
  */
@@ -23,13 +28,14 @@ import java.math.BigDecimal;
 @EqualsAndHashCode
 public final class SpatialSelectorSettings {
 
-	public static final int MIN_DEADZONE = 12;
-	public static final int MAX_DEADZONE = 32;
+	public static final int MIN_DEADZONE = 10;
+	/** Absolute cap; the effective maximum is {@link #maxDeadzone()}. */
+	public static final int MAX_DEADZONE = 60;
 	public static final int DEFAULT_DEADZONE = ConfigDefaults.Client.SpatialSelector.DEADZONE;
 	public static final int DEADZONE_STEP = 1;
 
-	public static final int MIN_STROKE = 40;
-	public static final int MAX_STROKE = 85;
+	public static final int MIN_STROKE = 30;
+	public static final int MAX_STROKE = 100;
 	public static final int DEFAULT_STROKE = ConfigDefaults.Client.SpatialSelector.STROKE;
 	public static final int STROKE_STEP = 1;
 
@@ -38,7 +44,7 @@ public final class SpatialSelectorSettings {
 	public static final int DEFAULT_DWELL_MILLIS = ConfigDefaults.Client.SpatialSelector.DWELL_MILLIS;
 	public static final int DWELL_MILLIS_STEP = 10;
 
-	/** Visual root-node distance, independent from every gesture threshold. */
+	/** Absolute visual root-node distance floor; the effective minimum is {@link #minRootDistance()}. */
 	public static final int MIN_ROOT_DISTANCE = 32;
 	public static final int MAX_ROOT_DISTANCE = 120;
 	public static final int DEFAULT_ROOT_DISTANCE = ConfigDefaults.Client.SpatialSelector.ROOT_DISTANCE;
@@ -92,7 +98,7 @@ public final class SpatialSelectorSettings {
 
 	/** Independent trail opacity; zero hides only the trail. */
 	public static final int MIN_TRAIL_OPACITY = 0;
-	public static final int MAX_TRAIL_OPACITY = 100;
+	public static final int MAX_TRAIL_OPACITY = 150;
 	public static final int DEFAULT_TRAIL_OPACITY = ConfigDefaults.Client.SpatialSelector.TRAIL_OPACITY;
 	public static final int TRAIL_OPACITY_STEP = 5;
 
@@ -116,6 +122,7 @@ public final class SpatialSelectorSettings {
 	private int trailLength = ConfigDefaults.Client.SpatialSelector.TRAIL_LENGTH;
 	private int trailOpacity = ConfigDefaults.Client.SpatialSelector.TRAIL_OPACITY;
 	private boolean reduceMotion = ConfigDefaults.Client.SpatialSelector.REDUCE_MOTION;
+	private boolean highContrastEnabled = ConfigDefaults.Client.SpatialSelector.HIGH_CONTRAST_ENABLED;
 	private int preciseCapturePeriodTicks = ConfigDefaults.Client.SpatialSelector.PRECISE_CAPTURE_PERIOD_TICKS;
 	private boolean contentIntentEnabled = ConfigDefaults.Client.SpatialSelector.CONTENT_INTENT_ENABLED;
 	private boolean inventorySelectionStayOpenEnabled = ConfigDefaults.Client.SpatialSelector.INVENTORY_SELECTION_STAY_OPEN_ENABLED;
@@ -123,12 +130,16 @@ public final class SpatialSelectorSettings {
 	private int gestureSkipHoldMillis = ConfigDefaults.Client.SpatialSelector.GESTURE_SKIP_HOLD_MILLIS;
 	private @Nullable BigDecimal virtualPointerSensitivity = ConfigDefaults.Client.SpatialSelector.VIRTUAL_POINTER_SENSITIVITY;
 
-	/** Clamps numeric preferences independently, without changing boolean choices. */
+	/**
+	 * Clamps numeric preferences without changing boolean choices. The stroke is
+	 * normalized first because it bounds the effective center deadzone and the
+	 * effective root distance minimum.
+	 */
 	public void validate() {
-		deadzone = clampDeadzone(deadzone);
 		stroke = clampStroke(stroke);
+		deadzone = clampDeadzone(deadzone, stroke);
 		dwellMillis = clampDwellMillis(dwellMillis);
-		rootDistance = clampRootDistance(rootDistance);
+		rootDistance = clampRootDistance(rootDistance, stroke);
 		submenuRadiusScale = clampSubmenuRadiusScale(submenuRadiusScale);
 		inventoryMaxWidthFraction = clampInventoryMaxWidthFraction(inventoryMaxWidthFraction);
 		inventoryMaxHeightFraction = clampInventoryMaxHeightFraction(inventoryMaxHeightFraction);
@@ -140,10 +151,20 @@ public final class SpatialSelectorSettings {
 		virtualPointerSensitivity = clampVirtualPointerSensitivity(virtualPointerSensitivity);
 	}
 
-	public void setDeadzone(int value) { deadzone = clampDeadzone(value); }
-	public void setStroke(int value) { stroke = clampStroke(value); }
+	public void setDeadzone(int value) { deadzone = clampDeadzone(value, stroke); }
+
+	/**
+	 * Lowering the stroke also lowers the current deadzone; raising it does not
+	 * restore an earlier deadzone. Raising the stroke raises the current root
+	 * distance to the new minimum; lowering it leaves the root distance alone.
+	 */
+	public void setStroke(int value) {
+		stroke = clampStroke(value);
+		deadzone = clampDeadzone(deadzone, stroke);
+		rootDistance = clampRootDistance(rootDistance, stroke);
+	}
 	public void setDwellMillis(int value) { dwellMillis = clampDwellMillis(value); }
-	public void setRootDistance(int value) { rootDistance = clampRootDistance(value); }
+	public void setRootDistance(int value) { rootDistance = clampRootDistance(value, stroke); }
 	public void setSubmenuRadiusScale(@Nullable BigDecimal value) { submenuRadiusScale = clampSubmenuRadiusScale(value); }
 	public void setInventoryMaxWidthFraction(@Nullable BigDecimal value) { inventoryMaxWidthFraction = clampInventoryMaxWidthFraction(value); }
 	public void setInventoryMaxHeightFraction(@Nullable BigDecimal value) { inventoryMaxHeightFraction = clampInventoryMaxHeightFraction(value); }
@@ -156,6 +177,14 @@ public final class SpatialSelectorSettings {
 		virtualPointerSensitivity = clampVirtualPointerSensitivity(value);
 	}
 
+	/**
+	 * Inclusive upper bound for a deadzone at the current stroke, after clamping
+	 * the stroke. Editing surfaces can use it without duplicating the coupling.
+	 */
+	public int maxDeadzone() {
+		return maxDeadzoneForStroke(stroke);
+	}
+
 	/** Always non-null, canonical and inside the supported range, even before validation. */
 	public BigDecimal getVirtualPointerSensitivity() {
 		return clampVirtualPointerSensitivity(virtualPointerSensitivity);
@@ -165,8 +194,13 @@ public final class SpatialSelectorSettings {
 		return Math.clamp(value, MIN_GESTURE_SKIP_HOLD_MILLIS, MAX_GESTURE_SKIP_HOLD_MILLIS);
 	}
 
-	public static int clampDeadzone(int value) {
-		return Math.clamp(value, MIN_DEADZONE, MAX_DEADZONE);
+	/** Maximum center deadzone for a stroke, clamping the stroke first; equality is valid. */
+	private static int maxDeadzoneForStroke(int stroke) {
+		return Math.min(MAX_DEADZONE, clampStroke(stroke));
+	}
+
+	public static int clampDeadzone(int value, int stroke) {
+		return Math.clamp(value, MIN_DEADZONE, maxDeadzoneForStroke(stroke));
 	}
 
 	public static int clampStroke(int value) {
@@ -177,8 +211,27 @@ public final class SpatialSelectorSettings {
 		return Math.clamp(value, MIN_DWELL_MILLIS, MAX_DWELL_MILLIS);
 	}
 
+	/** Inclusive minimum root distance at the current stroke, after clamping the stroke. */
+	public int minRootDistance() {
+		return minRootDistanceForStroke(stroke);
+	}
+
+	/** Minimum root distance for a stroke, clamping the stroke first; equality is valid. */
+	private static int minRootDistanceForStroke(int stroke) {
+		return Math.max(MIN_ROOT_DISTANCE, clampStroke(stroke));
+	}
+
+	/**
+	 * Absolute-range clamp for callers that need only the global bounds; model
+	 * and editing paths use the stroke-aware form. Delegating at
+	 * {@link #MIN_STROKE} keeps the absolute floor as the effective minimum.
+	 */
 	public static int clampRootDistance(int value) {
-		return Math.clamp(value, MIN_ROOT_DISTANCE, MAX_ROOT_DISTANCE);
+		return clampRootDistance(value, MIN_STROKE);
+	}
+
+	public static int clampRootDistance(int value, int stroke) {
+		return Math.clamp(value, minRootDistanceForStroke(stroke), MAX_ROOT_DISTANCE);
 	}
 
 	public static BigDecimal clampSubmenuRadiusScale(@Nullable BigDecimal value) {
@@ -234,8 +287,9 @@ public final class SpatialSelectorSettings {
 
 	/** Safe even before validation of a deserialized object; does not mutate it. */
 	public Snapshot snapshot() {
-		return new Snapshot(clampDeadzone(deadzone), clampStroke(stroke),
-			clampDwellMillis(dwellMillis), clampRootDistance(rootDistance),
+		int clampedStroke = clampStroke(stroke);
+		return new Snapshot(clampDeadzone(deadzone, clampedStroke), clampedStroke,
+			clampDwellMillis(dwellMillis), clampRootDistance(rootDistance, clampedStroke),
 			hoverEnabled, clampHoverMillis(hoverMillis),
 			showTrail, reduceMotion, clampPreciseCapturePeriodTicks(preciseCapturePeriodTicks),
 			clampSubmenuRadiusScale(submenuRadiusScale),
@@ -244,7 +298,7 @@ public final class SpatialSelectorSettings {
 			clampInventoryMaxWidthFraction(inventoryMaxWidthFraction),
 			clampInventoryMaxHeightFraction(inventoryMaxHeightFraction),
 			inventorySelectionStayOpenEnabled,
-			clampVirtualPointerSensitivity(virtualPointerSensitivity));
+			clampVirtualPointerSensitivity(virtualPointerSensitivity), highContrastEnabled);
 	}
 
 	public record Snapshot(int deadzone, int stroke, int dwellMillis, int rootDistance,
@@ -253,7 +307,23 @@ public final class SpatialSelectorSettings {
 		BigDecimal submenuRadiusScale, int trailLength, int trailOpacity,
 		boolean contentIntentEnabled, boolean gestureSkipHoldEnabled, int gestureSkipHoldMillis,
 		BigDecimal inventoryMaxWidthFraction, BigDecimal inventoryMaxHeightFraction,
-		boolean inventorySelectionStayOpenEnabled, BigDecimal virtualPointerSensitivity) {
+		boolean inventorySelectionStayOpenEnabled, BigDecimal virtualPointerSensitivity,
+		boolean highContrastEnabled) {
+
+		/** Previous snapshot forms keep the standard center-guide colors. */
+		public Snapshot(int deadzone, int stroke, int dwellMillis, int rootDistance,
+			boolean hoverEnabled, int hoverMillis,
+			boolean showTrail, boolean reduceMotion, int preciseCapturePeriodTicks,
+			BigDecimal submenuRadiusScale, int trailLength, int trailOpacity,
+			boolean contentIntentEnabled, boolean gestureSkipHoldEnabled, int gestureSkipHoldMillis,
+			BigDecimal inventoryMaxWidthFraction, BigDecimal inventoryMaxHeightFraction,
+			boolean inventorySelectionStayOpenEnabled, BigDecimal virtualPointerSensitivity) {
+			this(deadzone, stroke, dwellMillis, rootDistance, hoverEnabled,
+				hoverMillis, showTrail, reduceMotion, preciseCapturePeriodTicks, submenuRadiusScale,
+				trailLength, trailOpacity, contentIntentEnabled, gestureSkipHoldEnabled, gestureSkipHoldMillis,
+				inventoryMaxWidthFraction, inventoryMaxHeightFraction, inventorySelectionStayOpenEnabled,
+				virtualPointerSensitivity, ConfigDefaults.Client.SpatialSelector.HIGH_CONTRAST_ENABLED);
+		}
 
 		/** Previous snapshot forms keep the exact default virtual-pointer sensitivity. */
 		public Snapshot(int deadzone, int stroke, int dwellMillis, int rootDistance,

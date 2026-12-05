@@ -110,7 +110,7 @@ class SpatialInventoryQuantityPriorityTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(ints = {10, 75, 100, 110, 130, 170, 230, 1000})
+	@ValueSource(ints = {10, 75, 100, 110, 130, 170, 230, 400})
 	void supportedFractionalScalesKeepWholeQuantityOnlyWhenItsScaledWidthFits(int percent) throws IOException {
 		Language previous = Language.getInstance();
 		Language.inject(new MapLanguage(english()));

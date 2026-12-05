@@ -123,6 +123,30 @@ class SpatialItemIconRendererTest {
 	}
 
 	@Test
+	void boostedRowFadeNeverBrightensBaseTextureOrGlintBeyondFullStrength() {
+		var normal = new SpatialOverlayRenderer.Style(100, 100, 1, 1, true, false);
+		var boosted = new SpatialOverlayRenderer.Style(100, 150, 1, 1, true, false);
+		assertItemAndGlint((float) SpatialOverlayRenderer.targetAlpha(0.5, normal), 0.5f);
+		assertItemAndGlint((float) SpatialOverlayRenderer.targetAlpha(0.5, boosted), 0.75f);
+		assertItemAndGlint((float) SpatialOverlayRenderer.targetAlpha(1, normal), 1);
+		assertItemAndGlint((float) SpatialOverlayRenderer.targetAlpha(1, boosted), 1);
+	}
+
+	private static void assertItemAndGlint(float fade, float expectedAlpha) {
+		float tint = 0.65f;
+		var base = new RecordingState();
+		new SpatialItemIconRenderer.AlphaType(Sheets.cutoutBlockSheet(), fade, tint, base).setupRenderState();
+		assertEquals(tint, base.rgb, "opacity does not modify the grey-row tint");
+		assertEquals(expectedAlpha, base.alpha);
+
+		var glint = new RecordingState();
+		new SpatialItemIconRenderer.AlphaType(RenderType.glint(), fade, tint, glint).setupRenderState();
+		assertEquals(1.0f, glint.alpha, "native glint still avoids its alpha cutoff");
+		float rgbRatio = glint.rgb / tint;
+		assertEquals(expectedAlpha, rgbRatio * rgbRatio, 1.0e-6f, "additive contribution follows the bounded fade");
+	}
+
+	@Test
 	void nativeClearFailureStillClearsTheInjectedAlphaState() {
 		var host = new RecordingState();
 		host.failClear = true;

@@ -120,9 +120,9 @@
 	"settings.pingforit.ping_size": "Ping-Größe: %s",
 	"settings.pingforit.ping_size.tooltip": "Größe von Markern und Richtungsindikatoren.\nVerringern: weniger vom Bild verdecken.\nErhöhen: stärker auffallen.",
 	"settings.pingforit.wheel_opacity": "Radialmenü-Deckkraft: %s",
-	"settings.pingforit.wheel_opacity.tooltip": "Deckkraft des Radhintergrunds.\nVerringern: mehr von der Welt sichtbar machen; 0 blendet den Hintergrund aus.\nErhöhen: den Hintergrund undurchsichtiger machen.",
+	"settings.pingforit.wheel_opacity.tooltip": "Deckkraft des Radhintergrunds.\nVerringern: mehr von der Welt sichtbar machen.\nErhöhen: den Hintergrund undurchsichtiger machen.",
 	"settings.pingforit.wheel_target_opacity": "Radialmenü-Zieldeckkraft: %s",
-	"settings.pingforit.wheel_target_opacity.tooltip": "Deckkraft der Optionsrahmen und Beschriftungen.\nVerringern: Optionsrahmen und Text schwächer; 0 blendet sie aus.\nErhöhen: Optionsrahmen und Text deutlicher anzeigen.",
+	"settings.pingforit.wheel_target_opacity.tooltip": "Deckkraft der Optionsrahmen und Beschriftungen.\nVerringern: Optionsrahmen und Text schwächer.\nErhöhen: Optionsrahmen und Text deutlicher anzeigen.",
 	"settings.pingforit.wheel_font_size": "Radialmenü-Optionsschrift: %s",
 	"settings.pingforit.wheel_font_size.tooltip": "Textgröße der Radoptionen.\nVerringern: kleinerer Optionstext.\nErhöhen: größerer Optionstext.",
 	"settings.pingforit.wheel_target_font_size": "Radialmenü-Zielschrift: %s",
@@ -412,9 +412,9 @@
   ,"settings.pingforit.spatial_selector.dwell_millis": "Pause zum Öffnen: %s"
   ,"settings.pingforit.spatial_selector.dwell_millis.tooltip": "Wie lange auf einer Option verweilt werden muss, bevor ihr Untermenü öffnet.\nVerringern: früher öffnen.\nErhöhen: längeres Verweilen erfordern."
   ,"settings.pingforit.spatial_selector.root_distance": "Abstand des Hauptmenüs: %s"
-  ,"settings.pingforit.spatial_selector.root_distance.tooltip": "Wie weit die Optionen des Hauptmenüs von der Mitte entfernt sind.\nVerringern: Hauptoptionen nach innen rücken.\nErhöhen: Hauptoptionen weiter nach außen verteilen."
+  ,"settings.pingforit.spatial_selector.root_distance.tooltip": "Wie weit die Optionen des Hauptmenüs von der Mitte entfernt sind. Der Wert kann nicht unter die Länge der Eintrittsgeste sinken.\nVerringern: Hauptoptionen nach innen rücken.\nErhöhen: Hauptoptionen weiter nach außen verteilen."
   ,"settings.pingforit.spatial_selector.submenu_radius_scale": "Größe der Untermenüs: %s"
-  ,"settings.pingforit.spatial_selector.submenu_radius_scale.tooltip": "Größe radialer Untermenüs, einschließlich Gegenstandsmenüs.\nVerringern: kompaktere Untermenüs.\nErhöhen: mehr Abstand zwischen den Untermenüoptionen."
+  ,"settings.pingforit.spatial_selector.submenu_radius_scale.tooltip": "Größe radialer Untermenüs, einschließlich Gegenstandsmenüs. Nach der Skalierung bleiben die Optionen mindestens die Länge der Eintrittsgeste von der Mitte entfernt.\nVerringern: kompaktere Untermenüs.\nErhöhen: mehr Abstand zwischen den Untermenüoptionen."
   ,"settings.pingforit.spatial_selector.inventory_max_width_fraction": "Maximale Inventarbreite: %s"
   ,"settings.pingforit.spatial_selector.inventory_max_width_fraction.tooltip": "Maximale Breite des Inventarpanels als Anteil des Bildschirms.\nVerringern: weniger Bildschirmfläche belegen.\nErhöhen: breitere Inhalte aufnehmen."
   ,"settings.pingforit.spatial_selector.inventory_max_height_fraction": "Maximale Inventarhöhe: %s"
@@ -427,6 +427,8 @@
   ,"settings.pingforit.spatial_selector.show_trail.tooltip": "Eine Spur anzeigen, die deinem Zeiger und der ausgewählten Option folgt.\nAus: die Spur ausblenden.\nAn: die Spur anzeigen."
   ,"settings.pingforit.spatial_selector.reduce_motion": "Auswahlbewegung reduzieren"
   ,"settings.pingforit.spatial_selector.reduce_motion.tooltip": "Radanimationen reduzieren.\nAus: volle Animationen verwenden.\nAn: ruhigere Animationen verwenden."
+  ,"settings.pingforit.spatial_selector.high_contrast_enabled": "Modus mit hohem Kontrast"
+  ,"settings.pingforit.spatial_selector.high_contrast_enabled.tooltip": "Sektortrenner und den Mittelkreis der toten Zone mit hellem Kern und dunklem Rand zeichnen.\nAus: die üblichen Farben der Mittelführungen verwenden.\nAn: kontrastreiche Mittelführungen verwenden."
   ,"settings.pingforit.spatial_selector.content_intent_enabled": "Absichtsauswahl für Inhalte aktivieren"
   ,"settings.pingforit.spatial_selector.content_intent_enabled.tooltip": "Den Ping-Typ für einen Gegenstand oder eine Eigenschaft wählen.\nAus: direkt Achtung senden.\nAn: den Ping-Typ vor dem Senden wählen."
   ,"pingforit.spatial.inventory.updating": "Aktualisierung…"

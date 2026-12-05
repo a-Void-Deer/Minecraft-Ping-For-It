@@ -7,12 +7,23 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ClientConfigBoundsTest {
 	@Test
-	void wheelTargetOpacitySetterClampsAndRetainsAnExplicitValue() {
+	void wheelOpacitySettersClampTheFormerOffValueAndRetainExplicitValues() {
 		ClientConfig config = new ClientConfig();
+		config.setWheelOpacity(0);
+		assertEquals(20, config.getWheelOpacity(), "the former Off value is below the preference floor");
+		config.setWheelOpacity(ClientConfigBounds.MIN_WHEEL_OPACITY - 1);
+		assertEquals(ClientConfigBounds.MIN_WHEEL_OPACITY, config.getWheelOpacity());
+		config.setWheelOpacity(127);
+		assertEquals(127, config.getWheelOpacity());
+		config.setWheelOpacity(ClientConfigBounds.MAX_WHEEL_OPACITY + 1);
+		assertEquals(ClientConfigBounds.MAX_WHEEL_OPACITY, config.getWheelOpacity());
+
+		config.setWheelTargetOpacity(0);
+		assertEquals(20, config.getWheelTargetOpacity(), "the former Off value is below the preference floor");
 		config.setWheelTargetOpacity(ClientConfigBounds.MIN_WHEEL_TARGET_OPACITY - 1);
 		assertEquals(ClientConfigBounds.MIN_WHEEL_TARGET_OPACITY, config.getWheelTargetOpacity());
-		config.setWheelTargetOpacity(40);
-		assertEquals(40, config.getWheelTargetOpacity());
+		config.setWheelTargetOpacity(149);
+		assertEquals(149, config.getWheelTargetOpacity());
 		config.setWheelTargetOpacity(ClientConfigBounds.MAX_WHEEL_TARGET_OPACITY + 1);
 		assertEquals(ClientConfigBounds.MAX_WHEEL_TARGET_OPACITY, config.getWheelTargetOpacity());
 	}
@@ -105,17 +116,41 @@ class ClientConfigBoundsTest {
 	void opacityAndFontSizeClampDirectValues() {
 		assertEquals(ClientConfigBounds.MIN_WHEEL_OPACITY, ClientConfigBounds.clampWheelOpacity(Integer.MIN_VALUE));
 		assertEquals(50, ClientConfigBounds.clampWheelOpacity(50));
+		assertEquals(127, ClientConfigBounds.clampWheelOpacity(127));
 		assertEquals(ClientConfigBounds.MAX_WHEEL_OPACITY, ClientConfigBounds.clampWheelOpacity(Integer.MAX_VALUE));
 		assertEquals(ClientConfigBounds.MIN_WHEEL_TARGET_OPACITY,
 			ClientConfigBounds.clampWheelTargetOpacity(Integer.MIN_VALUE));
 		assertEquals(50, ClientConfigBounds.clampWheelTargetOpacity(50));
+		assertEquals(149, ClientConfigBounds.clampWheelTargetOpacity(149));
 		assertEquals(ClientConfigBounds.MAX_WHEEL_TARGET_OPACITY,
 			ClientConfigBounds.clampWheelTargetOpacity(Integer.MAX_VALUE));
 		assertEquals(ClientConfigBounds.MIN_WHEEL_FONT_SIZE, ClientConfigBounds.clampWheelFontSize(Integer.MIN_VALUE));
 		assertEquals(100, ClientConfigBounds.clampWheelFontSize(100));
+		assertEquals(400, ClientConfigBounds.clampWheelFontSize(400), "the 400% ceiling is a legal value");
+		assertEquals(400, ClientConfigBounds.clampWheelFontSize(1000), "the former 1000% value clamps to the ceiling");
 		assertEquals(ClientConfigBounds.MAX_WHEEL_FONT_SIZE, ClientConfigBounds.clampWheelFontSize(Integer.MAX_VALUE));
 		assertEquals(ClientConfigBounds.MIN_WHEEL_TARGET_FONT_SIZE, ClientConfigBounds.clampWheelTargetFontSize(Integer.MIN_VALUE));
+		assertEquals(400, ClientConfigBounds.clampWheelTargetFontSize(1000),
+			"the target setting shares the persisted-percent ceiling but not the option label's actual scale");
 		assertEquals(ClientConfigBounds.MAX_WHEEL_TARGET_FONT_SIZE, ClientConfigBounds.clampWheelTargetFontSize(Integer.MAX_VALUE));
+	}
+
+	@Test
+	void fontSettersClampTheSharedBoundsAndRetainLegalOffStopValues() {
+		ClientConfig config = new ClientConfig();
+		config.setWheelFontSize(397);
+		assertEquals(397, config.getWheelFontSize(), "a legal off-stop value must not be snapped by the setter");
+		config.setWheelFontSize(1000);
+		assertEquals(400, config.getWheelFontSize(), "the removed 1000% ceiling must clamp to the new ceiling");
+		config.setWheelFontSize(0);
+		assertEquals(10, config.getWheelFontSize(), "the 10% minimum must remain the floor");
+
+		config.setWheelTargetFontSize(397);
+		assertEquals(397, config.getWheelTargetFontSize(), "the target setter must also retain a legal off-stop value");
+		config.setWheelTargetFontSize(1000);
+		assertEquals(400, config.getWheelTargetFontSize(), "the target setter must use the shared 400% ceiling");
+		config.setWheelTargetFontSize(0);
+		assertEquals(10, config.getWheelTargetFontSize(), "the target minimum must remain 10%");
 	}
 
 	@Test

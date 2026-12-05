@@ -24,8 +24,12 @@ class WheelOverlayRendererLayoutTest {
 	@Test
 	void targetAndOptionFontScalesAreIndependent() {
 		assertEquals(0.05, WheelOverlayRenderer.optionLabelScale(10), 0.000001);
-		assertEquals(2.5, WheelOverlayRenderer.optionLabelScale(500), 0.000001);
+		assertEquals(2.0, WheelOverlayRenderer.optionLabelScale(400), 0.000001);
+		assertEquals(2.0, WheelOverlayRenderer.optionLabelScale(1000),
+			"the former 1000% input clamps to the 400% preference ceiling");
 		assertEquals(0.1, WheelOverlayRenderer.targetLabelScale(10), 0.000001);
-		assertEquals(5.0, WheelOverlayRenderer.targetLabelScale(500), 0.000001);
+		assertEquals(4.0, WheelOverlayRenderer.targetLabelScale(400), 0.000001);
+		assertEquals(4.0, WheelOverlayRenderer.targetLabelScale(1000),
+			"the target label's actual scale ceiling differs from the option label's");
 	}
 }

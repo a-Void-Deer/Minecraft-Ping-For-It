@@ -1,22 +1,24 @@
 package nx.pingwheel.common.render;
 
+import nx.pingwheel.common.config.ClientConfigBounds;
+
 /**
  * Pure alpha handling for the wheel overlay.
  *
- * <p>Wheel opacity is applied to the alpha channel only.  This keeps every
- * existing visual's relative alpha intact while allowing the complete wheel
- * to fade without changing its selection semantics or RGB colours.
+ * <p>Wheel opacity changes alpha without changing RGB or selection semantics.
+ * A boost can exceed the output range until the final byte is packed. The
+ * persisted preference has a higher floor than these render inputs so an
+ * internal zero can still suppress an underlay or text-bearing frame.
  */
 public final class WheelOpacity {
 
-	private static final int MIN_PERCENT = 0;
-	private static final int MAX_PERCENT = 100;
+	private static final int MIN_RENDER_OPACITY = 0;
 	private static final int MIN_FONT_ALPHA = 4;
 
 	private WheelOpacity() {}
 
 	public static int clampPercent(int percent) {
-		return Math.clamp(percent, MIN_PERCENT, MAX_PERCENT);
+		return Math.clamp(percent, MIN_RENDER_OPACITY, ClientConfigBounds.MAX_WHEEL_OPACITY);
 	}
 
 	/**
@@ -25,7 +27,7 @@ public final class WheelOpacity {
 	 * renderer, so the wheel must skip rendering entirely at zero.
 	 */
 	public static boolean shouldRender(int opacityPercent) {
-		return clampPercent(opacityPercent) > MIN_PERCENT;
+		return clampPercent(opacityPercent) > 0;
 	}
 
 	/**
@@ -34,15 +36,19 @@ public final class WheelOpacity {
 	 * ARGB channel range.
 	 */
 	public static int apply(int argb, int opacityPercent) {
-		int percent = clampPercent(opacityPercent);
-
-		if (percent == MAX_PERCENT) {
-			return argb;
-		}
-
-		int baseAlpha = (argb >>> 24) & 0xFF;
-		int alpha = Math.clamp((int) Math.round(baseAlpha * percent / 100.0), 0, 0xFF);
+		int alpha = alphaChannel((argb >>> 24) * clampPercent(opacityPercent) / 100.0);
 		return (argb & 0x00FFFFFF) | (alpha << 24);
+	}
+
+	/** The unrounded alpha of a coverage-authored fill (not an ARGB-authored alpha). */
+	static double coverageAlpha(double coverage, double opacityPercent) {
+		return 255.0 * Math.clamp(coverage, 0.0, 1.0)
+			* Math.clamp(opacityPercent, MIN_RENDER_OPACITY, ClientConfigBounds.MAX_WHEEL_OPACITY) / 100.0;
+	}
+
+	/** Quantizes and saturates only the fully composed output alpha. */
+	static int alphaChannel(double alpha) {
+		return (int) Math.round(Math.clamp(alpha, 0.0, 255.0));
 	}
 
 	/**

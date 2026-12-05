@@ -87,6 +87,7 @@ class ClientPingRuntimeInteractionTest {
 	private boolean oldCompatibility;
 	private boolean oldGesture;
 	private int oldGestureMillis, oldDeadzone;
+	private int oldStroke, oldRootDistance;
 	private int oldDangerWindow;
 	private double oldDangerAngle;
 	private boolean oldInventoryStay;
@@ -99,6 +100,8 @@ class ClientPingRuntimeInteractionTest {
 		oldGesture = config.getSpatialSelector().isGestureSkipHoldEnabled();
 		oldGestureMillis = config.getSpatialSelector().getGestureSkipHoldMillis();
 		oldDeadzone = config.getSpatialSelector().getDeadzone();
+		oldStroke = config.getSpatialSelector().getStroke();
+		oldRootDistance = config.getSpatialSelector().getRootDistance();
 		oldDangerWindow = config.getDoubleClickDangerWindowMs();
 		oldDangerAngle = config.getDoubleClickDangerAngleDegrees();
 		oldInventoryStay = config.getSpatialSelector().isInventorySelectionStayOpenEnabled();
@@ -114,6 +117,9 @@ class ClientPingRuntimeInteractionTest {
 		config.setLongPressCompatibilitySliceMillis(oldSlice); config.setLongPressCompatibilityMode(oldCompatibility);
 		config.getSpatialSelector().setGestureSkipHoldEnabled(oldGesture);
 		config.getSpatialSelector().setGestureSkipHoldMillis(oldGestureMillis);
+		// The stroke floor applies to later root edits, so restore the stroke first.
+		config.getSpatialSelector().setStroke(oldStroke);
+		config.getSpatialSelector().setRootDistance(oldRootDistance);
 		config.getSpatialSelector().setDeadzone(oldDeadzone);
 		config.setDoubleClickDangerWindowMs(oldDangerWindow);
 		config.setDoubleClickDangerAngleDegrees(oldDangerAngle);
@@ -363,16 +369,20 @@ class ClientPingRuntimeInteractionTest {
 		assertEquals(ray, f.access.capturedRay);
 	}
 
-	@Test void gestureUsesStrictFrozenDeadzoneAndLateCrossingWhileOrdinaryHoldRemainsIndependent() {
+	@ParameterizedTest @ValueSource(ints = {24, 40})
+	void gestureUsesStrictFrozenDeadzoneAndLateCrossingWhileOrdinaryHoldRemainsIndependent(int deadzone) {
 		var config = ClientConfig.HANDLER.getConfig(); config.setGestureSkipHoldEnabled(true);
-		config.getSpatialSelector().setDeadzone(24);
+		var spatial = config.getSpatialSelector();
+		spatial.setStroke(40); spatial.setDeadzone(deadzone);
 		Fixture f = new Fixture(); f.press(0);
-		config.getSpatialSelector().setDeadzone(12); config.getSpatialSelector().setGestureSkipHoldMillis(200);
-		f.move(24, 0, 10); f.frame(75, true);
+		spatial.setDeadzone(12); spatial.setGestureSkipHoldMillis(200);
+		f.move(deadzone, 0, 10); f.frame(75, true);
 		assertEquals(PingInteractionPhase.PRESSED, f.runtime.phase(), "deadzone equality is not a gesture");
 		f.move(0.5, 0, 90); assertTrue(f.runtime.selectorSnapshot().isEmpty(), "moves cannot fabricate a present frame");
-		f.frame(90, true); assertEquals(new SpatialController.Point(24.5, 0), f.snapshot().radial().pointer());
-		assertEquals(24, f.snapshot().settings().deadzone()); assertEquals(75, f.snapshot().settings().gestureSkipHoldMillis());
+		f.frame(90, true); assertEquals(new SpatialController.Point(deadzone + 0.5, 0), f.snapshot().radial().pointer());
+		assertEquals(deadzone, f.snapshot().settings().deadzone());
+		assertEquals(40, f.snapshot().settings().stroke());
+		assertEquals(75, f.snapshot().settings().gestureSkipHoldMillis());
 		f.runtime.abort(); f.press(100); f.frame(349, true); assertTrue(f.runtime.selectorSnapshot().isEmpty());
 		f.frame(350, true); assertTrue(f.runtime.selectorSnapshot().isPresent(), "ordinary threshold needs no gesture travel");
 	}
@@ -1644,15 +1654,13 @@ class ClientPingRuntimeInteractionTest {
 		assertEquals(1, f.creates().size());
 	}
 	@Test void spatialSettingsAreFrozenAtPressAndOpenWheelIgnoresElapsedTime() {
-		var settings = ClientConfig.HANDLER.getConfig().getSpatialSelector(); int oldStroke = settings.getStroke();
-		try {
-			settings.setStroke(70); Fixture f = new Fixture(); f.press(0); settings.setStroke(85); f.frame(250, true);
-			assertEquals(70, f.snapshot().settings().stroke());
-			f.frame(10250, true);
-			assertEquals(PingInteractionPhase.WHEEL_OPEN, f.runtime.phase());
-			assertTrue(f.runtime.selectorSnapshot().isPresent());
-			assertTrue(f.selects().isEmpty()); assertTrue(f.creates().isEmpty());
-		} finally { settings.setStroke(oldStroke); }
+		var settings = ClientConfig.HANDLER.getConfig().getSpatialSelector();
+		settings.setStroke(70); Fixture f = new Fixture(); f.press(0); settings.setStroke(85); f.frame(250, true);
+		assertEquals(70, f.snapshot().settings().stroke());
+		f.frame(10250, true);
+		assertEquals(PingInteractionPhase.WHEEL_OPEN, f.runtime.phase());
+		assertTrue(f.runtime.selectorSnapshot().isPresent());
+		assertTrue(f.selects().isEmpty()); assertTrue(f.creates().isEmpty());
 	}
 	@Test void invalidViewportCannotActuallyOpenAndReleaseStillUsesDefaultPath() {
 		Fixture f = new Fixture(); f.access.validFrame = false; f.press(0); f.frame(500, true);
@@ -1708,6 +1716,20 @@ class ClientPingRuntimeInteractionTest {
 			settings.setInventoryMaxWidthFraction(oldWidth);
 			settings.setInventoryMaxHeightFraction(oldHeight);
 		}
+	}
+	@Test void pressFreezesHighContrastIntoTheActualNativePaintStyleUntilNextHold() {
+		var settings = ClientConfig.HANDLER.getConfig().getSpatialSelector();
+		boolean oldHighContrast = settings.isHighContrastEnabled();
+		try {
+			settings.setHighContrastEnabled(true);
+			Fixture f = new Fixture(); f.press(0);
+			settings.setHighContrastEnabled(false);
+			f.frame(250, true);
+			assertTrue(f.access.selectorStyle.highContrastEnabled(), "the active hold keeps its press-time style");
+			f.runtime.abort(); f.press(300); f.frame(550, true);
+			assertFalse(f.access.selectorStyle.highContrastEnabled(), "the next hold adopts the edited preference");
+			f.runtime.abort();
+		} finally { settings.setHighContrastEnabled(oldHighContrast); }
 	}
 	@ParameterizedTest @ValueSource(booleans = {false, true})
 	void reentrantAbortInValidatorBlocksEveryReleasePacket(boolean menu) {

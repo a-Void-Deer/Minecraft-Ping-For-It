@@ -50,6 +50,13 @@ class SpatialOverlayRendererStyleTest {
 	}
 
 	@Test
+	void fourHundredPercentFontPreferencesMapToIndependentActualTextScales() {
+		var style = SpatialOverlayRenderer.Style.fromLegacyFontSizes(37, 400, 400, 88.0, true, false);
+		assertEquals(2.0, style.optionTextScale(), 1.0e-12);
+		assertEquals(4.0, style.inventoryTextScale(), 1.0e-12);
+	}
+
+	@Test
 	void oldFontPercentagesRemainIndependentAndScaleProportionally() {
 		var smallerOptions = SpatialOverlayRenderer.Style.fromLegacyFontSizes(37, 80, 140, 88.0, true, false);
 		var largerOptions = SpatialOverlayRenderer.Style.fromLegacyFontSizes(37, 160, 140, 88.0, false, true);
@@ -73,6 +80,19 @@ class SpatialOverlayRendererStyleTest {
 	}
 
 	@Test
+	void eachFrozenOpacityRetainsBonusesAndBoundsItsOwnInput() {
+		var style = new SpatialOverlayRenderer.Style(125, Integer.MAX_VALUE, 1, 1, 88, 1, true, false, 19, -1);
+		assertEquals(125, style.opacityPercent());
+		assertEquals(150, style.targetOpacityPercent());
+		assertEquals(0, style.trailOpacityPercent());
+
+		var trailStyle = new SpatialOverlayRenderer.Style(-1, 125, 1, 1, 88, 1, true, false, 19, Integer.MAX_VALUE);
+		assertEquals(0, trailStyle.opacityPercent());
+		assertEquals(125, trailStyle.targetOpacityPercent());
+		assertEquals(150, trailStyle.trailOpacityPercent());
+	}
+
+	@Test
 	void wheelAndTargetOpacityAffectOnlyTheirAssignedLayers() {
 		var style = new SpatialOverlayRenderer.Style(20, 80, 1.0, 1.0, true, false);
 		var choice = new SpatialController.ChoiceView("back", "pingforit.spatial.back", null,
@@ -80,7 +100,7 @@ class SpatialOverlayRendererStyleTest {
 		var sector = new SpatialOverlayRenderer.SectorPaint(choice, 20.0);
 		var node = new SpatialOverlayRenderer.NodePaint(choice, Component.literal("Back"), true, 0.0);
 		var chrome = new SpatialOverlayRenderer.ChromePaint(
-			new SpatialController.Snapshot(true, null, java.util.List.of(), null, java.util.List.of(), 0.0));
+			new SpatialController.Snapshot(true, null, java.util.List.of(), null, java.util.List.of(), 0.0, 0.0, false));
 
 		assertEquals(0.2, SpatialOverlayRenderer.backdropAlpha(1.0, style), 1.0e-12);
 		assertEquals(0.8, SpatialOverlayRenderer.targetAlpha(1.0, style), 1.0e-12);
@@ -95,7 +115,7 @@ class SpatialOverlayRendererStyleTest {
 		var choice = new SpatialController.ChoiceView("back", "pingforit.spatial.back", null,
 			true, false, false, false, true, 0.0, 90.0, null);
 		var snapshot = new SpatialController.Snapshot(true, null, java.util.List.of(), null,
-			java.util.List.of(), 0.0);
+			java.util.List.of(), 0.0, 0.0, false);
 		var chrome = new SpatialOverlayRenderer.ChromePaint(snapshot);
 
 		assertTrue(SpatialOverlayRenderer.renders(chrome, 1.0, style),

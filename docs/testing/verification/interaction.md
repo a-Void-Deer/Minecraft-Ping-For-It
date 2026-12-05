@@ -113,10 +113,18 @@ disabled sessions.
 
 `SpatialControllerTest` and `SpatialPreferredBearingTest` cover the radial
 model, viewport handling, programmatic placement and return, relayout and
-preferred bearing; `SpatialSelectorSessionTest`, `NativeSelectorInputTest`,
-`NativeSelectorContentTest` and `SelectorToggleLabelsTest` cover the production
-facade, input normalization, content bridge and labels. These are headless
-model, session, input-normalization and client-facade fixtures. The source-reviewed
+preferred bearing. `SpatialControllerTest` also covers display eligibility at
+the exact stroke boundary, an action release outside the deadzone but short of
+the stroke distance, and menu relayout that changes display eligibility, with
+further physical movement needed to satisfy the fresh-stroke requirement and
+accumulated real input still available. It also covers the shared radial
+threshold: an exact equality landing stays in the deadzone without focus, while
+actual movement beyond it can still admit an eligible dwell or turn.
+`SpatialSelectorSessionTest`, `NativeSelectorInputTest`,
+`NativeSelectorContentTest` and
+`SelectorToggleLabelsTest` cover the production facade, input normalization,
+content bridge and labels. These are headless model, session,
+input-normalization and client-facade fixtures. The source-reviewed
 `SpatialSelectorSessionTest` sensitivity case covers clamping a finite sample
 whose scaled product overflows and moving inward immediately on reversal.
 
@@ -130,23 +138,30 @@ rollback, mouse ownership and the mapped mixin contract. The ownership contract
 is [wheel interaction](../../architecture/picking/wheel.md#mouse-ownership).
 The level-change case drives the runtime entry directly, not the
 `LevelRenderer.setLevel` injection or a live game/heap unload.
+`ClientPingRuntimeInteractionTest` also covers the high-contrast preference
+frozen into the native paint style at press, with an edited preference observed
+on the next hold.
 
 ## Inventory list gestures and navigation
 
 `InventoryGestureTest`, `InventoryListModelTest` and `SpatialSelectorSessionTest`
-cover the gesture helper, row model and production session. The mixed-lane
-`NativeSelectorContentTest` cases feed packets through the production content
-bridge and passed headlessly at `b30c0f1e`. The headless navigation and
+cover the gesture helper, row model and production session. Shared-threshold
+cases distinguish an exact equality landing (inclusive deadzone, no side intent,
+ordinary row release) from a further actual outward crossing that establishes
+side intent and can navigate, with overshoot still discarded on reversal. The
+mixed-lane `NativeSelectorContentTest` cases feed packets through the production
+content bridge and passed headlessly at `b30c0f1e`. The headless navigation and
 frame-painting fixture in `SpatialInventoryNavigationIntegrationTest` is
 source-reviewed only.
 
-The source-reviewed sensitivity cases in `SpatialSelectorSessionTest` distinguish
+The sensitivity cases in `SpatialSelectorSessionTest` distinguish
 raw fractional wheel rows and signed unlock travel from scaled pointer Y, and
 clamped pointer travel from unspent raw outward travel at the screen edge. They
 cover list endpoint clamping and held-Back rearming, plus direct row release
-versus Back focus for edge landings with single and split native-input samples.
-Real wheel callbacks and live GUI-scale behavior at low and high sensitivity
-remain unverified. Panel, text and Back paint coverage is under [rendering
+versus Back focus for edge landings, with same-endpoint batched and split
+native-input streams on both sides and at 1×/1.2× sensitivity. Real wheel
+callbacks and live GUI-scale behavior at low and high sensitivity remain
+unverified. Panel, text and Back paint coverage is under [rendering
 verification](rendering.md#selector-overlay-layout-and-frame-rendering).
 
 ## Double-click Danger and inventory stay-open

@@ -32,6 +32,9 @@ class SpatialSelectorSettingsLocalizationTest {
 		"de_de", "en_us", "es_ar", "fr_fr", "pl_pl", "tr_tr", "zh_cn", "zh_tw");
 	private static final String LABEL_KEY = "settings.pingforit.spatial_selector.content_intent_enabled";
 	private static final String TOOLTIP_KEY = LABEL_KEY + ".tooltip";
+	private static final String HIGH_CONTRAST_LABEL_KEY =
+		"settings.pingforit.spatial_selector.high_contrast_enabled";
+	private static final String HIGH_CONTRAST_TOOLTIP_KEY = HIGH_CONTRAST_LABEL_KEY + ".tooltip";
 	private static final String CANCEL_KEY = "pingforit.spatial.cancel";
 
 	/** Each locale's marker-removal wording for the root cancel label. */
@@ -58,6 +61,21 @@ class SpatialSelectorSettingsLocalizationTest {
 		assertEquals("为内容启用意图目标指示",
 			nonBlank(read("zh_cn"), "zh_cn", LABEL_KEY),
 			"the confirmed Chinese content-intent label is exact");
+	}
+
+	@Test
+	void everyBundledLocaleCarriesTheHighContrastChoiceAndThreeLineTooltip() throws IOException {
+		for (String locale : LOCALES) {
+			JsonObject json = read(locale);
+			String label = nonBlank(json, locale, HIGH_CONTRAST_LABEL_KEY);
+			String tooltip = nonBlank(json, locale, HIGH_CONTRAST_TOOLTIP_KEY);
+			assertFalse(label.contains("%"), () -> "boolean label must not be formatted: " + locale);
+			assertFalse(tooltip.contains("%"), () -> "tooltip must not be formatted: " + locale);
+			assertEquals(3, tooltip.split("\\n", -1).length,
+				() -> "tooltip must state the setting and both states: " + locale);
+		}
+		assertEquals("高对比度模式", nonBlank(read("zh_cn"), "zh_cn", HIGH_CONTRAST_LABEL_KEY),
+			"the confirmed Chinese high-contrast label is exact");
 	}
 
 	@Test void gestureShortcutAndMinimumTimeAreLocalizedInEveryBundledLocale() throws IOException {

@@ -48,6 +48,7 @@ public final class SettingsCategoryCatalog {
 		SPATIAL_TRAIL_LENGTH("spatial_selector.trail_length"),
 		SPATIAL_TRAIL_OPACITY("spatial_selector.trail_opacity"),
 		SPATIAL_REDUCE_MOTION("spatial_selector.reduce_motion"),
+		SPATIAL_HIGH_CONTRAST_ENABLED("spatial_selector.high_contrast_enabled"),
 		WHEEL_HOLD_MILLIS("wheel_hold_millis"),
 		SPATIAL_GESTURE_SKIP_HOLD_ENABLED("spatial_selector.gesture_skip_hold_enabled"),
 		SPATIAL_GESTURE_SKIP_HOLD_MILLIS("spatial_selector.gesture_skip_hold_millis"),
@@ -240,7 +241,8 @@ public final class SettingsCategoryCatalog {
 			section("wheel_layout", Row.pair(Setting.SPATIAL_ROOT_DISTANCE, Setting.SPATIAL_SUBMENU_RADIUS_SCALE),
 				Row.pair(Setting.SPATIAL_INVENTORY_MAX_WIDTH_FRACTION, Setting.SPATIAL_INVENTORY_MAX_HEIGHT_FRACTION)),
 			section("wheel_readability", Row.pair(Setting.WHEEL_OPACITY, Setting.WHEEL_TARGET_OPACITY),
-				Row.pair(Setting.WHEEL_OPTION_FONT_SIZE, Setting.WHEEL_TARGET_FONT_SIZE)),
+				Row.pair(Setting.WHEEL_OPTION_FONT_SIZE, Setting.WHEEL_TARGET_FONT_SIZE),
+				Row.single(Setting.SPATIAL_HIGH_CONTRAST_ENABLED)),
 			section("gesture_trail", Row.single(Setting.SPATIAL_SHOW_TRAIL), Row.pair(Setting.SPATIAL_TRAIL_LENGTH, Setting.SPATIAL_TRAIL_OPACITY)),
 			section("selector_motion", Row.single(Setting.SPATIAL_REDUCE_MOTION))));
 		sections.put(Category.INPUT_INTERACTION, List.of(

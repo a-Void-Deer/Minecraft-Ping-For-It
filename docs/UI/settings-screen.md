@@ -67,8 +67,8 @@ The client scope has eight categories:
 - **Wheel Appearance**:
   - Layout: paired Root Menu Distance and Submenu Size, then paired Inventory
     Max Width and Inventory Max Height.
-  - Readability: paired Wheel Opacity and Wheel Target Opacity, then paired
-    Wheel Option Font Size and Wheel Target Font Size.
+  - Opacity & text: paired Wheel Opacity and Wheel Target Opacity, then paired
+    Wheel Option Font Size and Wheel Target Font Size, then High Contrast Mode.
   - Gesture trail: Show Gesture Trail, then paired Trail Length and Trail
     Opacity.
   - Motion: Reduce Selector Motion.
@@ -201,6 +201,13 @@ without input does not change its in-memory value. Disk persistence follows
 [Client configuration](../config/client.md) owns accepted ranges, clamping,
 and the stored format.
 
+Wheel Opacity, Wheel Target Opacity, and Trail Opacity use percentage sliders
+that accept and display values above full coverage. Wheel Opacity and Wheel
+Target Opacity have no Off stop and always display a percentage; Trail Opacity
+keeps its Off value at zero. [Wheel's presentation
+contract](../architecture/picking/wheel.md#native-selector-presentation) owns
+how those values render.
+
 This projection is for client-scope controls only. Server-settings draft
 sliders that retain an authoritative off-stop value as an additional exact
 stop keep their separate rule under
@@ -215,6 +222,15 @@ row uses the shared
 [client slider display and editing](#client-slider-display-and-editing) rule.
 These shared controls' value semantics and persisted form are owned
 by [client configuration](../config/client.md#spatial-selector-interaction).
+Center Deadzone and Entry Stroke Length form a linked pair: the deadzone
+slider's available maximum follows the current stroke, and moving either slider
+refreshes the pair on the same page without a rebuild. A lowered stroke
+therefore refreshes the deadzone slider's limit and any displayed value above
+that limit. Opening the Wheel Appearance category shows the Root Menu Distance
+slider's lower bound and displayed value for the current entry stroke. A lowered
+stroke leaves an already-legal root distance and its displayed value unchanged.
+The value relationship is owned by
+[client configuration](../config/client.md#spatial-selector-interaction).
 
 While compatibility mode is enabled, the gesture toggle displays OFF and both
 gesture controls are disabled; changing compatibility refreshes their displayed

@@ -6,6 +6,8 @@ import java.util.List;
 import net.minecraft.client.StringSplitter;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FormattedText;
+import org.jetbrains.annotations.Nullable;
+import org.jetbrains.annotations.Unmodifiable;
 import org.junit.jupiter.api.Test;
 
 import nx.pingwheel.common.client.spatial.SpatialController;
@@ -18,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Production radial planning and frame seam for the ancestor breadcrumb rule:
  * each ancestor of the active path keeps only the entry choice that opened the
- * next child plus Back navigation, hiding every other option frame and sector
+ * next child, hiding Back and every other option frame and sector
  * (including disabled and reserved siblings) through the existing finite exit.
  * Returning restores the parent choices under normal and reduced motion. The
  * controller's logical stack and selection geometry are never mutated.
@@ -36,7 +38,7 @@ class SpatialOverlayRendererAncestorBreadcrumbTest {
 		new SpatialOverlayRenderer.Style(100, 100, 1, 1, ROOT_DISTANCE, 1, true, true);
 
 	private record Draw(SpatialOverlayTransitions.State<SpatialOverlayRenderer.VisualKey, SpatialOverlayRenderer.Paint> state,
-		SpatialOverlayRenderer.NodeLayout layout) {}
+		SpatialOverlayRenderer.@Nullable NodeLayout layout) {}
 
 	private static final class Painter implements SpatialOverlayRenderer.FramePainter {
 		final List<Draw> draws = new ArrayList<>();
@@ -44,7 +46,7 @@ class SpatialOverlayRendererAncestorBreadcrumbTest {
 		public int width(FormattedText text) { return (int) Math.ceil(FONT.stringWidth(text)); }
 		public StringSplitter splitter() { return FONT; }
 		public boolean paint(SpatialOverlayTransitions.State<SpatialOverlayRenderer.VisualKey, SpatialOverlayRenderer.Paint> state,
-			SpatialOverlayRenderer.NodeLayout layout, SpatialOverlayRenderer.Style style) {
+			SpatialOverlayRenderer.@Nullable NodeLayout layout, SpatialOverlayRenderer.Style style) {
 			draws.add(new Draw(state, layout));
 			return true;
 		}
@@ -68,6 +70,10 @@ class SpatialOverlayRendererAncestorBreadcrumbTest {
 			return draws.stream().filter(draw -> draw.state().present() && id.equals(sectorId(draw)))
 				.findFirst().orElseThrow();
 		}
+		Draw exitingSector(String id) {
+			return draws.stream().filter(draw -> !draw.state().present() && id.equals(sectorId(draw)))
+				.findFirst().orElseThrow();
+		}
 		boolean hasAnySector(String id) {
 			return draws.stream().anyMatch(draw -> id.equals(sectorId(draw)));
 		}
@@ -81,7 +87,7 @@ class SpatialOverlayRendererAncestorBreadcrumbTest {
 
 	private static SpatialController.Point p(double x, double y) { return new SpatialController.Point(x, y); }
 
-	private static SpatialController.ChoiceView choice(String id, String action, boolean back, boolean disabled,
+	private static SpatialController.ChoiceView choice(String id, @Nullable String action, boolean back, boolean disabled,
 		boolean reserved, boolean branch, double start, double span) {
 		return new SpatialController.ChoiceView(id, id, action, back, disabled, reserved, branch, false, start, span, null);
 	}
@@ -89,14 +95,16 @@ class SpatialOverlayRendererAncestorBreadcrumbTest {
 	private static SpatialController.ChoiceView branch(String id) { return choice(id, null, false, false, false, true, 0, 180); }
 	private static SpatialController.ChoiceView back(String id) { return choice(id, null, true, false, false, false, 0, 180); }
 
-	private static SpatialController.MenuView menu(String id, String focus, List<SpatialController.ChoiceView> choices,
-		String entryChoiceId) {
+	private static SpatialController.MenuView menu(String id, @Nullable String focus,
+		@Unmodifiable List<SpatialController.ChoiceView> choices, @Nullable String entryChoiceId) {
 		return new SpatialController.MenuView(id, p(0, 0), p(0, 0), focus, choices, entryChoiceId);
 	}
-	private static SpatialController.Snapshot snapshot(List<SpatialController.MenuView> menus, SpatialController.Point pointer) {
-		return new SpatialController.Snapshot(true, pointer, List.of(p(0, 0), pointer), menus.getLast().focusId(), menus, 0, 12);
+	private static SpatialController.Snapshot snapshot(@Unmodifiable List<SpatialController.MenuView> menus, SpatialController.Point pointer,
+		boolean strokeReached) {
+		return new SpatialController.Snapshot(true, pointer, List.of(p(0, 0), pointer), menus.getLast().focusId(), menus,
+			0, 12, strokeReached);
 	}
-	private static void frame(SpatialOverlayRenderer.Session session, SpatialController.Snapshot radial, Painter painter,
+	private static void frame(SpatialOverlayRenderer.Session session, SpatialController.@Nullable Snapshot radial, Painter painter,
 		SpatialOverlayRenderer.Style style, long time) {
 		painter.clear();
 		session.drawFrame(radial, null, choice -> Component.literal(choice.label()), null, style, time, VIEW, 400, 300, painter);
@@ -114,16 +122,17 @@ class SpatialOverlayRendererAncestorBreadcrumbTest {
 				choice("disabled", "action:disabled", false, true, false, false, 180, 60),
 				choice("content:back", null, true, false, false, false, 240, 120)), "content"),
 			menu("child", "child:leaf", List.of(
-				choice("child:leaf", "action:leaf", false, false, false, false, 0, 180),
-				choice("child:other", "action:other", false, false, false, false, 180, 180)), "child")),
-			p(0, 0));
+				choice("child:leaf", "action:leaf", false, false, false, false, 0, 120),
+				choice("child:other", "action:other", false, false, false, false, 120, 120),
+				choice("child:back", null, true, false, false, false, 240, 120)), "child")),
+			p(90, 0), true);
 	}
 
 	private static SpatialController.Snapshot contentSnapshot() {
 		return snapshot(List.of(
 			menu("root", null, List.of(branch("content")), null),
 			menu("content", null, List.of(branch("child"), leaf("other"), back("content:back")), "content")),
-			p(0, 0));
+			p(0, 0), false);
 	}
 
 	private static SpatialController.Snapshot childSnapshot() {
@@ -131,13 +140,13 @@ class SpatialOverlayRendererAncestorBreadcrumbTest {
 			menu("root", null, List.of(branch("content")), null),
 			menu("content", null, List.of(branch("child"), leaf("other"), back("content:back")), "content"),
 			menu("child", null, List.of(leaf("child:leaf")), "child")),
-			p(0, 0));
+			p(0, 0), false);
 	}
 
 	/** The realistic ancestor stack with its parent menu active again after the child return. */
 	private static SpatialController.Snapshot parentSnapshot() {
 		var menus = nestedSnapshot().menus();
-		return snapshot(List.of(menus.get(0), menus.get(1)), p(0, 0));
+		return snapshot(List.of(menus.get(0), menus.get(1)), p(90, 0), true);
 	}
 
 	private static List<SpatialOverlayTransitions.Target<SpatialOverlayRenderer.VisualKey, SpatialOverlayRenderer.Paint>>
@@ -148,7 +157,7 @@ class SpatialOverlayRendererAncestorBreadcrumbTest {
 		return targets;
 	}
 
-	private static List<String> nodeIds(
+	private static @Unmodifiable List<String> nodeIds(
 		List<SpatialOverlayTransitions.Target<SpatialOverlayRenderer.VisualKey, SpatialOverlayRenderer.Paint>> targets,
 		String owner) {
 		return targets.stream().filter(target -> target.data() instanceof SpatialOverlayRenderer.NodePaint
@@ -156,7 +165,7 @@ class SpatialOverlayRendererAncestorBreadcrumbTest {
 			.map(target -> ((SpatialOverlayRenderer.NodePaint) target.data()).choice().id()).toList();
 	}
 
-	private static List<String> sectorIds(
+	private static @Unmodifiable List<String> sectorIds(
 		List<SpatialOverlayTransitions.Target<SpatialOverlayRenderer.VisualKey, SpatialOverlayRenderer.Paint>> targets,
 		String owner) {
 		return targets.stream().filter(target -> target.data() instanceof SpatialOverlayRenderer.SectorPaint
@@ -187,35 +196,35 @@ class SpatialOverlayRendererAncestorBreadcrumbTest {
 	}
 
 	@Test
-	void ancestorLevelsPlanOnlyTheEntryBreadcrumbBackFramesAndSectors() {
+	void ancestorLevelsPlanOnlyBreadcrumbFramesAndKeepDeadzoneCircles() {
 		var snapshot = nestedSnapshot();
 		var targets = targets(snapshot);
 
 		assertEquals(List.of("content"), nodeIds(targets, "root"));
 		assertTrue(sectorIds(targets, "root").isEmpty(),
 			"the ancestor breadcrumb frame is planned without its sector underlay");
-		assertEquals(List.of("child", "content:back"), nodeIds(targets, "content"));
-		assertEquals(List.of("content:back"), sectorIds(targets, "content"),
-			"only the ancestor Back entry keeps its sector underlay");
+		assertEquals(List.of("child"), nodeIds(targets, "content"), "the ancestor Back title is omitted");
+		assertTrue(sectorIds(targets, "content").isEmpty(), "the ancestor Back underlay is omitted as well");
 		assertFalse(nodeIds(targets, "content").contains("disabled"),
 			"the disabled sibling frame is hidden from the settled ancestor plan");
 		assertFalse(sectorIds(targets, "content").contains("disabled"),
 			"the disabled sibling sector is hidden from the settled ancestor plan");
-		assertEquals(List.of("child:leaf", "child:other"), nodeIds(targets, "child"));
-		assertEquals(List.of("child:leaf", "child:other"), sectorIds(targets, "child"));
+		assertEquals(List.of("child:leaf", "child:other", "child:back"), nodeIds(targets, "child"));
+		assertEquals(List.of("child:leaf", "child:other", "child:back"), sectorIds(targets, "child"));
 
 		var rootGuide = guide(targets, "root");
 		assertTrue(rootGuide.boundaries().isEmpty(), "a lone breadcrumb contributes no hidden divider");
 		assertEquals(SpatialOverlayRenderer.GUIDE_CIRCLE_SAMPLES, rootGuide.circle().size(),
 			"the defined centre guide stays");
 		var contentGuide = guide(targets, "content");
-		assertEquals(1, contentGuide.boundaries().size(), "only the visible shared edge is drawn");
-		assertEquals(0.0, contentGuide.boundaries().getFirst().x1(), 1.0e-9);
+		assertTrue(contentGuide.boundaries().isEmpty(), "the old breadcrumb/Back shared edge is not planned");
+		assertEquals(SpatialOverlayRenderer.GUIDE_CIRCLE_SAMPLES, contentGuide.circle().size(),
+			"the second ancestor's centre guide stays too");
 
 		// Presentation filtering never mutates the logical navigation stack.
 		assertEquals(3, snapshot.menus().get(0).choices().size());
 		assertEquals(4, snapshot.menus().get(1).choices().size());
-		assertEquals(2, snapshot.menus().get(2).choices().size());
+		assertEquals(3, snapshot.menus().get(2).choices().size());
 	}
 
 	@Test
@@ -228,6 +237,8 @@ class SpatialOverlayRendererAncestorBreadcrumbTest {
 		frame(session, contentActive, painter, STYLE, 0);
 		frame(session, contentActive, painter, STYLE, DURATION);
 		assertEquals(SpatialOverlayRenderer.nodeAlpha(true, false, false), painter.present("other").state().alpha(), 1.0e-9);
+		double backAlpha = painter.present("content:back").state().alpha();
+		double backCoverage = painter.presentSector("content:back").state().backgroundAlpha();
 		double oldChildX = painter.present("child").state().x();
 		double oldChildY = painter.present("child").state().y();
 		assertTrue(oldChildX > CENTER_X, "the active parent branch starts on its ordinary orbit");
@@ -235,18 +246,24 @@ class SpatialOverlayRendererAncestorBreadcrumbTest {
 		frame(session, childActive, painter, STYLE, DURATION + 1);
 		assertTrue(painter.exiting("other").state().alpha() > 0.0, "the hidden sibling fades through the ordinary exit");
 		assertTrue(painter.hasPresent("child"), "the content breadcrumb stays");
-		assertTrue(painter.hasPresent("content:back"), "the ancestor Back stays");
+		assertFalse(painter.hasPresent("content:back"), "the parent Back leaves the live paint when the child opens");
 		assertTrue(painter.hasPresent("content"), "the root breadcrumb stays");
 		assertEquals(oldChildX, painter.present("child").state().x(), "entry retarget starts at the displayed orbit");
 		frame(session, childActive, painter, STYLE, DURATION + 1 + DURATION / 2);
 		assertEquals((oldChildX + CENTER_X) / 2, painter.present("child").state().x(), 1.0e-9,
 			"the retained frame transitions from its old pose to its own origin, not another orbital target");
 		assertEquals((oldChildY + CENTER_Y) / 2, painter.present("child").state().y(), 1.0e-9);
+		double exitBackAlpha = painter.exiting("content:back").state().alpha();
+		double exitBackCoverage = painter.exitingSector("content:back").state().backgroundAlpha();
+		assertTrue(exitBackAlpha > 0.0 && exitBackAlpha < backAlpha, "the former Back title follows the finite exit fade");
+		assertTrue(exitBackCoverage > 0.0 && exitBackCoverage < backCoverage, "the former Back underlay fades independently");
 
 		frame(session, childActive, painter, STYLE, DURATION * 2 + 1);
 		assertEquals(CENTER_X, painter.present("child").state().x());
 		assertEquals(CENTER_Y, painter.present("child").state().y());
 		assertFalse(painter.hasAny("other"), "the exit tail is bounded");
+		assertFalse(painter.hasAny("content:back"), "no ancestor Back title survives the exit interval");
+		assertFalse(painter.hasAnySector("content:back"), "no ancestor Back underlay survives the exit interval");
 		assertTrue(session.paintedChoiceIds().contains("child:leaf"));
 		assertFalse(session.paintedChoiceIds().contains("other"), "a hidden ancestor never acknowledges");
 		assertFalse(session.paintedChoiceIds().contains("child"), "a breadcrumb is never an active acknowledgement");
@@ -259,14 +276,20 @@ class SpatialOverlayRendererAncestorBreadcrumbTest {
 			"the return fades the parent choices back in");
 		frame(session, contentActive, painter, STYLE, DURATION * 3 + 2);
 		assertEquals(SpatialOverlayRenderer.nodeAlpha(true, false, false), painter.present("other").state().alpha(), 1.0e-9);
+		assertEquals(backAlpha, painter.present("content:back").state().alpha(), 1.0e-9);
+		assertEquals(backCoverage, painter.presentSector("content:back").state().backgroundAlpha(), 1.0e-9);
 
 		var reduced = new SpatialOverlayRenderer.Session();
 		var reducedPainter = new Painter();
 		frame(reduced, contentActive, reducedPainter, REDUCED, 0);
 		frame(reduced, childActive, reducedPainter, REDUCED, 1);
 		assertFalse(reducedPainter.hasAny("other"), "reduced motion drops the exit tail immediately");
+		assertFalse(reducedPainter.hasAny("content:back"));
+		assertFalse(reducedPainter.hasAnySector("content:back"));
 		frame(reduced, contentActive, reducedPainter, REDUCED, 2);
 		assertEquals(SpatialOverlayRenderer.nodeAlpha(true, false, false), reducedPainter.present("other").state().alpha(), 1.0e-9);
+		assertEquals(backAlpha, reducedPainter.present("content:back").state().alpha(), 1.0e-9);
+		assertEquals(backCoverage, reducedPainter.presentSector("content:back").state().backgroundAlpha(), 1.0e-9);
 	}
 
 	@Test
@@ -291,7 +314,8 @@ class SpatialOverlayRendererAncestorBreadcrumbTest {
 		assertFalse(painter.hasAny("disabled"), "the disabled ancestor frame settles hidden");
 		assertFalse(painter.hasAnySector("disabled"), "the disabled ancestor sector settles hidden");
 		assertTrue(painter.hasPresent("child"), "the content breadcrumb stays");
-		assertTrue(painter.hasPresent("content:back"), "the ancestor Back stays");
+		assertTrue(painter.hasPresent("child:back"), "the active child's Back remains available");
+		painter.presentSector("child:back");
 
 		frame(session, parentActive, painter, STYLE, DURATION * 2 + 2);
 		assertFalse(painter.hasPresent("disabled"), "the restored disabled sibling starts transparent");
@@ -330,7 +354,7 @@ class SpatialOverlayRendererAncestorBreadcrumbTest {
 			choice("content:back", null, true, false, false, false, 240, 120)), "content");
 		var child = new SpatialController.MenuView("child", p(120.0, 60.0), p(contentOriginX, contentOriginY), null, List.of(
 			choice("child:leaf", "action:leaf", false, false, false, false, 0, 180)), "child");
-		var radial = snapshot(List.of(root, content, child), p(0, 0));
+		var radial = snapshot(List.of(root, content, child), p(0, 0), true);
 		var targets = targets(radial);
 
 		// Each level is placed with its own controller origin; no ancestor borrows
@@ -348,16 +372,9 @@ class SpatialOverlayRendererAncestorBreadcrumbTest {
 		assertEquals(125.0, contentBreadcrumb.y(), 1.0e-9);
 		assertEquals(contentBreadcrumb.x(), contentBreadcrumb.entryX());
 		assertEquals(contentBreadcrumb.y(), contentBreadcrumb.entryY());
-		double backBearing = Math.toRadians(300.0);
-		var contentBack = node(targets, "content", "content:back");
-		assertEquals(CENTER_X + contentOriginX + Math.sin(backBearing) * 32.0, contentBack.x(), 1.0e-9);
-		assertEquals(CENTER_Y + contentOriginY - Math.cos(backBearing) * 32.0, contentBack.y(), 1.0e-9);
-		assertNull(contentBack.ray(), "an ancestor Back never owns the active follower");
-
 		assertTrue(sectorIds(targets, "root").isEmpty(),
 			"the root breadcrumb frame is planned without its sector underlay");
-		assertEquals(List.of("content:back"), sectorIds(targets, "content"),
-			"the ancestor Back keeps its sector and the breadcrumb sector stays omitted");
+		assertTrue(sectorIds(targets, "content").isEmpty(), "the second ancestor keeps no sector underlays");
 
 		var rootGuide = guideTarget(targets, "root");
 		assertEquals(CENTER_X + rootOriginX, rootGuide.x(), 1.0e-9);
@@ -371,7 +388,7 @@ class SpatialOverlayRendererAncestorBreadcrumbTest {
 		frame(session, radial, painter, REDUCED, 0);
 		assertTrue(session.paintedChoiceIds().contains("child:leaf"), "only the active menu acknowledges");
 		assertFalse(session.paintedChoiceIds().contains("content"), "a breadcrumb never acknowledges");
-		assertTrue(painter.hasPresent("content:back"), "the ancestor Back stays painted");
+		assertFalse(painter.hasAny("content:back"), "an already inactive ancestor cannot start painting its Back");
 		assertEquals(160.0, painter.present("content").state().x());
 		assertEquals(170.0, painter.present("content").state().y());
 		frame(session, null, painter, STYLE, 1);

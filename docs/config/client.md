@@ -80,10 +80,17 @@ default.
 | `cancelHalfConeAngleDegrees` | number, degrees | Half-angle for local own-marker cancellation; [wheel](../architecture/picking/wheel.md#cancel-marker-selection) owns candidate selection. |
 | `doubleClickDangerWindowMs` | number, milliseconds | Adjacent-press window for deriving repeated short-press `danger` creates; [double-click Danger](../architecture/input/double-click-danger.md) owns qualification and the adjacent-edge comparison. |
 | `doubleClickDangerAngleDegrees` | number, degrees | Angular tolerance for that gesture; [double-click Danger](../architecture/input/double-click-danger.md) owns the comparison, its zero-disabled meaning and the angle derivation. It is independent of `cancelHalfConeAngleDegrees` and never configures own-marker cancellation. |
-| `wheelOpacity` | number | Local opacity of the selector's visual underlay; [wheel](../architecture/picking/wheel.md#native-selector-presentation) owns what the underlay covers and how it layers. |
-| `wheelTargetOpacity` | number | Local opacity of text-bearing selector frames together with their labels; [wheel](../architecture/picking/wheel.md#native-selector-presentation) owns the layering. |
+| `wheelOpacity` | number, percent | Local opacity input for the selector's visual underlay. |
+| `wheelTargetOpacity` | number, percent | Local opacity input for text-bearing selector frames, covering their labels and both their background and foreground composition. |
 | `wheelFontSize` | number | Local wheel-label text size. |
 | `wheelTargetFontSize` | number | Local target-label text size. |
+
+Both wheel opacity preferences are percentages. Neither has an Off or fully
+transparent setting: each supported interval begins above zero, and a loaded or
+edited value below its positive minimum, including zero, clamps to that minimum.
+Values above full coverage are accepted;
+[wheel](../architecture/picking/wheel.md#native-selector-presentation) owns
+coverage, layering and the rendered result.
 
 ### Target selection and entity-block presentation
 
@@ -109,19 +116,20 @@ validation and the preference relationships below.
 | `spatialSelector.gestureSkipHoldEnabled` | boolean | Opt-in gesture shortcut, disabled by default, allowing a physical Ping-key hold and displacement to qualify for early selector opening. [Long-press timing](../architecture/input/long-press.md#optional-physical-hold-gesture) owns eligibility; compatibility mode takes priority under the preference relationship below. |
 | `spatialSelector.gestureSkipHoldMillis` | number, milliseconds | Minimum continuous physical hold before the optional gesture shortcut may qualify, independent of the ordinary long-press threshold. |
 | `spatialSelector.virtualPointerSensitivity` | number, multiplier | Client-local exact decimal multiplier for admitted mouse movement of the selector's single logical pointer, shared by radial navigation and the inventory list. Values outside the supported interval clamp to its endpoints; any legal value inside it, including one that does not coincide with an editing stop, is retained exactly rather than rounded. It freezes into the held gesture's snapshot like the other selector preferences; [wheel](../architecture/picking/wheel.md#headless-spatial-menu-model) owns where the multiplier applies and where raw displacement still governs. |
-| `spatialSelector.deadzone` | number, GUI pixels | Radial center deadzone and inventory-side intent threshold; [wheel](../architecture/picking/wheel.md#inventory-list) owns how the same held value applies at a list panel edge. |
+| `spatialSelector.deadzone` | number, GUI pixels | Radial center deadzone and inventory-side intent threshold. Its effective maximum is the lower of the preference's absolute maximum and the current `spatialSelector.stroke`, so the two distances may coincide. A deadzone value above that maximum, whether loaded or edited, is lowered to it; raising the stroke later does not restore the earlier deadzone. [Wheel](../architecture/picking/wheel.md#inventory-list) owns the inclusive boundary and how the held value applies at a list panel edge. |
 | `spatialSelector.stroke` | number, GUI pixels | Radial submenu-entry stroke and inventory-side navigation distance; [wheel](../architecture/picking/wheel.md#inventory-list) owns the panel-edge measurement and navigation gates. |
 | `spatialSelector.dwellMillis` | number, milliseconds | Dwell threshold before a focused branch entry is entered. |
-| `spatialSelector.rootDistance` | number, GUI pixels | Visual root-menu distance from the center; it does not change the deadzone or entry stroke. |
-| `spatialSelector.submenuRadiusScale` | number, multiplier | Client-local visual multiplier of the viewport-derived non-root radial radius, applied to every radial submenu including an inventory item's radial menu; the root menu's distance and every gesture threshold stay independent, and it freezes into the held gesture's snapshot like the other selector preferences. |
+| `spatialSelector.rootDistance` | number, GUI pixels | Visual root-menu distance from the center. Its effective minimum is the higher of its absolute minimum and the current `spatialSelector.stroke`; a loaded or edited value below that minimum is raised to it, raising the stroke later raises a shorter distance to the new minimum, and lowering the stroke does not shorten an already legal distance. It does not change the deadzone or entry stroke. |
+| `spatialSelector.submenuRadiusScale` | number, multiplier | Client-local visual multiplier of the viewport-derived non-root radial radius, applied to every radial submenu including an inventory item's or fluid row's radial menu; it does not change the root menu's distance or any gesture threshold, and it freezes into the held gesture's snapshot like the other selector preferences. [Wheel](../architecture/picking/wheel.md#native-selector-presentation) owns the resulting option-distance layout and the inventory list's clearance. |
 | `spatialSelector.inventoryMaxWidthFraction` | number, viewport-width fraction | Maximum inventory content-panel width as a fraction of the current GUI-scaled viewport width, not a fixed panel width. |
 | `spatialSelector.inventoryMaxHeightFraction` | number, viewport-height fraction | Maximum inventory content-panel height as a fraction of the current GUI-scaled viewport height, not a fixed panel height. |
 | `spatialSelector.hoverEnabled` | boolean | Whether sustained Back hover returns one level; opt-in and inert until enabled. |
 | `spatialSelector.hoverMillis` | number, milliseconds | Dwell threshold before Back-hover returns one level. |
 | `spatialSelector.showTrail` | boolean | Whether the shared pointer/active-option trail is drawn; false hides both pointer and option trail without changing gesture selection. |
 | `spatialSelector.trailLength` | integer, retained points | Maximum retained points in the shared trail history; a larger retained history can draw a longer trail when sufficient movement exists. |
-| `spatialSelector.trailOpacity` | integer, percent | Independent opacity multiplier applied only to the trail. Zero makes the trail fully invisible without changing its history or gesture selection. |
+| `spatialSelector.trailOpacity` | integer, percent | Independent opacity multiplier applied only to the trail. Zero makes the trail fully invisible without changing its history or gesture selection. Percentages above full coverage are accepted; [wheel](../architecture/picking/wheel.md#native-selector-presentation) owns the rendered result. |
 | `spatialSelector.reduceMotion` | boolean | Reduces selector animation without changing gesture timing or selection. |
+| `spatialSelector.highContrastEnabled` | boolean | Local toggle for [high-contrast center guides](../architecture/picking/wheel.md#native-selector-presentation), disabled by default. Each hold uses the value from its press-time snapshot. |
 | `spatialSelector.preciseCapturePeriodTicks` | positive integer, ticks | Live candidate capture period for the Precise branch while it is active. A change applies to the next hold, not to the running one. |
 | `spatialSelector.contentIntentEnabled` | boolean | Whether the Details hierarchy offers its additional property and inventory-item Ping Type selection menus; while disabled, an otherwise selectable property or a directly released inventory item requests the Attention annotation instead, without changing the whole-marker Ping Type. Frozen into the held gesture's snapshot like the other selector preferences. |
 | `spatialSelector.inventorySelectionStayOpenEnabled` | boolean | Opt-in stay-open session for an open selector's inventory list and item menu, disabled by default. [Wheel](../architecture/picking/wheel.md#inventory-selection-stay-open) owns the behavior. |

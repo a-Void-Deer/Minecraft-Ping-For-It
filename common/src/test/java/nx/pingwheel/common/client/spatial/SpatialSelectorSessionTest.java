@@ -103,8 +103,9 @@ class SpatialSelectorSessionTest {
 		assertTrue(current(session).menuId().endsWith(":content"), "64 pixels return exactly one level");
 	}
 
-	@Test void rawOnlyEdgeTravelAtDoubleSensitivityCannotReleaseHeldItemBack() {
-		var session = openedList(doubleSensitivity(true), InventoryListModel.Side.LEFT);
+	@ParameterizedTest @ValueSource(ints = {30, 64})
+	void rawOnlyEdgeTravelAtDoubleSensitivityCannotReleaseHeldItemBack(int stroke) {
+		var session = openedList(listGestureSettings(BigDecimal.valueOf(2), 30, stroke, true), InventoryListModel.Side.LEFT);
 		String listMenu = current(session).menuId();
 		session.moveGui(100, 0, 410);
 		assertTrue(current(session).menuId().contains(":item:"));
@@ -150,21 +151,24 @@ class SpatialSelectorSessionTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(booleans = {false, true})
-	void exactScreenEdgeLandingAtSubunitSensitivityDoesNotInventBackFocus(boolean moveFurtherOutward) {
-		var session = openedList(listGestureSettings(new BigDecimal("0.45"), 24, false), InventoryListModel.Side.LEFT);
-		// Left panel edge x=270; left screen edge x=246. The 760 native units
-		// land exactly at the screen edge: 760 / 3 * 0.45 = 114 GUI pixels.
-		session.constrainPointer(new SpatialController.Viewport(401, 201, -446.5, -0.5), 410);
+	@CsvSource({"24, 64, -446.5, -760, 246, false", "24, 64, -446.5, -760, 246, true",
+		"30, 30, -440.5, -800, 240, false", "30, 30, -440.5, -800, 240, true"})
+	void exactScreenEdgeLandingAtSubunitSensitivityDoesNotInventBackFocus(
+		int deadzone, int stroke, double viewX, int nativeX, int screenEdgeX, boolean moveFurtherOutward) {
+		// With equal thresholds, hover holds the list open so Back release suppression can be observed before return.
+		var session = openedList(listGestureSettings(new BigDecimal("0.45"), deadzone, stroke, deadzone == stroke),
+			InventoryListModel.Side.LEFT);
+		// Left panel edge x=270; the native delta at 0.45x lands exactly at the configured screen edge.
+		session.constrainPointer(new SpatialController.Viewport(401, 201, viewX, -0.5), 410);
 		var input = new NativeSelectorInput(session);
 		input.open();
 		input.prime(0, 0, ONE_THIRD_GUI_FRAME);
-		input.onMove(1, -760, 0, ONE_THIRD_GUI_FRAME, 411);
-		assertEquals(246, session.snapshot().radial().pointer().x());
-		assertFalse(session.snapshot().inventoryView().backAffordance().focused(), "24 exterior pixels equal the inclusive deadzone");
+		input.onMove(1, nativeX, 0, ONE_THIRD_GUI_FRAME, 411);
+		assertEquals(screenEdgeX, session.snapshot().radial().pointer().x());
+		assertFalse(session.snapshot().inventoryView().backAffordance().focused(), "the exterior travel equals the inclusive deadzone");
 		if (moveFurtherOutward) {
-			input.onMove(1, -761, 0, ONE_THIRD_GUI_FRAME, 412);
-			assertEquals(246, session.snapshot().radial().pointer().x());
+			input.onMove(1, nativeX - 1, 0, ONE_THIRD_GUI_FRAME, 412);
+			assertEquals(screenEdgeX, session.snapshot().radial().pointer().x());
 			assertTrue(session.snapshot().inventoryView().backAffordance().focused(), "fresh outward input crosses the deadzone");
 			assertInstanceOf(SelectorIntent.None.class, session.releaseIntent(413));
 		} else {
@@ -392,6 +396,92 @@ class SpatialSelectorSessionTest {
 		assertEquals(forward, session.snapshot().inventory().open());
 	}
 
+	@ParameterizedTest
+	@CsvSource({"1, 240, -1", "1, 240, 1", "1.2, 200, -1", "1.2, 200, 1"})
+	void sharedThresholdNativeLandingIsIndependentOfCallbackSplitting(BigDecimal sensitivity, int endpoint, int side) {
+		int @Unmodifiable [] batched = {side * endpoint};
+		int @Unmodifiable [] splitBeforeEdge = {side, side * 49, side * endpoint};
+		int @Unmodifiable [] splitAcrossEdge = {side, side * 149, side * endpoint};
+		// List axis 200, panel [152,248]. The 960-to-320 conversion and held sensitivity give 80 GUI pixels.
+		double expectedX = 200 + side * 80;
+		for (boolean clamped : List.of(false, true)) {
+			double viewX = clamped ? (side < 0 ? -280 : -121) : -200;
+			for (int @Unmodifiable [] stream : List.of(batched, splitBeforeEdge, splitAcrossEdge)) {
+				String description = "viewX=" + viewX + ", native X=" + java.util.Arrays.toString(stream);
+				var direct = sharedThresholdNativeList(sensitivity, true, viewX);
+				submitNativePositions(primedNativeInput(direct), stream, 411);
+				assertEquals(expectedX, direct.snapshot().radial().pointer().x(), SUBPIXEL_TOLERANCE, description);
+				assertFalse(direct.snapshot().inventoryView().backAffordance().focused(), description);
+				direct.tick(680);
+				var row = assertInstanceOf(SelectorIntent.SelectInventory.class, direct.releaseIntent(681), description);
+				assertEquals("opaque:a", row.reference());
+
+				var navigation = sharedThresholdNativeList(sensitivity, false, viewX);
+				String listMenu = current(navigation).menuId();
+				var input = primedNativeInput(navigation);
+				submitNativePositions(input, stream, 411);
+				assertEquals(listMenu, current(navigation).menuId(), description);
+				input.onMove(1, side * (endpoint + 1), 0, ONE_THIRD_WIDE_GUI_FRAME, 416);
+				assertTrue(side < 0 ? current(navigation).menuId().endsWith(":content")
+					: current(navigation).menuId().contains(":item:"), description + ": a real extra native unit navigates");
+			}
+		}
+	}
+
+	@ParameterizedTest
+	@CsvSource({"1, 120, -1", "1, 120, 1", "1.2, 100, -1", "1.2, 100, 1"})
+	void sharedThresholdRawFallbackAlsoKeepsSplitEqualityInactive(BigDecimal sensitivity, int toClamp, int side) {
+		// Here the screen edge is 8 pixels inside the panel; none of the new raw stroke moves the pointer.
+		double viewX = side < 0 ? -320 : -81;
+		int @Unmodifiable [] batched = {side * 96};
+		int @Unmodifiable [] split = {side, side * 25, side * 96};
+		for (int @Unmodifiable [] stream : List.of(batched, split)) {
+			var session = sharedThresholdNativeList(sensitivity, false, viewX);
+			String listMenu = current(session).menuId();
+			var input = primedNativeInput(session);
+			input.onMove(1, side * toClamp, 0, ONE_THIRD_WIDE_GUI_FRAME, 411);
+			assertEquals(200 + side * 40, session.snapshot().radial().pointer().x());
+			input.prime(0, 0, ONE_THIRD_WIDE_GUI_FRAME);
+			submitNativePositions(input, stream, 412);
+			assertEquals(listMenu, current(session).menuId(), "96 more native units pay exactly 32 raw exterior pixels");
+			assertFalse(session.snapshot().inventoryView().backAffordance().focused());
+			assertEquals(200 + side * 40, session.snapshot().radial().pointer().x(), "raw fallback never moves the clamped pointer");
+			input.onMove(1, side * 97, 0, ONE_THIRD_WIDE_GUI_FRAME, 416);
+			assertTrue(side < 0 ? current(session).menuId().endsWith(":content")
+				: current(session).menuId().contains(":item:"), "one more native unit from the clamp can navigate");
+		}
+	}
+
+	private static SpatialSelectorSession<String> sharedThresholdNativeList(BigDecimal sensitivity, boolean hover, double viewX) {
+		var geometry = new SpatialSelectorSession.ListGeometry(4, 96, 17, 23, 19, 85);
+		var session = openedList(listGestureSettings(sensitivity, 32, 32, hover), InventoryListModel.Side.LEFT, 200, geometry);
+		session.constrainPointer(new SpatialController.Viewport(320, 201, viewX, -0.5), 410);
+		return session;
+	}
+
+	@ParameterizedTest @ValueSource(booleans = {false, true})
+	void sharedListThresholdAllowsOrdinaryRowReleaseButTheNextExteriorSampleCanNavigate(boolean forward) {
+		var held = listGestureSettings(BigDecimal.ONE, 40, 40, false);
+		double sign = forward ? 1 : -1;
+		var direct = openedList(held, InventoryListModel.Side.LEFT);
+		direct.moveGui(sign * 130, 0, 410); // 90 from the axis to the panel edge, then 40 exterior pixels.
+		direct.moveGui(0, 100, 411);
+		assertEquals("b", direct.snapshot().inventory().selectedKey(), "exact equality permits ordinary mouse row selection");
+		var selected = assertInstanceOf(SelectorIntent.SelectInventory.class, direct.releaseIntent(412));
+		assertEquals("opaque:b", selected.reference());
+
+		var navigation = openedList(held, InventoryListModel.Side.LEFT);
+		String listMenu = current(navigation).menuId();
+		navigation.moveGui(sign * 125, 0, 410);
+		navigation.moveGui(sign * 5, 0, 411);
+		navigation.tick(680);
+		assertEquals(listMenu, current(navigation).menuId(), "arrival at the shared threshold never navigates");
+		assertFalse(navigation.snapshot().inventoryView().backAffordance().focused());
+		navigation.moveGui(sign * 0.25, 0, 681);
+		assertTrue(forward ? current(navigation).menuId().contains(":item:") : current(navigation).menuId().endsWith(":content"),
+			"another physical sample strictly beyond equality navigates exactly one level");
+	}
+
 	@Test
 	void panAndResizeAlignListReleaseFocusWithoutInputTravelOrAutomaticSideNavigation() {
 		for (boolean hover : List.of(false, true)) {
@@ -490,10 +580,13 @@ class SpatialSelectorSessionTest {
 		return listGestureSettings(BigDecimal.valueOf(2), 30, hover);
 	}
 	private static SpatialSelectorSettings.Snapshot listGestureSettings(BigDecimal sensitivity, int deadzone, boolean hover) {
+		return listGestureSettings(sensitivity, deadzone, 64, hover);
+	}
+	private static SpatialSelectorSettings.Snapshot listGestureSettings(BigDecimal sensitivity, int deadzone, int stroke, boolean hover) {
 		var live = new SpatialSelectorSettings();
 		live.setVirtualPointerSensitivity(sensitivity);
+		live.setStroke(stroke);
 		live.setDeadzone(deadzone);
-		live.setStroke(64);
 		live.setDwellMillis(120);
 		live.setHoverEnabled(hover);
 		live.setHoverMillis(250);

@@ -27,6 +27,14 @@
 2. Move focus between entries and inspect the visible titles. Look for clipped
    or unreadable text, untranslated keys, or unintended fallback text. Record
    the locale and menu for each finding.
+3. In Wheel Appearance → Opacity & text, switch High Contrast Mode between Off
+   and On. Start a fresh hold after each change. Compare the [center guides](../../architecture/picking/wheel.md#native-selector-presentation)
+   on dark, bright, textured and grayscale backgrounds. At the circle–divider
+   junctions, look for bright seams during opening and closing. Record the GUI
+   scale, opacity settings and font sizes used for the comparison.
+4. Set Wheel Opacity and Wheel Target Opacity to their lowest supported values
+   and Trail Opacity to zero. Confirm the first two sliders display percentages
+   at their lowest stops and only Trail Opacity displays Off.
 
 ### Settings
 

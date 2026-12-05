@@ -4,6 +4,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
+import org.jetbrains.annotations.Nullable;
+import org.jetbrains.annotations.Unmodifiable;
+
 import nx.pingwheel.common.client.spatial.BackHoverController.Result;
 
 /**
@@ -171,30 +174,39 @@ public final class SpatialController {
 	 * session's centre radius in GUI pixels, exposed so the renderer can draw
 	 * the matching deadzone circle and its shared sector boundaries; {@code 0}
 	 * means the caller supplied no radius and no centre guides are drawn.
+	 * {@code entryStroke} is the frozen stroke in GUI pixels, exposed as the
+	 * minimum resting submenu radius; {@code 0} means no stroke was supplied.
+	 * {@code radialStrokeReached} reports whether the logical pointer is at
+	 * least the frozen stroke distance from the active radial menu's origin;
+	 * it is false on external surfaces and says nothing about gesture admission.
 	 */
 	public record Snapshot(
 		boolean active,
-		Point pointer,
-		List<Point> trail,
-		String focusId,
-		List<MenuView> menus,
+		@Nullable Point pointer,
+		@Unmodifiable List<Point> trail,
+		@Nullable String focusId,
+		@Unmodifiable List<MenuView> menus,
 		double hoverProgress,
 		double deadzone,
+		double entryStroke,
+		boolean radialStrokeReached,
 		long trailSequence,
 		long trailEpoch,
 		long trailAlignment,
 		long trailAlignmentSequence
 	) {
-		/** Old projections have no native sample identity; renderers may sample them once per frame. */
-		public Snapshot(boolean active, Point pointer, List<Point> trail, String focusId,
-			List<MenuView> menus, double hoverProgress, double deadzone) {
-			this(active, pointer, trail, focusId, menus, hoverProgress, deadzone, -1L, 0L, 0L, 0L);
+		/** Compatibility form for projections that do not supply a stroke distance. */
+		public Snapshot(boolean active, @Nullable Point pointer, @Unmodifiable List<Point> trail, @Nullable String focusId,
+			@Unmodifiable List<MenuView> menus, double hoverProgress, double deadzone, boolean radialStrokeReached,
+			long trailSequence, long trailEpoch, long trailAlignment, long trailAlignmentSequence) {
+			this(active, pointer, trail, focusId, menus, hoverProgress, deadzone, 0.0, radialStrokeReached,
+				trailSequence, trailEpoch, trailAlignment, trailAlignmentSequence);
 		}
 
-		/** Compatibility form for callers that predate the exposed frozen deadzone. */
-		public Snapshot(boolean active, Point pointer, List<Point> trail, String focusId,
-			List<MenuView> menus, double hoverProgress) {
-			this(active, pointer, trail, focusId, menus, hoverProgress, 0.0);
+		/** Caller-built projections without native sample identity may be sampled once per frame. */
+		public Snapshot(boolean active, @Nullable Point pointer, @Unmodifiable List<Point> trail, @Nullable String focusId,
+			@Unmodifiable List<MenuView> menus, double hoverProgress, double deadzone, boolean radialStrokeReached) {
+			this(active, pointer, trail, focusId, menus, hoverProgress, deadzone, radialStrokeReached, -1L, 0L, 0L, 0L);
 		}
 	}
 
@@ -629,7 +641,7 @@ public final class SpatialController {
 	/** The renderer read model for the current frame. */
 	public Snapshot snapshot() {
 		if (!active) {
-			return new Snapshot(false, pointer, List.of(), null, List.of(), 0.0, tuning.deadzone(),
+			return new Snapshot(false, pointer, List.of(), null, List.of(), 0.0, tuning.deadzone(), tuning.stroke(), false,
 				trailSequence, trailEpoch, trailAlignment, trailAlignmentSequence);
 		}
 
@@ -659,9 +671,11 @@ public final class SpatialController {
 				state.entryChoiceId));
 		}
 
-		String focusId = menus.get(menus.size() - 1).focusId();
+		@Nullable String focusId = menus.get(menus.size() - 1).focusId();
+		MenuState currentMenu = activeMenu();
+		boolean radialStrokeReached = !currentMenu.surface && distance(currentMenu.origin, pointer) >= tuning.stroke();
 		return new Snapshot(true, pointer, List.copyOf(trail), focusId, List.copyOf(menus), hoverProgress,
-			tuning.deadzone(), trailSequence, trailEpoch, trailAlignment, trailAlignmentSequence);
+			tuning.deadzone(), tuning.stroke(), radialStrokeReached, trailSequence, trailEpoch, trailAlignment, trailAlignmentSequence);
 	}
 
 	private void rebaseInternal(Point point, long nowMillis) {

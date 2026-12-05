@@ -26,6 +26,8 @@ import org.jetbrains.annotations.Unmodifiable;
 import nx.pingwheel.common.client.spatial.InventoryListModel;
 import nx.pingwheel.common.client.spatial.SpatialController;
 import nx.pingwheel.common.client.wheel.WheelLabelLayout;
+import nx.pingwheel.common.config.ClientConfigBounds;
+import nx.pingwheel.common.config.SpatialSelectorSettings;
 import nx.pingwheel.common.domain.PingTypeCatalog;
 import nx.pingwheel.common.presentation.inventory.client.ClientItemDisplay;
 
@@ -45,8 +47,8 @@ import nx.pingwheel.common.presentation.inventory.client.ClientItemDisplay;
  *
  * <p>Wheel opacity governs only the sector underlay; target opacity governs
  * every text-bearing frame together with its label and external name preview.
-	 * Neither preference reaches the pointer, guides or trail. The trail alone has
-	 * an independent opacity; centre guides follow their menu's transition fade and dim for an
+ * Neither preference reaches the pointer, guides or trail. The trail alone has
+ * an independent opacity; centre guides follow their menu's transition fade and dim for an
  * ancestor menu exactly like that menu's nodes.
  *
  * <p>Every fill additionally carries an independent normalized background
@@ -68,14 +70,14 @@ import nx.pingwheel.common.presentation.inventory.client.ClientItemDisplay;
  * anchors keep their controller-space relationships. GUI scaling of physical
  * input is owned by the future actor; this class only paints in GUI space.
  *
- * <p>While the active menu's focused entry is an eligible action or branch, that
- * node scales to the selection scale and its current-menu siblings shrink to the
- * resting sibling scale; Back, disabled, reserved and deadzone focus keep the
- * established selected/unselected resting scales. Each ancestor of the active
- * path keeps only the breadcrumb entry that opened the next child plus its Back
- * navigation, so every other sibling frame and sector leaves planning and fades
- * through the ordinary exit; the controller's logical choices and selection
- * geometry are never changed by this presentation filter.
+ * <p>Eligible radial focus highlights the sector before it emphasizes the
+ * nodes. On reaching the stroke radius, an eligible action or branch scales to
+ * the selection scale and its current-menu siblings shrink. Back's sector hint
+ * continues without following the pointer. Each ancestor of the active
+ * path keeps only the breadcrumb entry that opened the next child, so every
+ * other sibling frame, its Back frame and every sector underlay leave planning
+ * and fade through the ordinary exit; the controller's logical choices and
+ * selection geometry are never changed by this presentation filter.
  *
  * <p>{@link #drawFrame} is the complete-frame entry point: it transitions radial
  * nodes, list content and outgoing content together with caller-owned time and
@@ -108,6 +110,8 @@ public final class SpatialOverlayRenderer {
 	static final int PANEL_HEADER_BACKGROUND = 0xD0181818;
 	static final int ROW_SELECTED_BACKGROUND = 0xD0303030;
 	static final int GUIDE_COLOR = 0x558A8A8A;
+	private static final int HIGH_CONTRAST_GUIDE_CORE = 0xFFFFFFFF;
+	private static final int HIGH_CONTRAST_GUIDE_EDGE = 0xFF101010;
 	static final int POINTER_COLOR = 0xFFFFFFFF;
 	static final int PROGRESS_COLOR = 0xFFBAFFD2;
 	static final int TRAIL_COLOR = 0x99FFFFFF;
@@ -167,7 +171,7 @@ public final class SpatialOverlayRenderer {
 	 */
 	static final int SECTOR_BACKGROUND_PERCENT = 30;
 	static final int BOX_BACKGROUND_PERCENT = 60;
-	/** Background emphasis behind an eligible focused action or branch. */
+	/** Background emphasis for the eligible radial sector and fully focused action frame. */
 	static final double SECTOR_FOCUSED_GAIN = 1.4;
 	static final double BOX_FOCUSED_GAIN = 1.5;
 	static final double BACKGROUND_SIBLING_GAIN = 0.4;
@@ -193,13 +197,24 @@ public final class SpatialOverlayRenderer {
 	 * sector underlay, while target opacity reaches every text-bearing frame
 	 * (radial nodes, inventory panel, rows, header and footer) and its label.
 	 * {@code submenuRadiusScale} multiplies the viewport-derived non-root orbit
-	 * only; the root menu keeps its caller distance and the inventory list keeps
-	 * its own content-driven size, capped by the held inventory proportions of
-	 * the current GUI viewport without shrinking its readable text/icon minimum.
+	 * before the frozen stroke floors the result. The root menu keeps its caller
+	 * distance and the inventory list keeps its own content-driven size, capped
+	 * by the held inventory proportions of the current GUI viewport without
+	 * shrinking its readable text/icon minimum.
 	 */
 	public record Style(int opacityPercent, int targetOpacityPercent, double optionTextScale, double inventoryTextScale,
 		double rootDistance, double submenuRadiusScale, boolean showTrail, boolean reduceMotion,
-		int trailLength, int trailOpacityPercent, double inventoryMaxWidthFraction, double inventoryMaxHeightFraction) {
+		int trailLength, int trailOpacityPercent, double inventoryMaxWidthFraction, double inventoryMaxHeightFraction,
+		boolean highContrastEnabled) {
+
+		/** Compatibility form retains the legacy centre guides. */
+		public Style(int opacityPercent, int targetOpacityPercent, double optionTextScale, double inventoryTextScale,
+			double rootDistance, double submenuRadiusScale, boolean showTrail, boolean reduceMotion,
+			int trailLength, int trailOpacityPercent, double inventoryMaxWidthFraction, double inventoryMaxHeightFraction) {
+			this(opacityPercent, targetOpacityPercent, optionTextScale, inventoryTextScale, rootDistance, submenuRadiusScale,
+				showTrail, reduceMotion, trailLength, trailOpacityPercent, inventoryMaxWidthFraction, inventoryMaxHeightFraction,
+				false);
+		}
 
 		/** Compatibility form; native holds supply their frozen inventory proportions explicitly. */
 		public Style(int opacityPercent, int targetOpacityPercent, double optionTextScale, double inventoryTextScale,
@@ -207,16 +222,15 @@ public final class SpatialOverlayRenderer {
 			int trailLength, int trailOpacityPercent) {
 			this(opacityPercent, targetOpacityPercent, optionTextScale, inventoryTextScale, rootDistance, submenuRadiusScale,
 				showTrail, reduceMotion, trailLength, trailOpacityPercent,
-				nx.pingwheel.common.config.SpatialSelectorSettings.DEFAULT_INVENTORY_MAX_WIDTH_FRACTION.doubleValue(),
-				nx.pingwheel.common.config.SpatialSelectorSettings.DEFAULT_INVENTORY_MAX_HEIGHT_FRACTION.doubleValue());
+				SpatialSelectorSettings.DEFAULT_INVENTORY_MAX_WIDTH_FRACTION.doubleValue(),
+				SpatialSelectorSettings.DEFAULT_INVENTORY_MAX_HEIGHT_FRACTION.doubleValue());
 		}
 
 		/** Compatibility form; native holds supply their frozen trail preferences explicitly. */
 		public Style(int opacityPercent, int targetOpacityPercent, double optionTextScale, double inventoryTextScale,
 			double rootDistance, double submenuRadiusScale, boolean showTrail, boolean reduceMotion) {
 			this(opacityPercent, targetOpacityPercent, optionTextScale, inventoryTextScale, rootDistance, submenuRadiusScale,
-				showTrail, reduceMotion, nx.pingwheel.common.config.SpatialSelectorSettings.DEFAULT_TRAIL_LENGTH,
-				nx.pingwheel.common.config.SpatialSelectorSettings.DEFAULT_TRAIL_OPACITY);
+				showTrail, reduceMotion, SpatialSelectorSettings.DEFAULT_TRAIL_LENGTH, SpatialSelectorSettings.DEFAULT_TRAIL_OPACITY);
 		}
 
 		public static final Style NATIVE = new Style(100, 100, 1.0, 1.0, 0.0, 1.0, true, false);
@@ -250,8 +264,9 @@ public final class SpatialOverlayRenderer {
 
 		public Style {
 			opacityPercent = WheelOpacity.clampPercent(opacityPercent);
-			targetOpacityPercent = WheelOpacity.clampPercent(targetOpacityPercent);
-			trailOpacityPercent = WheelOpacity.clampPercent(trailOpacityPercent);
+			// The persisted preference floor is not an alpha floor for composing paints.
+			targetOpacityPercent = Math.clamp(targetOpacityPercent, 0, ClientConfigBounds.MAX_WHEEL_TARGET_OPACITY);
+			trailOpacityPercent = SpatialSelectorSettings.clampTrailOpacity(trailOpacityPercent);
 			if (trailLength <= 0 || trailLength > 512) throw new IllegalArgumentException("invalid trail bound");
 			if (!Double.isFinite(optionTextScale) || optionTextScale <= 0.0
 				|| !Double.isFinite(inventoryTextScale) || inventoryTextScale <= 0.0
@@ -306,15 +321,25 @@ public final class SpatialOverlayRenderer {
 				targetFontPercent / 100.0, rootDistance, submenuRadiusScale, showTrail, reduceMotion, trailLength, trailOpacityPercent);
 		}
 
-		/** Native full form: every value is resolved once by the press-time caller. */
+		/** Compatibility form retains the legacy centre guides. */
 		public static Style fromLegacyFontSizes(int opacityPercent, int targetOpacityPercent, int optionFontPercent,
 			int targetFontPercent, double rootDistance, double submenuRadiusScale,
 			boolean showTrail, boolean reduceMotion, int trailLength, int trailOpacityPercent,
 			double inventoryMaxWidthFraction, double inventoryMaxHeightFraction) {
+			return fromLegacyFontSizes(opacityPercent, targetOpacityPercent, optionFontPercent, targetFontPercent,
+				rootDistance, submenuRadiusScale, showTrail, reduceMotion, trailLength, trailOpacityPercent,
+				inventoryMaxWidthFraction, inventoryMaxHeightFraction, false);
+		}
+
+		/** Native full form: every value is resolved once by the press-time caller. */
+		public static Style fromLegacyFontSizes(int opacityPercent, int targetOpacityPercent, int optionFontPercent,
+			int targetFontPercent, double rootDistance, double submenuRadiusScale,
+			boolean showTrail, boolean reduceMotion, int trailLength, int trailOpacityPercent,
+			double inventoryMaxWidthFraction, double inventoryMaxHeightFraction, boolean highContrastEnabled) {
 			return new Style(opacityPercent, targetOpacityPercent,
 				WheelLabelLayout.BASE_TEXT_SCALE * optionFontPercent / 100.0,
 				targetFontPercent / 100.0, rootDistance, submenuRadiusScale, showTrail, reduceMotion, trailLength, trailOpacityPercent,
-				inventoryMaxWidthFraction, inventoryMaxHeightFraction);
+				inventoryMaxWidthFraction, inventoryMaxHeightFraction, highContrastEnabled);
 		}
 	}
 
@@ -332,23 +357,24 @@ public final class SpatialOverlayRenderer {
 	 * external name preview, or {@code null} for a title-only node. The Precise
 	 * menu's shared {@code maxExtent} is the preview wrapping cell, retained even
 	 * for disabled slots, Back and exit paint; an infinite extent means the node
-	 * has no external preview budget, as on ordinary menus.
+	 * has no external preview budget, as on ordinary menus. Back's hover progress
+	 * follows logical focus, independently of the node's selected appearance.
 	 */
-	record NodePaint(SpatialController.ChoiceView choice, Component label, Component targetDetail,
-		boolean selected, double hoverProgress, double maxExtent, Follower follower) implements Paint {
+	record NodePaint(SpatialController.ChoiceView choice, @Nullable Component label, @Nullable Component targetDetail,
+		boolean selected, double hoverProgress, double maxExtent, @Nullable Follower follower) implements Paint {
 
-		NodePaint(SpatialController.ChoiceView choice, Component label, Component targetDetail,
+		NodePaint(SpatialController.ChoiceView choice, @Nullable Component label, @Nullable Component targetDetail,
 			boolean selected, double hoverProgress, double maxExtent) {
 			this(choice, label, targetDetail, selected, hoverProgress, maxExtent, null);
 		}
 
-		NodePaint(SpatialController.ChoiceView choice, Component label, Component targetDetail,
+		NodePaint(SpatialController.ChoiceView choice, @Nullable Component label, @Nullable Component targetDetail,
 			boolean selected, double hoverProgress) {
 			this(choice, label, targetDetail, selected, hoverProgress, Double.POSITIVE_INFINITY);
 		}
 
 		/** Compatibility form for callers that predate the target detail. */
-		NodePaint(SpatialController.ChoiceView choice, Component label, boolean selected, double hoverProgress) {
+		NodePaint(SpatialController.ChoiceView choice, @Nullable Component label, boolean selected, double hoverProgress) {
 			this(choice, label, null, selected, hoverProgress);
 		}
 
@@ -407,10 +433,24 @@ public final class SpatialOverlayRenderer {
 	 * frozen deadzone radius. Painted at the menu origin and following only the
 	 * menu's transition fade, never the wheel or target opacity preference.
 	 */
-	record GuidePaint(List<GuideLine> boundaries, List<GuideLine> circle) implements Paint {
+	record GuidePaint(@Unmodifiable List<GuideLine> boundaries, double deadzoneRadius,
+		@Nullable @Unmodifiable List<GuideLine> explicitCircle) implements Paint {
 		GuidePaint {
 			boundaries = List.copyOf(boundaries);
-			circle = List.copyOf(circle);
+			if (explicitCircle != null) explicitCircle = List.copyOf(explicitCircle);
+		}
+
+		GuidePaint(List<GuideLine> boundaries, List<GuideLine> circle) {
+			this(boundaries, 0.0, circle);
+		}
+
+		GuidePaint(List<GuideLine> boundaries, double deadzoneRadius) {
+			this(boundaries, deadzoneRadius, null);
+		}
+
+		/** Runtime keys store just the radius; tessellate only when paint needs the chords. */
+		@Unmodifiable List<GuideLine> circle() {
+			return explicitCircle != null ? explicitCircle : circleSegments(deadzoneRadius);
 		}
 	}
 
@@ -518,9 +558,8 @@ public final class SpatialOverlayRenderer {
 	 * title frames keep the ordinary natural single-line bounds and are not
 	 * measured against it.
 	 */
-	static double preciseNodeExtentBudget(double viewportOrbit, double submenuRadiusScale) {
-		double radius = viewportOrbit * submenuRadiusScale;
-		double chord = 2.0 * radius * Math.sin(Math.PI / PRECISE_SLOT_COUNT);
+	private static double preciseNodeExtentBudget(double baseRadius) {
+		double chord = 2.0 * baseRadius * Math.sin(Math.PI / PRECISE_SLOT_COUNT);
 		return Math.max(MIN_BOX_WIDTH, PRECISE_NODE_EXTENT_FRACTION * chord);
 	}
 
@@ -701,6 +740,7 @@ public final class SpatialOverlayRenderer {
 		private final SpatialViewOffset viewOffset = new SpatialViewOffset(TRANSITION_NANOS);
 		private final SpatialVisualTrail<VisualKey> trail = new SpatialVisualTrail<>(TRANSITION_NANOS);
 		private final SpatialLabelAvoidance labelAvoidance = new SpatialLabelAvoidance();
+		private GuideStrokeRaster.@Nullable Cache centerGuideStrokes;
 		private SpatialController.Viewport publishedViewport;
 		/** One prior geometry sample, not a second animation/history or an input baseline. */
 		private FrameGeometry frameGeometry;
@@ -742,6 +782,7 @@ public final class SpatialOverlayRenderer {
 			trail.clear();
 			labelAvoidance.clear();
 			viewOffset.clear();
+			centerGuideStrokes = null;
 			publishedViewport = null;
 			frameGeometry = null;
 			paintedChoiceIds = Set.of();
@@ -773,8 +814,9 @@ public final class SpatialOverlayRenderer {
 			if (graphics == null || style == null) return RowLayout.NONE;
 			@Nullable Font font = font();
 			if (font == null) return RowLayout.NONE;
+			if (style.highContrastEnabled() && centerGuideStrokes == null) centerGuideStrokes = new GuideStrokeRaster.Cache();
 			return drawFrame(radial, inventory, labels, details, style, nowNanos, viewport,
-				graphics.guiWidth(), graphics.guiHeight(), nativePainter(graphics, font));
+				graphics.guiWidth(), graphics.guiHeight(), nativePainter(graphics, font, centerGuideStrokes));
 		}
 
 		/** Headless production frame seam; successful paint and actual title visibility gate acknowledgement. */
@@ -1018,6 +1060,10 @@ public final class SpatialOverlayRenderer {
 
 	/** One native painter and rectangle batch per frame, shared across all of its paint states. */
 	static FramePainter nativePainter(GuiGraphics graphics, Font font) {
+		return nativePainter(graphics, font, null);
+	}
+
+	static FramePainter nativePainter(GuiGraphics graphics, Font font, GuideStrokeRaster.@Nullable Cache centerGuideStrokes) {
 		return new FramePainter() {
 			private final WheelQuadBatch batch = new WheelQuadBatch(graphics);
 			private final List<TitleBounds> titles = new ArrayList<>();
@@ -1034,7 +1080,7 @@ public final class SpatialOverlayRenderer {
 				// A managed GuiGraphics may batch text separately from rectangles.
 				// Keep the focused node after all earlier batches, not just later in CPU order.
 				if (focused) flush();
-				SpatialOverlayRenderer.paint(batch, font, state, preference, layout);
+				SpatialOverlayRenderer.paint(batch, font, state, preference, layout, centerGuideStrokes);
 				if (focused) flush();
 				if (layout != null) {
 					titles.add(titleBounds(state, layout));
@@ -1105,75 +1151,81 @@ public final class SpatialOverlayRenderer {
 	}
 
 	static void addRadial(List<SpatialOverlayTransitions.Target<VisualKey, Paint>> targets,
-		SpatialController.Snapshot snapshot, Function<SpatialController.ChoiceView, Component> labels,
-		Function<SpatialController.ChoiceView, Component> details,
+		SpatialController.Snapshot snapshot, Function<SpatialController.ChoiceView, @Nullable Component> labels,
+		@Nullable Function<SpatialController.ChoiceView, @Nullable Component> details,
 		double centerX, double centerY, double orbit, double rootDistance, double submenuRadiusScale) {
 		add(targets, new VisualKey("chrome", "radial", ""), centerX, centerY, 1.0, 1.0, 0.0,
 			centerX, centerY, new ChromePaint(snapshot));
-		List<SpatialController.MenuView> menus = snapshot.menus();
+		@Unmodifiable List<SpatialController.MenuView> menus = snapshot.menus();
+		SpatialController.@Nullable Point pointer = snapshot.pointer();
 		double deadzone = snapshot.deadzone();
+		boolean strokeReached = snapshot.radialStrokeReached();
 		for (int i = 0; i < menus.size(); i++) {
 			SpatialController.MenuView menu = menus.get(i);
 			boolean active = i == menus.size() - 1;
-			String childEntry = active ? null : menus.get(i + 1).entryChoiceId();
-			// An ancestor keeps only the choice that opened the next child plus its
-			// Back navigation; hidden sibling frames and sectors leave planning and
-			// fade through the ordinary exit without ever becoming interactive.
+			@Nullable String childEntry = active ? null : menus.get(i + 1).entryChoiceId();
+			// An ancestor keeps only the choice that opened the next child; hidden
+			// sibling, Back and sector entries leave planning and fade through the
+			// ordinary exit without ever becoming interactive.
 			List<SpatialController.ChoiceView> visible = active ? menu.choices() : breadcrumbChoices(menu, childEntry);
-			boolean focusScaling = active && focusedActionable(menu);
+			SpatialController.@Nullable ChoiceView focus = active ? focusedChoice(menu) : null;
+			boolean actionableFocus = focus != null && actionable(focus);
+			boolean sectorEmphasis = actionableFocus || (focus != null && focus.back() && !focus.disabled() && !focus.reserved());
+			boolean fullActionFocus = actionableFocus && strokeReached;
 			double menuX = centerX + menu.origin().x();
 			double menuY = centerY + menu.origin().y();
-			double baseRadius = nodeRadius(i, orbit, rootDistance, submenuRadiusScale, false);
-			if (deadzone > 0.0 && !visible.isEmpty()) {
-				// Centre guides are chrome for their own menu: only the menu's
-				// transition fade dims them, and an ancestor menu dims like its
-				// nodes. Hidden options contribute no divider; the deadzone circle
-				// stays the defined centre guide of the remaining wheel.
+			double baseRadius = nodeRadius(i, orbit, rootDistance, submenuRadiusScale, snapshot.entryStroke(), false);
+			double outerRadius = sectorRadius(baseRadius);
+			if (deadzone > 0.0 && !menu.choices().isEmpty()) {
+				// Centre guides belong to a real radial menu, even when an external
+				// child leaves its ancestor with no visible breadcrumb. Dividers use
+				// only visible choices; only the menu's transition fade dims guides.
 				add(targets, new VisualKey("guide", menu.menuId(), ""), menuX, menuY, 1.0,
 					nodeAlpha(active, false, false), 0.0, menuX, menuY,
-					new GuidePaint(menuBoundaries(visible, deadzone, sectorRadius(baseRadius)),
-						circleSegments(deadzone)));
+					new GuidePaint(menuBoundaries(visible, deadzone, outerRadius), deadzone));
 			}
 			double maxExtent = visible.stream().anyMatch(choice -> choice.id().startsWith("precise:"))
-				? preciseNodeExtentBudget(orbit, submenuRadiusScale) : Double.POSITIVE_INFINITY;
+				? preciseNodeExtentBudget(baseRadius) : Double.POSITIVE_INFINITY;
 			for (SpatialController.ChoiceView choice : visible) {
 				double bearing = Math.toRadians(choice.startDegrees() + choice.spanDegrees() / 2.0);
-				boolean selected = active && choice.id().equals(menu.focusId());
+				boolean pointed = choice == focus;
+				boolean selected = pointed && (!sectorEmphasis || strokeReached);
 				double radius = baseRadius + (selected ? ORBIT_SELECTED_PUSH : 0.0);
 				boolean disabledOrReserved = choice.disabled() || choice.reserved();
 				double alpha = nodeAlpha(active, selected, disabledOrReserved);
 				double structural = backgroundStructural(active, disabledOrReserved);
 				double sectorCoverage = backgroundCoverage(SECTOR_BACKGROUND_PERCENT,
-					backgroundGain(active, selected, focusScaling, SECTOR_FOCUSED_GAIN), structural);
+					backgroundGain(sectorEmphasis, pointed, SECTOR_FOCUSED_GAIN), structural);
 				double boxCoverage = backgroundCoverage(BOX_BACKGROUND_PERCENT,
-					backgroundGain(active, selected, focusScaling, BOX_FOCUSED_GAIN), structural);
+					backgroundGain(fullActionFocus, selected, BOX_FOCUSED_GAIN), structural);
 				// The ancestor entry that opened the next child keeps its frame but
-				// never its sector underlay; Back frames and underlays stay.
-				if (active || choice.back() || !choice.id().equals(childEntry)) {
+				// never its sector underlay; an ancestor paints no sector at all.
+				if (active) {
+					// Keep the underlay's transition target the same on both sides of the stroke threshold.
 					add(targets, new VisualKey("sector", menu.menuId(), choice.id()),
-						menuX, menuY, 1.0, alpha, sectorCoverage, menuX, menuY,
-						new SectorPaint(choice, sectorRadius(baseRadius)));
+						menuX, menuY, 1.0, nodeAlpha(active, pointed, disabledOrReserved), sectorCoverage, menuX, menuY,
+						new SectorPaint(choice, outerRadius));
 				}
-				boolean follows = active && selected && actionable(choice) && snapshot.pointer() != null
-					&& Math.hypot(snapshot.pointer().x() - menu.origin().x(),
-						snapshot.pointer().y() - menu.origin().y()) > deadzone;
+				boolean follows = fullActionFocus && pointed && pointer != null
+					&& Math.hypot(pointer.x() - menu.origin().x(), pointer.y() - menu.origin().y()) > deadzone;
 				boolean breadcrumb = !active && !choice.back() && choice.id().equals(childEntry);
 				double homeX = breadcrumb ? menuX : menuX + Math.sin(bearing) * radius;
 				double homeY = breadcrumb ? menuY : menuY - Math.cos(bearing) * radius;
+				double hoverProgress = pointed && choice.back() ? snapshot.hoverProgress() : 0.0;
 				NodePaint paint = new NodePaint(choice, labels.apply(choice),
-					details == null ? null : details.apply(choice), selected, snapshot.hoverProgress(), maxExtent,
+					details == null ? null : details.apply(choice), selected, hoverProgress, maxExtent,
 					follows ? new Follower(menuX, menuY, deadzone) : null);
 				if (follows) {
-					double dx = snapshot.pointer().x() - menu.origin().x();
-					double dy = snapshot.pointer().y() - menu.origin().y();
+					double dx = pointer.x() - menu.origin().x();
+					double dy = pointer.y() - menu.origin().y();
 					double distance = Math.hypot(dx, dy);
 					targets.add(new SpatialOverlayTransitions.Target<>(new VisualKey("follow", menu.menuId(), choice.id()),
-						centerX + snapshot.pointer().x(), centerY + snapshot.pointer().y(), NODE_FOCUSED_SCALE, alpha,
+						centerX + pointer.x(), centerY + pointer.y(), NODE_FOCUSED_SCALE, alpha,
 						homeX, homeY, paint, new SpatialOverlayTransitions.Ray(menuX, menuY, dx / distance, dy / distance),
 						boxCoverage));
 				} else {
 					add(targets, new VisualKey("node", menu.menuId(), choice.id()), homeX, homeY,
-						nodeScale(active, selected, focusScaling), alpha, boxCoverage,
+						nodeScale(active, selected, fullActionFocus), alpha, boxCoverage,
 						breadcrumb ? menuX : menuX + Math.sin(bearing) * (radius - 12.0),
 						breadcrumb ? menuY : menuY - Math.cos(bearing) * (radius - 12.0), paint);
 				}
@@ -1182,27 +1234,25 @@ public final class SpatialOverlayRenderer {
 	}
 
 	/**
-	 * Ancestor levels of the active path keep only the entry choice that leads to
-	 * the next child plus Back navigation. The controller still owns the complete
-	 * logical menu, so this filter changes presentation only; a caller-built view
-	 * without a radial entry keeps its Back choices alone.
+	 * An ancestor presents the entry that opened its child. An externally opened
+	 * child without a radial entry has no breadcrumb frame on that level.
 	 */
-	static List<SpatialController.ChoiceView> breadcrumbChoices(SpatialController.MenuView menu, String childEntryChoiceId) {
-		List<SpatialController.ChoiceView> visible = new ArrayList<>(2);
+	static @Unmodifiable List<SpatialController.ChoiceView> breadcrumbChoices(SpatialController.MenuView menu,
+		@Nullable String childEntryChoiceId) {
 		for (SpatialController.ChoiceView choice : menu.choices()) {
-			if (choice.back() || choice.id().equals(childEntryChoiceId)) visible.add(choice);
+			if (!choice.back() && choice.id().equals(childEntryChoiceId)) return List.of(choice);
 		}
-		return visible;
+		return List.of();
 	}
 
-	/** Whether the active menu's focused entry is an enabled action or branch. */
-	static boolean focusedActionable(SpatialController.MenuView menu) {
-		String focusId = menu.focusId();
-		if (focusId == null) return false;
+	/** The logical focus, which need not use the selected node presentation. */
+	private static SpatialController.@Nullable ChoiceView focusedChoice(SpatialController.MenuView menu) {
+		@Nullable String focusId = menu.focusId();
+		if (focusId == null) return null;
 		for (SpatialController.ChoiceView choice : menu.choices()) {
-			if (focusId.equals(choice.id())) return actionable(choice);
+			if (focusId.equals(choice.id())) return choice;
 		}
-		return false;
+		return null;
 	}
 
 	/**
@@ -1301,15 +1351,10 @@ public final class SpatialOverlayRenderer {
 		return disabledOrReserved ? alpha * DISABLED_ALPHA_FACTOR : alpha;
 	}
 
-	/**
-	 * Background emphasis of one entry. Only an eligible focused action or branch
-	 * activates the mode: the focused entry takes its own gain and every other
-	 * entry of that menu the sibling gain; Back, disabled, reserved and deadzone
-	 * focus keep every entry at the resting gain. Ancestor levels rest.
-	 */
-	static double backgroundGain(boolean active, boolean selected, boolean focusedActionable, double focusedGain) {
-		if (!active || !focusedActionable) return 1.0;
-		return selected ? focusedGain : BACKGROUND_SIBLING_GAIN;
+	/** A layer with emphasis uses its focused/sibling gains instead of its resting gain. */
+	private static double backgroundGain(boolean emphasized, boolean focused, double focusedGain) {
+		if (!emphasized) return 1.0;
+		return focused ? focusedGain : BACKGROUND_SIBLING_GAIN;
 	}
 
 	/**
@@ -1332,13 +1377,11 @@ public final class SpatialOverlayRenderer {
 	}
 
 	/**
-	 * Final background alpha byte: exactly one rounding of
-	 * {@code 255 * coverage * opacity percent}. The base paint's own alpha byte is
-	 * never pre-rounded and a gain above one is never clamped into it.
+	 * Final background alpha byte after scaling the normalized coverage. The
+	 * coverage replaces the base paint's alpha byte, rather than multiplying it.
 	 */
 	static int backgroundChannel(double coverage, double opacityPercent) {
-		double bounded = clamp(coverage, 0.0, 1.0);
-		return (int) Math.round(255.0 * bounded * clamp(opacityPercent, 0.0, 100.0) / 100.0);
+		return WheelOpacity.alphaChannel(WheelOpacity.coverageAlpha(coverage, opacityPercent));
 	}
 
 	/** Background fill of one base colour; its RGB is kept and its alpha byte is recomputed. */
@@ -1409,17 +1452,18 @@ public final class SpatialOverlayRenderer {
 			|| backgroundLayerAlpha(data, stateBackgroundAlpha, style) > 0.0;
 	}
 
-	/**
-	 * Base node radius before the selected push. The root keeps its caller
-	 * distance unscaled; every non-root menu multiplies the viewport-derived
-	 * orbit by the frozen submenu radius scale, and its sector underlay follows
-	 * that same orbit.
-	 */
+	/** Compatibility geometry for callers without a stroke distance. */
 	static double nodeRadius(int menuIndex, double viewportOrbit, double rootDistance,
 		double submenuRadiusScale, boolean selected) {
+		return nodeRadius(menuIndex, viewportOrbit, rootDistance, submenuRadiusScale, 0.0, selected);
+	}
+
+	/** The root keeps its caller distance; submenus scale first, then apply the stroke floor. */
+	static double nodeRadius(int menuIndex, double viewportOrbit, double rootDistance,
+		double submenuRadiusScale, double entryStroke, boolean selected) {
 		double base = menuIndex == 0
 			? (rootDistance > 0.0 ? rootDistance : viewportOrbit)
-			: viewportOrbit * submenuRadiusScale;
+			: Math.max(viewportOrbit * submenuRadiusScale, entryStroke);
 		return base + (selected ? ORBIT_SELECTED_PUSH : 0.0);
 	}
 
@@ -1436,7 +1480,7 @@ public final class SpatialOverlayRenderer {
 	 * gap between neighbours never gains a line either. Each shared bearing is
 	 * emitted exactly once, including the pair that wraps past bearing 0.
 	 */
-	static List<GuideLine> menuBoundaries(List<SpatialController.ChoiceView> choices,
+	static @Unmodifiable List<GuideLine> menuBoundaries(List<SpatialController.ChoiceView> choices,
 		double innerRadius, double outerRadius) {
 		if (choices.size() < 2 || !(innerRadius > 0.0) || !(outerRadius > innerRadius)) {
 			return List.of();
@@ -1465,7 +1509,7 @@ public final class SpatialOverlayRenderer {
 	 * exactly to the first vertex; a non-positive or non-finite radius yields no
 	 * segments.
 	 */
-	static List<GuideLine> circleSegments(double radius) {
+	static @Unmodifiable List<GuideLine> circleSegments(double radius) {
 		if (!(radius > 0.0) || !Double.isFinite(radius)) {
 			return List.of();
 		}
@@ -1552,15 +1596,19 @@ public final class SpatialOverlayRenderer {
 		add(targets, new VisualKey("footer", owner, ""), x, footerY, 1.0, 1.0, 0.0, x, footerY + 4.0,
 			new FooterPaint(layout.width(), footerHeight, view.backLeft(), view.backAffordance(),
 				view.forwardAvailable(), source));
-		var back = inventoryBackLayout(layout, painter, style, view.backLeft());
-		boolean focused = listActive && view.backAffordance().focused();
-		var affordance = focused ? view.backAffordance() : SpatialInventoryView.BackAffordance.NONE;
-		add(targets, new VisualKey("inventory-back-sector", owner, ""), back.originX(), y, 1.0, 1.0,
-			backgroundCoverage(SECTOR_BACKGROUND_PERCENT, focused ? SECTOR_FOCUSED_GAIN : 1.0, 1.0),
-			back.originX(), y, new InventoryBackSectorPaint(back.radius(), view.backLeft() ? 180.0 : 0.0, source));
-		add(targets, new VisualKey("inventory-back", owner, ""), back.frameX(), y, 1.0, 1.0,
-			backgroundCoverage(BOX_BACKGROUND_PERCENT, 1.0, 1.0), back.frameX(), y,
-			new InventoryBackPaint(Component.translatable("pingforit.spatial.inventory.back"), back.width(), back.height(), affordance, source));
+		// The panel remains; only a retained resource submenu withdraws the exterior
+		// Back title, half-disc and progress.
+		if (retainedRowKey == null) {
+			var back = inventoryBackLayout(layout, painter, style, view.backLeft());
+			boolean focused = listActive && view.backAffordance().focused();
+			add(targets, new VisualKey("inventory-back-sector", owner, ""), back.originX(), y, 1.0, 1.0,
+				backgroundCoverage(SECTOR_BACKGROUND_PERCENT, focused ? SECTOR_FOCUSED_GAIN : 1.0, 1.0),
+				back.originX(), y, new InventoryBackSectorPaint(back.radius(), view.backLeft() ? 180.0 : 0.0, source));
+			add(targets, new VisualKey("inventory-back", owner, ""), back.frameX(), y, 1.0, 1.0,
+				backgroundCoverage(BOX_BACKGROUND_PERCENT, 1.0, 1.0), back.frameX(), y,
+				new InventoryBackPaint(Component.translatable("pingforit.spatial.inventory.back"), back.width(), back.height(),
+					focused ? view.backAffordance() : SpatialInventoryView.BackAffordance.NONE, source));
+		}
 	}
 
 	/** Back's half-disc starts just outside the panel; its measured frame stays within that outward half. */
@@ -1672,15 +1720,21 @@ public final class SpatialOverlayRenderer {
 		return text -> widths.applyAsInt(fallback.equals(text) ? message : text);
 	}
 
+	/** Compatibility measurement for callers without a frozen stroke distance. */
+	public static double itemMenuClearance(int guiWidth, int guiHeight, int fontLineHeight,
+		double backLabelWidth, Style style) {
+		return itemMenuClearance(guiWidth, guiHeight, fontLineHeight, backLabelWidth, style, 0.0);
+	}
+
 	/**
 	 * Sole renderer-owned clearance metric: the distance from the inventory
 	 * panel's forward edge to the item menu's centre at which the item menu's
 	 * geometry and its toward-panel Back frame stay clear of the panel.
 	 *
-	 * <p>The result is at least the larger of {@code 1.1 * outerSectorRadius} —
-	 * the non-root item orbit including the selected push and its sector focus
-	 * margin — and the pushed Back-node centre distance plus the rounded title
-	 * frame's larger half extent at the maximum existing Back scale
+	 * <p>One bound is the outer sector radius conservatively extended by the
+	 * selected push and multiplied by {@link #CLEARANCE_OUTER_FACTOR}. The other
+	 * is the pushed Back-node centre distance plus the rounded title frame's
+	 * larger half extent at the maximum existing Back scale
 	 * ({@link #NODE_SELECTED_SCALE}; Back is never an eligible 1.2 follower)
 	 * plus a conservative rounding margin. The caller measures the actual
 	 * localized Back label; its frame uses the option text scale, never the
@@ -1688,7 +1742,7 @@ public final class SpatialOverlayRenderer {
 	 * only consume the resulting distance.
 	 */
 	public static double itemMenuClearance(int guiWidth, int guiHeight, int fontLineHeight,
-		double backLabelWidth, Style style) {
+		double backLabelWidth, Style style, double entryStroke) {
 		if (guiWidth <= 0 || guiHeight <= 0) {
 			throw new IllegalArgumentException("gui dimensions must be positive");
 		}
@@ -1698,8 +1752,11 @@ public final class SpatialOverlayRenderer {
 		if (!Double.isFinite(backLabelWidth) || backLabelWidth < 0.0) {
 			throw new IllegalArgumentException("back label width must be finite and non-negative");
 		}
+		if (!Double.isFinite(entryStroke) || entryStroke < 0.0) {
+			throw new IllegalArgumentException("entry stroke must be finite and non-negative");
+		}
 		double orbit = orbitFor(Math.min(guiWidth, guiHeight));
-		double backCenter = nodeRadius(1, orbit, 0.0, style.submenuRadiusScale(), true);
+		double backCenter = nodeRadius(1, orbit, 0.0, style.submenuRadiusScale(), entryStroke, true);
 		double outerBound = CLEARANCE_OUTER_FACTOR * sectorRadius(backCenter);
 		NodeLayout back = nodeLayout(backLabelWidth, fontLineHeight, style.optionTextScale());
 		double halfExtent = Math.max(Math.max(Math.abs(back.left()), back.right()),
@@ -1715,7 +1772,8 @@ public final class SpatialOverlayRenderer {
 	}
 
 	private static void paint(WheelQuadBatch batch, Font font,
-		SpatialOverlayTransitions.State<VisualKey, Paint> state, Style style, @Nullable NodeLayout layout) {
+		SpatialOverlayTransitions.State<VisualKey, Paint> state, Style style, @Nullable NodeLayout layout,
+		GuideStrokeRaster.@Nullable Cache centerGuideStrokes) {
 		double alpha = layerAlpha(state.data(), state.alpha(), style);
 		double background = backgroundLayerAlpha(state.data(), state.backgroundAlpha(), style);
 		if (alpha <= 0.0 && background <= 0.0) {
@@ -1730,7 +1788,7 @@ public final class SpatialOverlayRenderer {
 			return;
 		}
 		if (state.data() instanceof GuidePaint guide) {
-			drawGuides(batch, guide, state, alpha);
+			drawGuides(batch, guide, state, alpha, style.highContrastEnabled(), centerGuideStrokes);
 			return;
 		}
 		if (state.data() instanceof ChromePaint chrome) {
@@ -1816,6 +1874,7 @@ public final class SpatialOverlayRenderer {
 		int left = (int) Math.round(-paint.width() / 2.0);
 		paintRowFills(paint, style, alpha, backgroundAlpha, batch);
 		double textLeft = left + 5.0;
+		// Both native icon routes cap the composed fade when writing their shader state.
 		float iconAlpha = (float) alpha;
 		Component name;
 		if (row.resourceKind() == nx.pingwheel.common.presentation.inventory.InventoryResourceKind.FLUID) {
@@ -2040,7 +2099,7 @@ public final class SpatialOverlayRenderer {
 				}
 			}
 
-			if (choice.back() && selected && state.present() && node.hoverProgress() > 0.0) {
+			if (choice.back() && state.present() && node.hoverProgress() > 0.0) {
 				drawProgressSegments(
 					batch,
 					backProgressSegments(left, top, right, bottom, node.hoverProgress()),
@@ -2141,14 +2200,20 @@ public final class SpatialOverlayRenderer {
 	/**
 	 * Paints one menu's centre guides as straight one-pixel strokes at the
 	 * menu's own origin, under the same rigid view translation as its backdrop.
-	 * The shared guide grey is already combined with the transition-fade alpha.
+	 * Both styles use the guide's transition-fade alpha, never layer opacity.
 	 * Guides are ordinary fills: under a transparent underlay they may be the
 	 * frame's first fill and borrow the host GUI's stock queue, while only real
 	 * radial-underlay switches and focused draws hard-drain it.
 	 */
 	static void drawGuides(WheelQuadBatch batch, GuidePaint guide,
 		SpatialOverlayTransitions.State<VisualKey, Paint> state, double alpha) {
-		int color = withAlpha(GUIDE_COLOR, alpha);
+		drawGuides(batch, guide, state, alpha, false, null);
+	}
+
+	private static void drawGuides(WheelQuadBatch batch, GuidePaint guide,
+		SpatialOverlayTransitions.State<VisualKey, Paint> state, double alpha, boolean highContrastEnabled,
+		GuideStrokeRaster.@Nullable Cache centerGuideStrokes) {
+		int color = withAlpha(highContrastEnabled ? HIGH_CONTRAST_GUIDE_CORE : GUIDE_COLOR, alpha);
 		if ((color >>> 24) == 0) {
 			return;
 		}
@@ -2157,6 +2222,15 @@ public final class SpatialOverlayRenderer {
 		try {
 			pose.translate(state.x(), state.y(), 0.0);
 			pose.scale((float) state.scale(), (float) state.scale(), 1.0f);
+			if (highContrastEnabled) {
+				int edgeColor = withAlpha(HIGH_CONTRAST_GUIDE_EDGE, alpha);
+				@Unmodifiable List<GuideStrokeRaster.Run> runs = centerGuideStrokes == null
+					? GuideStrokeRaster.rasterize(guide) : centerGuideStrokes.runs(guide);
+				for (GuideStrokeRaster.Run run : runs) {
+					batch.fill(run.start(), run.y(), run.end(), run.y() + 1, run.core() ? color : edgeColor);
+				}
+				return;
+			}
 			for (GuideLine boundary : guide.boundaries()) {
 				line(batch, boundary.x1(), boundary.y1(), boundary.x2(), boundary.y2(), color, BORDER_THICKNESS);
 			}
@@ -2420,7 +2494,7 @@ public final class SpatialOverlayRenderer {
 	}
 
 	static int withAlpha(int color, double alpha) {
-		int channel = (int) Math.round(clamp(alpha, 0.0, 1.0) * ((color >>> 24) & 0xFF));
+		int channel = WheelOpacity.alphaChannel((color >>> 24) * alpha);
 		return (channel << 24) | (color & 0x00FFFFFF);
 	}
 

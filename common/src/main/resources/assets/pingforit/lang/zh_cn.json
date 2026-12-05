@@ -110,9 +110,9 @@
 	"settings.pingforit.wheel_inner_radius": "轮盘内半径: %s",
 	"settings.pingforit.wheel_outer_radius": "轮盘外半径: %s",
 	"settings.pingforit.wheel_opacity": "轮盘不透明度: %s",
-	"settings.pingforit.wheel_opacity.tooltip": "轮盘背景不透明度。\n减少值：露出更多世界；0 隐藏背景。\n增加值：背景更不透明。",
+	"settings.pingforit.wheel_opacity.tooltip": "轮盘背景不透明度。\n减少值：露出更多世界。\n增加值：背景更不透明。",
 	"settings.pingforit.wheel_target_opacity": "轮盘目标不透明度: %s",
-	"settings.pingforit.wheel_target_opacity.tooltip": "选择器选项框与标签的不透明度。\n减少值：选项框与文字更淡；0 隐藏。\n增加值：选项框与文字更清晰。",
+	"settings.pingforit.wheel_target_opacity.tooltip": "选择器选项框与标签的不透明度。\n减少值：选项框与文字更淡。\n增加值：选项框与文字更清晰。",
 	"settings.pingforit.wheel_font_size": "轮盘选项字体大小: %s",
 	"settings.pingforit.wheel_font_size.tooltip": "轮盘选项文字大小。\n减少值：选项文字更小。\n增加值：选项文字更大。",
 	"settings.pingforit.wheel_target_font_size": "轮盘目标字体大小: %s",
@@ -411,9 +411,9 @@
   ,"settings.pingforit.spatial_selector.dwell_millis": "进入停顿时长：%s"
   ,"settings.pingforit.spatial_selector.dwell_millis.tooltip": "在选项上停留多久才打开子菜单。\n减少值：更快打开。\n增加值：需要停留更久。"
   ,"settings.pingforit.spatial_selector.root_distance": "根菜单距离：%s"
-  ,"settings.pingforit.spatial_selector.root_distance.tooltip": "根菜单选项与中心的距离。\n减少值：根菜单更靠近中心。\n增加值：根菜单更向外展开。"
+  ,"settings.pingforit.spatial_selector.root_distance.tooltip": "根菜单选项与中心的距离。数值不能低于进入笔画长度。\n减少值：根菜单更靠近中心。\n增加值：根菜单更向外展开。"
   ,"settings.pingforit.spatial_selector.submenu_radius_scale": "子圆盘大小：%s"
-  ,"settings.pingforit.spatial_selector.submenu_radius_scale.tooltip": "径向子菜单的大小，包括物品菜单。\n减少值：子菜单更紧凑。\n增加值：子菜单选项更分散。"
+  ,"settings.pingforit.spatial_selector.submenu_radius_scale.tooltip": "径向子菜单的大小，包括物品菜单。缩放后，选项到中心的距离至少为进入笔画长度。\n减少值：子菜单更紧凑。\n增加值：子菜单选项更分散。"
   ,"settings.pingforit.spatial_selector.inventory_max_width_fraction": "物品栏最大宽度：%s"
   ,"settings.pingforit.spatial_selector.inventory_max_width_fraction.tooltip": "物品栏面板最多占屏幕宽度的多少。\n减少值：占用更少屏幕空间。\n增加值：可容纳更宽的内容。"
   ,"settings.pingforit.spatial_selector.inventory_max_height_fraction": "物品栏最大高度：%s"
@@ -426,6 +426,8 @@
   ,"settings.pingforit.spatial_selector.show_trail.tooltip": "显示跟随指针和当前选项的轨迹。\n关闭：隐藏轨迹。\n开启：显示轨迹。"
   ,"settings.pingforit.spatial_selector.reduce_motion": "减少选择器动效"
   ,"settings.pingforit.spatial_selector.reduce_motion.tooltip": "减弱轮盘动画。\n关闭：使用完整动画。\n开启：使用更平缓的动画。"
+  ,"settings.pingforit.spatial_selector.high_contrast_enabled": "高对比度模式"
+  ,"settings.pingforit.spatial_selector.high_contrast_enabled.tooltip": "用亮色内芯和深色外缘绘制扇区分割线与中心死区圆。\n关闭：使用常规中心参考线颜色。\n开启：使用高对比度中心参考线。"
   ,"settings.pingforit.spatial_selector.content_intent_enabled": "为内容启用意图目标指示"
   ,"settings.pingforit.spatial_selector.content_intent_enabled.tooltip": "为物品或属性选择标记类型。\n关闭：直接发送注意标记。\n开启：发送前选择标记类型。"
   ,"pingforit.spatial.inventory.updating": "更新中…"

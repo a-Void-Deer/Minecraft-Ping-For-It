@@ -39,7 +39,7 @@ class SpatialInventoryBorderTest {
 		var choices = view.retainedRowKey() == null ? List.<SpatialController.ChoiceView>of()
 			: List.of(new SpatialController.ChoiceView("back", "Back", null, true, false, false, false, true, 0, 360, null));
 		var radial = new SpatialController.Snapshot(true, origin, List.of(origin), null,
-			List.of(new SpatialController.MenuView("list", origin, origin, null, choices)), 0, 12);
+			List.of(new SpatialController.MenuView("list", origin, origin, null, choices)), 0, 12, false);
 		new SpatialOverlayRenderer.Session().drawFrame(radial, view, c -> Component.literal(c.label()), null,
 			STYLE, 0, null, 400, 300, p);
 		return p.rows;

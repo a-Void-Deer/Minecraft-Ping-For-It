@@ -4,6 +4,8 @@ import it.unimi.dsi.fastutil.booleans.BooleanConsumer;
 import net.minecraft.ChatFormatting;
 import net.minecraft.Util;
 import net.minecraft.client.OptionInstance;
+import net.minecraft.client.Options;
+import net.minecraft.client.gui.components.AbstractOptionSliderButton;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.CycleButton;
@@ -789,7 +791,11 @@ public class SettingsScreen extends OptionsSubScreen {
 		if (row.settings().size() == 2) {
 			Setting left = row.settings().getFirst();
 			Setting right = row.settings().getLast();
-			this.addPair(left.id(), this.createSettingWidget(left), right.id(), this.createSettingWidget(right));
+			if (left == Setting.SPATIAL_DEADZONE && right == Setting.SPATIAL_STROKE) {
+				this.addSpatialThresholdPair(left, right);
+			} else {
+				this.addPair(left.id(), this.createSettingWidget(left), right.id(), this.createSettingWidget(right));
+			}
 			return;
 		}
 		Setting setting = row.settings().getFirst();
@@ -850,6 +856,7 @@ public class SettingsScreen extends OptionsSubScreen {
 			case SPATIAL_TRAIL_LENGTH -> this.getSpatialTrailLengthOption();
 			case SPATIAL_TRAIL_OPACITY -> this.getSpatialTrailOpacityOption();
 			case SPATIAL_REDUCE_MOTION -> this.getSpatialReduceMotionOption();
+			case SPATIAL_HIGH_CONTRAST_ENABLED -> this.getSpatialHighContrastEnabledOption();
 			case WHEEL_HOLD_MILLIS -> this.getWheelHoldMillisOption();
 			case SPATIAL_GESTURE_SKIP_HOLD_ENABLED -> this.getGestureSkipHoldEnabledOption();
 			case SPATIAL_GESTURE_SKIP_HOLD_MILLIS -> this.getGestureSkipHoldMillisOption();
@@ -859,8 +866,6 @@ public class SettingsScreen extends OptionsSubScreen {
 			case DOUBLE_CLICK_DANGER_WINDOW -> this.getDoubleClickDangerWindowMsOption();
 			case DOUBLE_CLICK_DANGER_ANGLE -> this.getDoubleClickDangerAngleDegreesOption();
 			case SPATIAL_VIRTUAL_POINTER_SENSITIVITY -> this.getSpatialVirtualPointerSensitivityOption();
-			case SPATIAL_DEADZONE -> this.getSpatialDeadzoneOption();
-			case SPATIAL_STROKE -> this.getSpatialStrokeOption();
 			case SPATIAL_DWELL_MILLIS -> this.getSpatialDwellOption();
 			case SPATIAL_HOVER_ENABLED -> this.getSpatialHoverEnabledOption();
 			case SPATIAL_HOVER_MILLIS -> this.getSpatialHoverMillisOption();
@@ -2809,7 +2814,7 @@ public class SettingsScreen extends OptionsSubScreen {
 
 	private OptionInstance<Integer> getSpatialRootDistanceOption() {
 		SpatialSelectorSettings selector = config.getSpatialSelector();
-		return this.spatialDistanceOption("root_distance", MIN_ROOT_DISTANCE, MAX_ROOT_DISTANCE, ROOT_DISTANCE_STEP,
+		return this.spatialDistanceOption("root_distance", selector.minRootDistance(), MAX_ROOT_DISTANCE, ROOT_DISTANCE_STEP,
 			selector::getRootDistance, selector::setRootDistance);
 	}
 
@@ -2877,16 +2882,52 @@ public class SettingsScreen extends OptionsSubScreen {
 			});
 	}
 
-	private OptionInstance<Integer> getSpatialDeadzoneOption() {
-		SpatialSelectorSettings selector = config.getSpatialSelector();
-		return this.spatialDistanceOption("deadzone", MIN_DEADZONE, MAX_DEADZONE, DEADZONE_STEP,
-			selector::getDeadzone, selector::setDeadzone);
+	private void addSpatialThresholdPair(Setting deadzoneSetting, Setting strokeSetting) {
+		final SpatialSelectorSettings selector = this.config.getSpatialSelector();
+		final var deadzone = new SpatialDeadzoneSlider(Game.options, selector);
+		final var stroke = this.spatialDistanceOption("stroke", MIN_STROKE, MAX_STROKE, STROKE_STEP,
+			selector::getStroke, value -> {
+				selector.setStroke(value);
+				deadzone.refreshFromModel();
+			}).createButton(Game.options, 0, 0, SettingsScreenLayout.LARGE_WIDGET_WIDTH);
+		this.addPair(deadzoneSetting.id(), deadzone, strokeSetting.id(), stroke);
 	}
 
-	private OptionInstance<Integer> getSpatialStrokeOption() {
-		SpatialSelectorSettings selector = config.getSpatialSelector();
-		return this.spatialDistanceOption("stroke", MIN_STROKE, MAX_STROKE, STROKE_STEP,
-			selector::getStroke, selector::setStroke);
+	@NotNullByDefault
+	private static final class SpatialDeadzoneSlider extends AbstractOptionSliderButton {
+		private static final LanguageUtils TEXT = LanguageUtils.settings("spatial_selector").path("deadzone");
+		private final SpatialSelectorSettings settings;
+
+		private SpatialDeadzoneSlider(Options options, SpatialSelectorSettings settings) {
+			super(options, 0, 0, SettingsScreenLayout.LARGE_WIDGET_WIDTH, SettingsScreenLayout.ROW_HEIGHT, 0.0);
+			this.settings = settings;
+			this.setTooltip(Tooltip.create(TEXT.path("tooltip").get()));
+			this.refreshFromModel();
+		}
+
+		private OptionInstance.IntRange range() {
+			return new OptionInstance.IntRange(MIN_DEADZONE, this.settings.maxDeadzone());
+		}
+
+		private void refreshFromModel() {
+			// The dependency edit has already clamped the model. Project it without dispatching another edit.
+			this.value = this.range().toSliderValue(this.settings.getDeadzone());
+			this.updateMessage();
+		}
+
+		@Override
+		protected void updateMessage() {
+			this.setMessage(TEXT.get(LanguageUtils.UNIT_PIXELS.get(this.settings.getDeadzone())));
+		}
+
+		@Override
+		protected void applyValue() {
+			final int selected = this.range().fromSliderValue(this.value);
+			if (selected != this.settings.getDeadzone()) {
+				this.settings.setDeadzone(selected);
+				this.options.save();
+			}
+		}
 	}
 
 	private OptionInstance<Integer> getSpatialDwellOption() {
@@ -2968,12 +3009,17 @@ public class SettingsScreen extends OptionsSubScreen {
 			() -> text.path("tooltip").get());
 	}
 
+	private OptionInstance<Boolean> getSpatialHighContrastEnabledOption() {
+		SpatialSelectorSettings selector = config.getSpatialSelector();
+		final var text = LanguageUtils.settings("spatial_selector").path("high_contrast_enabled");
+		return OptionUtils.ofBool(text.getKey(), selector::isHighContrastEnabled, selector::setHighContrastEnabled,
+			() -> text.path("tooltip").get());
+	}
+
 	private OptionInstance<Integer> getWheelOpacityOption() {
 		final var text = LanguageUtils.settings("wheel_opacity");
 		return OptionUtils.ofInt(text.getKey(), MIN_WHEEL_OPACITY, MAX_WHEEL_OPACITY, WHEEL_OPACITY_STEP,
-			value -> value == 0
-				? text.get(CommonComponents.OPTION_OFF)
-				: text.get(LanguageUtils.UNIT_PERCENT.get(value)),
+			value -> text.get(LanguageUtils.UNIT_PERCENT.get(value)),
 			() -> text.path("tooltip").get(),
 			config::getWheelOpacity,
 			config::setWheelOpacity);
@@ -2983,7 +3029,7 @@ public class SettingsScreen extends OptionsSubScreen {
 		final var text = LanguageUtils.settings("wheel_target_opacity");
 		return OptionUtils.ofInt(text.getKey(), MIN_WHEEL_TARGET_OPACITY, MAX_WHEEL_TARGET_OPACITY,
 			WHEEL_TARGET_OPACITY_STEP,
-			value -> value == 0 ? text.get(CommonComponents.OPTION_OFF) : text.get(LanguageUtils.UNIT_PERCENT.get(value)),
+			value -> text.get(LanguageUtils.UNIT_PERCENT.get(value)),
 			() -> text.path("tooltip").get(),
 			config::getWheelTargetOpacity,
 			config::setWheelTargetOpacity);

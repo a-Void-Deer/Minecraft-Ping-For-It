@@ -154,7 +154,9 @@ final class SpatialItemIconRenderer {
 			super("pingforit_spatial_item", original.format(), original.mode(), original.bufferSize(),
 				original.affectsCrumbling(), original.sortOnUpload(), () -> {}, () -> {});
 			this.original = original;
-			this.alpha = alpha;
+			// Saturate the composed opacity and transition before the native blend
+			// or the glint's RGB compensation can amplify the original texture.
+			this.alpha = Math.clamp(alpha, 0.0f, 1.0f);
 			this.tint = tint;
 			this.glint = isGlint(original);
 			this.state = state;

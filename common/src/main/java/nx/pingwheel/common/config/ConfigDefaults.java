@@ -73,7 +73,7 @@ public final class ConfigDefaults {
 		public static final class SpatialSelector {
 
 			public static final int DEADZONE = 24;
-			public static final int STROKE = 50;
+			public static final int STROKE = 42;
 			public static final int DWELL_MILLIS = 180;
 			public static final int ROOT_DISTANCE = 55;
 			public static final BigDecimal SUBMENU_RADIUS_SCALE = new BigDecimal("1.5");
@@ -85,6 +85,8 @@ public final class ConfigDefaults {
 			public static final int TRAIL_LENGTH = 130;
 			public static final int TRAIL_OPACITY = 50;
 			public static final boolean REDUCE_MOTION = false;
+			/** Opt-in contrast treatment for the actual dividers and the center deadzone circle. */
+			public static final boolean HIGH_CONTRAST_ENABLED = false;
 			public static final int PRECISE_CAPTURE_PERIOD_TICKS = 1;
 			public static final boolean CONTENT_INTENT_ENABLED = false;
 			public static final boolean INVENTORY_SELECTION_STAY_OPEN_ENABLED = false;

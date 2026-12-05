@@ -36,7 +36,7 @@ class SpatialInventoryBackTest {
 	private static SpatialController.Snapshot radial() {
 		var origin = new SpatialController.Point(0, 0);
 		return new SpatialController.Snapshot(true, origin, List.of(origin), null,
-			List.of(new SpatialController.MenuView("surface", origin, origin, null, List.of())), 0, 12);
+			List.of(new SpatialController.MenuView("surface", origin, origin, null, List.of())), 0, 12, false);
 	}
 	private static SpatialInventoryView view(boolean backLeft) {
 		var rows = IntStream.range(0, 30).mapToObj(index -> new SpatialInventoryView.Row("k" + index,

@@ -170,7 +170,8 @@ class InventoryTrackingRendererTest {
 		};
 		var origin = new nx.pingwheel.common.client.spatial.SpatialController.Point(0, 0);
 		var radial = new nx.pingwheel.common.client.spatial.SpatialController.Snapshot(true, origin, List.of(origin), null,
-			List.of(new nx.pingwheel.common.client.spatial.SpatialController.MenuView("mixed", origin, origin, null, List.of())), 0, 12);
+			List.of(new nx.pingwheel.common.client.spatial.SpatialController.MenuView("mixed", origin, origin, null, List.of())),
+			0, 12, false);
 		new SpatialOverlayRenderer.Session().drawFrame(radial, view, choice -> net.minecraft.network.chat.Component.literal(choice.label()), null,
 			new SpatialOverlayRenderer.Style(100, 100, 1, 1, false, true), 0, null, 400, 300, painter);
 		assertEquals(2, painted.size());
