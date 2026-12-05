@@ -124,12 +124,14 @@ also covers release in the painted sector outside the deadzone when the root
 menu's sector underlay and divider are visible.
 
 `SpatialOverlayRendererFocusScaleTest` covers the scale emphasis once the stroke
-distance is reached, together with the established Back, disabled and reserved
-resting scales. `SpatialOverlayRendererBackgroundTest` adds recording-paint
-coverage for the below-stroke hint, the full selection presentation, radial
-Back's sector emphasis and independent hover progress, disabled/reserved
-independence, and the ordinary-entry follower, connector, scale and crosshair
-handoff. `SpatialOverlayTransitionsBackgroundTest` and `RadialGradientTest` cover
+distance is reached, including the active radial Back's sibling scale, together
+with the established disabled and reserved resting scales.
+`SpatialOverlayRendererBackgroundTest` adds recording-paint coverage for the
+below-stroke hint, the full selection presentation, the active radial Back's
+sector emphasis and independent hover progress, an inactive ancestor Back
+contributing no frame or sector coverage, disabled/reserved independence, and the
+ordinary-entry follower, connector, scale and crosshair handoff.
+`SpatialOverlayTransitionsBackgroundTest` and `RadialGradientTest` cover
 background interpolation and radial fill, including per-vertex saturation after
 a boosted falloff.
 
@@ -147,8 +149,9 @@ and hover edge. This readback predates the high-contrast option.
 and ancestor composition: it checks the light-core/dark-rim guides against the
 legacy centerline, a single submission at circle/divider junctions, guide-tone
 independence from wheel, target and trail opacity, unchanged non-guide
-submissions and batch boundaries, hidden-divider omission, and cache reuse. It is
-CPU recording, not GPU rasterization or perceived contrast.
+submissions and batch boundaries, inactive-ancestor divider omission with
+ancestor deadzone circles retained, and cache reuse. It is CPU recording, not
+GPU rasterization or perceived contrast.
 
 A root-wheel GPU comparison of `528ad6d1` against `b595361d` exercised 20% and
 150% wheel opacity, with target opacity at 150% and both font preferences at
@@ -167,17 +170,40 @@ inventory layout, row display and text submission with supplied font metrics.
 only the composed fade, the row tint and RGB stay unchanged, and a boost cannot
 brighten the base texture or glint beyond full strength.
 
-`SpatialInventoryBackTest`, `SpatialOverlayRendererAncestorBreadcrumbTest`,
-`SpatialInventoryClearanceTest` and `SpatialInventoryNavigationIntegrationTest`
-cover Back navigation, breadcrumb and clearance geometry, and native-normalized
-list input.
+`SpatialInventoryBackTest`, `SpatialInventoryClearanceTest` and
+`SpatialInventoryNavigationIntegrationTest` cover Back navigation, clearance
+geometry and native-normalized list input.
+`SpatialOverlayRendererAncestorBreadcrumbTest` checks that hiding the ancestor's
+Back, sectors and dividers preserves the logical menu stack, breadcrumb and
+deadzone circle. It also checks the active child's Back and dividers and the
+parent's restored controls after return, with and without reduced motion.
+`SpatialOverlayRendererGuideTest` covers an externally opened child with no
+entry id: the radial parent retains its circle and the empty list surface adds
+none. `SpatialOverlayRendererBackgroundTest` covers the resting exterior Back
+on a standalone list projection without a radial snapshot.
 `SpatialInventoryNavigationIntegrationTest#inventoryForwardPlacementKeepsTheStrokeFlooredItemClearOnBothResizeDirections`
 records the headless session frame path to check the item submenu's clearance
 under the [inventory list's clearance contract](../../architecture/picking/wheel.md#inventory-list)
 at both orientations, with long Back labels, a selected Back frame and both
-resize directions under the held selector preferences. Selection and item-return
-coverage is inventoried in
+resize directions under the held selector preferences. It also covers the
+inactive Details radial Back remaining absent under an open inventory list or
+item submenu, and the active list's separate Back title while the list is the
+active surface. `SpatialInventoryNavigationIntegrationTest#itemOrFluidMenuHidesListBackWithoutLosingTheRetainedWindow`
+drives item and fluid rows with and without reduced motion. In the resource
+submenu it checks the list Back's exit and loss of progress, the resource menu's
+own Back, the retained row and panel furniture. On return it checks that the
+list Back reappears with the same window and selection. Additional selection
+and item-return coverage is inventoried in
 [interaction verification](interaction.md#inventory-list-gestures-and-navigation).
+
+A steady-frame GPU comparison of `fbc782f4` against `3e821cb2` followed a
+radial branch two levels down and one level back in both guide modes. The
+inactive parent's Back and dividers disappeared; its breadcrumb, deadzone ring
+and links remained visible. Returning restored that layer's Back and dividers.
+On the item and fluid paths, the list's exterior Back frame and semicircle
+contributed no pixels while the resource menu was active and reappeared on
+return. The active resource Back, list panel and retained row remained visible.
+These offscreen frames did not exercise physical input or intermediate fades.
 
 `SpatialOverlayRendererFollowerTest`, `SpatialVisualTrailTest` and
 `SpatialOverlayRendererTrailTest` cover crosshair and connector visibility,

@@ -73,21 +73,19 @@ smoothly outward from their center coverage to transparency at their outer
 edge. The existing focus, transition and opacity layers still determine that
 center coverage. This radial fade affects only those underlay backgrounds.
 
-Each radial menu also draws center guides at its own origin: one closed circle
-of the frozen center deadzone's radius — the deadzone's actual boundary,
-not a circle at half that radius — and one straight divider on every actual
+Each radial menu draws a closed center circle at its own origin, at the frozen
+center deadzone's radius — the deadzone's actual boundary, not a circle at half
+that radius. The active menu also draws one straight divider on every actual
 shared boundary between adjacent sectors, from that circle out to the outer
 radius of that menu's sector underlay. The dividers follow the real sector
 boundaries, including the root's unequal spans and the boundaries of any Back,
-disabled or reserved entry. An ancestor derives actual shared-boundary dividers
-only from the original sector geometry of its retained breadcrumb and Back
-choices; hidden choices contribute no divider, while the center circle remains.
-The center guides are interaction chrome.
+disabled or reserved entry. The center guides are interaction chrome.
 
-An opt-in local high-contrast preference changes only each radial menu's actual
-shared-boundary dividers and its center deadzone circle, giving them a light core
-inside a dark outer edge. The existing selector layers, focus, release and
-gesture rules otherwise apply unchanged; the preference key is owned by
+An opt-in local high-contrast preference changes only the visible center guides,
+giving each menu's real shared-boundary dividers and center deadzone circle a
+light core inside a dark outer edge. It follows the same retained-guide set as
+ordinary rendering; the existing selector layers, focus, release and gesture
+rules otherwise apply unchanged, and the preference key is owned by
 [client configuration](../../config/client.md#spatial-selector-interaction).
 
 Radial option distances are visual placement and do not change the gesture
@@ -323,24 +321,15 @@ The translation is smoothly interpolated like the other selector transitions,
 and reduced motion snaps it immediately. It does not change gesture thresholds
 or selection rules.
 
-While a radial child menu is active, each ancestor radial menu keeps only the
-entry through which the active path descends, together with its Back
-affordance (frame and sector) and its navigation guides and links; the
-ancestor's other option frames and the sector underlays that correspond to
-them, including disabled and reserved ones, are hidden. The retained
-breadcrumb entry is no longer a follower: its frame is placed at that
-ancestor's own origin, and its own sector underlay is hidden along with its
-siblings'. Each ancestor level applies this independently, and every retained
-frame targets its own level's origin. The Details menu keeps its
-inventory-display entry as the breadcrumb when the inventory list opens, and
-the list itself stays visible while an item's radial submenu is open. The
-hidden frames and sectors fade out and back in with the existing
-appearance/disappearance transition, and reduced motion snaps; returning
-restores the ancestor's full appearance. A hidden ancestor entry remains a
-logical menu choice with unchanged geometry, but it is never interactive: it
-can commit no action, and neither a hidden entry nor an ancestor or detached
-frame acknowledges a focused choice or a Precise candidate or owns the active
-follower.
+When a child opens, each radial ancestor retains its deadzone circle and menu
+links. If a radial entry opened the child, its title moves to that ancestor's
+origin as the breadcrumb. This also applies to the Details entry that opens the
+inventory list. Ancestor dividers disappear when the guide geometry changes;
+the Back frame, other hidden titles and all ancestor sector backgrounds use the
+usual exit transition, or disappear immediately with reduced motion. Returning
+restores the newly active layer's choices and dividers. Hidden entries retain
+their logical sector geometry but cannot commit an action; ancestor and
+detached frames cannot acknowledge a choice or own the active follower.
 
 ## Radial release result
 
@@ -596,14 +585,14 @@ submenu, or loss of direct annotation authorization removes the direct-send
 decoration; a retained row behind its item menu does not claim to be the current
 release target. Border painting changes neither row fills nor selection gates.
 
-While an item's submenu is active, the list paints only the entered row,
-identified by the item key frozen when that submenu opened rather than by the
-current selected index; the complete row model, selection, visible window,
-layout, panel, header and footer remain as they were, and returning restores
-the other window rows through the existing appearance transitions. That
-filtering is paint-only: it never shrinks or re-sorts the model, rewrites the
-selection or collapses the panel. While content intent is disabled there is no
-item submenu and every ordinary row paints.
+While an item or fluid row's radial submenu is active, the list keeps its panel,
+header and footer and paints only the entered row, identified by its frozen key
+rather than the current selected index. Its exterior Back frame and semicircle
+leave with the other rows. Returning restores the list Back and the other
+visible rows through the existing appearance transitions. This filtering does
+not change the row model or its order, the selection, the visible window or
+the panel layout. While content intent is disabled there is no row submenu and
+every ordinary row paints.
 
 A user Back from the list, by Back stroke or Back-hover, returns to the parent
 Details menu through the general user-return alignment
