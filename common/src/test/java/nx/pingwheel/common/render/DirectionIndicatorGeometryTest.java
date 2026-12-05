@@ -6,8 +6,11 @@ import java.util.Objects;
 import net.minecraft.world.phys.Vec2;
 import nx.pingwheel.common.config.DirectionIndicatorPosition;
 import nx.pingwheel.common.math.ScreenPos;
+import nx.pingwheel.common.render.DirectionIndicatorGeometry.Layout;
+import nx.pingwheel.common.render.DirectionIndicatorGeometry.Viewport;
 import nx.pingwheel.common.render.DrawContext.PingIcon;
 import org.jetbrains.annotations.NotNullByDefault;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 import org.joml.Vector4f;
 import org.junit.jupiter.api.Test;
@@ -45,11 +48,11 @@ class DirectionIndicatorGeometryTest {
 	void offSuppressesTheIndicatorForBehindOutsideAndOnScreenTargets() {
 		var viewport = fixtureViewport();
 
-		assertNull(DirectionIndicatorGeometry.placeIfRequired(
+		assertNull(layout(
 			DirectionIndicatorPosition.OFF, project(0f, -1f, 10f), viewport, CROSSHAIR_RADIUS));
-		assertNull(DirectionIndicatorGeometry.placeIfRequired(
+		assertNull(layout(
 			DirectionIndicatorPosition.OFF, new ScreenPos(500f, 120f, 1f), viewport, CROSSHAIR_RADIUS));
-		assertNull(DirectionIndicatorGeometry.placeIfRequired(
+		assertNull(layout(
 			DirectionIndicatorPosition.OFF, new ScreenPos(SCREEN_CENTER_X, SCREEN_CENTER_Y, 1f), viewport, CROSSHAIR_RADIUS));
 	}
 
@@ -57,18 +60,18 @@ class DirectionIndicatorGeometryTest {
 	void onScreenAndViewportBoundaryTargetsDoNotGetAnIndicator() {
 		var viewport = fixtureViewport();
 
-		assertNull(DirectionIndicatorGeometry.placeIfRequired(
+		assertNull(layout(
 			DirectionIndicatorPosition.SCREEN_EDGE, new ScreenPos(SCREEN_CENTER_X, SCREEN_CENTER_Y, 1f), viewport, CROSSHAIR_RADIUS));
-		assertNull(DirectionIndicatorGeometry.placeIfRequired(
+		assertNull(layout(
 			DirectionIndicatorPosition.CROSSHAIR,
 			new ScreenPos(SCREEN_CENTER_X + 50f, SCREEN_CENTER_Y + 50f, 1f), viewport, CROSSHAIR_RADIUS));
-		assertNull(DirectionIndicatorGeometry.placeIfRequired(
+		assertNull(layout(
 			DirectionIndicatorPosition.CROSSHAIR, new ScreenPos(0f, 0f, 1f), viewport, CROSSHAIR_RADIUS));
-		assertNull(DirectionIndicatorGeometry.placeIfRequired(
+		assertNull(layout(
 			DirectionIndicatorPosition.SCREEN_EDGE, new ScreenPos(GUI_WIDTH, GUI_HEIGHT, 1f), viewport, CROSSHAIR_RADIUS));
-		assertNotNull(DirectionIndicatorGeometry.placeIfRequired(
+		assertNotNull(layout(
 			DirectionIndicatorPosition.SCREEN_EDGE, new ScreenPos(-0.01f, SCREEN_CENTER_Y, 1f), viewport, CROSSHAIR_RADIUS));
-		assertNotNull(DirectionIndicatorGeometry.placeIfRequired(
+		assertNotNull(layout(
 			DirectionIndicatorPosition.CROSSHAIR, new ScreenPos(SCREEN_CENTER_X, GUI_HEIGHT + 0.01f, 1f), viewport, CROSSHAIR_RADIUS));
 	}
 
@@ -140,7 +143,7 @@ class DirectionIndicatorGeometryTest {
 		var centeredViewport = fixtureViewport();
 		var forward = new ScreenPos(500f, 120f, 1f);
 
-		var placement = requirePlace(
+		var placement = requireLayout(
 			DirectionIndicatorPosition.CROSSHAIR, forward, asymmetricViewport, CROSSHAIR_RADIUS);
 		assertEquals(0f, placement.angle(), 1e-5f);
 		assertEquals(SCREEN_CENTER_X + CROSSHAIR_RADIUS, placement.anchor().x, 1e-4f);
@@ -148,13 +151,13 @@ class DirectionIndicatorGeometryTest {
 
 		// The same target and radius produce the same crosshair anchor without
 		// the asymmetric insets, while the screen-edge bearing does use them.
-		var centeredPlacement = requirePlace(
+		var centeredPlacement = requireLayout(
 			DirectionIndicatorPosition.CROSSHAIR, forward, centeredViewport, CROSSHAIR_RADIUS);
 		assertEquals(centeredPlacement.angle(), placement.angle(), 1e-6f);
 		assertEquals(centeredPlacement.anchor().x, placement.anchor().x, 1e-4f);
 		assertEquals(centeredPlacement.anchor().y, placement.anchor().y, 1e-4f);
 
-		var edgePlacement = requirePlace(
+		var edgePlacement = requireLayout(
 			DirectionIndicatorPosition.SCREEN_EDGE, forward, asymmetricViewport, CROSSHAIR_RADIUS);
 		assertEquals((float)Math.atan2(27.5f, 269f), edgePlacement.angle(), 1e-5f);
 		assertNotEquals(edgePlacement.angle(), placement.angle());
@@ -166,7 +169,7 @@ class DirectionIndicatorGeometryTest {
 		// while the projected point is below the 240-pixel viewport.
 		var forward = new ScreenPos(SCREEN_CENTER_X + 200f, SCREEN_CENTER_Y + 200f, 1f);
 		assertTrue(forward.y > GUI_HEIGHT);
-		var placement = requirePlace(
+		var placement = requireLayout(
 			DirectionIndicatorPosition.CROSSHAIR, forward, fixtureViewport(), 30f);
 		var offset = 30f / (float)Math.sqrt(2.0);
 
@@ -183,21 +186,24 @@ class DirectionIndicatorGeometryTest {
 		// At one block the icon scales are 3 and 4 for these settings. The old
 		// icon centers on the target axis were 20 - 36 and 20 - 48.
 		for (int side : List.of(-1, 1)) {
-			var placement = requirePlace(DirectionIndicatorPosition.CROSSHAIR,
-				new ScreenPos(SCREEN_CENTER_X + side * 500f, SCREEN_CENTER_Y, 1f), fixtureViewport(), 20f);
-			assertEquals(SCREEN_CENTER_X + side * 20f, placement.anchor().x, 1e-4f);
-			assertEquals(SCREEN_CENTER_Y, placement.anchor().y, 1e-4f);
-			assertEquals(side < 0 ? (float)Math.PI : 0f, placement.angle(), 1e-5f);
-			assertEquals(10.6066f, crosshairIconOffset(20f, placement.angle(), 3f, 3f, PingIcon.DEFAULT), 1e-4f);
-			assertEquals(14.1421f, crosshairIconOffset(20f, placement.angle(), 4f, 4f, PingIcon.DEFAULT), 1e-4f);
+			var cardinal = new ScreenPos(SCREEN_CENTER_X + side * 500f, SCREEN_CENTER_Y, 1f);
+			for (float scale : List.of(3f, 4f)) {
+				var placement = Objects.requireNonNull(layout(
+					DirectionIndicatorPosition.CROSSHAIR, cardinal, fixtureViewport(), 20f, scale, scale, PingIcon.DEFAULT));
+				assertEquals(SCREEN_CENTER_X + side * 20f, placement.anchor().x, 1e-4f);
+				assertEquals(SCREEN_CENTER_Y, placement.anchor().y, 1e-4f);
+				assertEquals(side < 0 ? (float)Math.PI : 0f, placement.angle(), 1e-5f);
+				assertEquals(scale == 3f ? 10.6066f : 14.1421f, placement.iconOffset(), 1e-4f);
+			}
 
-			var diagonal = requirePlace(DirectionIndicatorPosition.CROSSHAIR,
-				new ScreenPos(SCREEN_CENTER_X + side * 500f, SCREEN_CENTER_Y + side * 500f, 1f), fixtureViewport(), 20f);
+			var diagonal = Objects.requireNonNull(layout(DirectionIndicatorPosition.CROSSHAIR,
+				new ScreenPos(SCREEN_CENTER_X + side * 500f, SCREEN_CENTER_Y + side * 500f, 1f),
+				fixtureViewport(), 20f, 4f, 4f, PingIcon.DEFAULT));
 			assertEquals(SCREEN_CENTER_X + side * 14.1421f, diagonal.anchor().x, 1e-4f);
 			assertEquals(SCREEN_CENTER_Y + side * 14.1421f, diagonal.anchor().y, 1e-4f);
 			// On the diagonal the default icon projects one edge length (5 * 4),
 			// and the whole 20-GUI-pixel width must start at the arrow tip.
-			assertEquals(10f, crosshairIconOffset(20f, diagonal.angle(), 4f, 4f, PingIcon.DEFAULT), 1e-4f);
+			assertEquals(10f, diagonal.iconOffset(), 1e-4f);
 		}
 	}
 
@@ -243,18 +249,18 @@ class DirectionIndicatorGeometryTest {
 
 	@Test
 	void screenEdgeKeepsTheLegacyScaledInwardOffset() {
-		var placement = requirePlace(DirectionIndicatorPosition.SCREEN_EDGE,
-			project(1f, 1f, 10f), fixtureViewport(), 20f);
-		assertEquals(-48f, DirectionIndicatorGeometry.iconOffset(
-			DirectionIndicatorPosition.SCREEN_EDGE, 20f, placement.angle(), 4f, 4f, PingIcon.ITEM), 1e-4f);
+		var placement = Objects.requireNonNull(layout(DirectionIndicatorPosition.SCREEN_EDGE,
+			project(1f, 1f, 10f), fixtureViewport(), 20f, 4f, 4f, PingIcon.ITEM));
+		assertEquals(-48f, placement.iconOffset(), 1e-4f);
 	}
 
 	@Test
 	void unrepresentableIconOffsetsAreNotDrawable() {
+		var target = new ScreenPos(SCREEN_CENTER_X + 500f, SCREEN_CENTER_Y, 1f);
 		for (var position : List.of(DirectionIndicatorPosition.CROSSHAIR, DirectionIndicatorPosition.SCREEN_EDGE)) {
 			for (float scale : List.of(Float.NaN, Float.POSITIVE_INFINITY, Float.MAX_VALUE)) {
-				assertFalse(Float.isFinite(DirectionIndicatorGeometry.iconOffset(
-					position, 20f, 0f, scale, 4f, PingIcon.DEFAULT)));
+				var placement = Objects.requireNonNull(layout(position, target, fixtureViewport(), 20f, scale, 4f, PingIcon.DEFAULT));
+				assertFalse(Float.isFinite(placement.iconOffset()));
 			}
 		}
 	}
@@ -265,14 +271,14 @@ class DirectionIndicatorGeometryTest {
 
 		assertTrue(behindRight.isBehindCamera());
 		assertTrue(behindRight.x < SCREEN_CENTER_X);
-		var rightPlacement = requirePlace(
+		var rightPlacement = requireLayout(
 			DirectionIndicatorPosition.CROSSHAIR, behindRight, fixtureViewport(), CROSSHAIR_RADIUS);
 		assertEquals(0f, rightPlacement.angle(), 1e-5f);
 		assertEquals(SCREEN_CENTER_X + CROSSHAIR_RADIUS, rightPlacement.anchor().x, 1e-4f);
 		assertEquals(SCREEN_CENTER_Y, rightPlacement.anchor().y, 1e-4f);
 
 		var behindDiagonal = project(1f, 1f, 10f);
-		var diagonalPlacement = requirePlace(
+		var diagonalPlacement = requireLayout(
 			DirectionIndicatorPosition.CROSSHAIR, behindDiagonal, fixtureViewport(), CROSSHAIR_RADIUS);
 		var offset = CROSSHAIR_RADIUS / (float)Math.sqrt(2.0);
 		assertEquals((float)(-Math.PI / 4.0), diagonalPlacement.angle(), 1e-5f);
@@ -382,17 +388,19 @@ class DirectionIndicatorGeometryTest {
 		assertEdgeLanding(projected, viewport, (float)(Math.PI / 2.0), 100f, 60f);
 	}
 
-	private static DirectionIndicatorGeometry.Viewport fixtureViewport() {
+	private static Viewport fixtureViewport() {
 		return DirectionIndicatorGeometry.viewport(
 			GUI_WIDTH, GUI_HEIGHT, SIDE_INSET, SIDE_INSET, TOP_INSET, FIXTURE_BOTTOM_INSET);
 	}
 
 	private static float crosshairIconOffset(float radius, float angle, float scale, float pingSize, PingIcon icon) {
-		return DirectionIndicatorGeometry.iconOffset(
-			DirectionIndicatorPosition.CROSSHAIR, radius, angle, scale, pingSize, icon);
+		var target = new ScreenPos(SCREEN_CENTER_X + (float)(500 * Math.cos(angle)),
+			SCREEN_CENTER_Y + (float)(500 * Math.sin(angle)), 1f);
+		return Objects.requireNonNull(layout(
+			DirectionIndicatorPosition.CROSSHAIR, target, fixtureViewport(), radius, scale, pingSize, icon)).iconOffset();
 	}
 
-	private static DirectionIndicatorGeometry.Viewport symmetricViewport() {
+	private static Viewport symmetricViewport() {
 		return DirectionIndicatorGeometry.viewport(
 			GUI_WIDTH, GUI_HEIGHT, SIDE_INSET, SIDE_INSET, TOP_INSET, TOP_INSET);
 	}
@@ -402,7 +410,7 @@ class DirectionIndicatorGeometryTest {
 		List<ScreenPos> samples,
 		float expectedAngle) {
 		for (var sample : samples) {
-			var placement = requirePlace(position, sample, symmetricViewport(), CROSSHAIR_RADIUS);
+			var placement = requireLayout(position, sample, symmetricViewport(), CROSSHAIR_RADIUS);
 			assertEquals(expectedAngle, placement.angle(), 1e-5f,
 				position + " depth=" + sample.depth);
 		}
@@ -410,11 +418,11 @@ class DirectionIndicatorGeometryTest {
 
 	private static void assertEdgeLanding(
 		ScreenPos screenPos,
-		DirectionIndicatorGeometry.Viewport viewport,
+		Viewport viewport,
 		float expectedAngle,
 		float expectedX,
 		float expectedY) {
-		var placement = requirePlace(
+		var placement = requireLayout(
 			DirectionIndicatorPosition.SCREEN_EDGE, screenPos, viewport, 0f);
 
 		assertEquals(expectedAngle, placement.angle(), 1e-5f);
@@ -422,13 +430,18 @@ class DirectionIndicatorGeometryTest {
 		assertEquals(expectedY, placement.anchor().y, 1e-3f);
 	}
 
-	private static DirectionIndicatorGeometry.Placement requirePlace(
-		DirectionIndicatorPosition position,
-		ScreenPos screenPos,
-		DirectionIndicatorGeometry.Viewport viewport,
-		float radius) {
-		return Objects.requireNonNull(
-			DirectionIndicatorGeometry.placeIfRequired(position, screenPos, viewport, radius));
+	private static Layout requireLayout(DirectionIndicatorPosition position, ScreenPos screenPos, Viewport viewport, float radius) {
+		return Objects.requireNonNull(layout(position, screenPos, viewport, radius));
+	}
+
+	private static @Nullable Layout layout(DirectionIndicatorPosition position, ScreenPos screenPos, Viewport viewport, float radius) {
+		return layout(position, screenPos, viewport, radius, 1f, 1f, PingIcon.DEFAULT);
+	}
+
+	private static @Nullable Layout layout(DirectionIndicatorPosition position, ScreenPos screenPos, Viewport viewport,
+		float radius, float iconScale, float pingSize, PingIcon icon) {
+		var clip = DirectionIndicatorGeometry.crosshairClip(viewport.screenSize().x, viewport.screenSize().y);
+		return DirectionIndicatorGeometry.layoutIfRequired(position, screenPos, viewport, clip, radius, iconScale, pingSize, icon);
 	}
 
 	private static ScreenPos project(float x, float y, float z) {
