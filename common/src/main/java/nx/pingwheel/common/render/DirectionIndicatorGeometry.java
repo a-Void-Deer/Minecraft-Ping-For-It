@@ -26,6 +26,8 @@ import org.jetbrains.annotations.Nullable;
  */
 @NotNullByDefault
 final class DirectionIndicatorGeometry {
+	static final float ARROW_ICON_SCALE = 0.25f;
+	private static final double ICON_INSET = 12.0;
 	/** Each screen-edge inset may consume at most this fraction of its axis. */
 	private static final float MAX_EDGE_INSET_FRACTION = 0.4f;
 
@@ -71,6 +73,40 @@ final class DirectionIndicatorGeometry {
 		return position == DirectionIndicatorPosition.CROSSHAIR
 			? placeAtCrosshair(screenPos, viewport.screenSize(), radius)
 			: placeAtViewportEdge(screenPos, viewport);
+	}
+
+	/** Signed GUI-pixel offset for an eligible indicator, from its arrow tip along the bearing. */
+	static float iconOffset(
+		DirectionIndicatorPosition position,
+		float radius,
+		float bearing,
+		float iconScale,
+		float pingSize,
+		DrawContext.PingIcon icon) {
+		if (!Float.isFinite(iconScale)) {
+			// Only the arrow can be drawn when the marker is at the camera position.
+			return Float.NaN;
+		}
+
+		final var preferredOffset = -ICON_INSET * iconScale;
+		if (position != DirectionIndicatorPosition.CROSSHAIR) {
+			return (float)preferredOffset;
+		}
+
+		final var halfWidth = icon.projectedHalfWidth(bearing) * iconScale;
+		final var arrowLength = DrawContext.ARROW_ICON_SIZE * ARROW_ICON_SCALE * pingSize;
+		// Keep the whole icon between the crosshair and the back of the arrow if it fits.
+		final var minOffset = halfWidth - radius;
+		final var maxOffset = -arrowLength - halfWidth;
+		if (minOffset <= maxOffset) {
+			return (float)Math.clamp(preferredOffset, minOffset, maxOffset);
+		}
+		// A float bearing can round the projected width of a tangent fit up by a
+		// few millionths of a pixel. Use the midpoint rather than clamp inverted bounds.
+		if (minOffset - maxOffset <= 2.0 * Math.ulp(radius)) {
+			return (float)((minOffset + maxOffset) * 0.5);
+		}
+		return (float)halfWidth;
 	}
 
 	static boolean isOutsideViewport(ScreenPos screenPos, Vec2 screenSize) {

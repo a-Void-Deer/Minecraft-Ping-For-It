@@ -1,12 +1,16 @@
 package nx.pingwheel.common.render;
 
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.world.item.ItemStack;
 import nx.pingwheel.common.client.marker.MarkerView;
 import nx.pingwheel.common.config.ClientConfig;
 import nx.pingwheel.common.config.DirectionIndicatorPosition;
 import nx.pingwheel.common.math.MathUtils;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
+
+import static nx.pingwheel.common.render.DirectionIndicatorGeometry.ARROW_ICON_SCALE;
+import static nx.pingwheel.common.render.DrawContext.ARROW_ICON_SIZE;
 
 @NotNullByDefault
 public class DirectionIndicatorRenderer {
@@ -49,13 +53,14 @@ public class DirectionIndicatorRenderer {
 			frame.radius());
 
 		if (placement != null) {
-			drawPlacement(ctx, ping, placement);
+			drawPlacement(ctx, ping, frame, placement);
 		}
 	}
 
 	private static void drawPlacement(
 		DrawContext ctx,
 		MarkerView ping,
+		Frame frame,
 		DirectionIndicatorGeometry.Placement placement) {
 		final var config = ClientConfig.HANDLER.getConfig();
 		final var m = ctx.getMatrices();
@@ -63,8 +68,10 @@ public class DirectionIndicatorRenderer {
 		final var pingSize = config.getPingSize() / 100f;
 		final var pingAngle = placement.angle();
 		final var anchor = placement.anchor();
-		final var indicatorOffsetX = Math.cos(pingAngle + Math.PI) * 12;
-		final var indicatorOffsetY = Math.sin(pingAngle + Math.PI) * 12;
+		final @Nullable ItemStack itemStack = ping.getItemStack();
+		final var icon = DrawContext.selectPingIcon(itemStack, config.isItemIconVisible());
+		final var iconOffset = DirectionIndicatorGeometry.iconOffset(
+			frame.position(), frame.radius(), pingAngle, pingScale, pingSize, icon);
 
 		m.pushPose();
 		{
@@ -72,21 +79,22 @@ public class DirectionIndicatorRenderer {
 
 			final var pingColor = RenderColorPolicy.markerColor(ping.getPingColor());
 
-			m.pushPose();
-			{
+			if (Float.isFinite(iconOffset)) {
+				m.pushPose();
+				// The layout already includes icon scale; translate in GUI pixels before scaling.
+				m.translate(Math.cos(pingAngle) * iconOffset, Math.sin(pingAngle) * iconOffset, 0);
 				m.scale(pingScale, pingScale, 1f);
-				m.translate(indicatorOffsetX, indicatorOffsetY, 0);
-				ctx.renderPing(ping.getItemStack(), config.isItemIconVisible(), pingColor);
+				ctx.renderPing(itemStack, icon, pingColor);
+				m.popPose();
 			}
-			m.popPose();
 
 			m.pushPose();
 			{
 				MathUtils.rotateZ(m, pingAngle);
 				m.scale(pingSize, pingSize, 1f);
 
-				m.scale(0.25f, 0.25f, 1f);
-				m.translate(-5f, 0f, 0f);
+				m.scale(ARROW_ICON_SCALE, ARROW_ICON_SCALE, 1f);
+				m.translate(-ARROW_ICON_SIZE / 2f, 0f, 0f);
 				ctx.renderArrowIcon(pingColor);
 			}
 			m.popPose();
