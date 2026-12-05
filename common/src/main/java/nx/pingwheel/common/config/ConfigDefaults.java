@@ -25,7 +25,7 @@ public final class ConfigDefaults {
 		public static final boolean MONITOR_HUD_ENABLED = false;
 		public static final int PING_VOLUME = 100;
 		public static final int PING_DISTANCE = 2048;
-		public static final int PING_SIZE = 100;
+		public static final int PING_SIZE = 150;
 		public static final boolean ITEM_ICON_VISIBLE = true;
 		/** Default direction-indicator placement; the indicator stays visible. */
 		public static final DirectionIndicatorPosition DIRECTION_INDICATOR_POSITION =

@@ -240,6 +240,10 @@ public class ClientConfig implements IConfig {
 		monitorMetrics = selections == null ? new MonitorMetricSelections() : selections;
 	}
 
+	public void setPingSize(int pingSize) {
+		this.pingSize = ClientConfigBounds.clampPingSize(pingSize);
+	}
+
 	public void setConfigurationNoticeSize(int configurationNoticeSize) {
 		this.configurationNoticeSize = ClientConfigBounds.clampConfigurationNoticeSize(configurationNoticeSize);
 	}
@@ -358,6 +362,7 @@ public class ClientConfig implements IConfig {
 		final int suppliedWheelTargetOpacity = wheelTargetOpacity;
 		final int suppliedWheelFontSize = wheelFontSize;
 		final int suppliedWheelTargetFontSize = wheelTargetFontSize;
+		final int suppliedPingSize = pingSize;
 		final int suppliedConfigurationNoticeSize = configurationNoticeSize;
 		final int suppliedMarkerDisplayDuration = markerDisplayDuration;
 		final int suppliedDirectionIndicatorRadius = directionIndicatorRadius;
@@ -417,6 +422,9 @@ public class ClientConfig implements IConfig {
 
 		wheelTargetFontSize = ClientConfigBounds.clampWheelTargetFontSize(wheelTargetFontSize);
 		warnIfChanged(warningSink, "wheelTargetFontSize", suppliedWheelTargetFontSize, wheelTargetFontSize);
+
+		pingSize = ClientConfigBounds.clampPingSize(pingSize);
+		warnIfChanged(warningSink, "pingSize", suppliedPingSize, pingSize);
 
 		configurationNoticeSize = ClientConfigBounds.clampConfigurationNoticeSize(configurationNoticeSize);
 		warnIfChanged(

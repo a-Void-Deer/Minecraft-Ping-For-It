@@ -74,6 +74,9 @@ public final class ClientConfigBounds {
 	public static final int MAX_CONFIGURATION_NOTICE_SIZE = 1000;
 	public static final int CONFIGURATION_NOTICE_SIZE_STEP = 10;
 
+	/** The slider has a lower stop; hand-edited ping sizes have only this upper bound. */
+	public static final int MAX_PING_SIZE = 400;
+
 	/** Zero is the explicit persisted value for using the server duration. */
 	public static final int FOLLOW_SERVER_MARKER_DISPLAY_DURATION = 0;
 	public static final int DEFAULT_MARKER_DISPLAY_DURATION = ConfigDefaults.Client.MARKER_DISPLAY_DURATION;
@@ -190,6 +193,10 @@ public final class ClientConfigBounds {
 
 	public static int clampConfigurationNoticeSize(int value) {
 		return Math.clamp(value, MIN_CONFIGURATION_NOTICE_SIZE, MAX_CONFIGURATION_NOTICE_SIZE);
+	}
+
+	public static int clampPingSize(int value) {
+		return Math.min(value, MAX_PING_SIZE);
 	}
 
 	/**

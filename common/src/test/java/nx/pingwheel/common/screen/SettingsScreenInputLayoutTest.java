@@ -394,6 +394,38 @@ class SettingsScreenInputLayoutTest {
 	}
 
 	@Test
+	void savedPingSizeStaysEditableAndTheFourHundredPercentMaximumPersists(@TempDir Path directory) throws Exception {
+		Path path = directory.resolve("client.json");
+		var handler = loadedClientHandler(path, new AtomicBoolean(false), """
+			{"pingforit-version":"0.5.0-pfi-beta1","pingSize":100}
+			""");
+		withScreen(handler, null, fixture -> {
+			var screen = fixture.screen();
+			openMarkers(screen);
+			var slider = pageWidget(screen, "ping_size", AbstractSliderButton.class);
+			assertEquals(Component.translatable("settings.pingforit.ping_size",
+				Component.translatable("unit.pingforit.percent", 100)), slider.getMessage(),
+				"a valid saved size is retained when the screen opens");
+
+			clickSliderEndpoint(screen, slider, true);
+
+			assertEquals(400, handler.getConfig().getPingSize(),
+				"the rightmost stop must select the 400 percent maximum");
+			assertEquals(Component.translatable("settings.pingforit.ping_size",
+				Component.translatable("unit.pingforit.percent", 400)), slider.getMessage());
+			click(screen, primaryButton(screen, CommonComponents.GUI_BACK));
+			assertEquals(0, screen.saveAttempts);
+			click(screen, primaryButton(screen, CommonComponents.GUI_DONE));
+			assertEquals(1, screen.saveAttempts);
+			assertNull(Minecraft.getInstance().screen);
+
+			handler.load();
+			assertEquals(400, handler.getConfig().getPingSize(),
+				"closing the screen persists the selected maximum");
+		});
+	}
+
+	@Test
 	void cancellingResetAfterReleasingOnTheConfirmationDoesNotBlockLaterKeyboardCaptionReflow() throws Exception {
 		withScreen(fixture -> {
 			var screen = fixture.screen();

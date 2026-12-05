@@ -2793,7 +2793,7 @@ public class SettingsScreen extends OptionsSubScreen {
 
 	private OptionInstance<Integer> getPingSizeOption() {
 		final var text = LanguageUtils.settings("ping_size");
-		return OptionUtils.ofInt(text.getKey(), 40, 300, 10,
+		return OptionUtils.ofInt(text.getKey(), 40, MAX_PING_SIZE, 10,
 			value -> text.get(LanguageUtils.UNIT_PERCENT.get(value)),
 			() -> text.path("tooltip").get(),
 			config::getPingSize,
