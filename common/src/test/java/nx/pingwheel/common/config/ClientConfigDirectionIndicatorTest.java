@@ -104,8 +104,8 @@ class ClientConfigDirectionIndicatorTest {
 		config.setDirectionIndicatorRadius(ClientConfigBounds.MIN_DIRECTION_INDICATOR_RADIUS - 1);
 		assertEquals(ClientConfigBounds.MIN_DIRECTION_INDICATOR_RADIUS, config.getDirectionIndicatorRadius());
 
-		config.setDirectionIndicatorRadius(ClientConfigBounds.MIN_DIRECTION_INDICATOR_RADIUS + 1);
-		assertEquals(ClientConfigBounds.MIN_DIRECTION_INDICATOR_RADIUS + 1, config.getDirectionIndicatorRadius());
+		config.setDirectionIndicatorRadius(31);
+		assertEquals(31, config.getDirectionIndicatorRadius());
 
 		config.setDirectionIndicatorRadius(ClientConfigBounds.MAX_DIRECTION_INDICATOR_RADIUS + 1);
 		assertEquals(ClientConfigBounds.MAX_DIRECTION_INDICATOR_RADIUS, config.getDirectionIndicatorRadius());
@@ -206,7 +206,7 @@ class ClientConfigDirectionIndicatorTest {
 	}
 
 	private static void assertConfirmedDirectionIndicatorDefaults(ClientConfig config) {
-		assertEquals(50, config.getDirectionIndicatorRadius());
+		assertEquals(100, config.getDirectionIndicatorRadius());
 		assertEquals(5, config.getSafeZoneTop());
 		assertEquals(5, config.getSafeZoneLeft());
 		assertEquals(5, config.getSafeZoneRight());

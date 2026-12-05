@@ -50,6 +50,7 @@ class ConfigHandlerResetTest {
 		assertNotSame(staleChannels, independent.getServerChannels());
 		changed.setPingVolume(1);
 		changed.setDirectionIndicatorPosition(DirectionIndicatorPosition.OFF);
+		changed.setDirectionIndicatorRadius(50);
 		changed.setWheelFontSize(450);
 		changed.setWheelTargetFontSize(20);
 		changed.setLongPressCompatibilityMode(true);
@@ -61,7 +62,7 @@ class ConfigHandlerResetTest {
 
 		ClientConfig reset = handler.getConfig();
 		assertNotSame(changed, reset);
-		assertEquals(50, reset.getDirectionIndicatorRadius());
+		assertEquals(100, reset.getDirectionIndicatorRadius());
 		assertEquals(5, reset.getSafeZoneTop());
 		assertEquals(5, reset.getSafeZoneLeft());
 		assertEquals(5, reset.getSafeZoneRight());

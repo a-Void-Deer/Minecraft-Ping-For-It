@@ -1,6 +1,7 @@
 package nx.pingwheel.common.config;
 
 import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Unmodifiable;
 import org.junit.jupiter.api.Test;
@@ -15,6 +16,7 @@ import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @NotNullByDefault
@@ -97,6 +99,51 @@ class ClientConfigRangePersistenceTest {
 		var reloaded = new ConfigHandler<>(ClientConfig.class, path, VERSION);
 		reloaded.load();
 		assertEquals(expected, reloaded.getConfig().getPingSize());
+	}
+
+	@ParameterizedTest(name = "directionIndicatorRadius {0} loads as {1} without a same-version rewrite")
+	@CsvSource({"19, 20", "31, 31", "50, 50", "481, 481", "500, 500", "501, 500"})
+	void directionIndicatorRadiusClampsWithoutQuantizationOrSameVersionRewrite(int supplied, int expected,
+		@TempDir Path directory) throws IOException {
+		Path path = directory.resolve("pingforit.json");
+		byte @Unmodifiable [] original = ("{\"pingforit-version\":\"" + VERSION
+			+ "\",\"directionIndicatorRadius\":" + supplied + ",\"pingVolume\":42}\n")
+			.getBytes(StandardCharsets.UTF_8);
+		Files.write(path, original);
+		var handler = new ConfigHandler<>(ClientConfig.class, path, VERSION);
+
+		handler.load();
+		assertEquals(expected, handler.getConfig().getDirectionIndicatorRadius());
+		assertArrayEquals(original, Files.readAllBytes(path));
+		assertTrue(handler.saveSafely());
+		assertArrayEquals(original, Files.readAllBytes(path));
+
+		handler.getConfig().setPingVolume(43);
+		assertTrue(handler.saveSafely());
+		var persisted = JsonParser.parseString(Files.readString(path)).getAsJsonObject();
+		var radius = assertInstanceOf(JsonPrimitive.class, persisted.get("directionIndicatorRadius"));
+		assertTrue(radius.isNumber());
+		assertEquals(expected, radius.getAsInt());
+		assertEquals(43, persisted.get("pingVolume").getAsInt());
+
+		handler.load();
+		assertEquals(expected, handler.getConfig().getDirectionIndicatorRadius());
+	}
+
+	@Test
+	void explicitOldDirectionIndicatorRadiusSurvivesVersionWriteback(@TempDir Path directory) throws IOException {
+		Path path = directory.resolve("pingforit.json");
+		Files.writeString(path, """
+			{"pingforit-version":"0.5.1-pfi-beta1","directionIndicatorRadius":50}
+			""");
+		var handler = new ConfigHandler<>(ClientConfig.class, path, VERSION);
+
+		handler.load();
+
+		assertEquals(50, handler.getConfig().getDirectionIndicatorRadius());
+		var persisted = JsonParser.parseString(Files.readString(path)).getAsJsonObject();
+		assertEquals(VERSION, persisted.get("pingforit-version").getAsString());
+		assertEquals(50, persisted.get("directionIndicatorRadius").getAsInt());
 	}
 
 	@Test
