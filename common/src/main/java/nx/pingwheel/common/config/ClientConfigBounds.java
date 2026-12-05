@@ -86,7 +86,7 @@ public final class ClientConfigBounds {
 
 	/** Direction-indicator radius range in GUI-scaled pixels. */
 	public static final int MIN_DIRECTION_INDICATOR_RADIUS = 20;
-	public static final int MAX_DIRECTION_INDICATOR_RADIUS = 80;
+	public static final int MAX_DIRECTION_INDICATOR_RADIUS = 500;
 
 	/** Shared direction-indicator safe-area inset range in GUI-scaled pixels. */
 	public static final int MIN_SAFE_ZONE = 5;

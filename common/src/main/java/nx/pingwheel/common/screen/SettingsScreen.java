@@ -833,8 +833,7 @@ public class SettingsScreen extends OptionsSubScreen {
 				this.serverSettings::setTrackingMonitorEnabled);
 		}
 		return switch (setting) {
-			case DIRECTION_INDICATOR_RADIUS -> new SettingsPixelSlider(LanguageUtils.settings(setting.id()),
-				MIN_DIRECTION_INDICATOR_RADIUS, MAX_DIRECTION_INDICATOR_RADIUS,
+			case DIRECTION_INDICATOR_RADIUS -> SettingsPixelSlider.crosshairRadius(LanguageUtils.settings(setting.id()),
 				config::getDirectionIndicatorRadius, config::setDirectionIndicatorRadius);
 			case SAFE_ZONE_TOP -> this.createSafeZoneSlider(setting, config::getSafeZoneTop, config::setSafeZoneTop);
 			case SAFE_ZONE_BOTTOM -> this.createSafeZoneSlider(setting, config::getSafeZoneBottom, config::setSafeZoneBottom);

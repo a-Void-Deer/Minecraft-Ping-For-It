@@ -136,12 +136,9 @@ class ClientConfigBoundsTest {
 
 	@Test
 	void directionIndicatorRadiusClampsAtItsOwnEndpoints() {
-		assertEquals(ClientConfigBounds.MIN_DIRECTION_INDICATOR_RADIUS,
-			ClientConfigBounds.clampDirectionIndicatorRadius(Integer.MIN_VALUE));
-		assertEquals(ClientConfigBounds.MIN_DIRECTION_INDICATOR_RADIUS + 1,
-			ClientConfigBounds.clampDirectionIndicatorRadius(ClientConfigBounds.MIN_DIRECTION_INDICATOR_RADIUS + 1));
-		assertEquals(ClientConfigBounds.MAX_DIRECTION_INDICATOR_RADIUS,
-			ClientConfigBounds.clampDirectionIndicatorRadius(Integer.MAX_VALUE));
+		assertEquals(20, ClientConfigBounds.clampDirectionIndicatorRadius(Integer.MIN_VALUE));
+		assertEquals(31, ClientConfigBounds.clampDirectionIndicatorRadius(31));
+		assertEquals(500, ClientConfigBounds.clampDirectionIndicatorRadius(Integer.MAX_VALUE));
 	}
 
 	@Test

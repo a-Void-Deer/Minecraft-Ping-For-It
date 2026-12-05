@@ -85,6 +85,9 @@ import static org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT;
 class SettingsScreenInputLayoutTest {
 	private static final String SETTINGS_KEY_PREFIX = "settings.pingforit.";
 	private static final String RADIUS_ID = "direction_indicator_radius";
+	private static final String OFF_STOP_RADIUS_CONFIG = """
+		{"pingforit-version":"0.5.0-pfi-beta1","directionIndicatorPosition":"CROSSHAIR","directionIndicatorRadius":31}
+		""";
 	private static final @Unmodifiable List<String> INSET_IDS = List.of(
 		"safe_zone_top", "safe_zone_bottom", "safe_zone_left", "safe_zone_right");
 	private static final String SENSITIVITY_ID = "spatial_selector.virtual_pointer_sensitivity";
@@ -264,7 +267,7 @@ class SettingsScreenInputLayoutTest {
 			clickSliderEndpoint(screen, radius, false);
 			assertEquals(20, config.getDirectionIndicatorRadius());
 			clickSliderEndpoint(screen, radius, true);
-			assertEquals(80, config.getDirectionIndicatorRadius());
+			assertEquals(500, config.getDirectionIndicatorRadius());
 
 			keyboardFocus(screen, cycleButton(screen, DirectionIndicatorPosition.CROSSHAIR));
 			list.setClampedScrollAmount(25);
@@ -287,7 +290,7 @@ class SettingsScreenInputLayoutTest {
 			assertFocused(screen, cycleButton(screen, DirectionIndicatorPosition.OFF));
 			pressEnter(screen);
 			assertIndicatorSliders(screen, List.of(RADIUS_ID));
-			assertPixelCaption(screen, RADIUS_ID, 80);
+			assertPixelCaption(screen, RADIUS_ID, 500);
 			pressEnter(screen);
 			assertIndicatorSliders(screen, INSET_IDS);
 			assertPixelCaption(screen, "safe_zone_top", 5);
@@ -301,9 +304,99 @@ class SettingsScreenInputLayoutTest {
 			handler.load();
 			var saved = handler.getConfig();
 			assertEquals(DirectionIndicatorPosition.SCREEN_EDGE, saved.getDirectionIndicatorPosition());
-			assertEquals(80, saved.getDirectionIndicatorRadius(), "Done saves the edited radius even while it is hidden");
+			assertEquals(500, saved.getDirectionIndicatorRadius(), "Done saves the edited radius even while it is hidden");
 			assertEquals(List.of(5, 62, 17, 45), List.of(saved.getSafeZoneTop(), saved.getSafeZoneBottom(),
 				saved.getSafeZoneLeft(), saved.getSafeZoneRight()));
+		});
+	}
+
+	@Test
+	void offStopRadiusKeepsItsPixelsAndSnappedHandleOnNoOpGesturesAndDone(@TempDir Path directory) throws Exception {
+		Path path = directory.resolve("client.json");
+		var handler = loadedClientHandler(path, new AtomicBoolean(false), OFF_STOP_RADIUS_CONFIG);
+		withScreen(handler, null, fixture -> {
+			var screen = fixture.screen();
+			var config = handler.getConfig();
+			var client = Minecraft.getInstance();
+			openMarkers(screen);
+			assertRadiusSlider(screen, config, 31, 6);
+
+			screen.resize(client, 300, 360);
+			var slider = assertRadiusSlider(screen, config, 31, 6);
+			scrollToVisibleListWidget(optionsList(screen), slider, 0);
+			client.setLastInputType(InputType.MOUSE);
+			double clickX = radiusTrackX(slider, 6.25);
+			double dragX = radiusTrackX(slider, 5.75);
+			double y = slider.getY() + slider.getHeight() / 2.0;
+			assertTrue(screen.mouseClicked(clickX, y, 0));
+			assertRadiusSlider(screen, config, 31, 6);
+			assertTrue(screen.mouseDragged(dragX, y, 0, dragX - clickX, 0));
+			assertRadiusSlider(screen, config, 31, 6);
+			screen.mouseReleased(dragX, y, 0);
+
+			click(screen, primaryButton(screen, CommonComponents.GUI_BACK));
+			openMarkers(screen);
+			assertRadiusSlider(screen, config, 31, 6);
+			click(screen, primaryButton(screen, CommonComponents.GUI_BACK));
+			assertEquals(0, screen.saveAttempts);
+			click(screen, primaryButton(screen, CommonComponents.GUI_DONE));
+			assertEquals(1, screen.saveAttempts);
+			assertNull(client.screen);
+			assertEquals(OFF_STOP_RADIUS_CONFIG, Files.readString(path), "same-stop edits must not rewrite the file");
+		});
+	}
+
+	@ParameterizedTest
+	@ValueSource(ints = {60, 426})
+	void mountedRadiusSliderUsesNearestMouseStopsAndOneIndexPerArrowAtCompactAndStandardWidths(int width, @TempDir Path directory)
+		throws Exception {
+		Path path = directory.resolve("client.json");
+		var handler = loadedClientHandler(path, new AtomicBoolean(false), OFF_STOP_RADIUS_CONFIG);
+		withScreen(handler, null, fixture -> {
+			var screen = fixture.screen();
+			var client = Minecraft.getInstance();
+			var config = handler.getConfig();
+			openMarkers(screen);
+			screen.resize(client, width, 360);
+			var slider = assertRadiusSlider(screen, config, 31, 6);
+			assertEquals(List.of(slider), entryFor(screen, slider).children(), "radius remains a singleton");
+			keyboardFocus(screen, slider);
+			pressRadiusArrow(screen, GLFW_KEY_RIGHT);
+			assertRadiusSlider(screen, config, 35, 7);
+			pressRadiusArrow(screen, GLFW_KEY_LEFT);
+			assertRadiusSlider(screen, config, 30, 6);
+
+			scrollToVisibleListWidget(optionsList(screen), slider, 0);
+			client.setLastInputType(InputType.MOUSE);
+			double clickX = radiusTrackX(slider, 12.3);
+			double dragX = radiusTrackX(slider, 14.75);
+			double y = slider.getY() + slider.getHeight() / 2.0;
+			assertTrue(screen.mouseClicked(clickX, y, 0));
+			assertRadiusSlider(screen, config, 60, 12);
+			assertTrue(screen.mouseDragged(dragX, y, 0, dragX - clickX, 0));
+			assertRadiusSlider(screen, config, 75, 15);
+			screen.mouseReleased(dragX, y, 0);
+
+			clickSliderEndpoint(screen, slider, false);
+			assertRadiusSlider(screen, config, 20, 0);
+			pressRadiusArrow(screen, GLFW_KEY_LEFT);
+			assertRadiusSlider(screen, config, 20, 0);
+			clickSliderEndpoint(screen, slider, true);
+			assertRadiusSlider(screen, config, 500, 40);
+			pressRadiusArrow(screen, GLFW_KEY_RIGHT);
+			assertRadiusSlider(screen, config, 500, 40);
+			pressRadiusArrow(screen, GLFW_KEY_LEFT);
+			assertRadiusSlider(screen, config, 450, 39);
+			pressRadiusArrow(screen, GLFW_KEY_RIGHT);
+			assertRadiusSlider(screen, config, 500, 40);
+
+			click(screen, primaryButton(screen, CommonComponents.GUI_BACK));
+			assertEquals(0, screen.saveAttempts);
+			click(screen, primaryButton(screen, CommonComponents.GUI_DONE));
+			assertEquals(1, screen.saveAttempts);
+			assertNull(client.screen);
+			handler.load();
+			assertEquals(500, handler.getConfig().getDirectionIndicatorRadius());
 		});
 	}
 
@@ -1095,6 +1188,27 @@ class SettingsScreenInputLayoutTest {
 		assertEquals(Component.translatable(SETTINGS_KEY_PREFIX + id, Component.translatable("unit.pingforit.pixels", value)),
 			slider.getMessage());
 		assertNotNull(slider.getTooltip());
+		return slider;
+	}
+
+	private static void pressRadiusArrow(SettingsScreen screen, int key) {
+		Minecraft.getInstance().setLastInputType(InputType.KEYBOARD_ARROW);
+		assertTrue(screen.keyPressed(key, 0, 0));
+		screen.keyReleased(key, 0, 0);
+	}
+
+	private static double radiusTrackX(AbstractSliderButton slider, double index) {
+		// Vanilla treats the center of its eight-pixel handle as the mouse position.
+		return slider.getX() + 4 + (slider.getWidth() - 8) * index / 40.0;
+	}
+
+	private static AbstractSliderButton assertRadiusSlider(SettingsScreen screen, ClientConfig config, int pixels,
+		int handleIndex) throws ReflectiveOperationException {
+		var slider = assertPixelCaption(screen, RADIUS_ID, pixels);
+		assertEquals(pixels, config.getDirectionIndicatorRadius());
+		// Vanilla renders the handle directly from this normalized position.
+		assertEquals(handleIndex / 40.0,
+			assertInstanceOf(Double.class, getField(AbstractSliderButton.class, slider, "value")), 1e-12);
 		return slider;
 	}
 
