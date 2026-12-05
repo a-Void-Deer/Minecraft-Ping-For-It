@@ -6,12 +6,14 @@ import java.util.Objects;
 import net.minecraft.world.phys.Vec2;
 import nx.pingwheel.common.config.DirectionIndicatorPosition;
 import nx.pingwheel.common.math.ScreenPos;
+import nx.pingwheel.common.render.DrawContext.PingIcon;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.joml.Matrix4f;
 import org.joml.Vector4f;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -177,6 +179,87 @@ class DirectionIndicatorGeometryTest {
 	}
 
 	@Test
+	void closeLargeCrosshairIconsMoveOutsideWithoutMovingTheArrow() {
+		// At one block the icon scales are 3 and 4 for these settings. The old
+		// icon centers on the target axis were 20 - 36 and 20 - 48.
+		for (int side : List.of(-1, 1)) {
+			var placement = requirePlace(DirectionIndicatorPosition.CROSSHAIR,
+				new ScreenPos(SCREEN_CENTER_X + side * 500f, SCREEN_CENTER_Y, 1f), fixtureViewport(), 20f);
+			assertEquals(SCREEN_CENTER_X + side * 20f, placement.anchor().x, 1e-4f);
+			assertEquals(SCREEN_CENTER_Y, placement.anchor().y, 1e-4f);
+			assertEquals(side < 0 ? (float)Math.PI : 0f, placement.angle(), 1e-5f);
+			assertEquals(10.6066f, crosshairIconOffset(20f, placement.angle(), 3f, 3f, PingIcon.DEFAULT), 1e-4f);
+			assertEquals(14.1421f, crosshairIconOffset(20f, placement.angle(), 4f, 4f, PingIcon.DEFAULT), 1e-4f);
+
+			var diagonal = requirePlace(DirectionIndicatorPosition.CROSSHAIR,
+				new ScreenPos(SCREEN_CENTER_X + side * 500f, SCREEN_CENTER_Y + side * 500f, 1f), fixtureViewport(), 20f);
+			assertEquals(SCREEN_CENTER_X + side * 14.1421f, diagonal.anchor().x, 1e-4f);
+			assertEquals(SCREEN_CENTER_Y + side * 14.1421f, diagonal.anchor().y, 1e-4f);
+			// On the diagonal the default icon projects one edge length (5 * 4),
+			// and the whole 20-GUI-pixel width must start at the arrow tip.
+			assertEquals(10f, crosshairIconOffset(20f, diagonal.angle(), 4f, 4f, PingIcon.DEFAULT), 1e-4f);
+		}
+	}
+
+	@Test
+	void exactInsideFitMovesTheIconWithoutCrossingTheCrosshairOrCoveringTheArrow() {
+		// The 15-pixel texture fits exactly before the 5-pixel arrow. Its old
+		// center was 5; the only non-overlapping center inside the ring is 7.5.
+		assertEquals(-12.5f, crosshairIconOffset(20f, 0f, 1.25f, 2f, PingIcon.TEXTURE), 1e-4f);
+		assertEquals(7.56f, crosshairIconOffset(20f, 0f, 1.26f, 2f, PingIcon.TEXTURE), 1e-4f);
+
+		// At 400% and far scale 2, the 32-pixel item and 10-pixel arrow fit
+		// exactly at radius 42 on every cardinal bearing, even with float angles.
+		for (float angle : List.of(0f, (float)Math.PI, (float)(Math.PI / 2.0), (float)(-Math.PI / 2.0))) {
+			assertEquals(-26f, crosshairIconOffset(42f, angle, 2f, 4f, PingIcon.ITEM), 1e-4f);
+			assertEquals(16f, crosshairIconOffset(41f, angle, 2f, 4f, PingIcon.ITEM), 1e-4f);
+		}
+
+		// A smaller footprint can still fit when even the old center crossed.
+		assertEquals(-13.8128f, crosshairIconOffset(20f, 0f, 1.75f, 2f, PingIcon.DEFAULT), 1e-4f);
+
+		// When the old icon is too close to the arrow instead, shift it inward
+		// just enough for its outer edge to touch the back of the arrow.
+		assertEquals(-19.5f, crosshairIconOffset(50f, 0f, 1.5f, 3f, PingIcon.ITEM), 1e-4f);
+	}
+
+	@Test
+	void actualIconFootprintAndBearingDetermineInsideFit() {
+		// 18.5 pixels are available behind the arrow. A flat 18-pixel texture
+		// fits, while the 24-pixel item or a diagonal through the texture does not.
+		assertEquals(-18f, crosshairIconOffset(26f, 0f, 1.5f, 3f, PingIcon.DEFAULT), 1e-4f);
+		assertEquals(-17f, crosshairIconOffset(26f, 0f, 1.5f, 3f, PingIcon.TEXTURE), 1e-4f);
+		assertEquals(12f, crosshairIconOffset(26f, 0f, 1.5f, 3f, PingIcon.ITEM), 1e-4f);
+		assertEquals(12.7279f, crosshairIconOffset(26f, (float)(Math.PI / 4.0), 1.5f, 3f, PingIcon.TEXTURE), 1e-4f);
+	}
+
+	@Test
+	void distanceScaleKeepsTheFarIconAtItsOldGapButMovesTheVeryNearIconOutside() {
+		// At 200% the far marker has scale 1, while a very near marker can
+		// exceed the configured size multiplier without changing the arrow.
+		assertEquals(-12f, crosshairIconOffset(30f, 0f, 1f, 2f, PingIcon.DEFAULT), 1e-4f);
+		assertEquals(21.2132f, crosshairIconOffset(30f, 0f, 6f, 2f, PingIcon.DEFAULT), 1e-4f);
+	}
+
+	@Test
+	void screenEdgeKeepsTheLegacyScaledInwardOffset() {
+		var placement = requirePlace(DirectionIndicatorPosition.SCREEN_EDGE,
+			project(1f, 1f, 10f), fixtureViewport(), 20f);
+		assertEquals(-48f, DirectionIndicatorGeometry.iconOffset(
+			DirectionIndicatorPosition.SCREEN_EDGE, 20f, placement.angle(), 4f, 4f, PingIcon.ITEM), 1e-4f);
+	}
+
+	@Test
+	void unrepresentableIconOffsetsAreNotDrawable() {
+		for (var position : List.of(DirectionIndicatorPosition.CROSSHAIR, DirectionIndicatorPosition.SCREEN_EDGE)) {
+			for (float scale : List.of(Float.NaN, Float.POSITIVE_INFINITY, Float.MAX_VALUE)) {
+				assertFalse(Float.isFinite(DirectionIndicatorGeometry.iconOffset(
+					position, 20f, 0f, scale, 4f, PingIcon.DEFAULT)));
+			}
+		}
+	}
+
+	@Test
 	void crosshairBehindCorrectsThePerspectiveMirror() {
 		var behindRight = project(1f, 0f, 10f);
 
@@ -302,6 +385,11 @@ class DirectionIndicatorGeometryTest {
 	private static DirectionIndicatorGeometry.Viewport fixtureViewport() {
 		return DirectionIndicatorGeometry.viewport(
 			GUI_WIDTH, GUI_HEIGHT, SIDE_INSET, SIDE_INSET, TOP_INSET, FIXTURE_BOTTOM_INSET);
+	}
+
+	private static float crosshairIconOffset(float radius, float angle, float scale, float pingSize, PingIcon icon) {
+		return DirectionIndicatorGeometry.iconOffset(
+			DirectionIndicatorPosition.CROSSHAIR, radius, angle, scale, pingSize, icon);
 	}
 
 	private static DirectionIndicatorGeometry.Viewport symmetricViewport() {
