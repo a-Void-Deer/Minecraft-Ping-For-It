@@ -71,9 +71,10 @@ class ClientConfigRangePersistenceTest {
 		"350, 350",
 		"100, 100",
 		"39, 39",
-		"-1, -1"
+		"0, 0",
+		"-1, 0"
 	})
-	void pingSizeLoadCapsOnlyTheUpperBoundWithoutRewrite(int supplied, int expected, @TempDir Path directory)
+	void pingSizeLoadClampsToSupportedRangeWithoutRewrite(int supplied, int expected, @TempDir Path directory)
 		throws IOException {
 		Path path = directory.resolve("pingforit-" + supplied + ".json");
 		byte @Unmodifiable [] original = ("{\"pingforit-version\":\"" + VERSION
