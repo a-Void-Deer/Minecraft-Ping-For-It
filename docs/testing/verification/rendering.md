@@ -60,16 +60,32 @@ across repeated and different tints, a separate solid mesh for default icons,
 per-target Z slots, and exclusion of ordinary, unprojected and wrong-dimension
 markers from the pointer batch. It also exercises restoration of the parent
 clip and caller pose after an item-render failure, and restoration of the
-caller's depth-test state and comparison function across batch failures.
-The 42 geometry/layout cases and five batch cases passed in the Common suite
-at `30360c85`. These tests do not measure actual framebuffer pixels, GL
-submissions, translucent blending or frame time.
+caller's depth-test state and comparison function across batch failures. A
+native `GuiGraphics` transform case checks that flat and GUI-3D item origins
+use the far marker's depth slot and remain behind the near marker, and a direct
+item-draw case checks that a native failure restores the caller pose without
+outer overlay cleanup. The 24 geometry, 18 layout and 7 batch cases (49 total)
+passed in the focused five-suite regression on `7efb98a6`. These JUnit tests
+do not measure actual framebuffer pixels, GL submissions, translucent blending
+or frame time.
 
 A separate hidden OpenGL window probe on the same renderer drew a quad across
 a nested scissor. The last pixel inside was colored and the first pixel
 outside kept its background color. The parent scissor, depth-test enable and
 depth function were restored on normal exit and after an injected submission
 failure. This probe did not exercise the in-game HUD or measure frame time.
+
+A hidden OpenGL depth probe ran on `00ba596b` and `7efb98a6` using Minecraft's
+`GuiGraphics` and `ItemRenderer`. The final run used the Common classes and
+resources built by Gradle. At
+`00ba596b`, all 24 pixels of the overlap between the vanilla paper item and a
+near diamond marker came from the far paper item at both the ordinary and
+`CROSSHAIR` near-marker entries; at `7efb98a6`, all 24 came from the near
+diamond marker, while the 103 non-overlapping paper pixels remained. On
+`7efb98a6`, all 176 foreground pixels of the vanilla 3D stone item matched the
+native reference in both color and depth. Applying an extra -150 Z translation
+in that run changed the depth of all 176 pixels. The probe used a hidden window
+and did not exercise the in-game HUD, loader hooks or world projection.
 
 ## Container presentation subjects
 

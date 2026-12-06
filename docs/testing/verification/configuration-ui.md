@@ -13,15 +13,19 @@ isolated-default state, including the fresh and reset ping-size default;
 `ConfigPresentationMigrationTest` cover handler persistence, diagnostics and
 migration; `ClientConfigValidationTest` and
 `ClientConfigRangePersistenceTest` cover client distance, ping-size and
-direction-indicator-radius range validation and persistence, including a
-ping-size clamp warning, exact off-stop radius retention, and preservation of
-the same-version file on an untouched load and save;
+direction-indicator-radius range validation and persistence, including
+lower- and upper-bound ping-size clamp warnings, acceptance of zero without a
+warning, exact off-stop radius retention, and preservation of the
+same-version file on an untouched load and save;
 `TransparentBlockSelectionMigrationTest` covers transparent-selection migration
 and guarded writeback; and `ClientChannelCommandTest` covers the
 `pingforit channel` command with temporary files and bundled locales. These are
 headless model, handler, filesystem, command and resource fixtures. The reset,
 isolated-defaults and transparent-selection cases and the earlier client range
-validation cases passed in the Common suite at `784995d7`.
+validation cases passed in the Common suite at `784995d7`. Both client
+configuration regression suites, including the lower-bound ping-size clamp
+cases, passed in the focused five-suite regression on `7efb98a6` with no
+failures, errors or skips.
 
 `ClientConfigDirectionIndicatorTest` covers the canonical position enum
 roundtrip, missing/null/unknown recovery, the 100 GUI-pixel radius default,
