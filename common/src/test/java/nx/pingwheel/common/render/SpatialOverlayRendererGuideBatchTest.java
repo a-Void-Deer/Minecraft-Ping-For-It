@@ -53,8 +53,8 @@ class SpatialOverlayRendererGuideBatchTest {
 		@Unmodifiable List<Vertex> pixels = graphics.batches().stream().flatMap(b -> b.vertices().stream()).toList();
 		assertEquals(7 * 4, pixels.size());
 		// The composed XY map is (15 + x, 15.5 + 1.5*y); local z=0 maps to 7.
-		// Half the legacy guide alpha byte 0x55 is 42.5, rounded to 0x2B.
-		int argb = 0x2B8A8A8A;
+		// Half the 0xAA guide base alpha is the exact 0x55 fade byte.
+		int argb = 0x55A0A0A0;
 		assertQuad(pixels, 0, quad(14, 15.5f, 1, 1.5f, 7, argb));
 		assertQuad(pixels, 1, quad(15, 15.5f, 1, 1.5f, 7, argb));
 		assertQuad(pixels, 2, quad(15, 17, 1, 1.5f, 7, argb));
@@ -106,7 +106,7 @@ class SpatialOverlayRendererGuideBatchTest {
 				left = Math.min(left, vertices.get(j).x());
 				top = Math.min(top, vertices.get(j).y());
 			}
-			assertQuad(vertices, i / 4, quad(left, top, 1, 1, 0, 0x448A8A8A));
+			assertQuad(vertices, i / 4, quad(left, top, 1, 1, 0, 0x88A0A0A0));
 		}
 	}
 
@@ -114,9 +114,9 @@ class SpatialOverlayRendererGuideBatchTest {
 	void quantizedTransparentGuidesLeavePendingGuiWorkUnsubmitted() throws ReflectiveOperationException {
 		var graphics = new RecordingWheelGraphics();
 		graphics.queueMarker(RenderType.gui(), BEFORE);
-		// Positive fade, but 0x55 * 0.005 < half an alpha byte.
+		// Positive fade, but 0xAA * 0.002 stays below half an alpha byte.
 		var batch = new WheelQuadBatch(graphics);
-		SpatialOverlayRenderer.drawGuides(batch, SHORT_GUIDE, state(SHORT_GUIDE, 0, 0, 1, 0.005), 0.005);
+		SpatialOverlayRenderer.drawGuides(batch, SHORT_GUIDE, state(SHORT_GUIDE, 0, 0, 1, 0.002), 0.002);
 		batch.finish();
 		assertTrue(graphics.batches().isEmpty(), "a transparent guide cannot flush the earlier layer");
 		graphics.fill(0, -24, 1, -23, AFTER);

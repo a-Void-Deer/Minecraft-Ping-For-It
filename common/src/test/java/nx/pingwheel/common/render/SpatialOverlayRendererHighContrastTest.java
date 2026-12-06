@@ -72,7 +72,7 @@ class SpatialOverlayRendererHighContrastTest {
 		var on = transformedGuide(guide, true, 0, 0, 0);
 		assertEquals(1, off.size());
 		assertEquals(1, on.size(), "the circle, all dividers and both colors stay in one GUI run");
-		var legacy = guidePixels(off, color -> color == 0x2B8A8A8A, grid, false);
+		var legacy = guidePixels(off, color -> color == 0x55A0A0A0, grid, false);
 		var contrast = guidePixels(on, color -> true, grid, true);
 		assertEquals(squareRim(legacy, 0x80), contrast, "retain the old stroke centerline without double blending");
 		assertEquals(0x80FFFFFF, contrast.get(new Pixel(0, -12)), "closed north seam and divider start");
@@ -91,8 +91,8 @@ class SpatialOverlayRendererHighContrastTest {
 		var off = nestedFrame(false, following);
 		var on = nestedFrame(true, following);
 		// At half appearance: .35 -> .175 for ancestors, .8 -> .4 for the child.
-		// The links and pointer use their own .5 fade, so they cannot be mistaken for the guide colors.
-		IntPredicate legacyGuide = color -> color == 0x0F8A8A8A || color == 0x228A8A8A;
+		// The links and pointer share the base color at their own .5 fade, so their byte stays distinct.
+		IntPredicate legacyGuide = color -> color == 0x1EA0A0A0 || color == 0x44A0A0A0;
 		IntPredicate contrastGuide = color -> color == 0x2DFFFFFF || color == 0x2D101010
 			|| color == 0x66FFFFFF || color == 0x66101010;
 		assertEquals(withoutGuideVertices(off, legacyGuide), withoutGuideVertices(on, contrastGuide),
@@ -100,8 +100,8 @@ class SpatialOverlayRendererHighContrastTest {
 		var grid = new Grid(0, 0, 1, 1, 0);
 		var ancestor = guidePixels(on, color -> contrastGuide.test(color) && color >>> 24 == 0x2D, grid, true);
 		var child = guidePixels(on, color -> contrastGuide.test(color) && color >>> 24 == 0x66, grid, true);
-		assertEquals(squareRim(guidePixels(off, color -> color == 0x0F8A8A8A, grid, false), 0x2D), ancestor);
-		assertEquals(squareRim(guidePixels(off, color -> color == 0x228A8A8A, grid, false), 0x66), child);
+		assertEquals(squareRim(guidePixels(off, color -> color == 0x1EA0A0A0, grid, false), 0x2D), ancestor);
+		assertEquals(squareRim(guidePixels(off, color -> color == 0x44A0A0A0, grid, false), 0x66), child);
 		assertCardinalCircle(ancestor, 120, 240, DEADZONE_RADIUS, 0x2DFFFFFF);
 		assertCardinalCircle(ancestor, 226, 346, DEADZONE_RADIUS, 0x2DFFFFFF);
 		assertCardinalCircle(child, 320, 240, DEADZONE_RADIUS, 0x66FFFFFF);
@@ -119,18 +119,20 @@ class SpatialOverlayRendererHighContrastTest {
 		assertTrue(on.getFirst().vertices().stream().anyMatch(v -> v.argb() == WHITE), "transparent outer underlay edge");
 		assertTrue(on.stream().anyMatch(batch -> batch.type() == RecordingWheelGraphics.foreignType()), "title glyphs");
 		assertTrue(on.stream().flatMap(batch -> batch.vertices().stream())
-			.anyMatch(v -> v.argb() == 0x2B8A8A8A && v.x() == 130 && v.y() == 250), "menu link");
+			.anyMatch(v -> v.argb() == 0x55A0A0A0 && v.x() == 130 && v.y() == 250),
+			"menu link keeps the shared base color and its own fade under high contrast");
 		assertTrue(on.stream().flatMap(batch -> batch.vertices().stream()).anyMatch(v -> v.argb() == 0x18FFFFFF), "trail");
 		if (following) {
-			int connector = 0x2B8A8A8A;
-			var legacyGrey = guidePixels(off, color -> color == connector, grid, false);
-			var contrastGrey = guidePixels(on, color -> color == connector, grid, false);
+			int connector = 0x55A0A0A0;
+			var baselineConnector = guidePixels(off, color -> color == connector, grid, false);
+			var contrastConnector = guidePixels(on, color -> color == connector, grid, false);
 			// This part of the NE ray is between the deadzone and the follower
 			// title. The links are west/south of the origin and the dividers run on the axes.
 			for (int d = 20; d <= 25; d++) {
 				var pixel = new Pixel(320 + d, 240 - d);
-				assertEquals(connector, legacyGrey.get(pixel), "uncovered baseline connector at " + pixel);
-				assertEquals(legacyGrey.get(pixel), contrastGrey.get(pixel), "same grey connector at " + pixel);
+				assertEquals(connector, baselineConnector.get(pixel), "uncovered baseline connector at " + pixel);
+				assertEquals(baselineConnector.get(pixel), contrastConnector.get(pixel),
+					"high contrast keeps the connector color at " + pixel);
 			}
 			assertFalse(containsQuad(off, 394, 164, 3, 3, 0x80FFFFFF), "painted follower hides the baseline crosshair");
 			assertFalse(containsQuad(on, 394, 164, 3, 3, 0x80FFFFFF), "contrast does not restore the crosshair");
@@ -162,7 +164,7 @@ class SpatialOverlayRendererHighContrastTest {
 	var cache = new GuideStrokeRaster.Cache();
 		controller.start(0);
 		var rootFrame = settledFrame(session, controller, style, cache, 0);
-		int activeCore = highContrast ? 0xCCFFFFFF : 0x448A8A8A;
+		int activeCore = highContrast ? 0xCCFFFFFF : 0x88A0A0A0;
 		var rootGuides = pixelsOf(rootFrame, activeCore);
 		assertCardinalCircle(rootGuides, 320, 240, DEADZONE_RADIUS, activeCore);
 		assertTrue(rootGuides.containsKey(new Pixel(320, 140)), "active root paints the north shared edge");
@@ -202,7 +204,7 @@ class SpatialOverlayRendererHighContrastTest {
 
 		// The deep frame is viewed after exits settle. The two earlier origins lie
 		// at (170,390) and (320,390) after the rigid pan, not at GUI center.
-		int ancestorCore = highContrast ? 0x59FFFFFF : 0x1E8A8A8A;
+		int ancestorCore = highContrast ? 0x59FFFFFF : 0x3BA0A0A0;
 		IntPredicate ancestorInk = color -> color == ancestorCore || highContrast && color == 0x59101010;
 		var ancestors = guidePixels(deepFrame, ancestorInk, new Grid(0, 0, 1, 1, 0), false);
 		assertCardinalCircle(ancestors, 170, 390, DEADZONE_RADIUS, ancestorCore);
@@ -211,7 +213,8 @@ class SpatialOverlayRendererHighContrastTest {
 		// it is expected chrome, not a leaked divider or title.
 		assertCardinalCircle(ancestors, 170, 390, ENTRY_STROKE, ancestorCore);
 		assertCardinalCircle(ancestors, 320, 390, ENTRY_STROKE, ancestorCore);
-		var links = pixelsOf(deepFrame, 0x558A8A8A);
+		// Menu links keep their own fade on the shared base color in either mode.
+		var links = pixelsOf(deepFrame, 0xAAA0A0A0);
 		assertTrue(links.containsKey(new Pixel(245, 390)), "the link from root to parent still paints");
 		assertTrue(links.containsKey(new Pixel(320, 315)), "the link from parent to grandchild still paints");
 		assertTrue(hasTitleNear(deepFrame, 170, 390), "the root path title remains at its own origin");

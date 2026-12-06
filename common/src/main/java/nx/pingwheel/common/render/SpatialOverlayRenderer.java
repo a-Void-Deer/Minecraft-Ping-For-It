@@ -110,7 +110,8 @@ public final class SpatialOverlayRenderer {
 	static final int PANEL_BACKGROUND = 0xB0101010;
 	static final int PANEL_HEADER_BACKGROUND = 0xD0181818;
 	static final int ROW_SELECTED_BACKGROUND = 0xD0303030;
-	static final int GUIDE_COLOR = 0x558A8A8A;
+	/** Base color for ordinary center guides, and for menu links and the pointer connector in both modes. */
+	static final int GUIDE_COLOR = 0xAAA0A0A0;
 	private static final int HIGH_CONTRAST_GUIDE_CORE = 0xFFFFFFFF;
 	private static final int HIGH_CONTRAST_GUIDE_EDGE = 0xFF101010;
 	static final int POINTER_COLOR = 0xFFFFFFFF;

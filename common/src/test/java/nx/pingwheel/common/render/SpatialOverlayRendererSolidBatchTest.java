@@ -55,7 +55,7 @@ class SpatialOverlayRendererSolidBatchTest {
 	private static final int HOST = 0xCC124578;
 	private static final int SHARED = 0xA0335699;
 	private static final int AFTER = 0xB0456A21;
-	private static final int GUIDE = 0x448A8A8A;
+	private static final int GUIDE = 0x88A0A0A0;
 
 	@BeforeAll static void bootstrap() { RecordingWheelGraphics.bootstrap(); }
 
@@ -136,11 +136,12 @@ class SpatialOverlayRendererSolidBatchTest {
 		assertEquals(2, batches.size(), "host, then one uninterrupted run across guide and ordinary paints");
 		assertEquals(quad(0, -24, 1, 1, 0, HOST), batches.getFirst().vertices());
 		@Unmodifiable List<Vertex> run = batches.getLast().vertices();
-		assertQuad(run, 0, quad(4, 5, 1, 1, 0, 0x558A8A8A));
-		assertQuad(run, 3, quad(9, 5, 1, 1, 0, 0x2B8A8A8A));
+		assertQuad(run, 0, quad(4, 5, 1, 1, 0, 0xAAA0A0A0));
+		assertQuad(run, 3, quad(9, 5, 1, 1, 0, 0x55A0A0A0));
 		@Unmodifiable List<Vertex> ordinary = run.subList(16, run.size());
 		assertEquals((3 + 12 + 6) * 4, ordinary.size(), "one link, a 4×3 union and six panel rectangles");
-		for (int x = 0; x < 3; x++) assertQuad(ordinary, x, quad(20 + x, 20, 1, 1, 0, 0x558A8A8A));
+		// The menu link shares the centre-guide base color at its own full fade.
+		for (int x = 0; x < 3; x++) assertQuad(ordinary, x, quad(20 + x, 20, 1, 1, 0, 0xAAA0A0A0));
 		// Two identical 3×3 footprints and one translated by a column. The middle sample
 		// wins the first column (73/255); the last sample wins all of the other columns (122/255).
 		for (int x = 0; x < 4; x++) for (int y = 0; y < 3; y++) {
@@ -242,7 +243,8 @@ class SpatialOverlayRendererSolidBatchTest {
 			"the two progress segments sharing the top-left endpoint retain both quads");
 		@Unmodifiable List<Vertex> chrome = batches.get(5).vertices();
 		@Unmodifiable List<Vertex> connector = chrome.subList(0, chrome.size() - 12);
-		assertEquals(0x2B8A8A8A, connector.getFirst().argb());
+		assertEquals(0x55A0A0A0, connector.getFirst().argb(),
+			"the follower connector shares the centre-guide base color at its own half fade");
 		assertTrue(connector.stream().anyMatch(v -> v.x() == 5) && connector.stream().anyMatch(v -> v.x() == 60));
 		assertFalse(connector.stream().anyMatch(v -> v.x() == 20 || v.x() == 48), "connector misses both title interiors");
 		assertQuad(chrome, chrome.size() / 4 - 1, quad(69, 39, 3, 3, 0, 0x99FFFFFF));
