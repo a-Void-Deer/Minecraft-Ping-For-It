@@ -29,15 +29,44 @@ source, registry and resolver diagnostics.
 `DirectionIndicatorGeometryTest` drives the production placement seam from a real
 perspective projection. It covers `OFF` suppression, on-screen and
 viewport-boundary suppression, and the distinct `CROSSHAIR` and `SCREEN_EDGE`
-placements: fixed GUI-radius crosshair anchors, with separate camera-plane
+placements: crosshair projection-center anchors, with separate camera-plane
 zero-depth and negative-depth mirror regressions; forward and behind safe-zone
 bearings across asymmetric and symmetric insets; and independent per-side
 render-time inset clamps for short and odd viewports. It also builds frame-local
-viewports so a resize uses the new rectangle rather than a previous one. These
-are CPU geometry checks; no GPU submission, rendered HUD frame, window
-interaction or GUI-scale behavior is exercised. The
+viewports so a resize uses the new rectangle rather than a previous one. At
+small crosshair radii, the icon cases check inside placement, exact fits and
+outside placement for item, custom-texture and default icons. They include
+opposite and diagonal bearings, near and far distance scales, and symmetric
+results for cardinal directions at the fit threshold. Separate cases check the
+`SCREEN_EDGE` inward offset and reject non-finite icon scales.
+
+`DirectionIndicatorLayoutTest` checks the furthest fitting position for each
+bearing against the four-sided GUI clip. Cases include disjoint inside and
+outside fit ranges, rotated arrow corners, each icon footprint, and groups
+that fit exactly at the float coordinates submitted by `PoseStack`. Other
+cases exercise clips too small for the group or arrow, an empty clip, and
+resizing back to a viewport where the requested radius fits. The
 [direction-indicator safe area](../../config/client.md#direction-indicator-safe-area)
 owns the behavior.
+
+`CrosshairIndicatorBatchTest` records the production overlay's scissor calls,
+two explicit boundary flushes, and submitted CPU meshes. It checks grouping
+across repeated and different tints, a separate solid mesh for default icons,
+per-target Z slots, and exclusion of ordinary, unprojected and wrong-dimension
+markers from the pointer batch. It also exercises restoration of the parent
+clip and caller pose after an item-render failure, and restoration of the
+caller's depth-test state and comparison function across batch failures.
+The geometry, layout and batch fixtures are CPU checks; they submit no GPU
+work, render no in-game HUD frame, dispatch no window interaction and exercise
+no GUI-scale behavior, and they do not measure framebuffer pixels, GL
+submissions, translucent blending or frame time.
+
+For a GPU check of the pointer renderer, draw a quad across a nested scissor
+in a hidden OpenGL window. Check that the last pixel inside is colored and the
+first pixel outside retains its background color. Check the parent scissor,
+depth-test enable and depth function after normal exit and after an injected
+submission failure. This probe does not exercise the in-game HUD or measure
+frame time.
 
 ## Container presentation subjects
 
