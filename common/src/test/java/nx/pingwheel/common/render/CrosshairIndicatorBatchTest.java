@@ -2,13 +2,23 @@ package nx.pingwheel.common.render;
 
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.MeshData;
+import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormatElement;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.block.model.ItemOverrides;
+import net.minecraft.client.renderer.block.model.ItemTransforms;
+import net.minecraft.client.renderer.entity.ItemRenderer;
+import net.minecraft.client.resources.model.BakedModel;
+import net.minecraft.client.resources.model.SimpleBakedModel;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.Level;
 import nx.pingwheel.common.client.marker.ClientMarker;
 import nx.pingwheel.common.client.marker.MarkerView;
 import nx.pingwheel.common.config.DirectionIndicatorPosition;
@@ -30,6 +40,7 @@ import java.nio.ByteOrder;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -139,6 +150,52 @@ class CrosshairIndicatorBatchTest {
 	}
 
 	@Test
+	void nativeGuiItemOriginUsesTheFarMarkerSlotForFlatAndGui3dModels() throws Exception {
+		for (boolean gui3d : List.of(false, true)) {
+			var nativeItem = new ItemPoseProbe(gui3d);
+			var graphics = new RecordingGraphics(false, nativeItem);
+			var far = marker(1, DIMENSION, new ScreenPos(450, 120, 1));
+			var near = marker(2, DIMENSION, new ScreenPos(218, 120, 1));
+			var stack = new ItemStack(Items.STICK);
+			setViewField(far, "itemStack", stack);
+			graphics.pose().pushPose();
+			graphics.pose().translate(0f, 0f, 13f);
+			var callerPose = graphics.pose().last();
+			var transform = new Matrix4f(callerPose.pose());
+
+			graphics.draw(List.of(far, near), frame(400, 240));
+
+			assertEquals(1, nativeItem.poses.size());
+			var effectiveOrigin = nativeItem.poses.getFirst().m32();
+			assertEquals(graphics.pointerQuadDepths.getFirst(), effectiveOrigin, "Same slot as the far arrow; gui3d=" + gui3d);
+			assertEquals(graphics.markerDepths.getFirst(), effectiveOrigin, "Same slot as the far marker; gui3d=" + gui3d);
+			assertTrue(effectiveOrigin < graphics.markerDepths.getLast(), "Behind the near marker; gui3d=" + gui3d);
+
+			// Exercise the shared entry outside the overlay's outer pose cleanup.
+			new DrawContext(graphics).renderGuiItemModel(stack);
+			assertEquals(transform.m32(), nativeItem.poses.getLast().m32());
+			assertSame(callerPose, graphics.pose().last());
+			assertEquals(transform, graphics.pose().last().pose());
+		}
+	}
+
+	@Test
+	void failedItemDrawRestoresItsCallerPoseWithoutOuterOverlayCleanup() throws Exception {
+		var graphics = new RecordingGraphics();
+		graphics.pose().pushPose();
+		graphics.pose().translate(5f, 10f, 11f);
+		var callerPose = graphics.pose().last();
+		var transform = new Matrix4f(callerPose.pose());
+
+		var error = assertThrows(IllegalStateException.class,
+			() -> new DrawContext(graphics).renderGuiItemModel(new ItemStack(Items.STICK)));
+
+		assertEquals("native item failure", error.getMessage());
+		assertSame(callerPose, graphics.pose().last());
+		assertEquals(transform, graphics.pose().last().pose());
+	}
+
+	@Test
 	void failedEntrySubmissionOrManagedPopStillRestoresDepthAfterNativeCleanup() throws Exception {
 		var behind = marker(1, DIMENSION, new ScreenPos(200, 50, -1));
 		for (var failure : List.of(Failure.ENTRY_FLUSH, Failure.MESH, Failure.EXIT_FLUSH, Failure.MANAGED_POP)) {
@@ -200,6 +257,7 @@ class CrosshairIndicatorBatchTest {
 		private final List<Float> pointerQuadDepths = new ArrayList<>();
 		private final List<Float> markerDepths = new ArrayList<>();
 		private final List<MarkerView> markers = new ArrayList<>();
+		private final boolean useNativeItem;
 		private Failure failure = Failure.NONE;
 		private boolean depthEnabled;
 		private int depthFunction = CALLER_DEPTH_FUNCTION;
@@ -209,9 +267,14 @@ class CrosshairIndicatorBatchTest {
 		}
 
 		RecordingGraphics(boolean depthEnabled) throws ReflectiveOperationException {
-			super(headlessMinecraft(), null); // All buffer submission calls are overridden in this fixture.
+			this(depthEnabled, null);
+		}
+
+		RecordingGraphics(boolean depthEnabled, @Nullable ItemPoseProbe nativeItem) throws ReflectiveOperationException {
+			super(headlessMinecraft(nativeItem), null); // All buffer submission calls are overridden in this fixture.
 			clips.push("parent");
 			this.depthEnabled = depthEnabled;
+			this.useNativeItem = nativeItem != null;
 		}
 
 		void draw(@Unmodifiable List<MarkerView> views, DirectionIndicatorRenderer.Frame frame) {
@@ -260,6 +323,10 @@ class CrosshairIndicatorBatchTest {
 
 		@Override public void renderItem(ItemStack stack, int x, int y, int seed, int z) {
 			events.add("item:" + clips.getFirst());
+			if (useNativeItem) {
+				super.renderItem(stack, x, y, seed, z);
+				return;
+			}
 			depthFunction = GL11.GL_LEQUAL;
 			pose().pushPose();
 			pose().translate(9, 8, 7);
@@ -289,12 +356,40 @@ class CrosshairIndicatorBatchTest {
 			}
 		}
 
-		private static Minecraft headlessMinecraft() throws ReflectiveOperationException {
+		private static Minecraft headlessMinecraft(@Nullable ItemPoseProbe nativeItem) throws ReflectiveOperationException {
 			// GuiGraphics's super-constructor reads only the unused sprite manager.
 			var unsafe = Class.forName("sun.misc.Unsafe");
 			var field = unsafe.getDeclaredField("theUnsafe");
 			field.setAccessible(true);
-			return Minecraft.class.cast(unsafe.getMethod("allocateInstance", Class.class).invoke(field.get(null), Minecraft.class));
+			var game = Minecraft.class.cast(unsafe.getMethod("allocateInstance", Class.class).invoke(field.get(null), Minecraft.class));
+			if (nativeItem != null) {
+				var renderer = Minecraft.class.getDeclaredField("itemRenderer");
+				renderer.setAccessible(true);
+				renderer.set(game, nativeItem);
+			}
+			return game;
+		}
+	}
+
+	/** Observe the pose only after the real GuiGraphics has applied its native item transform. */
+	@NotNullByDefault
+	private static final class ItemPoseProbe extends ItemRenderer {
+		private final BakedModel model;
+		private final List<Matrix4f> poses = new ArrayList<>();
+
+		ItemPoseProbe(boolean gui3d) {
+			super(null, null, null, null, null); // The probe replaces both model lookup and geometry submission.
+			// Block lighting is independent of isGui3d; it avoids a lighting call in this headless test.
+			model = new SimpleBakedModel(List.of(), Map.of(), false, true, gui3d, null, ItemTransforms.NO_TRANSFORMS, ItemOverrides.EMPTY);
+		}
+
+		@Override public BakedModel getModel(ItemStack stack, @Nullable Level level, @Nullable LivingEntity entity, int seed) {
+			return model;
+		}
+
+		@Override public void render(ItemStack stack, ItemDisplayContext context, boolean leftHand, PoseStack pose,
+			@Nullable MultiBufferSource buffers, int light, int overlay, BakedModel model) {
+			poses.add(new Matrix4f(pose.last().pose()));
 		}
 	}
 }

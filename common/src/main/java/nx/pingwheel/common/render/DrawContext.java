@@ -95,7 +95,18 @@ public class DrawContext {
 
 	public void renderGuiItemModel(ItemStack itemStack) {
 		final var offset = -PingIcon.ITEM.size / 2;
-		guiGraphics.renderItem(itemStack, offset, offset, 0, -150);
+		final var callerPose = matrices.last();
+		matrices.pushPose();
+		try {
+			// Vanilla adds 150 for every model, but only applies guiOffset to GUI-3D models.
+			matrices.translate(0f, 0f, -150f);
+			guiGraphics.renderItem(itemStack, offset, offset, 0, 0);
+		} finally {
+			// The native path can throw after pushing its own pose.
+			while (matrices.last() != callerPose && !matrices.clear()) {
+				matrices.popPose();
+			}
+		}
 	}
 
 	public void renderDefaultPingIcon(int color) {
