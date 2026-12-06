@@ -94,7 +94,18 @@
 	"settings.pingforit.ping_volume": "Ping Sesi: %s",
 	"settings.pingforit.ping_distance": "Ping Mesafesi: %s",
 	"settings.pingforit.item_icon_visible": "Eşya Simgeleri",
-	"settings.pingforit.direction_indicator_visible": "Yön Göstergesi",
+	"settings.pingforit.direction_indicator_position": "Ekran Dışı Hedef İşaretçisi Konumu",
+	"settings.pingforit.direction_indicator_position.tooltip": "Ekran dışı hedef işaretçilerinin nerede görüneceğini seçer.\nKapalı: onları gizler.\nNişangah: yer olduğunda, nişangahın çevresinde ayarlanan yarıçapa kadar gösterir.\nEkran Kenarı: kenar boşluklarının içinden ekran kenarına doğru gösterir.",
+	"settings.pingforit.direction_indicator_radius": "Ekran Dışı Hedef İşaretçisi Yarıçapı: %s",
+	"settings.pingforit.direction_indicator_radius.tooltip": "Ekran dışı hedef işaretçilerinin nişangahtan uzaklığı (20–500 px).\nAzalt: işaretçileri nişangaha yaklaştırır.\nArtır: işaretçileri daha uzağa yerleştirir.\nOk veya simge ekran kenarına yaklaştığında, o işaretçi kendi yönünde içeri çekilir ve ok ile simgenin çevresinde sabit 20 GUI px boşluk bırakır; seçilen değer değişmez.",
+	"settings.pingforit.safe_zone_top": "Üst Kenar Boşluğu: %s",
+	"settings.pingforit.safe_zone_top.tooltip": "Ekran dışı hedef işaretçileri ile ekranın üst kenarı arasındaki mesafe.\nAzalt: işaretçilerin üst kenara yaklaşmasına izin verir.\nArtır: işaretçileri daha içeri taşır.\nÇizim sırasında en fazla GUI yüksekliğinin %40'ı; kaydedilen değer değişmez.",
+	"settings.pingforit.safe_zone_bottom": "Alt Kenar Boşluğu: %s",
+	"settings.pingforit.safe_zone_bottom.tooltip": "Ekran dışı hedef işaretçileri ile ekranın alt kenarı arasındaki mesafe.\nAzalt: işaretçilerin alt kenara yaklaşmasına izin verir.\nArtır: işaretçileri daha içeri taşır.\nÇizim sırasında en fazla GUI yüksekliğinin %40'ı; kaydedilen değer değişmez.",
+	"settings.pingforit.safe_zone_left": "Sol Kenar Boşluğu: %s",
+	"settings.pingforit.safe_zone_left.tooltip": "Ekran dışı hedef işaretçileri ile ekranın sol kenarı arasındaki mesafe.\nAzalt: işaretçilerin sol kenara yaklaşmasına izin verir.\nArtır: işaretçileri daha içeri taşır.\nÇizim sırasında en fazla GUI genişliğinin %40'ı; kaydedilen değer değişmez.",
+	"settings.pingforit.safe_zone_right": "Sağ Kenar Boşluğu: %s",
+	"settings.pingforit.safe_zone_right.tooltip": "Ekran dışı hedef işaretçileri ile ekranın sağ kenarı arasındaki mesafe.\nAzalt: işaretçilerin sağ kenara yaklaşmasına izin verir.\nArtır: işaretçileri daha içeri taşır.\nÇizim sırasında en fazla GUI genişliğinin %40'ı; kaydedilen değer değişmez.",
 	"settings.pingforit.mark_transparent_blocks": "Şeffaf Blokları İşaretle",
 	"settings.pingforit.mark_blacklisted_targets": "Kara Listedeki Hedefleri İşaretle",
 	"settings.pingforit.mark_fluids": "Sıvıları İşaretle",
@@ -507,6 +518,9 @@
   ,"settings.pingforit.spatial_selector.trail_opacity.tooltip": "Hareket izinin ne kadar görünür olduğu.\nAzalt: iz daha soluk; 0 izi gizler.\nArtır: iz daha belirgin."
   ,"unit.pingforit.points": "%s nokta"
   ,"value.pingforit.off": "Kapalı"
+  ,"value.pingforit.direction_indicator_position.off": "Kapalı"
+  ,"value.pingforit.direction_indicator_position.crosshair": "Nişangah"
+  ,"value.pingforit.direction_indicator_position.screen_edge": "Ekran Kenarı"
   ,"settings.pingforit.double_click_danger_window_millis": "Çift Tıklama Tehlike Aralığı: %s"
   ,"settings.pingforit.double_click_danger_window_millis.tooltip": "Tekrarlı Tehlike pingi için tıklamalar arasındaki en uzun süre.\nAzalt: daha hızlı tıklayın.\nArtır: daha yavaş tıklamalara izin verir."
   ,"settings.pingforit.double_click_danger_angle_degrees": "Çift Tıklama Tehlike Açısı: %s"
@@ -516,7 +530,6 @@
   ,"settings.pingforit.ping_volume.tooltip": "Ping ses düzeyi.\nAzalt: daha sessiz; 0 sesi kapatır.\nArtır: daha yüksek ses."
   ,"settings.pingforit.ping_distance.tooltip": "Bir hedefin işaretlenebileceği en uzak mesafe.\nAzalt: daha yakın hedefleri seçer.\nArtır: daha uzak hedefleri işaretler."
   ,"settings.pingforit.item_icon_visible.tooltip": "İşaretçilerde eşya simgeleri.\nKapalı: normal ping simgesini kullanır.\nAçık: eşya simgesi varsa o eşyanın simgesini gösterir."
-  ,"settings.pingforit.direction_indicator_visible.tooltip": "Ekran dışındaki işaretçiler için yön göstergeleri.\nKapalı: bunları gizler.\nAçık: ekran dışındaki işaretçilere yönelir."
   ,"settings.pingforit.mark_transparent_blocks.tooltip": "Blokları dış çizgi şekillerine göre seçer.\nKapalı: Minecraft'ta görünen şekli kullanır.\nAçık: dış çizgi şeklini kullanır; süslemeler seçilebilir."
   ,"settings.pingforit.mark_blacklisted_targets.tooltip": "Kara listedeki varlıkların seçilip seçilemeyeceği.\nKapalı: kara listedeki varlıkları atlar.\nAçık: seçilmelerine izin verir."
   ,"settings.pingforit.mark_fluids.tooltip": "Sıvıların seçilip seçilemeyeceği.\nKapalı: sıvıları yok sayar.\nAçık: sıvıların seçilmesine izin verir."

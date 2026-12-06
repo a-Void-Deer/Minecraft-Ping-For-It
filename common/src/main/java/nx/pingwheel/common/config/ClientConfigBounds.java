@@ -74,12 +74,24 @@ public final class ClientConfigBounds {
 	public static final int MAX_CONFIGURATION_NOTICE_SIZE = 1000;
 	public static final int CONFIGURATION_NOTICE_SIZE_STEP = 10;
 
+	/** The settings slider's lower stop is higher; a hand-edited ping size may be zero but never negative. */
+	public static final int MIN_PING_SIZE = 0;
+	public static final int MAX_PING_SIZE = 400;
+
 	/** Zero is the explicit persisted value for using the server duration. */
 	public static final int FOLLOW_SERVER_MARKER_DISPLAY_DURATION = 0;
 	public static final int DEFAULT_MARKER_DISPLAY_DURATION = ConfigDefaults.Client.MARKER_DISPLAY_DURATION;
 	public static final int MIN_MARKER_DISPLAY_DURATION = ServerConfigBounds.MIN_PING_DURATION;
 	public static final int MAX_MARKER_DISPLAY_DURATION = ServerConfigBounds.MAX_PING_DURATION;
 	public static final int MARKER_DISPLAY_DURATION_STEP = 1;
+
+	/** Direction-indicator radius range in GUI-scaled pixels. */
+	public static final int MIN_DIRECTION_INDICATOR_RADIUS = 20;
+	public static final int MAX_DIRECTION_INDICATOR_RADIUS = 500;
+
+	/** Shared direction-indicator safe-area inset range in GUI-scaled pixels. */
+	public static final int MIN_SAFE_ZONE = 5;
+	public static final int MAX_SAFE_ZONE = 100;
 
 	private ClientConfigBounds() {}
 
@@ -184,6 +196,10 @@ public final class ClientConfigBounds {
 		return Math.clamp(value, MIN_CONFIGURATION_NOTICE_SIZE, MAX_CONFIGURATION_NOTICE_SIZE);
 	}
 
+	public static int clampPingSize(int value) {
+		return Math.clamp(value, MIN_PING_SIZE, MAX_PING_SIZE);
+	}
+
 	/**
 	 * Clamps the local marker display duration, retaining zero as the explicit
 	 * follow-server sentinel and constraining custom values to one minute.
@@ -193,6 +209,19 @@ public final class ClientConfigBounds {
 			value,
 			FOLLOW_SERVER_MARKER_DISPLAY_DURATION,
 			MAX_MARKER_DISPLAY_DURATION);
+	}
+
+	/**
+	 * Clamps the direction-indicator radius without deriving it from the current
+	 * window or GUI viewport size.
+	 */
+	public static int clampDirectionIndicatorRadius(int value) {
+		return Math.clamp(value, MIN_DIRECTION_INDICATOR_RADIUS, MAX_DIRECTION_INDICATOR_RADIUS);
+	}
+
+	/** Clamps one safe-area inset without deriving it from the current window size. */
+	public static int clampSafeZone(int value) {
+		return Math.clamp(value, MIN_SAFE_ZONE, MAX_SAFE_ZONE);
 	}
 
 	/**

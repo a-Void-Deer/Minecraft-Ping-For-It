@@ -94,7 +94,18 @@
 	"settings.pingforit.ping_volume": "Głośność pingu: %s",
 	"settings.pingforit.ping_distance": "Zasięg pingu: %s",
 	"settings.pingforit.item_icon_visible": "Ikony przedmiotów",
-	"settings.pingforit.direction_indicator_visible": "Wskaźnik kierunku",
+	"settings.pingforit.direction_indicator_position": "Pozycja wskaźnika celu poza ekranem",
+	"settings.pingforit.direction_indicator_position.tooltip": "Gdzie pojawiają się wskaźniki celów poza ekranem.\nWyłączone: ukryj je.\nCelownik: pokazuj je wokół celownika, do ustawionego promienia, jeśli jest miejsce.\nKrawędź ekranu: pokazuj je do wewnątrz od krawędzi, w obrębie marginesów.",
+	"settings.pingforit.direction_indicator_radius": "Promień wskaźnika celu poza ekranem: %s",
+	"settings.pingforit.direction_indicator_radius.tooltip": "Odległość wskaźników celów poza ekranem od celownika (20–500 px).\nZmniejsz: trzymaj wskaźniki bliżej celownika.\nZwiększ: umieść je dalej.\nGdy strzałka lub ikona zbliża się do krawędzi ekranu, ten wskaźnik cofa się wzdłuż swojego kierunku do wewnątrz i zostawia stały margines 20 px GUI wokół obu; wybrana wartość pozostaje bez zmian.",
+	"settings.pingforit.safe_zone_top": "Górny margines: %s",
+	"settings.pingforit.safe_zone_top.tooltip": "Odległość wskaźników celów poza ekranem od górnej krawędzi ekranu.\nZmniejsz: pozwól wskaźnikom zbliżyć się do górnej krawędzi.\nZwiększ: przesuń je bardziej do wewnątrz.\nPodczas rysowania najwyżej 40% wysokości GUI; zapisana wartość pozostaje bez zmian.",
+	"settings.pingforit.safe_zone_bottom": "Dolny margines: %s",
+	"settings.pingforit.safe_zone_bottom.tooltip": "Odległość wskaźników celów poza ekranem od dolnej krawędzi ekranu.\nZmniejsz: pozwól wskaźnikom zbliżyć się do dolnej krawędzi.\nZwiększ: przesuń je bardziej do wewnątrz.\nPodczas rysowania najwyżej 40% wysokości GUI; zapisana wartość pozostaje bez zmian.",
+	"settings.pingforit.safe_zone_left": "Lewy margines: %s",
+	"settings.pingforit.safe_zone_left.tooltip": "Odległość wskaźników celów poza ekranem od lewej krawędzi ekranu.\nZmniejsz: pozwól wskaźnikom zbliżyć się do lewej krawędzi.\nZwiększ: przesuń je bardziej do wewnątrz.\nPodczas rysowania najwyżej 40% szerokości GUI; zapisana wartość pozostaje bez zmian.",
+	"settings.pingforit.safe_zone_right": "Prawy margines: %s",
+	"settings.pingforit.safe_zone_right.tooltip": "Odległość wskaźników celów poza ekranem od prawej krawędzi ekranu.\nZmniejsz: pozwól wskaźnikom zbliżyć się do prawej krawędzi.\nZwiększ: przesuń je bardziej do wewnątrz.\nPodczas rysowania najwyżej 40% szerokości GUI; zapisana wartość pozostaje bez zmian.",
 	"settings.pingforit.mark_transparent_blocks": "Oznaczaj przezroczyste bloki",
 	"settings.pingforit.mark_blacklisted_targets": "Oznaczanie celów z czarnej listy",
 	"settings.pingforit.mark_fluids": "Oznaczanie płynów",
@@ -507,6 +518,9 @@
   ,"settings.pingforit.spatial_selector.trail_opacity.tooltip": "Widoczność śladu gestu.\nZmniejsz: bledszy ślad; 0 ukrywa go.\nZwiększ: wyraźniejszy ślad."
   ,"unit.pingforit.points": "%s pkt"
   ,"value.pingforit.off": "Wyłączone"
+  ,"value.pingforit.direction_indicator_position.off": "Wyłączone"
+  ,"value.pingforit.direction_indicator_position.crosshair": "Celownik"
+  ,"value.pingforit.direction_indicator_position.screen_edge": "Krawędź ekranu"
   ,"settings.pingforit.double_click_danger_window_millis": "Okno zagrożenia podwójnego kliknięcia: %s"
   ,"settings.pingforit.double_click_danger_window_millis.tooltip": "Najdłuższa przerwa między kliknięciami przy powtarzanym pingu Niebezpieczeństwo.\nZmniejsz: klikaj szybciej.\nZwiększ: pozwala klikać wolniej."
   ,"settings.pingforit.double_click_danger_angle_degrees": "Kąt zagrożenia podwójnego kliknięcia: %s"
@@ -516,7 +530,6 @@
   ,"settings.pingforit.ping_volume.tooltip": "Głośność dźwięku pingu.\nZmniejsz: ciszej; 0 wycisza.\nZwiększ: głośniej."
   ,"settings.pingforit.ping_distance.tooltip": "Największa odległość, na jaką można oznaczyć cel.\nZmniejsz: wybieraj bliższe cele.\nZwiększ: oznaczaj dalsze cele."
   ,"settings.pingforit.item_icon_visible.tooltip": "Ikony przedmiotów na znacznikach.\nWyłączone: używaj zwykłej ikony pingu.\nWłączone: pokazuj ikonę przedmiotu, gdy jest dostępna."
-  ,"settings.pingforit.direction_indicator_visible.tooltip": "Wskaźniki kierunku do znaczników poza ekranem.\nWyłączone: ukryj je.\nWłączone: wskazuj znaczniki poza ekranem."
   ,"settings.pingforit.mark_transparent_blocks.tooltip": "Wybieraj bloki według kształtu obrysu.\nWyłączone: używaj kształtu widocznego w Minecrafcie.\nWłączone: używaj kształtu obrysu, dzięki czemu można wybierać dekoracje."
   ,"settings.pingforit.mark_blacklisted_targets.tooltip": "Czy encje z czarnej listy mogą być wybierane?\nWyłączone: pomijaj encje z czarnej listy.\nWłączone: można je wybierać."
   ,"settings.pingforit.mark_fluids.tooltip": "Czy płyny mogą być wybierane?\nWyłączone: ignoruj płyny.\nWłączone: można wybierać płyny."

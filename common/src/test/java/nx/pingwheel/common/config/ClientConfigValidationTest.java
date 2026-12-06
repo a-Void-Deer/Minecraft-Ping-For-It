@@ -275,6 +275,43 @@ class ClientConfigValidationTest {
 	}
 
 	@Test
+	void pingSizeClampsToSupportedRangeAndWarnsDuringValidation() {
+		ClientConfig config = new ClientConfig();
+		config.setPingSize(500);
+		assertEquals(400, config.getPingSize());
+		config.setPingSize(400);
+		assertEquals(400, config.getPingSize());
+		config.setPingSize(39);
+		assertEquals(39, config.getPingSize());
+		config.setPingSize(-5);
+		assertEquals(0, config.getPingSize());
+
+		for (int invalid : List.of(401, 500, Integer.MAX_VALUE, -1, Integer.MIN_VALUE)) {
+			ClientConfig loaded = new Gson().fromJson("{\"pingSize\":" + invalid + "}", ClientConfig.class);
+			List<ClampWarning> warnings = new ArrayList<>();
+			int effective = invalid < 0 ? 0 : 400;
+
+			loaded.validate((key, suppliedValue, effectiveValue) ->
+				warnings.add(new ClampWarning(key, suppliedValue, effectiveValue)));
+
+			assertEquals(effective, loaded.getPingSize(), "supplied=" + invalid);
+			assertEquals(List.of(new ClampWarning("pingSize", invalid, effective)), warnings,
+				"supplied=" + invalid);
+		}
+
+		for (int retained : List.of(400, 350, 100, 39, 0)) {
+			ClientConfig loaded = new Gson().fromJson("{\"pingSize\":" + retained + "}", ClientConfig.class);
+			List<ClampWarning> warnings = new ArrayList<>();
+
+			loaded.validate((key, suppliedValue, effectiveValue) ->
+				warnings.add(new ClampWarning(key, suppliedValue, effectiveValue)));
+
+			assertEquals(retained, loaded.getPingSize(), "supplied=" + retained);
+			assertEquals(List.of(), warnings, "supplied=" + retained);
+		}
+	}
+
+	@Test
 	void legacyWheelFontSizeRemainsTheOptionFontAndTargetFontDefaultsSeparately() {
 		ClientConfig baseline = new ClientConfig();
 		ClientConfig config = new Gson().fromJson("{\"wheelFontSize\":250}", ClientConfig.class);

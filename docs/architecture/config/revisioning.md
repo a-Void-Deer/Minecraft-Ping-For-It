@@ -134,8 +134,9 @@ configuration is next serialized.
 
 Load-time normalization is separate from ordered version migration and also
 runs for a same-version or older load, composed after the ordered steps and
-before typed deserialization. It reconciles the persisted server shapes and the
-explicitly conflicting client preference relations described below:
+before typed deserialization. It reconciles the persisted server shapes, the
+legacy client shape, and the explicitly conflicting client preference relations
+described below:
 
 - A server document whose `presentation.targetTypes` map is present keeps that
   map and drops the obsolete flat `presentation.white`, `presentation.black`,
@@ -156,6 +157,12 @@ explicitly conflicting client preference relations described below:
   the owning field's bounds.
 - A client document drops the obsolete `presentationReceive` and
   `presentationDisplay` keys.
+- A client document that still carries the legacy direction-indicator
+  visibility switch is normalized to the persisted position shape and the
+  legacy switch is removed. Only the presence of that legacy shape triggers
+  this normalization and its guarded writeback. Literal values and new-key
+  precedence are owned by
+  [client configuration](../../config/client.md#direction-indicator-safe-area).
 - The explicitly conflicting client configs are normalized under the same writeback
   guard described above; the conflict meanings and their key dependencies are
   owned by [client configuration](../../config/client.md).

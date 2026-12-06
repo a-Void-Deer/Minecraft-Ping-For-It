@@ -97,8 +97,18 @@
 	"settings.pingforit.ping_distance.tooltip": "The farthest distance at which a target can be marked.\nDecrease: choose closer targets.\nIncrease: mark farther targets.",
 	"settings.pingforit.item_icon_visible": "Item Icons",
 	"settings.pingforit.item_icon_visible.tooltip": "Item icons on markers.\nOff: use the ordinary ping icon.\nOn: show the item's icon when one is available.",
-	"settings.pingforit.direction_indicator_visible": "Direction Indicator",
-	"settings.pingforit.direction_indicator_visible.tooltip": "Direction indicators for off-screen markers.\nOff: hide them.\nOn: point toward off-screen markers.",
+	"settings.pingforit.direction_indicator_position": "Off-Screen Target Pointer Position",
+	"settings.pingforit.direction_indicator_position.tooltip": "Where off-screen target pointers appear.\nOff: hide them.\nCrosshair: show them around the crosshair, up to the set radius when space allows.\nScreen Edge: show them inward from the screen edge, inside the margins.",
+	"settings.pingforit.direction_indicator_radius": "Off-Screen Target Pointer Radius: %s",
+	"settings.pingforit.direction_indicator_radius.tooltip": "Distance from the crosshair to off-screen target pointers (20–500 px).\nDecrease: keep pointers closer to the crosshair.\nIncrease: place pointers farther out.\nWhen the arrow or icon nears a screen edge, that pointer moves inward along its bearing, keeping a fixed 20 GUI px clearance around the arrow and icon; the selected value stays unchanged.",
+	"settings.pingforit.safe_zone_top": "Top Margin: %s",
+	"settings.pingforit.safe_zone_top.tooltip": "Top screen margin for off-screen target pointers.\nDecrease: allow pointers closer to the top edge.\nIncrease: move pointers farther inward.\nAt most 40% of the GUI height while drawing; the saved value stays unchanged.",
+	"settings.pingforit.safe_zone_bottom": "Bottom Margin: %s",
+	"settings.pingforit.safe_zone_bottom.tooltip": "Bottom screen margin for off-screen target pointers.\nDecrease: allow pointers closer to the bottom edge.\nIncrease: move pointers farther inward.\nAt most 40% of the GUI height while drawing; the saved value stays unchanged.",
+	"settings.pingforit.safe_zone_left": "Left Margin: %s",
+	"settings.pingforit.safe_zone_left.tooltip": "Left screen margin for off-screen target pointers.\nDecrease: allow pointers closer to the left edge.\nIncrease: move pointers farther inward.\nAt most 40% of the GUI width while drawing; the saved value stays unchanged.",
+	"settings.pingforit.safe_zone_right": "Right Margin: %s",
+	"settings.pingforit.safe_zone_right.tooltip": "Right screen margin for off-screen target pointers.\nDecrease: allow pointers closer to the right edge.\nIncrease: move pointers farther inward.\nAt most 40% of the GUI width while drawing; the saved value stays unchanged.",
 	"settings.pingforit.mark_transparent_blocks": "Mark Transparent Blocks",
 	"settings.pingforit.mark_transparent_blocks.tooltip": "Select blocks by their outline shape.\nOff: use Minecraft's visible shape.\nOn: use the outline shape, so decorations can be selected.",
 	"settings.pingforit.mark_blacklisted_targets": "Mark Blacklisted Targets",
@@ -545,6 +555,9 @@
   ,"settings.pingforit.spatial_selector.trail_opacity.tooltip": "How visible the gesture trail is.\nDecrease: fainter trail; 0 hides it.\nIncrease: more visible trail."
   ,"unit.pingforit.points": "%s points"
   ,"value.pingforit.off": "Off"
+  ,"value.pingforit.direction_indicator_position.off": "Off"
+  ,"value.pingforit.direction_indicator_position.crosshair": "Crosshair"
+  ,"value.pingforit.direction_indicator_position.screen_edge": "Screen Edge"
   ,"settings.pingforit.double_click_danger_window_millis": "Double-Click Danger Window: %s"
   ,"settings.pingforit.double_click_danger_window_millis.tooltip": "Longest gap between clicks for a repeated Danger ping.\nDecrease: click faster.\nIncrease: allow slower clicks."
   ,"settings.pingforit.double_click_danger_angle_degrees": "Double-Click Danger Angle: %s"

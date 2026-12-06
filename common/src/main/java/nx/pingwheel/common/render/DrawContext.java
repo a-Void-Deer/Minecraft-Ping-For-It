@@ -11,6 +11,10 @@ import net.minecraft.util.FastColor;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec2;
 import nx.pingwheel.common.math.MathUtils;
+import org.jetbrains.annotations.NotNullByDefault;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.Objects;
 
 import static nx.pingwheel.common.CommonClient.Game;
 import static nx.pingwheel.common.resource.ResourceConstants.ARROW_TEXTURE_ID;
@@ -19,6 +23,7 @@ import static nx.pingwheel.common.resource.ResourceReloadListener.hasCustomTextu
 
 public class DrawContext {
 
+	static final int ARROW_ICON_SIZE = 10;
 	private static final int SHADOW_BLACK = FastColor.ARGB32.color(64, 0, 0, 0);
 
 	private GuiGraphics guiGraphics;
@@ -59,25 +64,63 @@ public class DrawContext {
 		RenderSystem.disableBlend();
 	}
 
-	public void renderPing(ItemStack itemStack, boolean drawItemIcon, int color) {
+	static PingIcon selectPingIcon(@Nullable ItemStack itemStack, boolean drawItemIcon) {
 		if (itemStack != null && drawItemIcon) {
-			renderGuiItemModel(itemStack);
-		} else if (hasCustomTexture()) {
-			renderTexture(PING_TEXTURE_ID, 12, color);
-		} else {
-			renderDefaultPingIcon(color);
+			return PingIcon.ITEM;
+		}
+		return hasCustomTexture() ? PingIcon.TEXTURE : PingIcon.DEFAULT;
+	}
+
+	public void renderPing(@Nullable ItemStack itemStack, boolean drawItemIcon, int color) {
+		renderPing(itemStack, selectPingIcon(itemStack, drawItemIcon), color);
+	}
+
+	void renderPing(@Nullable ItemStack itemStack, PingIcon icon, int color) {
+		renderPing(itemStack, icon, color, null);
+	}
+
+	void renderPing(@Nullable ItemStack itemStack, PingIcon icon, int color, @Nullable CrosshairIndicatorBatch batch) {
+		switch (icon) {
+			case ITEM -> renderGuiItemModel(Objects.requireNonNull(itemStack));
+			case TEXTURE -> {
+				if (batch == null) renderTexture(PING_TEXTURE_ID, icon.size, color);
+				else batch.texture(matrices.last().pose(), false, icon.size, color);
+			}
+			case DEFAULT -> {
+				if (batch == null) renderDefaultPingIcon(color);
+				else renderDefaultPingIcon(color, batch);
+			}
 		}
 	}
 
 	public void renderGuiItemModel(ItemStack itemStack) {
-		guiGraphics.renderItem(itemStack, -8, -8, 0, -150);
+		final var offset = -PingIcon.ITEM.size / 2;
+		final var callerPose = matrices.last();
+		matrices.pushPose();
+		try {
+			// Vanilla adds 150 for every model, but only applies guiOffset to GUI-3D models.
+			matrices.translate(0f, 0f, -150f);
+			guiGraphics.renderItem(itemStack, offset, offset, 0, 0);
+		} finally {
+			// The native path can throw after pushing its own pose.
+			while (matrices.last() != callerPose && !matrices.clear()) {
+				matrices.popPose();
+			}
+		}
 	}
 
 	public void renderDefaultPingIcon(int color) {
+		renderDefaultPingIcon(color, null);
+	}
+
+	private void renderDefaultPingIcon(int color, @Nullable CrosshairIndicatorBatch batch) {
+		final var icon = PingIcon.DEFAULT;
+		final var offset = -icon.size / 2.0;
 		matrices.pushPose();
-		MathUtils.rotateZ(matrices, (float)(Math.PI / 4f));
-		matrices.translate(-2.5, -2.5, 0);
-		guiGraphics.fill(0, 0, 5, 5, color);
+		MathUtils.rotateZ(matrices, icon.rotation);
+		matrices.translate(offset, offset, 0);
+		if (batch == null) guiGraphics.fill(0, 0, icon.size, icon.size, color);
+		else batch.fill(matrices.last().pose(), icon.size, color);
 		matrices.popPose();
 	}
 
@@ -111,6 +154,31 @@ public class DrawContext {
 	}
 
 	public void renderArrowIcon(int color) {
-		renderTexture(ARROW_TEXTURE_ID, 10, color);
+		renderTexture(ARROW_TEXTURE_ID, ARROW_ICON_SIZE, color);
+	}
+
+	void renderArrowIcon(int color, @Nullable CrosshairIndicatorBatch batch) {
+		if (batch == null) renderArrowIcon(color);
+		else batch.texture(matrices.last().pose(), true, ARROW_ICON_SIZE, color);
+	}
+
+	@NotNullByDefault
+	enum PingIcon {
+		ITEM(16, 0f),
+		TEXTURE(12, 0f),
+		DEFAULT(5, (float)(Math.PI / 4.0));
+
+		private final int size;
+		private final float rotation;
+
+		PingIcon(int size, float rotation) {
+			this.size = size;
+			this.rotation = rotation;
+		}
+
+		double projectedHalfWidth(float bearing) {
+			final var localBearing = (double)bearing - rotation;
+			return size * 0.5 * (Math.abs(Math.cos(localBearing)) + Math.abs(Math.sin(localBearing)));
+		}
 	}
 }

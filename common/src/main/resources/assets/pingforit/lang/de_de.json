@@ -97,8 +97,18 @@
 	"settings.pingforit.ping_distance.tooltip": "Die größte Entfernung, in der ein Ziel markiert werden kann.\nVerringern: nähere Ziele wählen.\nErhöhen: weiter entfernte Ziele markieren.",
 	"settings.pingforit.item_icon_visible": "Gegenstands-Symbole",
 	"settings.pingforit.item_icon_visible.tooltip": "Gegenstandssymbole auf Markern.\nAus: das gewöhnliche Ping-Symbol verwenden.\nAn: das Symbol des Gegenstands anzeigen, wenn eines verfügbar ist.",
-	"settings.pingforit.direction_indicator_visible": "Richtungsindikatoren",
-	"settings.pingforit.direction_indicator_visible.tooltip": "Richtungsindikatoren für Marker außerhalb des Bildes.\nAus: ausblenden.\nAn: auf Marker außerhalb des Bildes zeigen.",
+	"settings.pingforit.direction_indicator_position": "Position des Offscreen-Zielzeigers",
+	"settings.pingforit.direction_indicator_position.tooltip": "Wo Offscreen-Zielzeiger erscheinen.\nAus: ausblenden.\nFadenkreuz: um das Fadenkreuz anzeigen, bis zum eingestellten Radius, wenn Platz ist.\nBildschirmrand: vom Bildschirmrand aus nach innen anzeigen, innerhalb der Randabstände.",
+	"settings.pingforit.direction_indicator_radius": "Radius des Offscreen-Zielzeigers: %s",
+	"settings.pingforit.direction_indicator_radius.tooltip": "Abstand der Offscreen-Zielzeiger vom Fadenkreuz (20–500 px).\nVerringern: Zeiger näher am Fadenkreuz halten.\nErhöhen: Zeiger weiter außen platzieren.\nWenn Pfeil oder Symbol einem Bildschirmrand nahekommt, rückt dieser Zeiger entlang seiner Richtung nach innen und lässt um Pfeil und Symbol einen festen Rand von 20 GUI-Pixeln frei; der gewählte Wert bleibt unverändert.",
+	"settings.pingforit.safe_zone_top": "Oberer Randabstand: %s",
+	"settings.pingforit.safe_zone_top.tooltip": "Abstand der Offscreen-Zielzeiger zum oberen Bildschirmrand.\nVerringern: Zeiger näher am oberen Rand erlauben.\nErhöhen: Zeiger weiter nach innen verschieben.\nBeim Zeichnen höchstens 40 % der GUI-Höhe; der gespeicherte Wert bleibt unverändert.",
+	"settings.pingforit.safe_zone_bottom": "Unterer Randabstand: %s",
+	"settings.pingforit.safe_zone_bottom.tooltip": "Abstand der Offscreen-Zielzeiger zum unteren Bildschirmrand.\nVerringern: Zeiger näher am unteren Rand erlauben.\nErhöhen: Zeiger weiter nach innen verschieben.\nBeim Zeichnen höchstens 40 % der GUI-Höhe; der gespeicherte Wert bleibt unverändert.",
+	"settings.pingforit.safe_zone_left": "Linker Randabstand: %s",
+	"settings.pingforit.safe_zone_left.tooltip": "Abstand der Offscreen-Zielzeiger zum linken Bildschirmrand.\nVerringern: Zeiger näher am linken Rand erlauben.\nErhöhen: Zeiger weiter nach innen verschieben.\nBeim Zeichnen höchstens 40 % der GUI-Breite; der gespeicherte Wert bleibt unverändert.",
+	"settings.pingforit.safe_zone_right": "Rechter Randabstand: %s",
+	"settings.pingforit.safe_zone_right.tooltip": "Abstand der Offscreen-Zielzeiger zum rechten Bildschirmrand.\nVerringern: Zeiger näher am rechten Rand erlauben.\nErhöhen: Zeiger weiter nach innen verschieben.\nBeim Zeichnen höchstens 40 % der GUI-Breite; der gespeicherte Wert bleibt unverändert.",
 	"settings.pingforit.mark_transparent_blocks": "Transparente Blöcke markieren",
 	"settings.pingforit.mark_transparent_blocks.tooltip": "Blöcke nach ihrer Umrissform auswählen.\nAus: die sichtbare Form von Minecraft verwenden.\nAn: die Umrissform verwenden, sodass Dekorationen auswählbar sind.",
 	"settings.pingforit.mark_blacklisted_targets": "Blacklist-Ziele markieren",
@@ -544,6 +554,9 @@
   ,"settings.pingforit.spatial_selector.trail_opacity.tooltip": "Wie sichtbar die Gestenspur ist.\nVerringern: schwächere Spur; 0 blendet sie aus.\nErhöhen: sichtbarere Spur."
   ,"unit.pingforit.points": "%s Punkte"
   ,"value.pingforit.off": "Aus"
+  ,"value.pingforit.direction_indicator_position.off": "Aus"
+  ,"value.pingforit.direction_indicator_position.crosshair": "Fadenkreuz"
+  ,"value.pingforit.direction_indicator_position.screen_edge": "Bildschirmrand"
   ,"settings.pingforit.double_click_danger_window_millis": "Doppelklick-Gefahrenfenster: %s"
   ,"settings.pingforit.double_click_danger_window_millis.tooltip": "Längster Abstand zwischen Klicks bei wiederholter Gefahr.\nVerringern: schneller klicken.\nErhöhen: langsamere Klicks erlauben."
   ,"settings.pingforit.double_click_danger_angle_degrees": "Doppelklick-Gefahrenwinkel: %s"

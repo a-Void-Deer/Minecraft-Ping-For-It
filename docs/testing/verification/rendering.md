@@ -31,12 +31,61 @@ diagnostic seams are inventoried under
 
 ## Direction-indicator placement
 
-`DirectionIndicatorGeometryTest` feeds the production placement seam from a real
-perspective projection, including behind-camera points with negative depth, and
-checks the resulting edge and safe-zone bearings across asymmetric and symmetric
-insets. The
+`DirectionIndicatorGeometryTest` drives the production placement seam from a real
+perspective projection. It covers `OFF` suppression, on-screen and
+viewport-boundary suppression, and the distinct `CROSSHAIR` and `SCREEN_EDGE`
+placements: crosshair projection-center anchors, with separate camera-plane
+zero-depth and negative-depth mirror regressions; forward and behind safe-zone
+bearings across asymmetric and symmetric insets; and independent per-side
+render-time inset clamps for short and odd viewports. It also builds frame-local
+viewports so a resize uses the new rectangle rather than a previous one. At
+small crosshair radii, the icon cases check inside placement, exact fits and
+outside placement for item, custom-texture and default icons. They include
+opposite and diagonal bearings, near and far distance scales, and symmetric
+results for cardinal directions at the fit threshold. Separate cases check the
+`SCREEN_EDGE` inward offset and reject non-finite icon scales.
+
+`DirectionIndicatorLayoutTest` checks the furthest fitting position for each
+bearing against the four-sided GUI clip. Cases include disjoint inside and
+outside fit ranges, rotated arrow corners, each icon footprint, and groups
+that fit exactly at the float coordinates submitted by `PoseStack`. Other
+cases exercise clips too small for the group or arrow, an empty clip, and
+resizing back to a viewport where the requested radius fits. The
 [direction-indicator safe area](../../config/client.md#direction-indicator-safe-area)
 owns the behavior.
+
+`CrosshairIndicatorBatchTest` records the production overlay's scissor calls,
+two explicit boundary flushes, and submitted CPU meshes. It checks grouping
+across repeated and different tints, a separate solid mesh for default icons,
+per-target Z slots, and exclusion of ordinary, unprojected and wrong-dimension
+markers from the pointer batch. It also exercises restoration of the parent
+clip and caller pose after an item-render failure, and restoration of the
+caller's depth-test state and comparison function across batch failures. A
+native `GuiGraphics` transform case checks that flat and GUI-3D item origins
+use the far marker's depth slot and remain behind the near marker, and a direct
+item-draw case checks that a native failure restores the caller pose without
+outer overlay cleanup. The 24 geometry, 18 layout and 7 batch cases (49 total)
+passed in the focused five-suite regression on `7efb98a6`. These JUnit tests
+do not measure actual framebuffer pixels, GL submissions, translucent blending
+or frame time.
+
+A separate hidden OpenGL window probe on the same renderer drew a quad across
+a nested scissor. The last pixel inside was colored and the first pixel
+outside kept its background color. The parent scissor, depth-test enable and
+depth function were restored on normal exit and after an injected submission
+failure. This probe did not exercise the in-game HUD or measure frame time.
+
+A hidden OpenGL depth probe ran on `00ba596b` and `7efb98a6` using Minecraft's
+`GuiGraphics` and `ItemRenderer`. The final run used the Common classes and
+resources built by Gradle. At
+`00ba596b`, all 24 pixels of the overlap between the vanilla paper item and a
+near diamond marker came from the far paper item at both the ordinary and
+`CROSSHAIR` near-marker entries; at `7efb98a6`, all 24 came from the near
+diamond marker, while the 103 non-overlapping paper pixels remained. On
+`7efb98a6`, all 176 foreground pixels of the vanilla 3D stone item matched the
+native reference in both color and depth. Applying an extra -150 Z translation
+in that run changed the depth of all 176 pixels. The probe used a hidden window
+and did not exercise the in-game HUD, loader hooks or world projection.
 
 ## Container presentation subjects
 
@@ -175,6 +224,12 @@ covered separately.
 
 ## Known automated gaps
 
+- off-screen direction-indicator placement, retraction and clipping in a live
+  HUD across real window sizes and GUI scales, including front and behind
+  targets, rendered crosshair and edge anchors, and on-screen suppression; the
+  geometry suites and recorded batch boundaries are CPU-only, and the assembled
+  settings cases do not render the overlay
+  ([manual scenario](manual-integration.md#direction-indicator));
 - continuous list/item crosshair handoff and crosshair/trail feedback during a
   direct active-list detached exit, aligned with the list presentation contract;
 - repeated-ping HUD compositing for one target: winner selection and independent

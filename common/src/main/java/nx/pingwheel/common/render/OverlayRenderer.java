@@ -2,10 +2,20 @@ package nx.pingwheel.common.render;
 
 import net.minecraft.client.gui.GuiGraphics;
 import nx.pingwheel.common.client.marker.MarkerOverlayState;
+import nx.pingwheel.common.client.marker.MarkerView;
 import nx.pingwheel.common.config.ClientConfig;
+import nx.pingwheel.common.config.DirectionIndicatorPosition;
+import nx.pingwheel.common.math.ScreenPos;
+import org.jetbrains.annotations.NotNullByDefault;
+import org.jetbrains.annotations.Nullable;
+import org.jetbrains.annotations.Unmodifiable;
+
+import java.util.List;
+import java.util.function.BiConsumer;
 
 import static nx.pingwheel.common.CommonClient.Game;
 
+@NotNullByDefault
 public class OverlayRenderer {
 	private OverlayRenderer() {}
 
@@ -17,42 +27,70 @@ public class OverlayRenderer {
 			return;
 		}
 
-		final var m = guiGraphics.pose();
-		final var ctx = new DrawContext(guiGraphics);
-		final var showDirectionIndicator = config.isDirectionIndicatorVisible();
-		final var currentDimension = Game.level.dimension().location().toString();
+		draw(guiGraphics, renderViews, Game.level.dimension().location().toString(),
+			DirectionIndicatorRenderer.prepare(guiGraphics, config), PingLocationRenderer::draw,
+			CrosshairIndicatorBatch::submitMesh);
+	}
 
-		if (showDirectionIndicator) {
-			DirectionIndicatorRenderer.prepareSafeZone();
-		}
+	static void draw(GuiGraphics graphics, @Unmodifiable List<MarkerView> views, String dimension,
+		@Nullable DirectionIndicatorRenderer.Frame frame, BiConsumer<DrawContext, MarkerView> drawMarker,
+		CrosshairIndicatorBatch.MeshSubmitter submitMesh) {
+		draw(graphics, views, dimension, frame, drawMarker, submitMesh, CrosshairIndicatorBatch.NATIVE_DEPTH);
+	}
 
-		m.pushPose();
-		m.translate(0f, 0f, -renderViews.size() * 16f);
-
-		for (var view : renderViews) {
-			final var screenPos = view.getScreenPos();
-
-			if (screenPos == null || !view.getDimension().equals(currentDimension)) {
-				continue;
-			}
-
-			final var behindCamera = screenPos.isBehindCamera();
-
-			if (behindCamera && !showDirectionIndicator) {
-				continue;
-			}
-
-			m.translate(0f, 0f, 16f);
-
-			if (showDirectionIndicator) {
-				DirectionIndicatorRenderer.draw(ctx, view);
-			}
-
-			if (!behindCamera) {
-				PingLocationRenderer.draw(ctx, view);
+	static void draw(GuiGraphics graphics, @Unmodifiable List<MarkerView> views, String dimension,
+		@Nullable DirectionIndicatorRenderer.Frame frame, BiConsumer<DrawContext, MarkerView> drawMarker,
+		CrosshairIndicatorBatch.MeshSubmitter submitMesh, CrosshairIndicatorBatch.DepthAccess depth) {
+		final var ctx = new DrawContext(graphics);
+		if (frame != null && frame.position() == DirectionIndicatorPosition.CROSSHAIR && !frame.clip().isEmpty()) {
+			try (var batch = new CrosshairIndicatorBatch(graphics, frame.clip(), submitMesh, depth)) {
+				drawPass(ctx, views, dimension, frame, batch, drawMarker);
+				batch.submit();
 			}
 		}
 
-		m.popPose();
+		// Draw ordinary geometry after the clipped pass so an equal-Z marker
+		// still wins its tie with its own pointer. Both passes use the same Z slots.
+		drawPass(ctx, views, dimension, frame, null, drawMarker);
+	}
+
+	private static void drawPass(DrawContext ctx, @Unmodifiable List<MarkerView> views, String dimension,
+		@Nullable DirectionIndicatorRenderer.Frame frame, @Nullable CrosshairIndicatorBatch batch,
+		BiConsumer<DrawContext, MarkerView> drawMarker) {
+		final var matrices = ctx.getMatrices();
+		final var parentPose = matrices.last();
+		final var drawIndicators = frame != null
+			&& (batch != null || frame.position() == DirectionIndicatorPosition.SCREEN_EDGE);
+
+		matrices.pushPose();
+		try {
+			matrices.translate(0f, 0f, -views.size() * 16f);
+			for (var view : views) {
+				final @Nullable ScreenPos screenPos = view.getScreenPos();
+				if (screenPos == null || !view.getDimension().equals(dimension)) {
+					continue;
+				}
+
+				final var behindCamera = screenPos.isBehindCamera();
+				if (behindCamera && frame == null) {
+					continue;
+				}
+
+				matrices.translate(0f, 0f, 16f);
+
+				if (frame != null && drawIndicators) {
+					DirectionIndicatorRenderer.draw(ctx, view, screenPos, frame, batch);
+				}
+
+				if (batch == null && !behindCamera) {
+					drawMarker.accept(ctx, view);
+				}
+			}
+		} finally {
+			// Vanilla item rendering can throw after it has pushed a pose of its own.
+			while (matrices.last() != parentPose && !matrices.clear()) {
+				matrices.popPose();
+			}
+		}
 	}
 }

@@ -1,77 +1,114 @@
 package nx.pingwheel.common.render;
 
-import net.minecraft.world.phys.Vec2;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.world.item.ItemStack;
 import nx.pingwheel.common.client.marker.MarkerView;
 import nx.pingwheel.common.config.ClientConfig;
+import nx.pingwheel.common.config.DirectionIndicatorPosition;
 import nx.pingwheel.common.math.MathUtils;
+import nx.pingwheel.common.math.ScreenPos;
+import org.jetbrains.annotations.NotNullByDefault;
+import org.jetbrains.annotations.Nullable;
 
 import static nx.pingwheel.common.CommonClient.Game;
+import static nx.pingwheel.common.render.DirectionIndicatorGeometry.ARROW_ICON_SCALE;
+import static nx.pingwheel.common.render.DrawContext.ARROW_ICON_SIZE;
 
+@NotNullByDefault
 public class DirectionIndicatorRenderer {
 	private DirectionIndicatorRenderer() {}
+	private static final DirectionIndicatorGeometry.CrosshairClip NO_CLIP =
+		new DirectionIndicatorGeometry.CrosshairClip(0, 0, 0, 0);
 
-	private static Vec2 screenSize;
-	private static Vec2 safeZoneTopLeft;
-	private static Vec2 safeZoneBottomRight;
+	/**
+	 * Builds the frame-local indicator state from the current GUI viewport and
+	 * client configuration. Returns {@code null} when the indicator is off.
+	 */
+	static @Nullable Frame prepare(GuiGraphics guiGraphics, ClientConfig config) {
+		final var position = config.getDirectionIndicatorPosition();
 
-	public static void prepareSafeZone() {
-		final var wnd = Game.getWindow();
-		final var config = ClientConfig.HANDLER.getConfig();
+		if (position == DirectionIndicatorPosition.OFF) {
+			return null;
+		}
 
-		screenSize = new Vec2(wnd.getGuiScaledWidth(), wnd.getGuiScaledHeight());
-		safeZoneTopLeft = new Vec2(config.getSafeZoneLeft(), config.getSafeZoneTop());
-		safeZoneBottomRight = new Vec2(screenSize.x - config.getSafeZoneRight(), screenSize.y - config.getSafeZoneBottom());
+		var clip = NO_CLIP;
+		if (position == DirectionIndicatorPosition.CROSSHAIR) {
+			// GuiGraphics.guiWidth/Height are rounded up, but the HUD projection and
+			// scissor conversion use the actual framebuffer dimensions and scale.
+			final var window = Game.getWindow();
+			final var guiScale = window.getGuiScale();
+			clip = DirectionIndicatorGeometry.crosshairClip(window.getWidth() / guiScale, window.getHeight() / guiScale);
+		}
+
+		return new Frame(
+			position,
+			(float)config.getDirectionIndicatorRadius(),
+			config.getPingSize() / 100f,
+			config.isItemIconVisible(),
+			DirectionIndicatorGeometry.viewport(
+				guiGraphics.guiWidth(),
+				guiGraphics.guiHeight(),
+				(float)config.getSafeZoneLeft(),
+				(float)config.getSafeZoneRight(),
+				(float)config.getSafeZoneTop(),
+				(float)config.getSafeZoneBottom()),
+			clip);
 	}
 
-	public static void draw(DrawContext ctx, MarkerView ping) {
-		final var config = ClientConfig.HANDLER.getConfig();
-		final var screenPos = ping.getScreenPos();
-
-		if (screenPos == null) {
-			return;
-		}
-
-		final var behindCamera = screenPos.isBehindCamera();
-		final var isOffScreen = behindCamera || !screenPos.isInBounds(Vec2.ZERO, screenSize);
-
-		if (!isOffScreen) {
-			return;
-		}
-
-		final var placement = DirectionIndicatorGeometry.place(screenPos, screenSize, safeZoneTopLeft, safeZoneBottomRight);
-		final var m = ctx.getMatrices();
+	static void draw(DrawContext ctx, MarkerView ping, ScreenPos screenPos, Frame frame,
+		@Nullable CrosshairIndicatorBatch batch) {
 		final var pingScale = ping.getScale();
-		final var pingSize = config.getPingSize() / 100f;
-		final var pingAngle = placement.angle();
-		final var edgePosition = placement.edgePosition();
-		final var indicatorOffsetX = Math.cos(pingAngle + Math.PI) * 12;
-		final var indicatorOffsetY = Math.sin(pingAngle + Math.PI) * 12;
+		final @Nullable ItemStack itemStack = ping.getItemStack();
+		final var icon = DrawContext.selectPingIcon(itemStack, frame.drawItemIcon());
+		final @Nullable DirectionIndicatorGeometry.Layout layout = DirectionIndicatorGeometry.layoutIfRequired(
+			frame.position(), screenPos, frame.viewport(), frame.clip(), frame.radius(), pingScale, frame.pingSize(), icon);
+		if (layout == null) {
+			return;
+		}
+		if (batch != null) {
+			batch.begin();
+		}
+
+		final var m = ctx.getMatrices();
+		final var pingAngle = layout.angle();
+		final var anchor = layout.anchor();
+		final var iconOffset = layout.iconOffset();
 
 		m.pushPose();
 		{
-			m.translate(edgePosition.x, edgePosition.y, 0f);
+			m.translate(anchor.x, anchor.y, 0f);
 
 			final var pingColor = RenderColorPolicy.markerColor(ping.getPingColor());
 
-			m.pushPose();
-			{
+			if (Float.isFinite(iconOffset)) {
+				m.pushPose();
+				// The layout already includes icon scale; translate in GUI pixels before scaling.
+				m.translate(Math.cos(pingAngle) * iconOffset, Math.sin(pingAngle) * iconOffset, 0);
 				m.scale(pingScale, pingScale, 1f);
-				m.translate(indicatorOffsetX, indicatorOffsetY, 0);
-				ctx.renderPing(ping.getItemStack(), config.isItemIconVisible(), pingColor);
+				ctx.renderPing(itemStack, icon, pingColor, batch);
+				m.popPose();
 			}
-			m.popPose();
 
 			m.pushPose();
 			{
 				MathUtils.rotateZ(m, pingAngle);
-				m.scale(pingSize, pingSize, 1f);
+				m.scale(frame.pingSize(), frame.pingSize(), 1f);
 
-				m.scale(0.25f, 0.25f, 1f);
-				m.translate(-5f, 0f, 0f);
-				ctx.renderArrowIcon(pingColor);
+				m.scale(ARROW_ICON_SCALE, ARROW_ICON_SCALE, 1f);
+				m.translate(-ARROW_ICON_SIZE / 2f, 0f, 0f);
+				ctx.renderArrowIcon(pingColor, batch);
 			}
 			m.popPose();
 		}
 		m.popPose();
 	}
+
+	@NotNullByDefault
+	record Frame(
+		DirectionIndicatorPosition position,
+		float radius,
+		float pingSize,
+		boolean drawItemIcon,
+		DirectionIndicatorGeometry.Viewport viewport,
+		DirectionIndicatorGeometry.CrosshairClip clip) {}
 }

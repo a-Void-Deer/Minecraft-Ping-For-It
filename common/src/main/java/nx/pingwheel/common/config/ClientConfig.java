@@ -34,7 +34,10 @@ public class ClientConfig implements IConfig {
 	int pingVolume = ConfigDefaults.Client.PING_VOLUME;
 	int pingDistance = ConfigDefaults.Client.PING_DISTANCE;
 	boolean itemIconVisible = ConfigDefaults.Client.ITEM_ICON_VISIBLE;
-	boolean directionIndicatorVisible = ConfigDefaults.Client.DIRECTION_INDICATOR_VISIBLE;
+	/** Direction-indicator placement; the model stores the preference only. */
+	@Nullable DirectionIndicatorPosition directionIndicatorPosition = ConfigDefaults.Client.DIRECTION_INDICATOR_POSITION;
+	/** Direction-indicator radius in GUI-scaled pixels. */
+	int directionIndicatorRadius = ConfigDefaults.Client.DIRECTION_INDICATOR_RADIUS;
 	boolean markTransparentBlocks = ConfigDefaults.Client.MARK_TRANSPARENT_BLOCKS;
 	boolean markBlacklistedTargets = ConfigDefaults.Client.MARK_BLACKLISTED_TARGETS;
 	boolean markFluids = ConfigDefaults.Client.MARK_FLUIDS;
@@ -82,6 +85,8 @@ public class ClientConfig implements IConfig {
 
 	// hidden from the settings screen
 	int raycastDistance = ConfigDefaults.Client.RAYCAST_DISTANCE;
+
+	/** Direction-indicator safe-area insets in GUI-scaled pixels; exposed by the direction-indicator settings. */
 	int safeZoneLeft = ConfigDefaults.Client.SAFE_ZONE_LEFT;
 	int safeZoneRight = ConfigDefaults.Client.SAFE_ZONE_RIGHT;
 	int safeZoneTop = ConfigDefaults.Client.SAFE_ZONE_TOP;
@@ -182,6 +187,19 @@ public class ClientConfig implements IConfig {
 	}
 
 	/**
+	 * Returns the local direction-indicator placement with the safe fallback
+	 * even if a deserializer or an older reflective path supplied {@code null}.
+	 */
+	public DirectionIndicatorPosition getDirectionIndicatorPosition() {
+		return DirectionIndicatorPosition.effective(directionIndicatorPosition);
+	}
+
+	/** Stores the local placement preference; the model never derives it from the window size. */
+	public void setDirectionIndicatorPosition(@Nullable DirectionIndicatorPosition position) {
+		directionIndicatorPosition = DirectionIndicatorPosition.effective(position);
+	}
+
+	/**
 	 * Returns the local entity-block geometry mode with the safe fallback even
 	 * if an older deserializer or reflective path supplied {@code null}.
 	 */
@@ -222,8 +240,32 @@ public class ClientConfig implements IConfig {
 		monitorMetrics = selections == null ? new MonitorMetricSelections() : selections;
 	}
 
+	public void setPingSize(int pingSize) {
+		this.pingSize = ClientConfigBounds.clampPingSize(pingSize);
+	}
+
 	public void setConfigurationNoticeSize(int configurationNoticeSize) {
 		this.configurationNoticeSize = ClientConfigBounds.clampConfigurationNoticeSize(configurationNoticeSize);
+	}
+
+	public void setDirectionIndicatorRadius(int directionIndicatorRadius) {
+		this.directionIndicatorRadius = ClientConfigBounds.clampDirectionIndicatorRadius(directionIndicatorRadius);
+	}
+
+	public void setSafeZoneLeft(int safeZoneLeft) {
+		this.safeZoneLeft = ClientConfigBounds.clampSafeZone(safeZoneLeft);
+	}
+
+	public void setSafeZoneRight(int safeZoneRight) {
+		this.safeZoneRight = ClientConfigBounds.clampSafeZone(safeZoneRight);
+	}
+
+	public void setSafeZoneTop(int safeZoneTop) {
+		this.safeZoneTop = ClientConfigBounds.clampSafeZone(safeZoneTop);
+	}
+
+	public void setSafeZoneBottom(int safeZoneBottom) {
+		this.safeZoneBottom = ClientConfigBounds.clampSafeZone(safeZoneBottom);
 	}
 
 	public void setLongPressCompatibilityMode(boolean enabled) {
@@ -300,6 +342,7 @@ public class ClientConfig implements IConfig {
 		loggingProfile = getLoggingProfile();
 		if (loggingProfile != LoggingProfile.DEBUG) monitorHudEnabled = false;
 		cooldownFeedback = getCooldownFeedback();
+		directionIndicatorPosition = getDirectionIndicatorPosition();
 		if (monitorMetrics == null) monitorMetrics = new MonitorMetricSelections();
 		// Gson maps unknown enum names to null. Recover them locally so malformed
 		// client data never selects a new geometry route accidentally.
@@ -319,8 +362,14 @@ public class ClientConfig implements IConfig {
 		final int suppliedWheelTargetOpacity = wheelTargetOpacity;
 		final int suppliedWheelFontSize = wheelFontSize;
 		final int suppliedWheelTargetFontSize = wheelTargetFontSize;
+		final int suppliedPingSize = pingSize;
 		final int suppliedConfigurationNoticeSize = configurationNoticeSize;
 		final int suppliedMarkerDisplayDuration = markerDisplayDuration;
+		final int suppliedDirectionIndicatorRadius = directionIndicatorRadius;
+		final int suppliedSafeZoneLeft = safeZoneLeft;
+		final int suppliedSafeZoneRight = safeZoneRight;
+		final int suppliedSafeZoneTop = safeZoneTop;
+		final int suppliedSafeZoneBottom = safeZoneBottom;
 
 		pingDistance = ClientConfigBounds.clampPingDistance(pingDistance);
 		warnIfChanged(warningSink, "pingDistance", suppliedPingDistance, pingDistance);
@@ -374,6 +423,9 @@ public class ClientConfig implements IConfig {
 		wheelTargetFontSize = ClientConfigBounds.clampWheelTargetFontSize(wheelTargetFontSize);
 		warnIfChanged(warningSink, "wheelTargetFontSize", suppliedWheelTargetFontSize, wheelTargetFontSize);
 
+		pingSize = ClientConfigBounds.clampPingSize(pingSize);
+		warnIfChanged(warningSink, "pingSize", suppliedPingSize, pingSize);
+
 		configurationNoticeSize = ClientConfigBounds.clampConfigurationNoticeSize(configurationNoticeSize);
 		warnIfChanged(
 			warningSink,
@@ -387,6 +439,25 @@ public class ClientConfig implements IConfig {
 			"markerDisplayDuration",
 			suppliedMarkerDisplayDuration,
 			markerDisplayDuration);
+
+		directionIndicatorRadius = ClientConfigBounds.clampDirectionIndicatorRadius(directionIndicatorRadius);
+		warnIfChanged(
+			warningSink,
+			"directionIndicatorRadius",
+			suppliedDirectionIndicatorRadius,
+			directionIndicatorRadius);
+
+		safeZoneLeft = ClientConfigBounds.clampSafeZone(safeZoneLeft);
+		warnIfChanged(warningSink, "safeZoneLeft", suppliedSafeZoneLeft, safeZoneLeft);
+
+		safeZoneRight = ClientConfigBounds.clampSafeZone(safeZoneRight);
+		warnIfChanged(warningSink, "safeZoneRight", suppliedSafeZoneRight, safeZoneRight);
+
+		safeZoneTop = ClientConfigBounds.clampSafeZone(safeZoneTop);
+		warnIfChanged(warningSink, "safeZoneTop", suppliedSafeZoneTop, safeZoneTop);
+
+		safeZoneBottom = ClientConfigBounds.clampSafeZone(safeZoneBottom);
+		warnIfChanged(warningSink, "safeZoneBottom", suppliedSafeZoneBottom, safeZoneBottom);
 
 		if (channel.length() > MAX_CHANNEL_LENGTH) {
 			channel = channel.substring(0, MAX_CHANNEL_LENGTH);
