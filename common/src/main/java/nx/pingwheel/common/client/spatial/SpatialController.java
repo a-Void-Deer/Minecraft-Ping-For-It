@@ -175,7 +175,9 @@ public final class SpatialController {
 	 * the matching deadzone circle and its shared sector boundaries; {@code 0}
 	 * means the caller supplied no radius and no centre guides are drawn.
 	 * {@code entryStroke} is the frozen stroke in GUI pixels, exposed as the
-	 * minimum resting submenu radius; {@code 0} means no stroke was supplied.
+	 * minimum resting submenu radius and as the concentric centre-guide circle at
+	 * that distance; {@code 0} means no stroke was supplied and no such circle is
+	 * drawn.
 	 * {@code radialStrokeReached} reports whether the logical pointer is at
 	 * least the frozen stroke distance from the active radial menu's origin;
 	 * it is false on external surfaces and says nothing about gesture admission.

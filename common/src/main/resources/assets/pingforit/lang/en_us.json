@@ -429,7 +429,7 @@
   ,"settings.pingforit.spatial_selector.reduce_motion": "Reduce Selector Motion"
   ,"settings.pingforit.spatial_selector.reduce_motion.tooltip": "Reduce wheel animations.\nOff: use full animations.\nOn: use calmer animations."
   ,"settings.pingforit.spatial_selector.high_contrast_enabled": "High Contrast Mode"
-  ,"settings.pingforit.spatial_selector.high_contrast_enabled.tooltip": "Draw the actual sector dividers and the center deadzone circle with a light core and a dark outer edge.\nOff: keep the standard center-guide colors.\nOn: use high-contrast center guides."
+  ,"settings.pingforit.spatial_selector.high_contrast_enabled.tooltip": "Draw sector dividers, the center deadzone circle, and the concentric ring at the Entry Stroke Length radius with a light core and dark outer edge.\nOff: keep the standard center-guide colors.\nOn: use high-contrast center guides."
   ,"settings.pingforit.spatial_selector.content_intent_enabled": "Enable Intent Selection for Content"
   ,"settings.pingforit.spatial_selector.content_intent_enabled.tooltip": "Choose the Ping Type for an item or property.\nOff: send Attention directly.\nOn: choose the Ping Type before sending."
   ,"pingforit.spatial.inventory.updating": "Updating…"

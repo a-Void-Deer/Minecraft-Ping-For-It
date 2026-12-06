@@ -49,6 +49,8 @@ class SpatialOverlayRendererHighContrastTest {
 	private static final int WHITE = 0xFFFFFF;
 	private static final int DARK = 0x101010;
 	private static final int DEADZONE_RADIUS = 12;
+	/** The held entry stroke of these fixtures; its guide ring is separate from the deadzone circle. */
+	private static final int ENTRY_STROKE = 70;
 	private static final GuideLine NORTH = new GuideLine(0, -DEADZONE_RADIUS, 0, -30);
 	private static final Viewport VIEW = new Viewport(640, 480, -200, 0);
 
@@ -100,13 +102,13 @@ class SpatialOverlayRendererHighContrastTest {
 		var child = guidePixels(on, color -> contrastGuide.test(color) && color >>> 24 == 0x66, grid, true);
 		assertEquals(squareRim(guidePixels(off, color -> color == 0x0F8A8A8A, grid, false), 0x2D), ancestor);
 		assertEquals(squareRim(guidePixels(off, color -> color == 0x228A8A8A, grid, false), 0x66), child);
-		assertCardinalCircle(ancestor, 120, 240, 0x2DFFFFFF);
-		assertCardinalCircle(ancestor, 220, 340, 0x2DFFFFFF);
-		assertCardinalCircle(child, 320, 240, 0x66FFFFFF);
+		assertCardinalCircle(ancestor, 120, 240, DEADZONE_RADIUS, 0x2DFFFFFF);
+		assertCardinalCircle(ancestor, 226, 346, DEADZONE_RADIUS, 0x2DFFFFFF);
+		assertCardinalCircle(child, 320, 240, DEADZONE_RADIUS, 0x66FFFFFF);
 		assertFalse(ancestor.containsKey(new Pixel(155, 240)), "the root breadcrumb alone creates no divider");
-		assertFalse(ancestor.containsKey(new Pixel(220, 258)), "the old branch/Back north divider is not drawn");
-		assertFalse(ancestor.containsKey(new Pixel(255, 340)), "hidden parent sector adds no east divider");
-		assertFalse(ancestor.containsKey(new Pixel(185, 340)), "hidden parent sector adds no west divider");
+		assertFalse(ancestor.containsKey(new Pixel(226, 264)), "the old branch/Back north divider is not drawn");
+		assertFalse(ancestor.containsKey(new Pixel(261, 346)), "hidden parent sector adds no east divider");
+		assertFalse(ancestor.containsKey(new Pixel(191, 346)), "hidden parent sector adds no west divider");
 		for (Pixel tip : List.of(new Pixel(320, 158), new Pixel(402, 240), new Pixel(320, 322), new Pixel(238, 240))) {
 			assertEquals(0x66FFFFFF, child.get(tip), "the child draws each actual shared edge to its outer radius");
 		}
@@ -154,7 +156,7 @@ class SpatialOverlayRendererHighContrastTest {
 			SpatialMenu.Choice.leaf("east", "E", "east"), SpatialMenu.Choice.leaf("south", "S", "south"));
 		var root = SpatialMenu.of("root", SpatialMenu.Choice.branch("open-parent", "Parent", parent).withSector(90, 180),
 			SpatialMenu.Choice.leaf("west", "W", "west").withSector(270, 180));
-		var controller = new SpatialController(root, new SpatialController.Tuning(DEADZONE_RADIUS, 70, 180, true, 800));
+		var controller = new SpatialController(root, new SpatialController.Tuning(DEADZONE_RADIUS, ENTRY_STROKE, 180, true, 800));
 		var session = new Session();
 		var style = Style.fromLegacyFontSizes(100, 100, 100, 100, 88, 1, false, false, 24, 100, .7, .7, highContrast);
 	var cache = new GuideStrokeRaster.Cache();
@@ -162,7 +164,7 @@ class SpatialOverlayRendererHighContrastTest {
 		var rootFrame = settledFrame(session, controller, style, cache, 0);
 		int activeCore = highContrast ? 0xCCFFFFFF : 0x448A8A8A;
 		var rootGuides = pixelsOf(rootFrame, activeCore);
-		assertCardinalCircle(rootGuides, 320, 240, activeCore);
+		assertCardinalCircle(rootGuides, 320, 240, DEADZONE_RADIUS, activeCore);
 		assertTrue(rootGuides.containsKey(new Pixel(320, 140)), "active root paints the north shared edge");
 		assertTrue(rootGuides.containsKey(new Pixel(320, 340)), "active root paints the south shared edge");
 
@@ -203,8 +205,12 @@ class SpatialOverlayRendererHighContrastTest {
 		int ancestorCore = highContrast ? 0x59FFFFFF : 0x1E8A8A8A;
 		IntPredicate ancestorInk = color -> color == ancestorCore || highContrast && color == 0x59101010;
 		var ancestors = guidePixels(deepFrame, ancestorInk, new Grid(0, 0, 1, 1, 0), false);
-		assertCardinalCircle(ancestors, 170, 390, ancestorCore);
-		assertCardinalCircle(ancestors, 320, 390, ancestorCore);
+		assertCardinalCircle(ancestors, 170, 390, DEADZONE_RADIUS, ancestorCore);
+		assertCardinalCircle(ancestors, 320, 390, DEADZONE_RADIUS, ancestorCore);
+		// The held entry stroke really adds a second ring to each retained ancestor;
+		// it is expected chrome, not a leaked divider or title.
+		assertCardinalCircle(ancestors, 170, 390, ENTRY_STROKE, ancestorCore);
+		assertCardinalCircle(ancestors, 320, 390, ENTRY_STROKE, ancestorCore);
 		var links = pixelsOf(deepFrame, 0x558A8A8A);
 		assertTrue(links.containsKey(new Pixel(245, 390)), "the link from root to parent still paints");
 		assertTrue(links.containsKey(new Pixel(320, 315)), "the link from parent to grandchild still paints");
@@ -214,8 +220,9 @@ class SpatialOverlayRendererHighContrastTest {
 			() -> assertFalse(ancestors.containsKey(new Pixel(290, 360)), "the old branch/Back shared edge left a northwest streak"),
 			() -> {
 				@Unmodifiable List<Pixel> outside = ancestors.keySet().stream()
-					.filter(pixel -> !nearCircle(pixel, 170, 390) && !nearCircle(pixel, 320, 390)).limit(8).toList();
-				assertTrue(outside.isEmpty(), () -> "ancestor guide submissions outside their deadzone circles: " + outside);
+					.filter(pixel -> !nearCentreRing(pixel, 170, 390) && !nearCentreRing(pixel, 320, 390)).limit(8).toList();
+				assertTrue(outside.isEmpty(),
+					() -> "ancestor guide submissions outside their deadzone and entry-stroke rings: " + outside);
 			},
 			() -> assertFalse(hasTitleNear(deepFrame, 250, 390), "the old parent Back still submitted a title"),
 			() -> assertFalse(hasUnderlayAt(deepFrame, 320, 390), "the old parent Back still submitted a sector underlay"));
@@ -240,7 +247,7 @@ class SpatialOverlayRendererHighContrastTest {
 
 	private static void assertActiveSubmenu(@Unmodifiable List<Batch> frame, int core, int backX, int backY) {
 		var guides = pixelsOf(frame, core);
-		assertCardinalCircle(guides, 320, 240, core);
+		assertCardinalCircle(guides, 320, 240, DEADZONE_RADIUS, core);
 		// At rest the 70px stroke floors the viewport orbit; the shared edges end
 		// at the sector's 82px radius (58px rounded on each axis of a diagonal).
 		for (Pixel tip : List.of(new Pixel(262, 182), new Pixel(378, 182), new Pixel(378, 298), new Pixel(262, 298))) {
@@ -254,9 +261,10 @@ class SpatialOverlayRendererHighContrastTest {
 		return guidePixels(frame, color -> color == argb, new Grid(0, 0, 1, 1, 0), false);
 	}
 
-	private static boolean nearCircle(Pixel pixel, int x, int y) {
+	private static boolean nearCentreRing(Pixel pixel, int x, int y) {
 		// Allow raster rounding on both axes and the one-pixel square rim.
-		return Math.abs(Math.hypot(pixel.x() - x, pixel.y() - y) - DEADZONE_RADIUS) <= 3;
+		double radius = Math.hypot(pixel.x() - x, pixel.y() - y);
+		return Math.abs(radius - DEADZONE_RADIUS) <= 3 || Math.abs(radius - ENTRY_STROKE) <= 3;
 	}
 
 	private static boolean hasTitleNear(@Unmodifiable List<Batch> frame, int x, int y) {
@@ -338,7 +346,9 @@ class SpatialOverlayRendererHighContrastTest {
 
 	private static Snapshot snapshot(boolean following, boolean strokeReached) {
 		var root = new Point(0, 0);
-		var parent = new Point(100, 100);
+		// Keep the ancestors' high-contrast rims disjoint so duplicate pixels
+		// identify overdraw within one guide.
+		var parent = new Point(106, 106);
 		var child = new Point(200, 0);
 		String focus = following ? "leaf" : "child-back";
 		// Diagonal motion keeps the follower ray away from divider axes. The first
@@ -354,7 +364,7 @@ class SpatialOverlayRendererHighContrastTest {
 				new ChoiceView("reserved", "R", null, false, false, true, false, false, 90, 90, null),
 				back("child-back", 180),
 				new ChoiceView("disabled", "D", null, false, true, false, false, false, 270, 90, null)), "child")),
-			.5, DEADZONE_RADIUS, 70, strokeReached, -1, 0, 0, 0);
+			.5, DEADZONE_RADIUS, ENTRY_STROKE, strokeReached, -1, 0, 0, 0);
 	}
 
 	private static ChoiceView branch(String id, int start, int span) {
@@ -369,9 +379,10 @@ class SpatialOverlayRendererHighContrastTest {
 		return Style.fromLegacyFontSizes(wheel, target, 100, 100, 55, 1, true, false, 24, trail, .7, .7, highContrast);
 	}
 
-	private static void assertCardinalCircle(Map<Pixel, Integer> pixels, int x, int y, int core) {
-		for (Pixel p : List.of(new Pixel(x, y - 12), new Pixel(x + 12, y), new Pixel(x, y + 12), new Pixel(x - 12, y))) {
-			assertEquals(core, pixels.get(p), "the core stays at the true deadzone radius");
+	private static void assertCardinalCircle(Map<Pixel, Integer> pixels, int x, int y, int radius, int core) {
+		for (Pixel p : List.of(new Pixel(x, y - radius), new Pixel(x + radius, y), new Pixel(x, y + radius),
+			new Pixel(x - radius, y))) {
+			assertEquals(core, pixels.get(p), "the core stays at the frozen radius");
 		}
 		assertFalse(pixels.containsKey(new Pixel(x, y)), "the circle does not fill the menu origin");
 	}

@@ -41,9 +41,10 @@ import nx.pingwheel.common.presentation.inventory.client.ClientItemDisplay;
  * semi-transparent circular-sector backdrop painted beneath the radial nodes,
  * using each entry's own bearing span, and the centre guides at each menu's
  * origin — one divider per true shared sector boundary, from the frozen
- * deadzone circle to that menu's backdrop outer radius, plus the closed circle
- * at the deadzone radius itself. A bearing still only positions a node along a
- * straight guide line.
+ * deadzone circle to that menu's backdrop outer radius, plus closed concentric
+ * circles at the frozen deadzone radius and, when the two differ, at the frozen
+ * entry stroke. A bearing still only positions a node along a straight guide
+ * line.
  *
  * <p>Wheel opacity governs only the sector underlay; target opacity governs
  * every text-bearing frame together with its label and external name preview.
@@ -117,7 +118,7 @@ public final class SpatialOverlayRenderer {
 	static final int TRAIL_COLOR = 0x99FFFFFF;
 	static final int SECTOR_BACKGROUND = 0x26FFFFFF;
 
-	/** Fixed angular samples of the closed deadzone circle guide (chord below ~2.1 px at the largest radius). */
+	/** Fixed angular samples of the closed centre-guide circles (chord below ~6.6 px at the largest supported stroke radius). */
 	static final int GUIDE_CIRCLE_SAMPLES = 96;
 	/** Degrees of float slack accepted as one shared boundary between two neighbours. */
 	static final double SHARED_BOUNDARY_TOLERANCE_DEGREES = 1.0e-6;
@@ -207,7 +208,7 @@ public final class SpatialOverlayRenderer {
 		int trailLength, int trailOpacityPercent, double inventoryMaxWidthFraction, double inventoryMaxHeightFraction,
 		boolean highContrastEnabled) {
 
-		/** Compatibility form retains the legacy centre guides. */
+		/** Compatibility form keeps the non-high-contrast guide treatment. */
 		public Style(int opacityPercent, int targetOpacityPercent, double optionTextScale, double inventoryTextScale,
 			double rootDistance, double submenuRadiusScale, boolean showTrail, boolean reduceMotion,
 			int trailLength, int trailOpacityPercent, double inventoryMaxWidthFraction, double inventoryMaxHeightFraction) {
@@ -321,7 +322,7 @@ public final class SpatialOverlayRenderer {
 				targetFontPercent / 100.0, rootDistance, submenuRadiusScale, showTrail, reduceMotion, trailLength, trailOpacityPercent);
 		}
 
-		/** Compatibility form retains the legacy centre guides. */
+		/** Compatibility form keeps the non-high-contrast guide treatment. */
 		public static Style fromLegacyFontSizes(int opacityPercent, int targetOpacityPercent, int optionFontPercent,
 			int targetFontPercent, double rootDistance, double submenuRadiusScale,
 			boolean showTrail, boolean reduceMotion, int trailLength, int trailOpacityPercent,
@@ -428,12 +429,14 @@ public final class SpatialOverlayRenderer {
 	/** One straight guide stroke relative to its menu origin. */
 	record GuideLine(double x1, double y1, double x2, double y2) {}
 	/**
-	 * Straight centre guides of one radial menu: one shared-boundary divider per
-	 * adjacent pair whose end and start meet, plus the closed circle at the
-	 * frozen deadzone radius. Painted at the menu origin and following only the
-	 * menu's transition fade, never the wheel or target opacity preference.
+	 * Centre guides of one radial menu: one shared-boundary divider per adjacent
+	 * pair whose end and start meet, the closed circle at the frozen deadzone
+	 * radius and, when that radius differs, a concentric closed circle at the
+	 * frozen entry stroke, the distance threshold for a qualified turn into a
+	 * branch. Painted at the menu origin and following only the menu's transition
+	 * fade, never the wheel or target opacity preference.
 	 */
-	record GuidePaint(@Unmodifiable List<GuideLine> boundaries, double deadzoneRadius,
+	record GuidePaint(@Unmodifiable List<GuideLine> boundaries, double deadzoneRadius, double strokeRadius,
 		@Nullable @Unmodifiable List<GuideLine> explicitCircle) implements Paint {
 		GuidePaint {
 			boundaries = List.copyOf(boundaries);
@@ -441,16 +444,33 @@ public final class SpatialOverlayRenderer {
 		}
 
 		GuidePaint(List<GuideLine> boundaries, List<GuideLine> circle) {
-			this(boundaries, 0.0, circle);
+			this(boundaries, 0.0, 0.0, circle);
 		}
 
 		GuidePaint(List<GuideLine> boundaries, double deadzoneRadius) {
-			this(boundaries, deadzoneRadius, null);
+			this(boundaries, deadzoneRadius, 0.0, null);
 		}
 
-		/** Runtime keys store just the radius; tessellate only when paint needs the chords. */
+		GuidePaint(List<GuideLine> boundaries, double deadzoneRadius, double strokeRadius) {
+			this(boundaries, deadzoneRadius, strokeRadius, null);
+		}
+
+		/**
+		 * Closed circle at the frozen deadzone radius. Runtime keys store just the
+		 * radius; tessellate only when paint needs the chords.
+		 */
 		@Unmodifiable List<GuideLine> circle() {
 			return explicitCircle != null ? explicitCircle : circleSegments(deadzoneRadius);
+		}
+
+		/**
+		 * Closed circle at the frozen entry stroke. A missing stroke, or one that
+		 * coincides with the deadzone radius, adds no second ring because the one
+		 * circle already marks that shared boundary.
+		 */
+		@Unmodifiable List<GuideLine> strokeCircle() {
+			return strokeRadius > 0.0 && strokeRadius != deadzoneRadius
+				? circleSegments(strokeRadius) : List.of();
 		}
 	}
 
@@ -1159,6 +1179,7 @@ public final class SpatialOverlayRenderer {
 		@Unmodifiable List<SpatialController.MenuView> menus = snapshot.menus();
 		SpatialController.@Nullable Point pointer = snapshot.pointer();
 		double deadzone = snapshot.deadzone();
+		double entryStroke = snapshot.entryStroke();
 		boolean strokeReached = snapshot.radialStrokeReached();
 		for (int i = 0; i < menus.size(); i++) {
 			SpatialController.MenuView menu = menus.get(i);
@@ -1174,7 +1195,7 @@ public final class SpatialOverlayRenderer {
 			boolean fullActionFocus = actionableFocus && strokeReached;
 			double menuX = centerX + menu.origin().x();
 			double menuY = centerY + menu.origin().y();
-			double baseRadius = nodeRadius(i, orbit, rootDistance, submenuRadiusScale, snapshot.entryStroke(), false);
+			double baseRadius = nodeRadius(i, orbit, rootDistance, submenuRadiusScale, entryStroke, false);
 			double outerRadius = sectorRadius(baseRadius);
 			if (deadzone > 0.0 && !menu.choices().isEmpty()) {
 				// Centre guides belong to a real radial menu, even when an external
@@ -1182,7 +1203,7 @@ public final class SpatialOverlayRenderer {
 				// only visible choices; only the menu's transition fade dims guides.
 				add(targets, new VisualKey("guide", menu.menuId(), ""), menuX, menuY, 1.0,
 					nodeAlpha(active, false, false), 0.0, menuX, menuY,
-					new GuidePaint(menuBoundaries(visible, deadzone, outerRadius), deadzone));
+					new GuidePaint(menuBoundaries(visible, deadzone, outerRadius), deadzone, entryStroke));
 			}
 			double maxExtent = visible.stream().anyMatch(choice -> choice.id().startsWith("precise:"))
 				? preciseNodeExtentBudget(baseRadius) : Double.POSITIVE_INFINITY;
@@ -1504,7 +1525,7 @@ public final class SpatialOverlayRenderer {
 	}
 
 	/**
-	 * Closed polyline of the deadzone circle around the menu origin, starting
+	 * Closed polyline of one centre-guide circle around the menu origin, starting
 	 * straight up (bearing 0) and walking clockwise. The last segment returns
 	 * exactly to the first vertex; a non-positive or non-finite radius yields no
 	 * segments.
@@ -2235,6 +2256,9 @@ public final class SpatialOverlayRenderer {
 				line(batch, boundary.x1(), boundary.y1(), boundary.x2(), boundary.y2(), color, BORDER_THICKNESS);
 			}
 			for (GuideLine segment : guide.circle()) {
+				line(batch, segment.x1(), segment.y1(), segment.x2(), segment.y2(), color, BORDER_THICKNESS);
+			}
+			for (GuideLine segment : guide.strokeCircle()) {
 				line(batch, segment.x1(), segment.y1(), segment.x2(), segment.y2(), color, BORDER_THICKNESS);
 			}
 		} finally {

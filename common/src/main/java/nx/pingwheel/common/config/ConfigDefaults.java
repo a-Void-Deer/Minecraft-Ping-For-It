@@ -85,7 +85,7 @@ public final class ConfigDefaults {
 			public static final int TRAIL_LENGTH = 130;
 			public static final int TRAIL_OPACITY = 50;
 			public static final boolean REDUCE_MOTION = false;
-			/** Opt-in contrast treatment for the actual dividers and the center deadzone circle. */
+			/** Opt-in contrast treatment for the actual dividers and both center-guide circles. */
 			public static final boolean HIGH_CONTRAST_ENABLED = false;
 			public static final int PRECISE_CAPTURE_PERIOD_TICKS = 1;
 			public static final boolean CONTENT_INTENT_ENABLED = false;

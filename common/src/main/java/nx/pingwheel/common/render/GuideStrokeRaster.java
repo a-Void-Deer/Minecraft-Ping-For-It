@@ -28,15 +28,17 @@ final class GuideStrokeRaster {
 	private record Span(int start, int end) {}
 
 	/**
-	 * Union the one-pixel cores of the dividers and closed circle before applying
-	 * the square one-pixel rim. Subtract the core from the rim so every covered
-	 * pixel receives only one color and one alpha, including at chord seams and
-	 * intersections. Work follows the touched rows and spans, not their area.
+	 * Union the one-pixel cores of the dividers and both closed circles before
+	 * applying the square one-pixel rim. Subtract the core from the rim so every
+	 * covered pixel receives only one color and one alpha, including at chord
+	 * seams and intersections. Work follows the touched rows and spans, not their
+	 * area.
 	 */
 	static @Unmodifiable List<Run> rasterize(GuidePaint guide) {
 		Map<Integer, List<Span>> coreRows = new TreeMap<>();
 		for (GuideLine stroke : guide.boundaries()) addCoreRuns(coreRows, stroke);
 		for (GuideLine stroke : guide.circle()) addCoreRuns(coreRows, stroke);
+		for (GuideLine stroke : guide.strokeCircle()) addCoreRuns(coreRows, stroke);
 		if (coreRows.isEmpty()) return List.of();
 		mergeRuns(coreRows);
 

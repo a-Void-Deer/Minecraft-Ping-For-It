@@ -25,8 +25,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Headless oracles for the radial centre guides: one divider per true shared
- * sector boundary, the closed deadzone circle, their transition-chrome alpha,
- * paint order and controller-driven placement under the rigid view translation.
+ * sector boundary, the closed deadzone and entry-stroke circles, their
+ * transition-chrome alpha, paint order and controller-driven placement under the
+ * rigid view translation.
  * Every endpoint is checked against geometry computed independently in the
  * test. No GuiGraphics, GPU submission or manual rendering evidence is claimed.
  */
@@ -149,6 +150,7 @@ class SpatialOverlayRendererGuideTest {
 				assertEquals(deadzone * deadzone,
 					segment.x1() * segment.x1() + segment.y1() * segment.y1(), 1.0e-6);
 			}
+			assertClosedRing(paint.strokeCircle(), snapshot.entryStroke());
 		}
 	}
 
@@ -217,7 +219,8 @@ class SpatialOverlayRendererGuideTest {
 		assertFalse(controller.snapshot().radialStrokeReached(), "the leaf does not require a full entry stroke");
 
 		var frame = recordFrame(new SpatialOverlayRenderer.Session(), controller, style, 320, 240, 20_000_000);
-		assertPaintedMenu(frame, "root", 8, 60, 80); // All eight underlays end at 92, as do the divider tips.
+		assertPaintedMenu(frame, "root", 8, held.deadzone(), held.stroke(),
+			held.rootDistance()); // All eight underlays end at 92, as do the divider tips.
 		assertTrue(frame.stream().anyMatch(state -> state.present() && state.data() instanceof SpatialOverlayRenderer.SectorPaint sector
 			&& sector.choice().id().equals("danger") && 70 < sector.radius() * state.scale()),
 			"Danger's recorded underlay reaches beyond the release point");
@@ -246,7 +249,7 @@ class SpatialOverlayRendererGuideTest {
 		var style = new SpatialOverlayRenderer.Style(100, 100, 1, 1, ROOT_DISTANCE, multiplier, false, true);
 		var renderer = new SpatialOverlayRenderer.Session();
 		var rootPaint = recordFrame(renderer, controller, style, width, height, 0);
-		assertPaintedMenu(rootPaint, "root", 1, deadzone, ROOT_DISTANCE);
+		assertPaintedMenu(rootPaint, "root", 1, deadzone, stroke, ROOT_DISTANCE);
 
 		controller.movePhysical(110, 0, 10);
 		assertEquals("branch", controller.snapshot().focusId(), "the physical stroke reaches the branch");
@@ -254,20 +257,24 @@ class SpatialOverlayRendererGuideTest {
 		assertEquals("child", controller.snapshot().menus().getLast().menuId(), "ordinary dwell enters the child");
 		assertNull(controller.snapshot().focusId(), "the new menu is painted at rest");
 		var childPaint = recordFrame(renderer, controller, style, width, height, 200_000_000);
-		assertPaintedMenu(childPaint, "child", 4, deadzone, expectedOrbit);
+		assertPaintedMenu(childPaint, "child", 4, deadzone, stroke, expectedOrbit);
 	}
 
 	private static void assertPaintedMenu(List<SpatialOverlayTransitions.State<SpatialOverlayRenderer.VisualKey,
-		SpatialOverlayRenderer.Paint>> frame, String menu, int entryCount, double deadzone, double orbit) {
+		SpatialOverlayRenderer.Paint>> frame, String menu, int entryCount, double deadzone, double stroke, double orbit) {
 		@Unmodifiable List<SpatialOverlayTransitions.State<SpatialOverlayRenderer.VisualKey, SpatialOverlayRenderer.Paint>> entries =
 			frame.stream().filter(state -> state.present() && state.key().owner().equals(menu)).toList();
 		var guide = entries.stream().filter(state -> state.data() instanceof SpatialOverlayRenderer.GuidePaint)
 			.findFirst().orElseThrow();
 		var guides = (SpatialOverlayRenderer.GuidePaint) guide.data();
-		assertFalse(guides.circle().isEmpty(), "the frozen deadzone circle still paints");
-		for (var line : guides.circle()) {
-			assertEquals(deadzone, Math.hypot(line.x1(), line.y1()), EPSILON);
-			assertEquals(deadzone, Math.hypot(line.x2(), line.y2()), EPSILON);
+		assertClosedRing(guides.circle(), deadzone);
+		if (stroke > 0.0 && stroke != deadzone) {
+			// The frame keeps the frozen stroke radius even when this menu's placed
+			// distance is a different, larger orbit.
+			assertClosedRing(guides.strokeCircle(), stroke);
+		} else {
+			assertTrue(guides.strokeCircle().isEmpty(),
+				"a missing or coincident stroke adds no second circle");
 		}
 		@Unmodifiable List<SpatialOverlayTransitions.State<SpatialOverlayRenderer.VisualKey, SpatialOverlayRenderer.Paint>> sectors =
 			entries.stream().filter(state -> state.data() instanceof SpatialOverlayRenderer.SectorPaint).toList();
@@ -323,9 +330,10 @@ class SpatialOverlayRendererGuideTest {
 	@Test
 	void entrylessExternalListKeepsItsRadialParentsDeadzoneButDrawsNoCircleOfItsOwn() {
 		double deadzone = 22.0;
+		double stroke = 50.0;
 		var parent = SpatialMenu.of("parent", SpatialMenu.Choice.leaf("action", "Action", "action"));
 		var root = SpatialMenu.of("root", SpatialMenu.Choice.branch("open-parent", "Parent", parent).withSector(90, 360));
-		var controller = new SpatialController(root, new SpatialController.Tuning(deadzone, 50, 180, false, 500));
+		var controller = new SpatialController(root, new SpatialController.Tuning(deadzone, stroke, 180, false, 500));
 		controller.start(0);
 		controller.movePhysical(120, 0, 10);
 		controller.tick(200);
@@ -352,13 +360,11 @@ class SpatialOverlayRendererGuideTest {
 			.orElseThrow(() -> new AssertionError("the nonempty radial parent's deadzone circle must still paint"));
 		assertEquals(140.0, guide.x(), EPSILON, "the parent keeps its own origin after the view centers on the list");
 		assertEquals(90.0, guide.y(), EPSILON);
+		assertEquals(1.0, guide.scale(), EPSILON, "the parent keeps both radii in GUI pixels");
 		var paint = (SpatialOverlayRenderer.GuidePaint) guide.data();
 		assertTrue(paint.boundaries().isEmpty(), "no adjacent ancestor sectors are drawn");
-		assertFalse(paint.circle().isEmpty());
-		for (var line : paint.circle()) {
-			assertEquals(deadzone, Math.hypot(line.x1(), line.y1()) * guide.scale(), EPSILON);
-			assertEquals(deadzone, Math.hypot(line.x2(), line.y2()) * guide.scale(), EPSILON);
-		}
+		assertClosedRing(paint.circle(), deadzone);
+		assertClosedRing(paint.strokeCircle(), stroke);
 	}
 
 	@Test
@@ -486,6 +492,25 @@ class SpatialOverlayRendererGuideTest {
 		assertEquals(-Math.cos(radians) * inner, line.y1(), EPSILON);
 		assertEquals(Math.sin(radians) * outer, line.x2(), EPSILON);
 		assertEquals(-Math.cos(radians) * outer, line.y2(), EPSILON);
+	}
+
+	/** One closed polyline whose every vertex sits on the frozen radius it marks. */
+	private static void assertClosedRing(@Unmodifiable List<SpatialOverlayRenderer.GuideLine> ring, double radius) {
+		assertFalse(ring.isEmpty(), () -> "no ring is planned at the frozen radius " + radius);
+		SpatialOverlayRenderer.GuideLine first = ring.getFirst();
+		SpatialOverlayRenderer.GuideLine last = ring.getLast();
+		assertEquals(first.x1(), last.x2(), EPSILON, "the ring closes on its own first vertex");
+		assertEquals(first.y1(), last.y2(), EPSILON);
+		for (int i = 0; i + 1 < ring.size(); i++) {
+			assertEquals(ring.get(i).x2(), ring.get(i + 1).x1(), EPSILON, "the ring is one connected polyline");
+			assertEquals(ring.get(i).y2(), ring.get(i + 1).y1(), EPSILON);
+		}
+		for (SpatialOverlayRenderer.GuideLine segment : ring) {
+			assertEquals(radius, Math.hypot(segment.x1(), segment.y1()), 1.0e-6,
+				"the ring starts on the frozen radius");
+			assertEquals(radius, Math.hypot(segment.x2(), segment.y2()), 1.0e-6,
+				"the ring ends on the frozen radius");
+		}
 	}
 
 	private static boolean overlaps(SpatialOverlayRenderer.GuideLine first, SpatialOverlayRenderer.GuideLine second) {
