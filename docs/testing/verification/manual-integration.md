@@ -45,8 +45,9 @@ behind the camera. Open **Markers & Range** and:
    on the matching edge, with front and behind bearings preserved under
    asymmetric margins. An on-screen front target must not get a pointer.
 4. Hover and keyboard-focus the position, radius, and margin controls in English
-   and one other bundled locale. Check readable help that names every mode and
-   states both directions' effects for each slider.
+   and one other bundled locale. Check whether keyboard focus is visibly
+   indicated, and check readable help that names every mode and states both
+   directions' effects for each slider.
 5. Set left and top to maximum and right and bottom to minimum. Close settings
    with Done and note the four saved values in the client configuration file.
    With GUI Scale fixed, shrink only the width until 40% of the GUI width falls

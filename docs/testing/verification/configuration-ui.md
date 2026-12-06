@@ -13,9 +13,10 @@ isolated-default state, including the fresh and reset ping-size default;
 `ConfigPresentationMigrationTest` cover handler persistence, diagnostics and
 migration; `ClientConfigValidationTest` and
 `ClientConfigRangePersistenceTest` cover client distance, ping-size and
-direction-indicator-radius range validation and persistence, including a
-ping-size clamp warning, exact off-stop radius retention, and preservation of
-the same-version file on an untouched load and save;
+direction-indicator-radius range validation and persistence, including
+lower- and upper-bound ping-size clamp warnings, acceptance of zero without a
+warning, exact off-stop radius retention, and preservation of the
+same-version file on an untouched load and save;
 `TransparentBlockSelectionMigrationTest` covers transparent-selection migration
 and guarded writeback; and `ClientChannelCommandTest` covers the
 `pingforit channel` command with temporary files and bundled locales. These are
@@ -311,6 +312,10 @@ Editing a control, switching to a mode that hides it, and then finishing with
 Done saves the hidden edit, while returning to the overview with Back alone does
 not write. The fixture also opens with a saved Ping Size, selects the slider's
 rightmost stop, and checks that the maximum persists through Done and reload.
+
+Live mode switching, tooltip presentation and keyboard-focus visibility for the
+off-screen pointer controls still need client validation; see the
+[direction-indicator scenario](manual-integration.md#direction-indicator).
 
 ## Assembled settings-screen resize
 

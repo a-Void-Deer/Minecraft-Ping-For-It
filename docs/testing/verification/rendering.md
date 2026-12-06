@@ -55,11 +55,14 @@ across repeated and different tints, a separate solid mesh for default icons,
 per-target Z slots, and exclusion of ordinary, unprojected and wrong-dimension
 markers from the pointer batch. It also exercises restoration of the parent
 clip and caller pose after an item-render failure, and restoration of the
-caller's depth-test state and comparison function across batch failures.
-The geometry, layout and batch fixtures are CPU checks; they submit no GPU
-work, render no in-game HUD frame, dispatch no window interaction and exercise
-no GUI-scale behavior, and they do not measure framebuffer pixels, GL
-submissions, translucent blending or frame time.
+caller's depth-test state and comparison function across batch failures. A
+native `GuiGraphics` transform case checks that flat and GUI-3D item origins
+use the far marker's depth slot and remain behind the near marker, and a direct
+item-draw case checks that a native failure restores the caller pose without
+outer overlay cleanup. The geometry, layout and batch fixtures are CPU checks;
+they submit no GPU work, render no in-game HUD frame, dispatch no window
+interaction and exercise no GUI-scale behavior, and they do not measure
+framebuffer pixels, GL submissions, translucent blending or frame time.
 
 For a GPU check of the pointer renderer, draw a quad across a nested scissor
 in a hidden OpenGL window. Check that the last pixel inside is colored and the
@@ -67,6 +70,19 @@ first pixel outside retains its background color. Check the parent scissor,
 depth-test enable and depth function after normal exit and after an injected
 submission failure. This probe does not exercise the in-game HUD or measure
 frame time.
+
+For a GPU depth check of native item drawing, use a hidden OpenGL window with
+Minecraft's `GuiGraphics` and `ItemRenderer`. Draw a far marker carrying a
+vanilla paper item so its icon overlaps a near diamond marker. Check the near
+diamond marker through both the ordinary and `CROSSHAIR` paths: it should fill
+the overlap, while the far paper remains visible outside it. Compare a vanilla
+3D stone item with a native reference: every foreground pixel should match in
+color and depth. As a negative control, an extra -150 Z translation should
+change the depth of every foreground pixel. The probe does not exercise the
+in-game HUD, loader hooks or world projection.
+
+Actual HUD display, retraction and clipping across window sizes and GUI Scales
+still require the [direction-indicator scenario](manual-integration.md#direction-indicator).
 
 ## Container presentation subjects
 
