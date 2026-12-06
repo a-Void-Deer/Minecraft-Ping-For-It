@@ -74,7 +74,8 @@ public final class ClientConfigBounds {
 	public static final int MAX_CONFIGURATION_NOTICE_SIZE = 1000;
 	public static final int CONFIGURATION_NOTICE_SIZE_STEP = 10;
 
-	/** The slider has a lower stop; hand-edited ping sizes have only this upper bound. */
+	/** The settings slider's lower stop is higher; a hand-edited ping size may be zero but never negative. */
+	public static final int MIN_PING_SIZE = 0;
 	public static final int MAX_PING_SIZE = 400;
 
 	/** Zero is the explicit persisted value for using the server duration. */
@@ -196,7 +197,7 @@ public final class ClientConfigBounds {
 	}
 
 	public static int clampPingSize(int value) {
-		return Math.min(value, MAX_PING_SIZE);
+		return Math.clamp(value, MIN_PING_SIZE, MAX_PING_SIZE);
 	}
 
 	/**
