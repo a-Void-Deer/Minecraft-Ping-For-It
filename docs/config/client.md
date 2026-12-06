@@ -61,8 +61,8 @@ Numbers use JSON numeric form. Units are stated where meaningful.
 | `pingDistance` | number | Local capture-distance preference. [Range](../architecture/picking/range.md) owns its interaction with native and server limits. |
 | `itemIconVisible` | boolean | Whether item-icon presentation is visible. |
 | `directionIndicatorPosition` | `OFF`, `CROSSHAIR`, or `SCREEN_EDGE` | Local off-screen direction-indicator mode; [Direction-indicator safe area](#direction-indicator-safe-area) owns its behavior. |
-| `directionIndicatorRadius` | number, GUI pixels | Crosshair-mode arrow-anchor distance from the viewport center. |
-| `pingSize` | number | Local visual scale for marker and direction-indicator presentation. |
+| `directionIndicatorRadius` | integer, GUI pixels | Requested crosshair-mode pointer distance. Values within the supported interval are used exactly, even between slider stops; only out-of-range values are clamped. |
+| `pingSize` | number | Local visual scale for marker and direction-indicator presentation. The persisted value and the settings slider share one upper limit; a hand-edited value above it is used at that limit, and a legal persisted value is retained. |
 | `configurationNoticeSize` | number | Local visual size for target-selection toggle notices. |
 | `cooldownFeedback` | `ACTIONBAR`, `CHAT`, or `HIDDEN` | Local placement of the courtesy-cooldown notice: the action bar, the chat, or no visible notice. This is a display preference and does not change the courtesy gate; [ping feedback](../UI/ping-feedback.md#courtesy-cooldown-notice) owns the notice's trigger, text, and color. Its persisted spelling uses the uppercase enum value. When decoding persisted input, an explicit `null` or unknown value normalizes to the default placement; a missing field is initialized by the config model. |
 | `markerDisplayDuration` | integer, seconds | Local marker-display-duration preference. A nonzero value is the local display duration in seconds; serialized `0` means each marker follows its frozen server-side duration, rather than a literal zero-duration display. [Client marker state](../architecture/markers/client-state.md) owns the resulting state behavior. |
@@ -358,11 +358,25 @@ sent. A successful local save is not a server acknowledgement; see
 
 ### Direction-indicator safe area
 
-`directionIndicatorPosition` selects the mode of the off-screen direction
-indicator. `OFF` draws none. `CROSSHAIR` anchors the arrow on the target's
-bearing from the viewport center at `directionIndicatorRadius`; it draws no
-visible ring and applies no avoidance offset. `SCREEN_EDGE` anchors the arrow on
-the safe-area boundary. The default mode is `SCREEN_EDGE`.
+`directionIndicatorPosition` selects the off-screen pointer mode. `OFF` draws
+none. `CROSSHAIR` places each arrow on its target's bearing at the requested
+radius, without drawing a ring. If the arrow or icon would enter the fixed
+margin measured in logical GUI pixels from any of the four viewport edges,
+that pointer retracts along its own bearing just enough to fit. This margin
+is independent of the `SCREEN_EDGE` settings. Window resizing and GUI Scale
+changes do not edit the configured radius.
+
+At the resolved radius, the icon stays between the crosshair and arrow if its
+scaled GUI footprint fits; otherwise it sits beyond the tip on the same
+bearing. If even retraction cannot fit the group, the arrow and icon keep
+their scale and any excess is clipped. Crosshair pointers share a clipped draw
+pass. Flat textures are grouped by texture and full ARGB tint; item icons use
+the native item renderer separately. Overlapping translucent colors can blend
+in batch order rather than strictly by marker distance. Ordinary on-screen
+markers are drawn outside this clip.
+
+`SCREEN_EDGE`, the default mode, anchors the arrow on its own safe-area
+boundary and keeps the icon's inward offset.
 
 In `CROSSHAIR` and `SCREEN_EDGE`, a target in front of the camera is indicated
 only while its projected position lies outside the complete viewport; a target

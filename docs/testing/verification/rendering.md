@@ -34,15 +34,42 @@ diagnostic seams are inventoried under
 `DirectionIndicatorGeometryTest` drives the production placement seam from a real
 perspective projection. It covers `OFF` suppression, on-screen and
 viewport-boundary suppression, and the distinct `CROSSHAIR` and `SCREEN_EDGE`
-placements: fixed GUI-radius crosshair anchors, with separate camera-plane
+placements: crosshair projection-center anchors, with separate camera-plane
 zero-depth and negative-depth mirror regressions; forward and behind safe-zone
 bearings across asymmetric and symmetric insets; and independent per-side
 render-time inset clamps for short and odd viewports. It also builds frame-local
-viewports so a resize uses the new rectangle rather than a previous one. These
-are CPU geometry checks; no GPU submission, rendered HUD frame, window
-interaction or GUI-scale behavior is exercised. The
+viewports so a resize uses the new rectangle rather than a previous one. At
+small crosshair radii, the icon cases check inside placement, exact fits and
+outside placement for item, custom-texture and default icons. They include
+opposite and diagonal bearings, near and far distance scales, and symmetric
+results for cardinal directions at the fit threshold. Separate cases check the
+`SCREEN_EDGE` inward offset and reject non-finite icon scales.
+
+`DirectionIndicatorLayoutTest` checks the furthest fitting position for each
+bearing against the four-sided GUI clip. Cases include disjoint inside and
+outside fit ranges, rotated arrow corners, each icon footprint, and groups
+that fit exactly at the float coordinates submitted by `PoseStack`. Other
+cases exercise clips too small for the group or arrow, an empty clip, and
+resizing back to a viewport where the requested radius fits. The
 [direction-indicator safe area](../../config/client.md#direction-indicator-safe-area)
 owns the behavior.
+
+`CrosshairIndicatorBatchTest` records the production overlay's scissor calls,
+two explicit boundary flushes, and submitted CPU meshes. It checks grouping
+across repeated and different tints, a separate solid mesh for default icons,
+per-target Z slots, and exclusion of ordinary, unprojected and wrong-dimension
+markers from the pointer batch. It also exercises restoration of the parent
+clip and caller pose after an item-render failure, and restoration of the
+caller's depth-test state and comparison function across batch failures.
+The 42 geometry/layout cases and five batch cases passed in the Common suite
+at `30360c85`. These tests do not measure actual framebuffer pixels, GL
+submissions, translucent blending or frame time.
+
+A separate hidden OpenGL window probe on the same renderer drew a quad across
+a nested scissor. The last pixel inside was colored and the first pixel
+outside kept its background color. The parent scissor, depth-test enable and
+depth function were restored on normal exit and after an injected submission
+failure. This probe did not exercise the in-game HUD or measure frame time.
 
 ## Container presentation subjects
 
@@ -181,10 +208,11 @@ covered separately.
 
 ## Known automated gaps
 
-- off-screen direction-indicator placement in a live HUD across real window sizes
-  and GUI scales, including front and behind targets, rendered crosshair and edge
-  anchors, and on-screen suppression; the geometry suite is CPU-only and the
-  assembled settings cases do not render the overlay
+- off-screen direction-indicator placement, retraction and clipping in a live
+  HUD across real window sizes and GUI scales, including front and behind
+  targets, rendered crosshair and edge anchors, and on-screen suppression; the
+  geometry suites and recorded batch boundaries are CPU-only, and the assembled
+  settings cases do not render the overlay
   ([manual scenario](manual-integration.md#direction-indicator));
 - continuous list/item crosshair handoff and crosshair/trail feedback during a
   direct active-list detached exit, aligned with the list presentation contract;

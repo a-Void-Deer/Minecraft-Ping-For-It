@@ -195,12 +195,14 @@ Configuration catalogues remain the owners of detailed value meanings.
 ## Client slider display and editing
 
 For a client numeric slider, a hand-written value between stops remains the
-displayed and effective value; the handle occupies the nearest selectable
-stop. A value outside the track but accepted by the configuration model places
-the handle at the nearer endpoint. For an ordinary client stepped integer
-control such as Wheel Opacity, mouse or keyboard adjustment that stays within
-the occupied stop preserves an off-stop exact value; crossing into a different
-stop selects that stop's value. The virtual-pointer sensitivity row follows
+displayed and effective value. Only the handle projects to the nearest
+selectable stop; the value is not snapped to that stop. A value outside the
+track but accepted by the configuration model places the handle at the nearer
+endpoint. For an ordinary client stepped integer control such as Wheel Opacity,
+mouse or keyboard adjustment that stays within the occupied stop preserves an
+off-stop exact value; crossing into a different stop selects that stop's value.
+The off-screen pointer radius follows the same handling at its stops, whose
+values are not evenly spaced, and the virtual-pointer sensitivity row follows
 the same handling at its own stops. Opening, rebuilding, or leaving a slider
 without input does not change its in-memory value. Disk persistence follows
 [Client configuration loading, edits, and close](#client-configuration-loading-edits-and-close).
