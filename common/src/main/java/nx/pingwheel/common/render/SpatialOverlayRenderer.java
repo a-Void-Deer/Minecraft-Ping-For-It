@@ -107,6 +107,9 @@ public final class SpatialOverlayRenderer {
 	static final int BORDER_SELECTED_FALLBACK = 0xFFFFFFFF;
 	static final int NODE_BACKGROUND = 0x99000000;
 	static final int NODE_SELECTED_BACKGROUND = 0xCC1A1A1A;
+	private static final int BRANCH_FACE_COLOR = 0x263445;
+	private static final int BRANCH_EDGE_COLOR = 0xFF687B90;
+	private static final double BRANCH_SHADOW_FACTOR = 0.62;
 	static final int PANEL_BACKGROUND = 0xB0101010;
 	static final int PANEL_HEADER_BACKGROUND = 0xD0181818;
 	static final int ROW_SELECTED_BACKGROUND = 0xD0303030;
@@ -361,9 +364,19 @@ public final class SpatialOverlayRenderer {
 	 * for disabled slots, Back and exit paint; an infinite extent means the node
 	 * has no external preview budget, as on ordinary menus. Back's hover progress
 	 * follows logical focus, independently of the node's selected appearance.
+	 * Branch paint uses the owning menu's center before canvas rebases or pan.
+	 * Detached data keeps that center and its last painted coverage, not its direction.
 	 */
 	record NodePaint(SpatialController.ChoiceView choice, @Nullable Component label, @Nullable Component targetDetail,
-		boolean selected, double hoverProgress, double maxExtent, @Nullable Follower follower) implements Paint {
+		boolean selected, double hoverProgress, double maxExtent, @Nullable Follower follower,
+		double ownerX, double ownerY, double branchCoverage, @Nullable WheelBranchTitle branchTitle) implements Paint {
+
+		NodePaint(SpatialController.ChoiceView choice, @Nullable Component label, @Nullable Component targetDetail,
+			boolean selected, double hoverProgress, double maxExtent, @Nullable Follower follower) {
+			this(choice, label, targetDetail, selected, hoverProgress, maxExtent, follower,
+				follower == null ? 0.0 : follower.originX(), follower == null ? 0.0 : follower.originY(),
+				WheelBranchProgress.REST, null);
+		}
 
 		NodePaint(SpatialController.ChoiceView choice, @Nullable Component label, @Nullable Component targetDetail,
 			boolean selected, double hoverProgress, double maxExtent) {
@@ -382,6 +395,12 @@ public final class SpatialOverlayRenderer {
 
 		boolean hasDetail() {
 			return targetDetail != null && !SpatialTargetDetailText.limit(targetDetail).getString().isBlank();
+		}
+
+		NodePaint withBranchPaint(WheelBranchTitle direction, double coverage) {
+			if (direction == branchTitle && coverage == branchCoverage) return this;
+			return new NodePaint(choice, label, targetDetail, selected, hoverProgress, maxExtent, follower,
+				ownerX, ownerY, coverage, direction);
 		}
 	}
 	/** Logical source retained with exit paint so a resize can remeasure, not scale, its content box. */
@@ -763,6 +782,11 @@ public final class SpatialOverlayRenderer {
 		private final SpatialViewOffset viewOffset = new SpatialViewOffset(TRANSITION_NANOS);
 		private final SpatialVisualTrail<VisualKey> trail = new SpatialVisualTrail<>(TRANSITION_NANOS);
 		private final SpatialLabelAvoidance labelAvoidance = new SpatialLabelAvoidance();
+		private final WheelBranchProgress branchProgress = new WheelBranchProgress(TRANSITION_CAPACITY);
+		/** Only admitted, non-resting last paint values; detached values travel in transition payloads. */
+		private final Map<VisualKey, Double> branchLengths = new LinkedHashMap<>();
+		/** Branch owner centers share the same GUI-center rebases as the transition poses. */
+		private double geometryShiftX, geometryShiftY;
 		private GuideStrokeRaster.@Nullable Cache centerGuideStrokes;
 		private SpatialController.Viewport publishedViewport;
 		/** One prior geometry sample, not a second animation/history or an input baseline. */
@@ -804,6 +828,9 @@ public final class SpatialOverlayRenderer {
 			transitions.clear();
 			trail.clear();
 			labelAvoidance.clear();
+			branchProgress.clear();
+			branchLengths.clear();
+			geometryShiftX = geometryShiftY = 0.0;
 			viewOffset.clear();
 			centerGuideStrokes = null;
 			publishedViewport = null;
@@ -843,10 +870,10 @@ public final class SpatialOverlayRenderer {
 		}
 
 		/** Headless production frame seam; successful paint and actual title visibility gate acknowledgement. */
-		RowLayout drawFrame(SpatialController.Snapshot radial, SpatialInventoryView inventory,
-			Function<SpatialController.ChoiceView, Component> labels,
-			Function<SpatialController.ChoiceView, Component> details, Style style, long nowNanos,
-			SpatialController.Viewport viewport, double width, double height, FramePainter painter) {
+		RowLayout drawFrame(SpatialController.@Nullable Snapshot radial, @Nullable SpatialInventoryView inventory,
+			@Nullable Function<SpatialController.ChoiceView, @Nullable Component> labels,
+			@Nullable Function<SpatialController.ChoiceView, @Nullable Component> details, Style style, long nowNanos,
+			SpatialController.@Nullable Viewport viewport, double width, double height, FramePainter painter) {
 			paintedChoiceIds = Set.of();
 			// The active list keeps its moving crosshair but hides every trail
 			// paint; an item radial keeps the ordinary follower/trail rules.
@@ -858,7 +885,7 @@ public final class SpatialOverlayRenderer {
 			double guiHeight = viewport == null ? height : viewport.height();
 			double centerX = guiWidth / 2.0;
 			double centerY = guiHeight / 2.0;
-			SpatialController.Point origin = activeOrigin(radial);
+			SpatialController.@Nullable Point origin = activeOrigin(radial);
 			var geometry = new FrameGeometry(guiWidth, guiHeight,
 				origin != null && inventory != null && inventory.open() && inventory.retainedRowKey() != null
 					? radial.menus().getLast().menuId() : null, origin,
@@ -870,16 +897,23 @@ public final class SpatialOverlayRenderer {
 				// Every cached pose is absolute GUI space. Rebase that entire pattern,
 				// including detached stream/mode tails, before retargeting to the new
 				// GUI center; otherwise an old panel/sector can use a different center.
-				transitions.translateGeometry((guiWidth - frameGeometry.width()) / 2.0,
-					(guiHeight - frameGeometry.height()) / 2.0);
+				double dx = (guiWidth - frameGeometry.width()) / 2.0;
+				double dy = (guiHeight - frameGeometry.height()) / 2.0;
+				transitions.translateGeometry(dx, dy);
+				geometryShiftX += dx;
+				geometryShiftY += dy;
 			}
 			frameGeometry = origin == null && (inventory == null || !inventory.open()) ? null : geometry;
 			if (viewport == null) sampleViewOffset(viewOffset, origin, nowNanos, style.reduceMotion());
 			double viewX = viewport == null ? viewOffset.x() : viewport.viewX();
 			double viewY = viewport == null ? viewOffset.y() : viewport.viewY();
+			double ownerOffsetX = geometryShiftX + viewX;
+			double ownerOffsetY = geometryShiftY + viewY;
+			branchProgress.begin(radial, nowNanos, style.reduceMotion());
 			if (radial != null && radial.active()) {
 				addRadial(targets, radial, labels == null ? TRANSLATION_KEY_LABELS : labels, details,
-					centerX, centerY, orbitFor(Math.min(guiWidth, guiHeight)), style.rootDistance(), style.submenuRadiusScale());
+					centerX, centerY, orbitFor(Math.min(guiWidth, guiHeight)), style.rootDistance(), style.submenuRadiusScale(),
+					geometryShiftX, geometryShiftY, branchLengths);
 			}
 			if (inventory != null && inventory.open()) {
 				addInventory(targets, inventory, painter, style, guiWidth, guiHeight, listActive);
@@ -916,10 +950,11 @@ public final class SpatialOverlayRenderer {
 				publishedViewport = null;
 				trail.clear();
 				labelAvoidance.clear();
+				geometryShiftX = geometryShiftY = 0.0;
 			}
 			RowLayout selected = RowLayout.NONE;
 			Set<String> painted = new HashSet<>();
-			String activeMenu = origin == null ? null : radial.menus().getLast().menuId();
+			@Nullable String activeMenu = origin == null ? null : radial.menus().getLast().menuId();
 			boolean hidePointer = false;
 			String retainedRowKey = inventory == null ? null : inventory.retainedRowKey();
 			String selectedRowKey = listActive && inventory.selectedIndex() >= 0
@@ -927,6 +962,7 @@ public final class SpatialOverlayRenderer {
 				? inventory.rows().get(inventory.selectedIndex()).key() : null;
 			SpatialController.Point followerPoint = null;
 			Map<InventoryGeometry, SpatialInventoryLayout> inventoryLayouts = new java.util.IdentityHashMap<>();
+			@Nullable Map<VisualKey, NodePaint> branchCommits = null;
 			boolean underlayBatch = false;
 			for (var state : states.stream().sorted(Comparator.comparingInt(value -> paintRank(value, activeMenu))).toList()) {
 				state = remeasureInventory(state, guiWidth, guiHeight, painter, style, inventoryLayouts);
@@ -937,8 +973,27 @@ public final class SpatialOverlayRenderer {
 					&& !retainedRowKey.equals(row.row().key())) {
 					continue;
 				}
-				var displayed = new SpatialOverlayTransitions.State<>(state.key(), state.x() + viewX, state.y() + viewY,
-					state.scale(), state.alpha(), state.present(), state.data(), state.backgroundAlpha());
+				Paint data = state.data();
+				boolean activeTitle = state.present() && state.key().owner().equals(activeMenu);
+				double displayX = state.x() + viewX, displayY = state.y() + viewY;
+				if (data instanceof NodePaint node && node.choice().canEnter()) {
+					// An ancestor presents only the entry proved open by the next layer.
+					double coverage = !state.present() ? node.branchCoverage()
+						: activeTitle ? branchProgress.coverage(node.choice().id()) : 1.0;
+					// Even an exit can cross an axis as it heads back to its entry pose.
+					// Use its frozen menu center, projected exactly like this frame's title.
+					WheelBranchTitle direction = WheelBranchTitle.toward((float) displayX, (float) displayY,
+						(float) (node.ownerX() + ownerOffsetX), (float) (node.ownerY() + ownerOffsetY));
+					NodePaint drawn = node.withBranchPaint(direction, coverage);
+					data = drawn;
+					if (state.present() && node.branchCoverage() > WheelBranchProgress.REST) {
+						if (branchCommits == null) branchCommits = new LinkedHashMap<>();
+						// Rest invalidates the previous length even if the mark has left the viewport.
+						branchCommits.put(state.key(), coverage <= WheelBranchProgress.REST ? drawn : node);
+					}
+				}
+				var displayed = new SpatialOverlayTransitions.State<>(state.key(), displayX, displayY,
+					state.scale(), state.alpha(), state.present(), data, state.backgroundAlpha());
 				// A detached former selection still fades. Clear its cached border
 				// too, so closing the list cannot restore the canceled decoration.
 				if (listActive && state.data() instanceof RowPaint row && row.outlineColor() != null
@@ -983,11 +1038,21 @@ public final class SpatialOverlayRenderer {
 					painter.flush();
 					underlayBatch = underlay;
 				}
-				NodeLayout layout = state.data() instanceof NodePaint node
+				@Nullable NodeLayout layout = state.data() instanceof NodePaint node
 					? nodeLayout(node, painter::width, painter.lineHeight(), style, painter.splitter()) : null;
 				if (!painter.paint(displayed, layout, style)) continue;
-				if (state.data() instanceof NodePaint && titleFrameIntersectsViewport(displayed, layout, guiWidth, guiHeight)
-					&& (withAlpha(BORDER_COLOR, targetAlpha(state.alpha(), style)) >>> 24) != 0
+				// The stacked footprint protects the connector, but never certifies
+				// a title on its own for the pointer, trail or release acknowledgement.
+				boolean frontVisible = layout != null && titleFrameIntersectsViewport(displayed, layout, guiWidth, guiHeight);
+				boolean foregroundVisible = layout != null && (withAlpha(BORDER_COLOR, targetAlpha(state.alpha(), style)) >>> 24) != 0;
+				if (state.present() && layout != null && foregroundVisible && displayed.data() instanceof NodePaint node
+					&& node.branchTitle() != null && WheelBranchTitle.growthIntersects(layout.left(), layout.right(), layout.bottom(),
+						node.branchCoverage(), displayed.x(), displayed.y(), displayed.scale(), guiWidth, guiHeight)) {
+					if (branchCommits == null) branchCommits = new LinkedHashMap<>();
+					branchCommits.put(state.key(), node);
+					if (activeTitle) branchProgress.painted(node.choice().id(), node.branchCoverage());
+				}
+				if (frontVisible && foregroundVisible
 					&& (origin == null ? !state.present() && state.key().equals(trail.owner())
 						: state.present() && state.key().equals(desiredOwner))) {
 					// The displayed pose is already rigidly projected: undo exactly the projection
@@ -996,17 +1061,28 @@ public final class SpatialOverlayRenderer {
 				}
 				if (state.data() instanceof NodePaint node && acknowledgesNodePaint(state.present(),
 					state.key().owner().equals(activeMenu), state.alpha(), style)
-					&& titleFrameIntersectsViewport(displayed, layout, guiWidth, guiHeight)) {
+					&& frontVisible) {
 					painted.add(node.choice().id());
-					if (node.follower() != null) {
+					if (node.follower() != null && layout != null) {
 						hidePointer = true;
-						GuideLine stroke = followerConnector(displayed, layout, viewX, viewY);
+						@Nullable GuideLine stroke = followerConnector(displayed, layout, viewX, viewY);
 						if (stroke != null) painter.connector(stroke, state.alpha());
 					}
 				}
 			}
 			if (underlayBatch) painter.flush();
 			painter.finish();
+			// Commit only completed frames. Missing keys already carry their frozen
+			// payload through the ordinary detached transitions.
+			branchLengths.clear();
+			if (branchCommits != null) {
+				for (var entry : branchCommits.entrySet()) {
+					NodePaint node = entry.getValue();
+					if (node.branchCoverage() > WheelBranchProgress.REST) branchLengths.put(entry.getKey(), node.branchCoverage());
+					transitions.updatePaintData(entry.getKey(), node);
+				}
+			}
+			branchProgress.end();
 			paintedChoiceIds = Set.copyOf(painted);
 			if (!listActive) trail.commit(radial, desiredOwner, followerPoint, nowNanos, style.reduceMotion());
 			return selected;
@@ -1029,12 +1105,20 @@ public final class SpatialOverlayRenderer {
 				double scale = (float) target.scale();
 				int edge = node.choice().disabled() || node.choice().reserved() ? BORDER_THICKNESS : 0;
 				// A title node owns the same visual space the frame path paints: its
-				// rounded title box plus any external preview below it. The union keeps
-				// a moved Precise node's candidate name clear of sibling slots too.
+				// rounded title box, exposed stack and any external preview below it.
 				double left = box.left() * scale;
 				double top = box.top() * scale;
 				double right = (box.right() + edge) * scale;
 				double bottom = (box.bottom() + edge) * scale;
+				@Nullable WheelBranchTitle stack = node.branchTitle();
+				if (stack != null) {
+					left += Math.min(0, stack.shadowX()) * scale;
+					right += Math.max(0, stack.shadowX()) * scale;
+					// Avoidance moves only Y. An unfocused title can cross the menu's
+					// horizontal axis, so reserve both possible vertical shadow sides.
+					top += (node.selected() ? Math.min(0, stack.shadowY()) : -WheelBranchTitle.SHADOW_OFFSET) * scale;
+					bottom += (node.selected() ? Math.max(0, stack.shadowY()) : WheelBranchTitle.SHADOW_OFFSET) * scale;
+				}
 				if (box.detail() != null) {
 					DetailLayout detail = box.detail();
 					left = Math.min(left, detail.left() * scale);
@@ -1177,6 +1261,15 @@ public final class SpatialOverlayRenderer {
 		SpatialController.Snapshot snapshot, Function<SpatialController.ChoiceView, @Nullable Component> labels,
 		@Nullable Function<SpatialController.ChoiceView, @Nullable Component> details,
 		double centerX, double centerY, double orbit, double rootDistance, double submenuRadiusScale) {
+		addRadial(targets, snapshot, labels, details, centerX, centerY, orbit, rootDistance, submenuRadiusScale,
+			0.0, 0.0, Map.of());
+	}
+
+	private static void addRadial(List<SpatialOverlayTransitions.Target<VisualKey, Paint>> targets,
+		SpatialController.Snapshot snapshot, Function<SpatialController.ChoiceView, @Nullable Component> labels,
+		@Nullable Function<SpatialController.ChoiceView, @Nullable Component> details,
+		double centerX, double centerY, double orbit, double rootDistance, double submenuRadiusScale,
+		double geometryShiftX, double geometryShiftY, Map<VisualKey, Double> branchLengths) {
 		add(targets, new VisualKey("chrome", "radial", ""), centerX, centerY, 1.0, 1.0, 0.0,
 			centerX, centerY, new ChromePaint(snapshot));
 		@Unmodifiable List<SpatialController.MenuView> menus = snapshot.menus();
@@ -1241,19 +1334,24 @@ public final class SpatialOverlayRenderer {
 				double homeX = breadcrumb ? menuX : menuX + Math.sin(bearing) * radius;
 				double homeY = breadcrumb ? menuY : menuY - Math.cos(bearing) * radius;
 				double hoverProgress = pointed && choice.back() ? snapshot.hoverProgress() : 0.0;
+				var key = new VisualKey(follows ? "follow" : "node", menu.menuId(), choice.id());
+				@Nullable WheelBranchTitle stack = choice.canEnter()
+					? WheelBranchTitle.toward(follows ? centerX + pointer.x() : homeX, follows ? centerY + pointer.y() : homeY,
+						menuX, menuY) : null;
 				NodePaint paint = new NodePaint(choice, labels.apply(choice),
 					details == null ? null : details.apply(choice), selected, hoverProgress, maxExtent,
-					follows ? new Follower(menuX, menuY, deadzone) : null);
+					follows ? new Follower(menuX, menuY, deadzone) : null, menuX - geometryShiftX, menuY - geometryShiftY,
+					stack == null ? WheelBranchProgress.REST : branchLengths.getOrDefault(key, WheelBranchProgress.REST), stack);
 				if (follows) {
 					double dx = pointer.x() - menu.origin().x();
 					double dy = pointer.y() - menu.origin().y();
 					double distance = Math.hypot(dx, dy);
-					targets.add(new SpatialOverlayTransitions.Target<>(new VisualKey("follow", menu.menuId(), choice.id()),
+					targets.add(new SpatialOverlayTransitions.Target<>(key,
 						centerX + pointer.x(), centerY + pointer.y(), NODE_FOCUSED_SCALE, alpha,
 						homeX, homeY, paint, new SpatialOverlayTransitions.Ray(menuX, menuY, dx / distance, dy / distance),
 						boxCoverage));
 				} else {
-					add(targets, new VisualKey("node", menu.menuId(), choice.id()), homeX, homeY,
+					add(targets, key, homeX, homeY,
 						nodeScale(active, selected, fullActionFocus), alpha, boxCoverage,
 						breadcrumb ? menuX : menuX + Math.sin(bearing) * (radius - 12.0),
 						breadcrumb ? menuY : menuY - Math.cos(bearing) * (radius - 12.0), paint);
@@ -1300,10 +1398,11 @@ public final class SpatialOverlayRenderer {
 	}
 
 	/** Uses the actual frame pose and its rounded local title bounds, including float GPU scale. */
-	static GuideLine followerConnector(SpatialOverlayTransitions.State<VisualKey, Paint> state,
+	static @Nullable GuideLine followerConnector(SpatialOverlayTransitions.State<VisualKey, Paint> state,
 		NodeLayout layout, double viewX, double viewY) {
 		NodePaint node = (NodePaint) state.data();
-		Follower follower = node.follower();
+		@Nullable Follower follower = node.follower();
+		if (follower == null) return null;
 		double originX = follower.originX() + viewX;
 		double originY = follower.originY() + viewY;
 		double dx = state.x() - originX;
@@ -1331,10 +1430,12 @@ public final class SpatialOverlayRenderer {
 		double scale = (float) state.scale();
 		NodePaint node = (NodePaint) state.data();
 		int edge = node.choice().disabled() || node.choice().reserved() ? BORDER_THICKNESS : 0;
-		return new TitleBounds((float) state.x() + layout.left() * scale - 1,
-			(float) state.y() + layout.top() * scale - 1,
-			(float) state.x() + (layout.right() + edge) * scale + 1,
-			(float) state.y() + (layout.bottom() + edge) * scale + 1);
+		@Nullable WheelBranchTitle stack = node.branchTitle();
+		int sx = stack == null ? 0 : stack.shadowX(), sy = stack == null ? 0 : stack.shadowY();
+		return new TitleBounds((float) state.x() + (layout.left() + Math.min(0, sx)) * scale - 1,
+			(float) state.y() + (layout.top() + Math.min(0, sy)) * scale - 1,
+			(float) state.x() + (layout.right() + edge + Math.max(0, sx)) * scale + 1,
+			(float) state.y() + (layout.bottom() + edge + Math.max(0, sy)) * scale + 1);
 	}
 
 	/** Segment subtraction against actual painted boxes; the final connector never paints over a title. */
@@ -2094,6 +2195,7 @@ public final class SpatialOverlayRenderer {
 		int top = layout.top();
 		int right = layout.right();
 		int bottom = layout.bottom();
+		int textColor = choice.disabled() ? TEXT_DISABLED_COLOR : selected ? TEXT_COLOR : TEXT_DIMMED_COLOR;
 
 		var pose = batch.graphics().pose();
 		pose.pushPose();
@@ -2106,6 +2208,13 @@ public final class SpatialOverlayRenderer {
 			batch.fill(left, top, right, bottom,
 				withBackgroundAlpha(selected ? NODE_SELECTED_BACKGROUND : NODE_BACKGROUND,
 					state.backgroundAlpha(), style.targetOpacityPercent()));
+			@Nullable WheelBranchTitle stack = node.branchTitle();
+			if (stack != null) {
+				stack.paint(batch, left, top, right, bottom, node.branchCoverage(),
+					withBackgroundAlpha(0, state.backgroundAlpha() * BRANCH_SHADOW_FACTOR, style.targetOpacityPercent()),
+					withBackgroundAlpha(BRANCH_FACE_COLOR, state.backgroundAlpha(), style.targetOpacityPercent()),
+					withAlpha(BRANCH_EDGE_COLOR, alpha), withAlpha(textColor, alpha));
+			}
 
 			int borderColor = nodeBorderColor(choice, selected);
 
@@ -2115,7 +2224,6 @@ public final class SpatialOverlayRenderer {
 				strokeRect(batch, left, top, right, bottom, withAlpha(borderColor, alpha));
 			}
 
-			int textColor = choice.disabled() ? TEXT_DISABLED_COLOR : selected ? TEXT_COLOR : TEXT_DIMMED_COLOR;
 			drawText(batch, font, label, left + 4.0,
 				layout.titleTop(font.lineHeight), layout.titleScale(), textColor, alpha);
 			@Nullable DetailLayout detail = layout.detail();

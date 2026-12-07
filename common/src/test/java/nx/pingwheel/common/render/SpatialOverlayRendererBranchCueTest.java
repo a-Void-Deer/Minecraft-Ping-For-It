@@ -1,0 +1,507 @@
+package nx.pingwheel.common.render;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.TreeSet;
+
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.network.chat.Component;
+import org.jetbrains.annotations.NotNullByDefault;
+import org.jetbrains.annotations.Nullable;
+import org.jetbrains.annotations.Unmodifiable;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import nx.pingwheel.common.client.spatial.SpatialController.ChoiceView;
+import nx.pingwheel.common.client.spatial.SpatialController.ForwardDwellWindow;
+import nx.pingwheel.common.client.spatial.SpatialController.MenuView;
+import nx.pingwheel.common.client.spatial.SpatialController.Point;
+import nx.pingwheel.common.client.spatial.SpatialController.Snapshot;
+import nx.pingwheel.common.client.spatial.SpatialController.Viewport;
+import nx.pingwheel.common.render.RecordingWheelGraphics.Batch;
+import nx.pingwheel.common.render.RecordingWheelGraphics.MarkerFont;
+import nx.pingwheel.common.render.RecordingWheelGraphics.Vertex;
+import nx.pingwheel.common.render.SpatialOverlayRenderer.Session;
+import nx.pingwheel.common.render.SpatialOverlayRenderer.Style;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** Production frame and native painter; terminal solid-quad evidence, not GPU readback. */
+@NotNullByDefault
+class SpatialOverlayRendererBranchCueTest {
+
+	private static final Viewport VIEW = new Viewport(960, 700, 17, -14);
+	private static final Point MENU = new Point(90, -67);
+	private static final Point ORIGIN = new Point(0, 0);
+	private static final String WIDE = "Long title ".repeat(5).stripTrailing();
+	private static final int OUTLINE = 0x448873;
+	private static final int BACKDROP = 0xBCD5EF;
+	private static final double EPS = 1.0e-4;
+
+	@BeforeAll
+	static void bootstrap() { RecordingWheelGraphics.bootstrap(); }
+
+	@ParameterizedTest
+	@CsvSource({"70,70,-1,-1", "-70,70,1,-1", "-70,-70,1,1", "70,-70,-1,1",
+		"70,0,-1,-1", "-70,0,1,-1", "0,-70,1,1", "0,70,1,-1"})
+	void rearFrameUsesThePaintedPositionAndOnlyExposesItsUncoveredEdges(int x, int y, int sx, int sy)
+		throws ReflectiveOperationException {
+		// The single 360-degree slot has a nominal east bearing in every case.
+		// The follower's actual position, not that bearing or the GUI centre,
+		// decides the two offsets (including each of the four exact-axis ties).
+		var pointer = new Point(MENU.x() + x, MENU.y() + y);
+		ChoiceView branch = choice("entry", "Branch", true);
+		assertTrue(branch.canEnter(), "enabled branch with a default action is an enterable fixture");
+		Scene plain = single(new Session(), choice("entry", "Branch", false), pointer, null, 0, true);
+		Scene decorated = single(new Session(), branch, pointer, null, 0, true);
+		Rect front = title(plain, pointer);
+		double unit = frontPixel(plain, front);
+		assertTrue((front.argb() >>> 24) < 255, "the control front must be translucent to detect bleed-through");
+		assertRear(decorated, plain, front, unit, sx, sy);
+		assertCoverage(marks(decorated, plain, front), front, unit, .40);
+	}
+
+	@Test
+	void onlyEnterableRadialTitlesReceiveTheCue() throws ReflectiveOperationException {
+		// A disabled choice can still have children. Checking only the raw branch bit is not sufficient.
+		@Unmodifiable List<ChoiceView> choices = List.of(choice("leaf", "Leaf", false),
+			new ChoiceView("disabled", "Disabled", "send", false, true, false, true, false, 270, 360, OUTLINE),
+			new ChoiceView("reserved", "Reserved", null, false, false, true, false, false, 270, 360, null),
+			new ChoiceView("back", "Back", null, true, false, false, false, false, 270, 360, null));
+		for (ChoiceView choice : choices) {
+			Scene frame = capture(new Session(), snapshot(List.of(menu(MENU, null, List.of(choice))), MENU, false, null),
+				0, true, false);
+			Rect front = title(frame, new Point(MENU.x() + 150, MENU.y()));
+			var surround = front.expand(5);
+			// The fixture leaves guide and pointer ink well away from this neighbourhood.
+			// All non-body ink belongs to the original (possibly dashed) outline.
+			@Unmodifiable List<Rect> ink = frame.quads().stream().filter(r -> !r.equals(front) && r.overlaps(surround)).toList();
+			int border = ink.stream().filter(r -> r.top() <= front.top() + EPS).findFirst().orElseThrow().argb();
+			for (Rect rect : ink) {
+				assertEquals(border, rect.argb(), choice.id() + " has only ordinary border ink");
+				assertTrue(rect.within(front.expand(1.1)), choice.id() + " has no offset rear frame or shadow");
+				assertFalse(rect.overlaps(front.expand(-1.1)), choice.id() + " has no marks in the title interior");
+			}
+		}
+		var group = new ChoiceView("group", "Navigate", null, false, false, false, true, false, 270, 360, OUTLINE);
+		var noChildren = new ChoiceView("group", "Navigate", null, false, false, false, false, false, 270, 360, OUTLINE);
+		Scene decorated = capture(new Session(), snapshot(List.of(menu(MENU, null, List.of(group))), MENU, false, null), 0, true, false);
+		Scene plain = capture(new Session(), snapshot(List.of(menu(MENU, null, List.of(noChildren))), MENU, false, null), 0, true, false);
+		Rect front = title(plain, new Point(MENU.x() + 150, MENU.y()));
+		assertCoverage(marks(decorated, plain, front), front, frontPixel(plain, front), .40);
+	}
+
+	@Test
+	void inventoryForwardFooterAddsOnlyTextNotATitleCue() throws ReflectiveOperationException {
+		var radial = snapshot(List.of(menu(ORIGIN, null, List.of())), ORIGIN, false, null);
+		Scene hidden = capture(new Session(), radial, inventory(false), 0, true, false);
+		Scene visible = capture(new Session(), radial, inventory(true), 0, true, false);
+		assertTrue(visible.textMarkers() > hidden.textMarkers(), "the footer's Forward hint actually painted");
+		assertEquals(hidden.quads(), visible.quads(), "enabling the footer hint does not add frame or cue ink");
+	}
+
+	@Test
+	void dwellPaintsTheContractCurveAndReturnsAndRearmsWithoutJumping() throws ReflectiveOperationException {
+		var branch = choice("entry", WIDE, true);
+		var leaf = choice("entry", WIDE, false);
+		var pointer = new Point(MENU.x(), MENU.y() - 105);
+		var session = new Session();
+		var control = new Session();
+		single(session, branch, pointer, null, 0, false);
+		single(control, leaf, pointer, null, 0, false);
+		var window = new ForwardDwellWindow("entry", 1_000, 400);
+		Scene plain = single(control, leaf, pointer, null, 1_000, false);
+		Rect front = title(plain, pointer);
+		double unit = frontPixel(plain, front);
+		assertCoverage(marks(single(session, branch, pointer, window, 1_000, false), plain, front), front, unit, .40);
+		assertCoverage(marks(single(session, branch, pointer, window, 1_100, false), plain, front), front, unit, .775);
+		assertCoverage(marks(single(session, branch, pointer, window, 1_200, false), plain, front), front, unit, .90);
+		assertCoverage(marks(single(session, branch, pointer, window, 1_300, false), plain, front), front, unit, .9625);
+		// Same directional focus, but the dwell is disarmed. Preserve the last
+		// visible length at this cut, rather than snapping to the resting cue.
+		double released = ratio(single(session, branch, pointer, null, 1_300, false), plain, front);
+		assertEquals(.9625, released, coverageTolerance(front, unit));
+		double retreat = ratio(single(session, branch, pointer, null, 1_320, false), plain, front);
+		assertTrue(retreat > .40 && retreat < released, "disarmed cue is visibly retracting: " + retreat);
+		var rearmed = new ForwardDwellWindow("entry", 1_320, 400);
+		double resumed = ratio(single(session, branch, pointer, rearmed, 1_320, false), plain, front);
+		assertEquals(retreat, resumed, coverageTolerance(front, unit), "rearm starts from the drawn length");
+		double regrown = ratio(single(session, branch, pointer, rearmed, 1_420, false), plain, front);
+		assertTrue(regrown > resumed && regrown < 1, "new dwell grows again without using the old deadline");
+		assertCoverage(marks(single(session, branch, pointer, rearmed, 1_720, false), plain, front), front, unit, 1);
+		single(session, branch, pointer, null, 1_720, false);
+		assertCoverage(marks(single(session, branch, pointer, null, 2_720, false), plain, front), front, unit, .40);
+	}
+
+	@Test
+	void clippedDwellMarksCannotSeedTheVisibleExitOrNextSelection() throws ReflectiveOperationException {
+		var branch = choice("entry", WIDE, true);
+		var leaf = choice("entry", WIDE, false);
+		var session = new Session();
+		var control = new Session();
+		var revealed = new Viewport(VIEW.width(), VIEW.height(), VIEW.viewX(), VIEW.viewY() - 48);
+		var pointer = new Point(MENU.x(), VIEW.height() - 1 - VIEW.centerY() - VIEW.viewY());
+		var window = new ForwardDwellWindow("entry", 1_000, 400);
+		single(session, branch, pointer, null, 0, false);
+		single(control, leaf, pointer, null, 0, false);
+		single(session, branch, pointer, window, 1_300, false);
+		Rect clipped = title(single(control, leaf, pointer, null, 1_300, false), pointer);
+		assertTrue(clipped.top() < VIEW.height() && clipped.bottom() > VIEW.height(), "the follower straddles the bottom edge");
+		assertTrue(session.paintedChoiceIds().contains("entry"), "a partially visible front still acknowledges the choice");
+
+		// Remove focus and pan up at the same cut. The departing follower is still
+		// visible in its old logical position; the incoming resting title starts elsewhere.
+		Scene exiting = capture(session, snapshot(List.of(menu(MENU, null, List.of(branch))), pointer, false, null),
+			null, 1_301, false, false, revealed);
+		Scene plainExit = capture(control, snapshot(List.of(menu(MENU, null, List.of(leaf))), pointer, false, null),
+			null, 1_301, false, false, revealed);
+		Rect front = title(plainExit, pointer, revealed);
+		assertEquals(clipped.bottom() - VIEW.viewY() + revealed.viewY(), front.bottom(), EPS,
+			"the control reveals the same follower, not a replacement title");
+		@Unmodifiable List<Rect> exitMarks = marks(exiting, plainExit, front);
+		assertFalse(exitMarks.isEmpty(), "the outgoing cue is painted after the pan");
+		assertTrue(exitMarks.stream().allMatch(mark -> mark.top() - revealed.viewY() + VIEW.viewY() >= VIEW.height()),
+			"the entire one-pixel band was outside the viewport before the pan");
+		assertCoverage(exitMarks, front, frontPixel(plainExit, front), .40);
+		assertTrue(session.paintedChoiceIds().isEmpty(), "detached paint cannot acknowledge the no-longer-focused choice");
+
+		var rearmed = new ForwardDwellWindow("entry", 1_302, 400);
+		for (long now : List.of(1_302L, 1_402L)) {
+			Scene current = capture(session, snapshot(List.of(menu(MENU, branch.id(), List.of(branch))), pointer, true, rearmed),
+				null, now, false, false, revealed);
+			Scene plain = capture(control, snapshot(List.of(menu(MENU, leaf.id(), List.of(leaf))), pointer, true, null),
+				null, now, false, false, revealed);
+			Rect currentFront = title(plain, pointer, revealed);
+			assertCoverage(marks(current, plain, currentFront), currentFront, frontPixel(plain, currentFront),
+				now == 1_302 ? .40 : .775);
+		}
+	}
+
+	@Test
+	void detachedFollowerReorientsItsRearAfterCrossingTheMenuAxis() throws ReflectiveOperationException {
+		var branch = choice("entry", "Branch", true);
+		var leaf = choice("entry", "Branch", false);
+		var session = new Session();
+		var control = new Session();
+		var pointer = new Point(MENU.x() - 140, MENU.y() - 70);
+		single(session, branch, pointer, null, 0, false);
+		single(control, leaf, pointer, null, 0, false);
+		Scene before = single(control, leaf, pointer, null, 400, false);
+		single(session, branch, pointer, null, 400, false);
+		var removed = snapshot(List.of(menu(MENU, null, List.of())), MENU, false, null);
+		capture(session, removed, 400, false, false);
+		capture(control, removed, 400, false, false);
+		Scene plain = capture(control, removed, 505, false, false);
+		Scene decorated = capture(session, removed, 505, false, false);
+		Rect front = plain.quads().stream().filter(q -> q.width() > 22 && q.height() > 7).findFirst().orElseThrow();
+		double menuX = VIEW.centerX() + VIEW.viewX() + MENU.x();
+		double menuY = VIEW.centerY() + VIEW.viewY() + MENU.y();
+		assertTrue(title(before, pointer).right() < menuX && front.left() > menuX
+			&& (front.top() + front.bottom()) / 2 < menuY, "the detached title has crossed from NW to NE");
+		assertRear(decorated, plain, front, frontPixel(plain, front), -1, 1);
+	}
+
+	@Test
+	void openedBreadcrumbIsJoinedEvenWithoutADwellWindow() throws ReflectiveOperationException {
+		var child = new MenuView("child", MENU, ORIGIN, null, List.of(choice("leaf", "Leaf", false)), "entry");
+		var branch = new MenuView("root", ORIGIN, ORIGIN, null, List.of(choice("entry", WIDE, true)));
+		var plainTitle = new MenuView("root", ORIGIN, ORIGIN, null, List.of(choice("entry", WIDE, false)));
+		Scene shown = capture(new Session(), snapshot(List.of(branch, child), MENU, false, null), 0, true, false);
+		Scene plain = capture(new Session(), snapshot(List.of(plainTitle, child), MENU, false, null), 0, true, false);
+		Rect front = title(plain, ORIGIN);
+		assertCoverage(marks(shown, plain, front), front, frontPixel(plain, front), 1);
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void branchCuesAddNeitherFlushesNorSubmissions(boolean managed) throws ReflectiveOperationException {
+		Scene baseline = batchScene(0, managed);
+		Scene one = batchScene(1, managed);
+		Scene many = batchScene(6, managed);
+		assertTrue(baseline.batches() > 0, "ordinary titles submit real work to the recorder");
+		assertTrue(one.quads().size() > baseline.quads().size(), "the first cue submitted geometry");
+		assertTrue(many.quads().size() > one.quads().size(), "the denser scene really paints more cues");
+		for (Scene decorated : List.of(one, many)) {
+			assertEquals(baseline.flushes(), decorated.flushes(), "cues must not add even a fixed or empty flush");
+			assertEquals(baseline.batches(), decorated.batches(), "cues must not add even one nonempty submission");
+		}
+	}
+
+	private static ChoiceView choice(String id, String label, boolean branch) {
+		return new ChoiceView(id, label, "send", false, false, false, branch, false, 270, 360, OUTLINE);
+	}
+
+	private static MenuView menu(Point origin, @Nullable String focus, @Unmodifiable List<ChoiceView> choices) {
+		return new MenuView("menu", origin, ORIGIN, focus, choices);
+	}
+
+	private static Snapshot snapshot(@Unmodifiable List<MenuView> menus, Point pointer, boolean stroke,
+		@Nullable ForwardDwellWindow dwell) {
+		return new Snapshot(true, pointer, List.of(), menus.getLast().focusId(), menus, 0, 0, 0, stroke,
+			-1, 0, 0, 0, dwell);
+	}
+
+	private static Scene single(Session session, ChoiceView choice, Point pointer, @Nullable ForwardDwellWindow dwell,
+		long nowMs, boolean reduced) throws ReflectiveOperationException {
+		return capture(session, snapshot(List.of(menu(MENU, choice.id(), List.of(choice))), pointer, true, dwell), nowMs, reduced, false);
+	}
+
+	private static Scene batchScene(int branchCount, boolean managed) throws ReflectiveOperationException {
+		var choices = new ArrayList<ChoiceView>();
+		for (int i = 0; i < 8; i++) {
+			choices.add(new ChoiceView("entry-" + i, "Title " + i, "send", false, false, false, i < branchCount, false,
+				i * 45, 45, OUTLINE));
+		}
+		return capture(new Session(), snapshot(List.of(menu(ORIGIN, null, List.copyOf(choices))), ORIGIN, false, null),
+			0, true, managed);
+	}
+
+	private static Scene capture(Session session, Snapshot snapshot, long nowMs, boolean reduced, boolean managed)
+		throws ReflectiveOperationException {
+		return capture(session, snapshot, null, nowMs, reduced, managed);
+	}
+
+	private static SpatialInventoryView inventory(boolean forward) {
+		// A fixed, wider row keeps panel geometry unchanged when the shorter
+		// Forward label starts contributing to the natural width measurement.
+		var row = new SpatialInventoryView.Row("row", WIDE, null, null, null, SpatialInventoryView.Status.READY, null,
+			new SpatialInventoryView.RowDisplay(Component.literal(WIDE)));
+		return new SpatialInventoryView("list", true, List.of(row), 0, 0, 3, true, SpatialInventoryView.Status.READY,
+			0, 0, Double.NaN, SpatialInventoryView.BackAffordance.NONE, null, forward, false);
+	}
+
+	private static Scene capture(Session session, Snapshot snapshot, @Nullable SpatialInventoryView inventory,
+		long nowMs, boolean reduced, boolean managed)
+		throws ReflectiveOperationException {
+		return capture(session, snapshot, inventory, nowMs, reduced, managed, VIEW);
+	}
+
+	@SuppressWarnings("deprecation") // Exercise the host's real managed fill/text lifecycle.
+	private static Scene capture(Session session, Snapshot snapshot, @Nullable SpatialInventoryView inventory,
+		long nowMs, boolean reduced, boolean managed, Viewport viewport)
+		throws ReflectiveOperationException {
+		var graphics = new RecordingWheelGraphics();
+		var style = new Style(0, 100, 1, 1, 150, 1, false, reduced);
+		Runnable render = () -> session.drawFrame(snapshot, inventory, c -> Component.literal(c.label()), null, style,
+			nowMs * 1_000_000L, viewport, viewport.width(), viewport.height(), SpatialOverlayRenderer.nativePainter(graphics, new MarkerFont()));
+		if (managed) graphics.drawManaged(render);
+		else render.run();
+		var quads = new ArrayList<Rect>();
+		@Unmodifiable List<Batch> batches = graphics.batches();
+		int textMarkers = 0;
+		for (var batch : batches) {
+			if (batch.type() == RecordingWheelGraphics.foreignType()) {
+				textMarkers += batch.vertices().size(); // Font markers are not rasterized glyphs.
+				continue;
+			}
+			assertEquals(RenderType.gui(), batch.type());
+			@Unmodifiable List<Vertex> vertices = batch.vertices();
+			assertEquals(0, vertices.size() % 4);
+			for (int i = 0; i < vertices.size(); i += 4) {
+				Rect rect = Rect.from(vertices.subList(i, i + 4));
+				if ((rect.argb() >>> 24) != 0 && rect.width() > EPS && rect.height() > EPS) quads.add(rect);
+			}
+		}
+		return new Scene(List.copyOf(quads), graphics.flushCalls(), batches.size(), textMarkers);
+	}
+
+	private static Rect title(Scene plain, Point logicalAnchor) {
+		return title(plain, logicalAnchor, VIEW);
+	}
+
+	private static Rect title(Scene plain, Point logicalAnchor, Viewport viewport) {
+		double x = viewport.centerX() + viewport.viewX() + logicalAnchor.x();
+		double y = viewport.centerY() + viewport.viewY() + logicalAnchor.y();
+		return plain.quads().stream().filter(q -> q.width() > 22 && q.height() > 7 && q.contains(x, y))
+			.findFirst().orElseThrow(() -> new AssertionError("no painted front at " + x + "," + y));
+	}
+
+	private static double frontPixel(Scene plain, Rect front) {
+		return plain.quads().stream().filter(q -> near(q.left(), front.left()) && near(q.right(), front.right())
+			&& near(q.bottom(), front.bottom()) && q.height() < front.height() / 2).mapToDouble(Rect::height).min().orElseThrow();
+	}
+
+	private static void assertRear(Scene decorated, Scene plain, Rect front, double unit, int sx, int sy) {
+		var extra = new ArrayList<>(decorated.quads());
+		plain.quads().forEach(extra::remove);
+		// Find the two long exposed rails, then reconstruct the displaced rear
+		// rectangle. The short rails must not disappear just because they intersect
+		// the front for most of their length. No cue paint colour is an oracle.
+		Rect vertical = extra.stream().filter(q -> q.width() <= unit * 1.25 && q.height() > front.height() / 2
+			&& offset(sx * ((sx > 0 ? q.right() - front.right() : q.left() - front.left())), unit)).findFirst()
+			.orElseThrow(() -> new AssertionError("no rear vertical rail toward " + sx));
+		Rect horizontal = extra.stream().filter(q -> q.height() <= unit * 1.25 && q.width() > front.width() / 2
+			&& offset(sy * ((sy > 0 ? q.bottom() - front.bottom() : q.top() - front.top())), unit)).findFirst()
+			.orElseThrow(() -> new AssertionError("no rear horizontal rail toward " + sy));
+		var rear = front.translate(sx > 0 ? vertical.right() - front.right() : vertical.left() - front.left(),
+			sy > 0 ? horizontal.bottom() - front.bottom() : horizontal.top() - front.top());
+		for (boolean horizontalEdge : List.of(true, false)) {
+			Rect rail = horizontalEdge ? horizontal : vertical;
+			double alongStart = horizontalEdge ? rear.left() : rear.top();
+			double alongEnd = horizontalEdge ? rear.right() : rear.bottom();
+			double acrossStart = horizontalEdge ? rear.top() : rear.left();
+			double acrossEnd = horizontalEdge ? rear.bottom() : rear.right();
+			double half = (horizontalEdge ? rail.height() : rail.width()) / 2;
+			for (double fixed : List.of(acrossStart + half, acrossEnd - half)) {
+				var samples = new TreeSet<Double>();
+				samples.add(alongStart);
+				samples.add(alongEnd);
+				addInside(samples, horizontalEdge ? front.left() : front.top(), alongStart, alongEnd);
+				addInside(samples, horizontalEdge ? front.right() : front.bottom(), alongStart, alongEnd);
+				@Unmodifiable List<Double> boundaries = List.copyOf(samples);
+				int exposed = 0;
+				for (int i = 1; i < boundaries.size(); i++) {
+					double a = boundaries.get(i - 1), b = boundaries.get(i);
+					for (double t : List.of(.25, .75)) {
+						double along = a + t * (b - a);
+						double x = horizontalEdge ? along : fixed;
+						double y = horizontalEdge ? fixed : along;
+						if (front.contains(x, y)) continue;
+						exposed++;
+						assertTrue(extra.stream().anyMatch(q -> q.argb() == rail.argb() && q.contains(x, y)),
+							"missing exposed " + (horizontalEdge ? "horizontal" : "vertical") + " rear edge at " + x + "," + y);
+						assertTrue(decorated.rgbAt(x, y) != plain.rgbAt(x, y), "the submitted rear edge remains visible");
+					}
+				}
+				assertTrue(exposed > 0, "fixture exposes a segment on every rear edge");
+			}
+		}
+		var surround = rear.expand(3 * unit);
+		boolean shadow = false;
+		for (double y = surround.top() + .125; y < surround.bottom() && !shadow; y += .25) {
+			for (double x = surround.left() + .125; x < surround.right(); x += .25) {
+				if (!rear.contains(x, y) && !front.contains(x, y) && decorated.lightAt(x, y) < plain.lightAt(x, y)) {
+					shadow = true;
+					break;
+				}
+			}
+		}
+		assertTrue(shadow, "the shadow actually darkens an exposed area outside both faces");
+	}
+
+	private static boolean offset(double value, double unit) {
+		return value >= Math.min(1.6, 1.6 * unit) - .1 && value <= Math.max(2, 2 * unit) + .1;
+	}
+
+	private static double ratio(Scene decorated, Scene plain, Rect front) {
+		return marks(decorated, plain, front).stream().mapToDouble(Rect::width).sum() / front.width();
+	}
+
+	private static void assertCoverage(@Unmodifiable List<Rect> marks, Rect front, double unit, double expected) {
+		assertEquals(expected == 1 ? 1 : 2, marks.size(), "visible end marks at coverage " + expected);
+		double width = marks.stream().mapToDouble(Rect::width).sum();
+		assertEquals(expected, width / front.width(), coverageTolerance(front, unit));
+		assertTrue(marks.getFirst().left() - front.left() <= 2 * unit && front.right() - marks.getLast().right() <= 2 * unit,
+			"the marks start at opposite ends rather than growing out from the centre");
+		var first = marks.getFirst();
+		assertTrue(Math.abs(first.height() - 1) < .25 || Math.abs(first.height() - unit) < .25, "one GUI pixel of mark ink");
+		assertTrue(first.bottom() >= front.bottom() - 2 * unit, "near the lower inside edge");
+		if (marks.size() == 2) assertEquals(first.width(), marks.getLast().width(), 2 * unit, "both ends grow equally");
+	}
+
+	private static double coverageTolerance(Rect front, double unit) {
+		return 2 * unit / front.width() + EPS;
+	}
+
+	/** Partition the translucent front into constant-colour cells and compare final source-over RGB. */
+	private static @Unmodifiable List<Rect> marks(Scene decorated, Scene plain, Rect front) {
+		// The rear footprint may legitimately shorten the separate follower connector.
+		// Exclude that chrome lane from title-only compositing on both sides of the comparison.
+		decorated = decorated.withoutGuideInk();
+		plain = plain.withoutGuideInk();
+		var x = new TreeSet<>(List.of(front.left(), front.right()));
+		var y = new TreeSet<>(List.of(front.top(), front.bottom()));
+		for (Scene scene : List.of(plain, decorated)) for (Rect r : scene.quads()) {
+			if (!r.overlaps(front)) continue;
+			addInside(x, r.left(), front.left(), front.right());
+			addInside(x, r.right(), front.left(), front.right());
+			addInside(y, r.top(), front.top(), front.bottom());
+			addInside(y, r.bottom(), front.top(), front.bottom());
+		}
+		@Unmodifiable List<Double> xs = List.copyOf(x);
+		@Unmodifiable List<Double> ys = List.copyOf(y);
+		var marks = new ArrayList<Rect>();
+		for (int i = 1; i < ys.size(); i++) {
+			double top = ys.get(i - 1), bottom = ys.get(i);
+			if (bottom - top <= EPS) continue;
+			for (int j = 1; j < xs.size(); j++) {
+				double left = xs.get(j - 1), right = xs.get(j);
+				if (right - left <= EPS) continue;
+				double cx = (left + right) / 2, cy = (top + bottom) / 2;
+				int original = plain.rgbAt(cx, cy), actual = decorated.rgbAt(cx, cy);
+				if (original == actual) continue;
+				assertTrue(bottom > front.bottom() - 4 && light(actual) > light(original),
+					"rear ink must not tint the translucent front at " + cx + "," + cy);
+				if (!marks.isEmpty()) {
+					var last = marks.getLast();
+					if (near(last.top(), top) && near(last.bottom(), bottom) && near(last.right(), left)) {
+						marks.set(marks.size() - 1, new Rect(last.left(), top, right, bottom, 0));
+						continue;
+					}
+				}
+				marks.add(new Rect(left, top, right, bottom, 0));
+			}
+		}
+		return List.copyOf(marks);
+	}
+
+	private static void addInside(TreeSet<Double> cuts, double value, double low, double high) {
+		if (value > low + EPS && value < high - EPS) cuts.add(value);
+	}
+
+	private static boolean near(double a, double b) { return Math.abs(a - b) <= EPS; }
+	private static int light(int rgb) { return (rgb >> 16 & 255) + (rgb >> 8 & 255) + (rgb & 255); }
+
+	@NotNullByDefault
+	private record Scene(@Unmodifiable List<Rect> quads, int flushes, int batches, int textMarkers) {
+		Scene withoutGuideInk() {
+			int guideRgb = SpatialOverlayRenderer.GUIDE_COLOR & 0xFFFFFF;
+			return new Scene(quads.stream().filter(q -> (q.argb() & 0xFFFFFF) != guideRgb).toList(),
+				flushes, batches, textMarkers);
+		}
+
+		int rgbAt(double x, double y) {
+			int rgb = BACKDROP;
+			for (Rect rect : quads) if (rect.contains(x, y)) {
+				int src = rect.argb(), alpha = src >>> 24;
+				rgb = blend(src >> 16 & 255, rgb >> 16 & 255, alpha) << 16
+					| blend(src >> 8 & 255, rgb >> 8 & 255, alpha) << 8 | blend(src & 255, rgb & 255, alpha);
+			}
+			return rgb;
+		}
+
+		int lightAt(double x, double y) { return light(rgbAt(x, y)); }
+		private static int blend(int src, int dst, int alpha) { return (src * alpha + dst * (255 - alpha) + 127) / 255; }
+	}
+
+	@NotNullByDefault
+	private record Rect(double left, double top, double right, double bottom, int argb) {
+		static Rect from(@Unmodifiable List<Vertex> vertices) {
+			int color = vertices.getFirst().argb();
+			double left = Double.POSITIVE_INFINITY, top = Double.POSITIVE_INFINITY;
+			double right = Double.NEGATIVE_INFINITY, bottom = Double.NEGATIVE_INFINITY;
+			for (Vertex vertex : vertices) {
+				assertEquals(color, vertex.argb(), "branch fixture records solid GUI quads");
+				left = Math.min(left, vertex.x()); right = Math.max(right, vertex.x());
+				top = Math.min(top, vertex.y()); bottom = Math.max(bottom, vertex.y());
+			}
+			return new Rect(left, top, right, bottom, color);
+		}
+
+		double width() { return right - left; }
+		double height() { return bottom - top; }
+		boolean contains(double x, double y) { return x >= left && x < right && y >= top && y < bottom; }
+		boolean overlaps(Rect other) {
+			return Math.min(right, other.right) - Math.max(left, other.left) > EPS
+				&& Math.min(bottom, other.bottom) - Math.max(top, other.top) > EPS;
+		}
+		boolean within(Rect other) { return left >= other.left && top >= other.top && right <= other.right && bottom <= other.bottom; }
+		Rect expand(double by) { return new Rect(left - by, top - by, right + by, bottom + by, argb); }
+		Rect translate(double dx, double dy) { return new Rect(left + dx, top + dy, right + dx, bottom + dy, argb); }
+	}
+}
