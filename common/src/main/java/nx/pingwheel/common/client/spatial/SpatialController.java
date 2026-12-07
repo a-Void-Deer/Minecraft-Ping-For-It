@@ -147,7 +147,16 @@ public final class SpatialController {
 		double startDegrees,
 		double spanDegrees,
 		Integer outlineColor
-	) {}
+	) {
+		/**
+		 * Whether a qualified dwell or turn may open this entry's submenu. A
+		 * default release action never withholds entry; Back, leaves, disabled
+		 * and reserved entries do.
+		 */
+		public boolean canEnter() {
+			return branch && !back && !disabled && !reserved;
+		}
+	}
 
 	/**
 	 * One menu of the current ancestor path. {@code entryChoiceId} is the
@@ -170,6 +179,29 @@ public final class SpatialController {
 	}
 
 	/**
+	 * Read-only dwell window of the active radial menu's focused ordinary
+	 * forward branch: the interval from the shared admission start until the
+	 * frozen dwell threshold. {@code startMillis} is the later of the last
+	 * effective movement and the current focus's entry, so the actual
+	 * {@link #tick(long)} deadline uses the same base. The window is a
+	 * projection only: sampling it neither advances nor consumes the real
+	 * dwell, and opening a child replaces it with that menu's own state.
+	 */
+	public record ForwardDwellWindow(String choiceId, long startMillis, long durationMillis) {
+		public ForwardDwellWindow {
+			Objects.requireNonNull(choiceId, "choiceId");
+			if (durationMillis < 0L) throw new IllegalArgumentException("durationMillis must be non-negative");
+		}
+
+		/** Linear progress in {@code [0, 1]}; a zero duration reports completion from its start. */
+		public double linearProgress(long nowMillis) {
+			if (durationMillis == 0L) return nowMillis >= startMillis ? 1.0 : 0.0;
+			double elapsed = (double) nowMillis - (double) startMillis;
+			return Math.max(0.0, Math.min(1.0, elapsed / durationMillis));
+		}
+	}
+
+	/**
 	 * Immutable read model for the renderer. {@code deadzone} is the frozen
 	 * session's centre radius in GUI pixels, exposed so the renderer can draw
 	 * the matching deadzone circle and its shared sector boundaries; {@code 0}
@@ -181,6 +213,9 @@ public final class SpatialController {
 	 * {@code radialStrokeReached} reports whether the logical pointer is at
 	 * least the frozen stroke distance from the active radial menu's origin;
 	 * it is false on external surfaces and says nothing about gesture admission.
+	 * {@code forwardDwell} is the active radial menu's current forward-branch
+	 * dwell window for progress presentation, or {@code null} when the focus is
+	 * not an admitted forward branch; it never causes entry by itself.
 	 */
 	public record Snapshot(
 		boolean active,
@@ -195,14 +230,24 @@ public final class SpatialController {
 		long trailSequence,
 		long trailEpoch,
 		long trailAlignment,
-		long trailAlignmentSequence
+		long trailAlignmentSequence,
+		@Nullable ForwardDwellWindow forwardDwell
 	) {
+		/** Compatibility form for projections that predate the forward dwell window. */
+		public Snapshot(boolean active, @Nullable Point pointer, @Unmodifiable List<Point> trail, @Nullable String focusId,
+			@Unmodifiable List<MenuView> menus, double hoverProgress, double deadzone, double entryStroke,
+			boolean radialStrokeReached, long trailSequence, long trailEpoch, long trailAlignment,
+			long trailAlignmentSequence) {
+			this(active, pointer, trail, focusId, menus, hoverProgress, deadzone, entryStroke, radialStrokeReached,
+				trailSequence, trailEpoch, trailAlignment, trailAlignmentSequence, null);
+		}
+
 		/** Compatibility form for projections that do not supply a stroke distance. */
 		public Snapshot(boolean active, @Nullable Point pointer, @Unmodifiable List<Point> trail, @Nullable String focusId,
 			@Unmodifiable List<MenuView> menus, double hoverProgress, double deadzone, boolean radialStrokeReached,
 			long trailSequence, long trailEpoch, long trailAlignment, long trailAlignmentSequence) {
 			this(active, pointer, trail, focusId, menus, hoverProgress, deadzone, 0.0, radialStrokeReached,
-				trailSequence, trailEpoch, trailAlignment, trailAlignmentSequence);
+				trailSequence, trailEpoch, trailAlignment, trailAlignmentSequence, null);
 		}
 
 		/** Caller-built projections without native sample identity may be sampled once per frame. */
@@ -644,10 +689,13 @@ public final class SpatialController {
 	public Snapshot snapshot() {
 		if (!active) {
 			return new Snapshot(false, pointer, List.of(), null, List.of(), 0.0, tuning.deadzone(), tuning.stroke(), false,
-				trailSequence, trailEpoch, trailAlignment, trailAlignmentSequence);
+				trailSequence, trailEpoch, trailAlignment, trailAlignmentSequence, null);
 		}
 
 		List<MenuView> menus = new ArrayList<>();
+		MenuState currentMenu = activeMenu();
+		double radius = distance(currentMenu.origin, pointer);
+		@Nullable ChoiceView selectedEnterable = null;
 
 		for (MenuState state : stack) {
 			String focusId = state.surface && state.externalBackFocus ? state.menu.id() + ":back"
@@ -655,7 +703,7 @@ public final class SpatialController {
 			List<ChoiceView> choices = new ArrayList<>();
 
 			for (Resolved choice : displayedChoices(state)) {
-				choices.add(new ChoiceView(
+				ChoiceView view = new ChoiceView(
 					choice.id(),
 					choice.label(),
 					choice.action(),
@@ -666,7 +714,9 @@ public final class SpatialController {
 					choice.id().equals(focusId),
 					choice.startDegrees(),
 					choice.spanDegrees(),
-					choice.outlineColor()));
+					choice.outlineColor());
+				choices.add(view);
+				if (state == currentMenu && view.selected() && view.canEnter()) selectedEnterable = view;
 			}
 
 			menus.add(new MenuView(state.menu.id(), state.origin, state.parentOrigin, focusId, List.copyOf(choices),
@@ -674,10 +724,11 @@ public final class SpatialController {
 		}
 
 		@Nullable String focusId = menus.get(menus.size() - 1).focusId();
-		MenuState currentMenu = activeMenu();
-		boolean radialStrokeReached = !currentMenu.surface && distance(currentMenu.origin, pointer) >= tuning.stroke();
+		boolean radialStrokeReached = !currentMenu.surface && radius >= tuning.stroke();
+		@Nullable ForwardDwellWindow forwardDwell = forwardDwellWindow(currentMenu, selectedEnterable, radius);
 		return new Snapshot(true, pointer, List.copyOf(trail), focusId, List.copyOf(menus), hoverProgress,
-			tuning.deadzone(), tuning.stroke(), radialStrokeReached, trailSequence, trailEpoch, trailAlignment, trailAlignmentSequence);
+			tuning.deadzone(), tuning.stroke(), radialStrokeReached, trailSequence, trailEpoch, trailAlignment,
+			trailAlignmentSequence, forwardDwell);
 	}
 
 	private void rebaseInternal(Point point, long nowMillis) {
@@ -835,23 +886,11 @@ public final class SpatialController {
 			return;
 		}
 
-		if (menu.freshStrokeRequired && menu.traveled < tuning.stroke()) {
+		if (!dwellAdmitted(menu, distance(menu.origin, pointer))) {
 			return;
 		}
 
-		if (distance(menu.origin, pointer) < tuning.stroke()) {
-			return;
-		}
-
-		if (menu.traveled < DWELL_MIN_TRAVEL) {
-			return;
-		}
-
-		if (nowMillis - menu.lastMovement < tuning.dwellMillis()) {
-			return;
-		}
-
-		if (nowMillis - menu.enteredAt < tuning.dwellMillis()) {
+		if (nowMillis - dwellStart(menu) < tuning.dwellMillis()) {
 			return;
 		}
 
@@ -860,6 +899,44 @@ public final class SpatialController {
 		} else {
 			enter(choice, nowMillis);
 		}
+	}
+
+	/**
+	 * The shared, side-effect-free movement gates for a focused radial dwell:
+	 * a paid fresh stroke, the frozen stroke radius and the minimum effective
+	 * travel. {@code radius} is the caller's distance from the menu origin, so
+	 * the actual entry and the read-only window never derive it twice.
+	 */
+	private boolean dwellAdmitted(MenuState menu, double radius) {
+		return (!menu.freshStrokeRequired || menu.traveled >= tuning.stroke())
+			&& radius >= tuning.stroke()
+			&& menu.traveled >= DWELL_MIN_TRAVEL;
+	}
+
+	/** Latest of the last effective movement and the current focus's entry; the dwell deadline base. */
+	private long dwellStart(MenuState menu) {
+		return Math.max(menu.lastMovement, menu.enteredAt);
+	}
+
+	/**
+	 * The projection's window: only the active radial menu's selected ordinary
+	 * forward branch qualifies, so leaves, Back, disabled, reserved and surface
+	 * focus expose none. The selected view is the one {@link ChoiceView#canEnter()}
+	 * admitted while the current frame's choices were built; the start and
+	 * duration are exactly the ones the actual {@link #maybeDwell(long)} deadline
+	 * uses, and sampling the window changes nothing.
+	 */
+	private @Nullable ForwardDwellWindow forwardDwellWindow(MenuState menu,
+		@Nullable ChoiceView selectedEnterable, double radius) {
+		if (menu.surface || selectedEnterable == null) {
+			return null;
+		}
+
+		if (!dwellAdmitted(menu, radius)) {
+			return null;
+		}
+
+		return new ForwardDwellWindow(selectedEnterable.id(), dwellStart(menu), tuning.dwellMillis());
 	}
 
 	private void enter(Resolved choice, long nowMillis) {

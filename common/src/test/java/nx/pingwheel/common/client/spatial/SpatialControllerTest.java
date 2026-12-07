@@ -9,6 +9,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -284,6 +285,13 @@ class SpatialControllerTest {
 	private static SpatialController.Point activeOrigin(SpatialController controller) {
 		var menus = controller.snapshot().menus();
 		return menus.get(menus.size() - 1).origin();
+	}
+
+	private static SpatialController.ChoiceView focusedChoice(SpatialController controller) {
+		var menu = controller.snapshot().menus().getLast();
+		String focusId = menu.focusId();
+		assertNotNull(focusId, "helper precondition: an entry is focused");
+		return menu.choices().stream().filter(choice -> choice.id().equals(focusId)).findFirst().orElseThrow();
 	}
 
 	/** Starts a session, focuses content at bearing 90 and dwells into it. */
@@ -1512,5 +1520,107 @@ class SpatialControllerTest {
 		assertEquals(new SpatialController.Point(150, 0), activeOrigin(controller));
 		assertEquals(new SpatialController.UserReturnPlacement(2, new SpatialController.Point(150, 0)),
 			controller.userReturnPlacement());
+	}
+
+	@Test
+	void forwardDwellWindowAppearsOnlyForAnAdmittedForwardBranchAndNeverForLeafOrBack() {
+		var leaf = SpatialMenu.Choice.leaf("open:leaf", "leaf", "a:leaf");
+		var child = SpatialMenu.of("open:child", leaf);
+		var root = SpatialMenu.of("dwell-root",
+			SpatialMenu.Choice.branch("open", "open", "ping:attention", child).withSector(0.0, 360.0));
+		var controller = new SpatialController(root, new SpatialController.Tuning(70.0, 100.0, 100L, false, 500L));
+		controller.start(0L);
+		SpatialController.Point rootOrigin = activeOrigin(controller);
+
+		moveToBearing(controller, rootOrigin, 0.0, 71.0, 10L);
+		assertEquals("open", controller.snapshot().focusId(), "helper precondition: the branch is focused");
+		assertNull(controller.snapshot().forwardDwell(), "a focused branch inside the stroke band admits no dwell");
+		assertTrue(focusedChoice(controller).canEnter(), "a branch's default action never withholds entry");
+
+		moveToBearing(controller, rootOrigin, 0.0, 100.0, 20L);
+		var window = controller.snapshot().forwardDwell();
+		assertNotNull(window, "the exact frozen stroke radius admits the shared dwell gates");
+		assertEquals("open", window.choiceId());
+		assertEquals(20L, window.startMillis(), "the latest effective movement starts the dwell");
+		assertEquals(100L, window.durationMillis(), "the window carries the frozen dwell threshold");
+		assertEquals(0.0, window.linearProgress(20L), DELTA);
+		assertEquals(0.5, window.linearProgress(70L), DELTA);
+		assertEquals(1.0, window.linearProgress(120L), DELTA);
+		assertEquals(1.0, window.linearProgress(5_000L), "sampled progress clamps at one");
+
+		controller.tick(119L);
+		assertEquals(1, controller.snapshot().menus().size(), "the projection never advances the actual dwell");
+		controller.tick(120L);
+		assertEquals(2, controller.snapshot().menus().size(), "the actual deadline still enters the branch");
+		assertNull(controller.snapshot().forwardDwell(), "the child menu starts without a focused branch");
+
+		SpatialController.Point childOrigin = activeOrigin(controller);
+		moveToBearing(controller, childOrigin, 0.0, 120.0, 130L);
+		assertEquals("open:leaf", controller.snapshot().focusId(), "helper precondition: the leaf is focused");
+		assertFalse(focusedChoice(controller).canEnter());
+		assertNull(controller.snapshot().forwardDwell(), "a leaf exposes no dwell window");
+
+		moveToBearing(controller, childOrigin, 135.0, 120.0, 140L);
+		assertEquals("open:child:back", controller.snapshot().focusId(), "helper precondition: Back is focused");
+		assertFalse(focusedChoice(controller).canEnter());
+		assertNull(controller.snapshot().forwardDwell(), "the Back navigation entry exposes no dwell window");
+	}
+
+	@Test
+	void forwardDwellWindowRestartsOnlyOnEffectiveMovementAndItsDeadlineStillEnters() {
+		var child = SpatialMenu.of("open:child", SpatialMenu.Choice.leaf("open:child:leaf", "leaf", "a:leaf"));
+		var root = SpatialMenu.of("dwell-root",
+			SpatialMenu.Choice.branch("open", "open", child).withSector(0.0, 360.0));
+		var controller = new SpatialController(root, new SpatialController.Tuning(70.0, 100.0, 100L, false, 500L));
+		controller.start(0L);
+
+		controller.movePhysical(71.0, 0.0, 10L);
+		controller.movePhysical(30.0, 0.0, 20L);
+		var started = controller.snapshot().forwardDwell();
+		assertNotNull(started);
+		assertEquals(20L, started.startMillis(), "the latest effective movement owns the dwell start");
+
+		controller.movePhysical(0.0, -4.0, 50L);
+		var moved = controller.snapshot().forwardDwell();
+		assertNotNull(moved, "the same focused branch stays admitted while its radius and travel grow");
+		assertEquals(50L, moved.startMillis(), "an effective movement resets the pending dwell");
+
+		controller.movePhysical(0.0, 0.0, 60L);
+		controller.constrainPointer(new SpatialController.Viewport(1000, 1000, 0, 0), 70L);
+		var projected = controller.snapshot().forwardDwell();
+		assertNotNull(projected);
+		assertEquals(50L, projected.startMillis(), "zero input and projection confinement cannot move the dwell start");
+
+		controller.tick(149L);
+		assertEquals(1, controller.snapshot().menus().size(), "the restarted dwell still waits for the frozen threshold");
+		controller.tick(150L);
+		assertEquals(2, controller.snapshot().menus().size(), "the actual deadline enters exactly once");
+	}
+
+	@Test
+	void forwardDwellWindowFollowsTheCurrentFocusEntryAndClearsOnCancel() {
+		var firstChild = SpatialMenu.of("first:child", SpatialMenu.Choice.leaf("first:child:leaf", "leaf", "a:leaf"));
+		var secondChild = SpatialMenu.of("second:child", SpatialMenu.Choice.leaf("second:child:leaf", "leaf", "a:leaf"));
+		var controller = new SpatialController(SpatialMenu.of("dwell-root",
+			SpatialMenu.Choice.branch("first", "first", firstChild).withSector(0.0, 360.0)),
+			new SpatialController.Tuning(70.0, 100.0, 100L, false, 500L));
+		controller.start(0L);
+		controller.movePhysical(101.0, 0.0, 10L);
+		var initial = controller.snapshot().forwardDwell();
+		assertNotNull(initial);
+		assertEquals("first", initial.choiceId());
+
+		var replacement = SpatialMenu.of("dwell-root",
+			SpatialMenu.Choice.branch("second", "second", secondChild).withSector(0.0, 360.0));
+		controller.replaceRoot(replacement, 440L);
+		var replaced = controller.snapshot().forwardDwell();
+		assertNotNull(replaced, "the replacement keeps the pointer direction and the shared admission gates");
+		assertEquals("second", replaced.choiceId(), "the window follows the current focus identity");
+		assertEquals(440L, replaced.startMillis(), "a changed focus restarts at its own entry time");
+		assertEquals(1, controller.snapshot().menus().size());
+
+		assertTrue(controller.cancel());
+		assertFalse(controller.isActive());
+		assertNull(controller.snapshot().forwardDwell(), "an ended session exposes no dwell window");
 	}
 }
