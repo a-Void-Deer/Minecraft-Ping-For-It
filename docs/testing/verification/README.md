@@ -12,6 +12,9 @@ Use the public commands and task orientation in the
 behavior as verified after exercising it or covering it with an appropriate
 automated test.
 
+NO execution history, commit number, actual test results, and repair processes should
+exist in documentation files.
+
 For a documentation-only change, check the changed documents' links, headings,
 fenced blocks and affected coverage statements, and report those checks as the
 commands or review actually performed.
