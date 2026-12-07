@@ -39,10 +39,10 @@ public final class SpatialSelectorSettings {
 	public static final int DEFAULT_STROKE = ConfigDefaults.Client.SpatialSelector.STROKE;
 	public static final int STROKE_STEP = 1;
 
-	public static final int MIN_DWELL_MILLIS = 80;
-	public static final int MAX_DWELL_MILLIS = 360;
+	/** Entry Dwell; stored values are not quantized to the editing stops. */
+	public static final int MIN_DWELL_MILLIS = EntryDwellScale.valueAt(0);
+	public static final int MAX_DWELL_MILLIS = EntryDwellScale.valueAt(EntryDwellScale.LAST_INDEX);
 	public static final int DEFAULT_DWELL_MILLIS = ConfigDefaults.Client.SpatialSelector.DWELL_MILLIS;
-	public static final int DWELL_MILLIS_STEP = 10;
 
 	/** Absolute visual root-node distance floor; the effective minimum is {@link #minRootDistance()}. */
 	public static final int MIN_ROOT_DISTANCE = 32;

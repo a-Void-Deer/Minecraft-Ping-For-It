@@ -77,6 +77,8 @@ class ClientPingRuntimeInteractionTest {
 	private static final MarkerId MARKER_A = new MarkerId(42);
 	private static final MarkerId MARKER_B = new MarkerId(43);
 	private static final MarkerId MARKER_C = new MarkerId(44);
+	/** One explicit dwell budget keeps these gesture timelines independent of the product default. */
+	private static final int FIXTURE_DWELL_MILLIS = 180;
 	private static final CapturedRay SIDE_RAY = new CapturedRay(new WorldVector(20, 0, 0), new WorldVector(1, 0, 0));
 	private static final TargetSnapshot CHEST = TargetSnapshotFactory.block(DIMENSION, 1, 2, 3, "minecraft:chest", true, BlockFace.WEST);
 	private static final TargetSnapshot STONE = TargetSnapshotFactory.block(DIMENSION, 4, 5, 6, "minecraft:stone", false, BlockFace.NORTH);
@@ -91,6 +93,7 @@ class ClientPingRuntimeInteractionTest {
 	private int oldDangerWindow;
 	private double oldDangerAngle;
 	private boolean oldInventoryStay;
+	private int oldDwell;
 
 	@BeforeAll static void bootstrap() { SharedConstants.tryDetectVersion(); Bootstrap.bootStrap(); }
 	@BeforeEach void settings() {
@@ -105,11 +108,14 @@ class ClientPingRuntimeInteractionTest {
 		oldDangerWindow = config.getDoubleClickDangerWindowMs();
 		oldDangerAngle = config.getDoubleClickDangerAngleDegrees();
 		oldInventoryStay = config.getSpatialSelector().isInventorySelectionStayOpenEnabled();
+		oldDwell = config.getSpatialSelector().getDwellMillis();
 		config.setWheelHoldMillis(250);
 		config.setLongPressCompatibilityMode(false); config.setLongPressCompatibilitySliceMillis(125);
 		config.setGestureSkipHoldEnabled(false); config.getSpatialSelector().setGestureSkipHoldMillis(75);
 		config.setDoubleClickDangerWindowMs(100); config.setDoubleClickDangerAngleDegrees(3.5);
 		config.getSpatialSelector().setInventorySelectionStayOpenEnabled(false);
+		// These gesture timelines spend one explicit dwell budget instead of assuming the product default.
+		config.getSpatialSelector().setDwellMillis(FIXTURE_DWELL_MILLIS);
 	}
 	@AfterEach void restoreSettings() {
 		var config = ClientConfig.HANDLER.getConfig();
@@ -117,6 +123,7 @@ class ClientPingRuntimeInteractionTest {
 		config.setLongPressCompatibilitySliceMillis(oldSlice); config.setLongPressCompatibilityMode(oldCompatibility);
 		config.getSpatialSelector().setGestureSkipHoldEnabled(oldGesture);
 		config.getSpatialSelector().setGestureSkipHoldMillis(oldGestureMillis);
+		config.getSpatialSelector().setDwellMillis(oldDwell);
 		// The stroke floor applies to later root edits, so restore the stroke first.
 		config.getSpatialSelector().setStroke(oldStroke);
 		config.getSpatialSelector().setRootDistance(oldRootDistance);

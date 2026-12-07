@@ -172,6 +172,105 @@ class SpatialSelectorSettingsTest {
 	}
 
 	@Test
+	void dwellMillisSaturatesOnlyOutsideTheConfirmedStopRangeAndKeepsManualValuesExact() {
+		SpatialSelectorSettings settings = new SpatialSelectorSettings();
+
+		settings.setDwellMillis(SpatialSelectorSettings.MIN_DWELL_MILLIS - 1);
+		assertEquals(SpatialSelectorSettings.MIN_DWELL_MILLIS, settings.getDwellMillis(),
+			"a value below the confirmed minimum saturates at the minimum");
+		settings.setDwellMillis(SpatialSelectorSettings.MAX_DWELL_MILLIS + 1);
+		assertEquals(SpatialSelectorSettings.MAX_DWELL_MILLIS, settings.getDwellMillis(),
+			"a value above the confirmed maximum saturates at the maximum");
+
+		// The editing stops are handle positions, not a quantization of a manual choice.
+		for (int manual : List.of(SpatialSelectorSettings.MIN_DWELL_MILLIS + 1, 190, 999, 1001, 1234,
+			SpatialSelectorSettings.MAX_DWELL_MILLIS - 1)) {
+			settings.setDwellMillis(manual);
+			assertEquals(manual, settings.getDwellMillis(), "stored dwell " + manual);
+			assertEquals(manual, settings.snapshot().dwellMillis(), "frozen dwell " + manual);
+		}
+
+		SpatialSelectorSettings loaded = new Gson().fromJson("{\"dwellMillis\":190}",
+			SpatialSelectorSettings.class);
+		assertEquals(190, loaded.snapshot().dwellMillis(),
+			"a loaded off-stop value survives the safe snapshot");
+	}
+
+	@Test
+	void freshMissingAndNullDwellValuesUseTheConfirmedDefaultStop() {
+		// The scale's own test pins the stops; the confirmed default is its eleventh one.
+		int confirmedDefault = EntryDwellScale.valueAt(10);
+		assertEquals(confirmedDefault, SpatialSelectorSettings.DEFAULT_DWELL_MILLIS);
+		assertEquals(confirmedDefault, new SpatialSelectorSettings().getDwellMillis());
+		assertEquals(confirmedDefault, new SpatialSelectorSettings().snapshot().dwellMillis());
+
+		for (String json : List.of("{}", "{\"dwellMillis\":null}")) {
+			SpatialSelectorSettings settings = new Gson().fromJson(json, SpatialSelectorSettings.class);
+			assertEquals(confirmedDefault, settings.getDwellMillis(), json);
+			settings.validate();
+			assertEquals(confirmedDefault, settings.getDwellMillis(), json);
+			assertEquals(confirmedDefault, settings.snapshot().dwellMillis(), json);
+		}
+	}
+
+	@Test
+	void entryDwellScaleKeepsTheConfirmedStopsAndProjectsExactMidpointsUpward() {
+		assertEquals(31, EntryDwellScale.LAST_INDEX + 1, "the confirmed table has 31 editing stops");
+		assertEquals(50, EntryDwellScale.valueAt(0), "the table starts at the confirmed minimum");
+		assertEquals(4000, EntryDwellScale.valueAt(EntryDwellScale.LAST_INDEX),
+			"the table ends at the confirmed maximum");
+		assertEquals(450, EntryDwellScale.valueAt(10), "the confirmed default is the eleventh stop");
+
+		// Representative stops across the comfortable range.
+		assertEquals(75, EntryDwellScale.valueAt(1));
+		assertEquals(170, EntryDwellScale.valueAt(4));
+		assertEquals(250, EntryDwellScale.valueAt(6));
+		assertEquals(700, EntryDwellScale.valueAt(13));
+		assertEquals(1000, EntryDwellScale.valueAt(16));
+		assertEquals(1250, EntryDwellScale.valueAt(18));
+		assertEquals(2000, EntryDwellScale.valueAt(22));
+		assertEquals(2750, EntryDwellScale.valueAt(25));
+
+		int previousStep = 0;
+		for (int index = 0; index <= EntryDwellScale.LAST_INDEX; index++) {
+			int stop = EntryDwellScale.valueAt(index);
+			assertEquals(index, EntryDwellScale.nearestIndex(stop),
+				"stop " + stop + " must round-trip through its own index");
+			if (index == 0) continue;
+
+			int step = stop - EntryDwellScale.valueAt(index - 1);
+			assertTrue(step > 0, "stops must ascend at index " + index);
+			assertTrue(step >= previousStep, "the step to index " + index + " must not shrink");
+			previousStep = step;
+		}
+
+		assertEquals(50, EntryDwellScale.valueAt(-1),
+			"a position below the table saturates at the first stop");
+		assertEquals(4000, EntryDwellScale.valueAt(EntryDwellScale.LAST_INDEX + 1),
+			"a position above the table saturates at the last stop");
+		for (int below : List.of(49, 0, Integer.MIN_VALUE)) {
+			assertEquals(0, EntryDwellScale.nearestIndex(below), "value " + below + " selects the first stop");
+		}
+		for (int above : List.of(4001, Integer.MAX_VALUE)) {
+			assertEquals(EntryDwellScale.LAST_INDEX, EntryDwellScale.nearestIndex(above),
+				"value " + above + " selects the last stop");
+		}
+
+		// 62.5 ms is the midpoint of the first 25 ms gap, which has no whole-millisecond tie.
+		assertEquals(0, EntryDwellScale.nearestIndex(62));
+		assertEquals(1, EntryDwellScale.nearestIndex(63));
+		// Every exactly representable midpoint selects the higher stop.
+		for (int lowerIndex = 0; lowerIndex < EntryDwellScale.LAST_INDEX; lowerIndex++) {
+			int lower = EntryDwellScale.valueAt(lowerIndex);
+			int upper = EntryDwellScale.valueAt(lowerIndex + 1);
+			if ((lower + upper) % 2 != 0) continue;
+
+			assertEquals(lowerIndex + 1, EntryDwellScale.nearestIndex((lower + upper) / 2),
+				"the exact midpoint between " + lower + " and " + upper + " selects the higher stop");
+		}
+	}
+
+	@Test
 	void rootDistanceSetterAndSnapshotKeepTheAbsoluteFloorWhenTheStrokeIsLower() {
 		SpatialSelectorSettings settings = new SpatialSelectorSettings();
 		settings.setStroke(SpatialSelectorSettings.MIN_STROKE);

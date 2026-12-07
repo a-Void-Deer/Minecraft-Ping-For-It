@@ -33,6 +33,7 @@ import nx.pingwheel.common.CommonClient;
 import nx.pingwheel.common.config.ClientConfig;
 import nx.pingwheel.common.config.CooldownFeedbackMode;
 import nx.pingwheel.common.config.EntityBlockRenderMode;
+import nx.pingwheel.common.config.EntryDwellScale;
 import nx.pingwheel.common.config.PlayerInfoMode;
 import nx.pingwheel.common.config.ServerConfigSnapshot;
 import nx.pingwheel.common.config.InventoryConfigValues.Field;
@@ -2930,12 +2931,27 @@ public class SettingsScreen extends OptionsSubScreen {
 		}
 	}
 
+	/** The handle uses the nearest stop; the label keeps the exact duration until the player changes stops. */
 	private OptionInstance<Integer> getSpatialDwellOption() {
 		SpatialSelectorSettings selector = config.getSpatialSelector();
 		final var text = LanguageUtils.settings("spatial_selector").path("dwell_millis");
-		return OptionUtils.ofInt(text.getKey(), MIN_DWELL_MILLIS, MAX_DWELL_MILLIS, DWELL_MILLIS_STEP,
-			value -> text.get(LanguageUtils.UNIT_MILLISECONDS.get(value)),
-			() -> text.path("tooltip").get(), selector::getDwellMillis, selector::setDwellMillis);
+		return OptionUtils.ofInt(text.getKey(), 0, EntryDwellScale.LAST_INDEX, 1,
+			ignored -> spatialDwellValue(text, selector.getDwellMillis()),
+			() -> text.path("tooltip").get(),
+			() -> EntryDwellScale.nearestIndex(selector.getDwellMillis()),
+			index -> {
+				if (EntryDwellScale.nearestIndex(selector.getDwellMillis()) != index) {
+					selector.setDwellMillis(EntryDwellScale.valueAt(index));
+				}
+			});
+	}
+
+	private static MutableComponent spatialDwellValue(LanguageUtils text, int millis) {
+		if (millis < 1000) {
+			return text.get(LanguageUtils.UNIT_MILLISECONDS.get(millis));
+		}
+		return text.get(LanguageUtils.UNIT_SECONDS.get(
+			OptionUtils.formatDecimal(BigDecimal.valueOf(millis, 3))));
 	}
 
 	private OptionInstance<Boolean> getSpatialHoverEnabledOption() {

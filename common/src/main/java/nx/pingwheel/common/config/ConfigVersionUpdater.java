@@ -32,13 +32,17 @@ final class ConfigVersionUpdater {
 		PingForItVersion.parse("0.5.1-pfi-beta2");
 	private static final PingForItVersion DOUBLE_CLICK_DANGER_WINDOW_LEGACY_MAX_VERSION =
 		PingForItVersion.parse("0.5.1-pfi-beta1");
-	private static final PingForItVersion SPATIAL_SELECTOR_STROKE_REVISED_VERSION =
+	private static final PingForItVersion SPATIAL_SELECTOR_REVISED_VERSION =
 		PingForItVersion.parse("0.5.2-pfi-beta1");
 	private static final String SPATIAL_SELECTOR_KEY = "spatialSelector";
 	private static final String SPATIAL_SELECTOR_STROKE_KEY = "stroke";
 	private static final int LEGACY_SPATIAL_SELECTOR_STROKE = 50;
 	/** Historical migration target; deliberately independent of the current model default. */
 	private static final int REVISED_SPATIAL_SELECTOR_STROKE = 42;
+	private static final String SPATIAL_SELECTOR_DWELL_MILLIS_KEY = "dwellMillis";
+	private static final int LEGACY_SPATIAL_SELECTOR_DWELL_MILLIS = 180;
+	/** Historical migration target; deliberately independent of the current model default. */
+	private static final int REVISED_SPATIAL_SELECTOR_DWELL_MILLIS = 450;
 
 	private static final List<MigrationStep> MIGRATION_STEPS = orderedSteps(List.of(
 		new MigrationStep(
@@ -57,10 +61,10 @@ final class ConfigVersionUpdater {
 			ConfigVersionUpdater::migrateClientBeta2,
 			"client: doubleClickDangerWindowMs legacy default 100 -> 160"),
 		new MigrationStep(
-			SPATIAL_SELECTOR_STROKE_REVISED_VERSION,
+			SPATIAL_SELECTOR_REVISED_VERSION,
 			ClientConfig.class,
-			ConfigVersionUpdater::migrateClientSpatialSelectorStroke,
-			"client: spatialSelector.stroke legacy default 50 -> 42")
+			ConfigVersionUpdater::migrateClientSpatialSelectorPreferences,
+			"client: spatialSelector.stroke legacy default 50 -> 42 and dwellMillis legacy default 180 -> 450")
 	));
 
 	private ConfigVersionUpdater() {}
@@ -204,29 +208,51 @@ final class ConfigVersionUpdater {
 	}
 
 	/**
-	 * Revises only an exact nested selector stroke on every older source; the
-	 * ordered step condition already scopes the rewrite to
-	 * {@code stored < 0.5.2-pfi-beta1 <= running}. Missing, null, non-number and
-	 * non-object input is left for model initialization or typed recovery rather
-	 * than coerced, and any other number keeps its raw representation.
+	 * Revises both nested selector defaults that changed at this target. The two
+	 * revisions run independently, so a retained or malformed value for one
+	 * preference cannot hide the other one; the ordered step condition already
+	 * scopes the rewrite to {@code stored < 0.5.2-pfi-beta1 <= running}.
 	 */
-	private static void migrateClientSpatialSelectorStroke(JsonObject root) {
+	private static void migrateClientSpatialSelectorPreferences(JsonObject root) {
+		reviseSpatialSelectorInteger(
+			root,
+			SPATIAL_SELECTOR_STROKE_KEY,
+			LEGACY_SPATIAL_SELECTOR_STROKE,
+			REVISED_SPATIAL_SELECTOR_STROKE);
+		reviseSpatialSelectorInteger(
+			root,
+			SPATIAL_SELECTOR_DWELL_MILLIS_KEY,
+			LEGACY_SPATIAL_SELECTOR_DWELL_MILLIS,
+			REVISED_SPATIAL_SELECTOR_DWELL_MILLIS);
+	}
+
+	/**
+	 * Rewrites only an exact nested selector number equal to {@code legacyValue}.
+	 * Missing, null, non-number and malformed numeric input is left for model
+	 * initialization or typed recovery rather than coerced, any other number
+	 * keeps its raw representation, and a non-object selector is not replaced.
+	 */
+	private static void reviseSpatialSelectorInteger(
+		JsonObject root,
+		String key,
+		int legacyValue,
+		int revisedValue) {
 		@Nullable JsonElement selector = root.get(SPATIAL_SELECTOR_KEY);
 		if (selector == null || !selector.isJsonObject()) return;
 
 		JsonObject selectorObject = selector.getAsJsonObject();
-		@Nullable JsonElement stroke = selectorObject.get(SPATIAL_SELECTOR_STROKE_KEY);
-		if (stroke == null
-			|| !stroke.isJsonPrimitive()
-			|| !stroke.getAsJsonPrimitive().isNumber()) {
+		@Nullable JsonElement value = selectorObject.get(key);
+		if (value == null
+			|| !value.isJsonPrimitive()
+			|| !value.getAsJsonPrimitive().isNumber()) {
 			return;
 		}
 
 		try {
 			// Compare the exact numeric value rather than truncating through
-			// getAsInt, so a value such as 50.5 is preserved.
-			if (stroke.getAsBigDecimal().compareTo(BigDecimal.valueOf(LEGACY_SPATIAL_SELECTOR_STROKE)) == 0) {
-				selectorObject.addProperty(SPATIAL_SELECTOR_STROKE_KEY, REVISED_SPATIAL_SELECTOR_STROKE);
+			// getAsInt, so a value such as 50.5 or 180.5 is preserved.
+			if (value.getAsBigDecimal().compareTo(BigDecimal.valueOf(legacyValue)) == 0) {
+				selectorObject.addProperty(key, revisedValue);
 			}
 		} catch (RuntimeException ignored) {
 			// Leave a malformed numeric representation for typed deserialization

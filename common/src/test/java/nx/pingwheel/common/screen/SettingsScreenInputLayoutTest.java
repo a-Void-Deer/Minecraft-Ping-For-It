@@ -31,6 +31,7 @@ import nx.pingwheel.common.config.ClientConfig;
 import nx.pingwheel.common.config.ChannelMode;
 import nx.pingwheel.common.config.ConfigHandler;
 import nx.pingwheel.common.config.EntityBlockRenderMode;
+import nx.pingwheel.common.config.EntryDwellScale;
 import nx.pingwheel.common.config.InventoryConfigValues;
 import nx.pingwheel.common.config.InventoryConfigValues.Field;
 import nx.pingwheel.common.config.InventoryConfigValues.Value;
@@ -51,6 +52,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.CallbackI;
@@ -94,6 +96,8 @@ class SettingsScreenInputLayoutTest {
 	private static final String OFF_STOP_SENSITIVITY_CONFIG = """
 		{"pingforit-version":"0.5.0-pfi-beta1","spatialSelector":{"virtualPointerSensitivity":0.63}}
 		""";
+	private static final String ENTRY_DWELL_ID = "spatial_selector.dwell_millis";
+	private static final int ENTRY_DWELL_STOP_COUNT = 31;
 
 	@BeforeAll
 	static void bootstrap() {
@@ -797,6 +801,76 @@ class SettingsScreenInputLayoutTest {
 	}
 
 	@Test
+	void mountedEntryDwellSliderWritesAllThirtyOneStopsOnPointerInput() throws Exception {
+		withScreen(fixture -> {
+			var screen = fixture.screen();
+			var selector = fixture.config().getSpatialSelector();
+			selector.setDwellMillis(1250);
+			keyboardOpenCategory(screen, Category.INPUT_INTERACTION);
+			var slider = pageWidget(screen, ENTRY_DWELL_ID, AbstractSliderButton.class);
+			keyboardFocus(screen, slider);
+
+			// Use the separately tested table for stop values, not for the mounted track's geometry.
+			for (int index = 0; index < ENTRY_DWELL_STOP_COUNT; index++) {
+				clickSliderAt(screen, slider, dwellStopPosition(index));
+				assertEquals(EntryDwellScale.valueAt(index), selector.getDwellMillis(),
+					"the mounted track must write the exact duration at stop index " + index);
+			}
+		});
+	}
+
+	@Test
+	void offStopEntryDwellSurvivesRebuildAndSameStopInputUntilTheNextStop(@TempDir Path directory) throws Exception {
+		var handler = loadedClientHandler(directory.resolve("client.json"), new AtomicBoolean(false), """
+			{"pingforit-version":"0.5.0-pfi-beta1","spatialSelector":{"dwellMillis":950}}
+			""");
+		withScreen(handler, null, fixture -> {
+			var screen = fixture.screen();
+			var client = Minecraft.getInstance();
+			var selector = handler.getConfig().getSpatialSelector();
+			int upperTieIndex = 16; // 950 ms is halfway between 900 and 1000; the handle belongs at 1000.
+			keyboardOpenCategory(screen, Category.INPUT_INTERACTION);
+			assertDwellProjection(screen, selector, 950, upperTieIndex, "950ms");
+
+			screen.resize(client, 300, 360);
+			assertDwellProjection(screen, selector, 950, upperTieIndex, "950ms");
+			click(screen, primaryButton(screen, CommonComponents.GUI_BACK));
+			keyboardOpenCategory(screen, Category.INPUT_INTERACTION);
+			var slider = assertDwellProjection(screen, selector, 950, upperTieIndex, "950ms");
+			keyboardFocus(screen, slider);
+
+			clickSliderAt(screen, slider, dwellStopPosition(upperTieIndex) - 0.25 / ENTRY_DWELL_STOP_COUNT);
+			assertEquals(950, selector.getDwellMillis(), "a click within the occupied stop must not snap the manual value");
+			assertDwellCaption(slider, "950ms");
+
+			keyboardFocus(screen, slider);
+			client.setLastInputType(InputType.KEYBOARD_ARROW);
+			assertTrue(screen.keyPressed(GLFW_KEY_RIGHT, 0, 0));
+			screen.keyReleased(GLFW_KEY_RIGHT, 0, 0);
+			assertEquals(950, selector.getDwellMillis(), "an arrow movement within the same stop must not snap either");
+			// Vanilla moves one track pixel per key press; a full track width bounds the search for the next stop.
+			for (int press = 0; press < slider.getWidth() - 8 && selector.getDwellMillis() == 950; press++) {
+				assertTrue(screen.keyPressed(GLFW_KEY_RIGHT, 0, 0));
+				screen.keyReleased(GLFW_KEY_RIGHT, 0, 0);
+			}
+			assertEquals(1100, selector.getDwellMillis(), "crossing into the next stop must write exactly 1100 ms");
+			assertDwellCaption(slider, "1.1s");
+		});
+	}
+
+	@ParameterizedTest
+	@CsvSource({"999, 16, 999ms", "1000, 16, 1s", "1250, 18, 1.25s", "1001, 16, 1.001s"})
+	void mountedEntryDwellCaptionShowsExactMillisecondsOrSeconds(int millis, int stopIndex, String duration) throws Exception {
+		withScreen(fixture -> {
+			var screen = fixture.screen();
+			var selector = fixture.config().getSpatialSelector();
+			selector.setDwellMillis(millis);
+			keyboardOpenCategory(screen, Category.INPUT_INTERACTION);
+			assertDwellProjection(screen, selector, millis, stopIndex, duration);
+		});
+	}
+
+	@Test
 	void ordinaryRootSaveFailureCanContinueAndRetryWithoutLosingDraftOrListener(@TempDir Path directory) throws Exception {
 		Path path = directory.resolve("client.json");
 		String source = """
@@ -1234,6 +1308,24 @@ class SettingsScreenInputLayoutTest {
 		double y = sliderY(slider);
 		assertTrue(screen.mouseClicked(x, y, 0));
 		screen.mouseReleased(x, y, 0);
+	}
+
+	private static double dwellStopPosition(int index) {
+		// Vanilla IntRange puts the endpoints at the track edges and centers each interior bin.
+		return index == 0 ? 0.0 : index == ENTRY_DWELL_STOP_COUNT - 1 ? 1.0 : (index + 0.5) / ENTRY_DWELL_STOP_COUNT;
+	}
+
+	private static AbstractSliderButton assertDwellProjection(SettingsScreen screen, SpatialSelectorSettings selector,
+		int millis, int stopIndex, String duration) throws ReflectiveOperationException {
+		var slider = pageWidget(screen, ENTRY_DWELL_ID, AbstractSliderButton.class);
+		assertEquals(millis, selector.getDwellMillis(), "projecting the handle must not change the stored duration");
+		assertEquals(dwellStopPosition(stopIndex), sliderPosition(slider), 1e-12, "nearest stop for " + millis + " ms");
+		assertDwellCaption(slider, duration);
+		return slider;
+	}
+
+	private static void assertDwellCaption(AbstractSliderButton slider, String duration) {
+		assertEquals(LanguageUtils.settings(ENTRY_DWELL_ID).get(duration).getString(), slider.getMessage().getString());
 	}
 
 	private static void assertOffStopSensitivityProjection(SettingsScreen screen, ConfigHandler<ClientConfig> handler, String phase)
