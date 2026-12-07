@@ -417,7 +417,7 @@ marker authorization; it continues to use the current accepted preview
 authorization owned by [Target content preview](#target-content-preview). A
 Property create resolves its own creation authorization and never inherits an
 older marker's frozen set. Coverage and pending migration evidence are owned by
-[testing and verification](../../testing/verification/presentation.md#frozen-recipient-content-authorization-coverage-and-live-gaps).
+[testing and verification](../../testing/verification/presentation.md#frozen-recipient-content-authorization-coverage).
 Rationale and alternatives are owned by
 [D0019 — Provider trust and frozen recipient authorization](../../decisions/D0019-provider-trust-and-frozen-recipient-authorization.md).
 
@@ -582,8 +582,8 @@ The [wheel](../picking/wheel.md) owns the branch's native
 presentation, navigation, selection input and lifecycle, and
 [capture](../picking/capture.md#interaction-lifecycle-aborts) owns the
 interaction abort; this section owns the preview's field authorization,
-provenance and fallback mechanics. Coverage scope and pending runtime evidence
-are owned by [testing and verification](../../testing/verification/presentation.md#target-content-preview).
+provenance and fallback mechanics. See
+[target content preview tests](../../testing/verification/presentation.md#target-content-preview).
 
 - **Field authorization.** A preview value is eligible only under the current
   accepted presentation epoch and view. The field must be included by the
@@ -842,5 +842,4 @@ waits for a Tracking baseline or for the client lane `POLICY` view to update.
 
 ## Evidence
 
-Existing coverage inventory and remaining integration gaps are owned by
-[testing and verification](../../testing/verification/presentation.md).
+See [presentation tests](../../testing/verification/presentation.md).

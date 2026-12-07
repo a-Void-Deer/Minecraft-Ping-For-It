@@ -1,8 +1,8 @@
 # Manual and integration verification
 
-[Verification index and evidence rules](README.md) · [Build checks](build-checks.md)
+[Verification index](README.md) · [Build checks](build-checks.md)
 
-## Pending manual and integration matrix
+## Manual and integration scenarios
 
 ### General
 
@@ -17,7 +17,7 @@
    clients without a lingering display.
 3. With the other mods under test installed on the appropriate client or
    server, repeat the appearance, cancellation and expiry checks above for
-   ordinary pings. Record any differences on either client.
+   ordinary pings.
 
 ### Selector readability
 
@@ -25,16 +25,24 @@
    other than English (US) and Simplified Chinese. Hold the ping key and open
    the root wheel and populated submenus.
 2. Move focus between entries and inspect the visible titles. Look for clipped
-   or unreadable text, untranslated keys, or unintended fallback text. Record
-   the locale and menu for each finding.
+   or unreadable text, untranslated keys, or unintended fallback text.
 3. In Wheel Appearance → Opacity & text, switch High Contrast Mode between Off
    and On. Start a fresh hold after each change. Compare the [center guides](../../architecture/picking/wheel.md#native-selector-presentation)
    on dark, bright, textured and grayscale backgrounds. At the circle–divider
-   junctions, look for bright seams during opening and closing. Record the GUI
-   scale, opacity settings and font sizes used for the comparison.
+   junctions, look for bright seams during opening and closing.
 4. Set Wheel Opacity and Wheel Target Opacity to their lowest supported values
    and Trail Opacity to zero. Confirm the first two sliders display percentages
    at their lowest stops and only Trail Opacity displays Off.
+
+### Selector gestures
+
+1. In Controls & Gestures → Spatial selector gestures, switch Gesture Selection
+   Mode between Off and On, starting a fresh hold after each change. Focus an
+   entry that has a submenu, then make a [qualified turn](../../architecture/picking/wheel.md#headless-spatial-menu-model)
+   within that entry before Entry Dwell completes: with Off the submenu waits
+   for Entry Dwell, and with On the qualified turn opens it.
+2. With Require Sustained Hover to Return off, check in both modes that Back
+   still returns by a turn rather than by reversing along the approach path.
 
 ### Settings
 

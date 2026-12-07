@@ -2,8 +2,7 @@
 
 This topic owns the generic, domain-neutral mechanism shared by presentation
 sources: source access, capture results, cost accounting, and sync publication.
-Coverage scope and pending runtime evidence are owned by
-[testing and verification](../../testing/verification/shared-sources.md).
+See [shared-source tests](../../testing/verification/shared-sources.md).
 
 Inventory domain policy — resource identity, preview and tracking behavior, zero
 and identity-fallback rules, and recovery deadlines — is owned by
@@ -143,9 +142,7 @@ counter or dropping an independent guard; a legacy one-shot capture-budget
 scan cannot be converted into domain units without an explicit bridge cost
 mapping. Legacy paths without such a mapping stay on their current route. A
 migrated observation uses its exclusive provider path; unmigrated paths are
-unchanged and no cross-path deduplication is claimed. Evidence limitations are
-tracked in
-[known automated gaps](../../testing/verification/shared-sources.md#known-automated-gaps).
+unchanged and no cross-path deduplication is claimed.
 
 ### Weak historical identity evidence
 

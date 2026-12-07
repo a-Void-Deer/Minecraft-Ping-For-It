@@ -54,6 +54,4 @@ keep that boundary explicit rather than attributing external behavior to bounded
 Ping-owned processing. Inventory source recovery and marker lifetime remain
 independent decisions under [D0008](D0008-inventory-source-recovery.md).
 
-Coverage and pending runtime evidence remain owned by
-[testing and verification](../testing/verification/inventory.md); this decision
-records no test or manual result.
+See [component codec tests](../testing/verification/inventory.md).

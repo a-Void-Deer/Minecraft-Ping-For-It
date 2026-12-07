@@ -57,6 +57,5 @@ entries introduced there by construction or hooks.
 Display may differ between recipients when local defaults differ; identity,
 counts, selection references, aggregate folding and marker lifetime do not.
 Patch retention remains owned display data rather than a resident value or a
-provider read. Coverage and pending runtime evidence remain owned by
-[testing and verification](../testing/verification/inventory.md); this decision
-records no test or manual result.
+provider read. See
+[display default inheritance tests](../testing/verification/inventory.md).

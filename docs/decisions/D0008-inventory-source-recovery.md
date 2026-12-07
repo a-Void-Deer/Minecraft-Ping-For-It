@@ -121,9 +121,8 @@ one continuous Ping even while inventory tracking invalidates and re-baselines.
 
 Inventory tracking requires per-Ping+recipient status and baseline fences
 against queued and in-flight stale updates. These fences do not replace marker
-identity, marker lifetime or provider authority. Coverage and pending runtime
-evidence remain owned by
-[testing and verification](../testing/verification/inventory.md).
+identity, marker lifetime or provider authority. See
+[inventory source recovery tests](../testing/verification/inventory.md).
 
 ## Related docs
 

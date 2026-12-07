@@ -80,8 +80,8 @@ The client scope has eight categories:
     Angle.
   - Marker cancellation: Cancel Cone Half-Angle.
   - Spatial selector gestures: Virtual Pointer Sensitivity, then paired Center
-    Deadzone and Entry Stroke Length, then Entry Dwell, then paired Require
-    Sustained Hover to Return and Back-Hover Dwell.
+    Deadzone and Entry Stroke Length, then Entry Dwell, then Gesture Selection
+    Mode, then paired Require Sustained Hover to Return and Back-Hover Dwell.
   - Content selection: Content Intent Selection, then Inventory Selection Stay
     Open.
 - **Channel, Sound & Notices**: Ping Channel as a full-width text input under
@@ -232,11 +232,27 @@ stroke leaves an already-legal root distance and its displayed value unchanged.
 The value relationship is owned by
 [client configuration](../config/client.md#spatial-selector-interaction).
 
-While compatibility mode is enabled, the gesture toggle displays OFF and both
-gesture controls are disabled; changing compatibility refreshes their displayed
-value and availability on the same page. Leaving compatibility mode makes them
-editable again without turning the toggle back on. The persisted
-preference-clearing relationship is owned by
+Entry Dwell displays milliseconds below 1000 ms and seconds from 1000 ms
+upward, keeping the exact seconds fraction
+(for example, 1500 ms displays as `1.5s`). Neither that display nor the handle's
+nearest-stop projection changes the stored integer milliseconds or a hand-written
+off-stop value; the shared
+[client slider display and editing](#client-slider-display-and-editing) rule
+covers the handle and edit behavior, and
+[client configuration](../config/client.md#spatial-selector-interaction) owns
+the accepted range and clamping.
+
+Gesture Selection Mode is the opt-in turn shortcut for entering a focused
+option's submenu early. Its key and default are owned by
+[client configuration](../config/client.md#spatial-selector-interaction), and
+[wheel](../architecture/picking/wheel.md#headless-spatial-menu-model) owns the
+gesture.
+
+While compatibility mode is enabled, Gesture Skips Long Press displays OFF;
+that toggle and Minimum Gesture Hold are disabled, and changing compatibility
+refreshes their displayed value and availability on the same page. Leaving
+compatibility mode makes them editable again without turning the shortcut back
+on. The persisted preference-clearing relationship is owned by
 [client configuration](../config/client.md#spatial-selector-interaction), and
 gesture timing is owned by
 [long-press timing](../architecture/input/long-press.md#optional-physical-hold-gesture).
@@ -334,7 +350,7 @@ Their display states, including local-row continuity on lost authority, are
 owned by [HUD projection and
 presentation](../architecture/presentation/inventory.md#hud-projection-and-presentation).
 
-Automated coverage and final combined-tree acceptance are recorded in
+Automated coverage is inventoried in
 [configuration verification](../testing/verification/configuration-ui.md#performance-monitor-coverage).
 
 ## Server performance category

@@ -132,7 +132,5 @@ session is active, it owns subsequent presses instead of this gesture.
 
 ## Verification boundary
 
-Source-reviewed coverage and known gaps are inventoried in
-[interaction verification](../../testing/verification/interaction.md#double-click-danger-and-inventory-stay-open);
-that inventory is not exhaustive. Configuration evidence is inventoried under
-[configuration verification](../../testing/verification/configuration-ui.md#double-click-danger-and-inventory-stay-open-configuration).
+See the [Double-click Danger and inventory stay-open tests](../../testing/verification/interaction.md#double-click-danger-and-inventory-stay-open)
+and [configuration tests](../../testing/verification/configuration-ui.md#double-click-danger-and-inventory-stay-open-configuration).

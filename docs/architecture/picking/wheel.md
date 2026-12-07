@@ -1,7 +1,7 @@
 # Wheel interaction and cancellation
 
 > **Coverage.** This topic states the native-selector interaction contract.
-> Coverage scope and pending runtime evidence are owned by [testing and verification](../../testing/verification/interaction.md#headless-spatial-radial-menu).
+> See [headless spatial radial menu tests](../../testing/verification/interaction.md#headless-spatial-radial-menu).
 
 ## Opening and selection
 
@@ -139,14 +139,43 @@ blacklist, and mint green for transparent blocks. These are local action roles,
 not additional Ping Types, and their colors remain the same when focused or
 when a toggle changes state.
 
+Only an enabled radial branch entry carries a branch cue, whether or not its
+release also commits; a leaf, Back, and a disabled or reserved entry keep their
+ordinary frame, while inventory-list rows and the list's Forward affordance
+never carry the cue. The cue adds a rear frame with a shadow, and a two-ended
+progress line along the title frame's lower inside edge. The rear frame is
+displaced, from the title frame's painted position, away from the origin of
+the radial menu that owns that title, so a following title's offsets follow
+its painted pose; a title exactly right or left of that origin resolves its
+vertical offset upward, one exactly above or below resolves its horizontal
+offset to the right, and a parent breadcrumb at that origin offsets up and to
+the right. Every exposed segment of its four edges stays visible and
+never paints beneath the title frame, so a semi-transparent title frame is not
+tinted by it. The shadow falls outside both frames. The rear frame's face and
+shadow follow the title frame's background coverage, while its exposed edges
+and the line follow that frame's foreground alpha.
+
+At rest each end of the progress line covers 20% of the title frame's full
+width. A dwell admitted by [the existing gates](#headless-spatial-menu-model)
+grows the two ends equally toward the midpoint, quickly at first and more
+slowly near completion, and only that length expresses progress; a turn entry
+admitted by gesture selection mode or the navigation it causes never waits for
+it. Withdrawing or reselecting the focus returns the painted length quickly to
+rest from where it stands, and a reselected entry needs a fresh dwell rather
+than resuming the earlier one.
+While a deeper layer is active, an ancestor title keeps the full line, so an
+opened branch stays full on its existing breadcrumb frame. The cue never
+acknowledges a choice on its own.
+
 Titles remain single-line at their configured text size and are painted
 complete; each title frame takes its natural width from its own complete label.
 The active menu's unfocused title frames may move vertically within a bounded
 neighborhood to reduce overlap, with their centers staying in their original
 sectors. This moves the complete frame and its text together; hit test, dwell,
 turn and release results stay frozen. The area considered for an unfocused
-frame's bounded avoidance is the union of that frame and (in [precise](#precise))
-any external name preview painted below it. Placement retains a stable solution
+frame's bounded avoidance is the union of the title frame, the exposed parts of
+its rear frame, the shadow outside both, and (in [precise](#precise)) any
+external name preview painted below it. Placement retains a stable solution
 through small input changes and follows the existing finite transitions and
 reduced-motion preference. A changed text measurement or viewport is a visual
 relayout, never gesture input. Ancestor breadcrumbs, inventory rows and the
@@ -184,7 +213,8 @@ two background layers are dimmed, and the node
 takes the emphasis scale and following described below. Crossing either
 distance reuses the existing background, scale, follower and trail transitions
 and the reduced-motion collapse. Release in either range uses the same
-directional focus; a qualified dwell or turn enters a focused branch.
+directional focus; a qualified dwell, or a turn admitted by gesture selection
+mode, enters a focused branch.
 
 A focused radial Back receives the sector-underlay emphasis and sibling
 sector-underlay dimming in both ranges. Its frame background stays at base
@@ -374,25 +404,32 @@ its raw displacement gates and the input that never becomes pointer movement.
 The renderer draws the bounded shared trail history according to the active
 pointer or followed-option ownership in
 [native selector presentation](#native-selector-presentation).
-A focused branch is entered by one of two admitted gestures. A stationary dwell
-enters it after the dwell threshold, requiring prior pointer travel beyond the
-stroke distance plus an additional minimum travel. A qualified direction turn
-enters it at the turn corner without waiting for the dwell: after the active
-menu's minimum interval since its entry, with the pointer position before that
-movement and the turn corner at least the stroke distance from the menu origin,
-a turn whose outbound direction differs from the inbound radial direction by at
-least the turn threshold, over an outbound segment of at least the minimum turn
-segment, opens the child menu at that corner; the outbound endpoint may fall
-inside the stroke distance. Disabled and reserved entries never enter. A rebase
+A focused ordinary branch is entered by a stationary dwell after the dwell
+threshold, once two independent movement gates are met: the pointer's radius
+from the menu origin reaches the entry stroke, and the menu has accumulated the
+minimum effective travel. While the held
+[gesture selection mode](../../config/client.md#spatial-selector-interaction)
+is enabled, a qualified direction turn also enters it at the turn corner
+without waiting for the dwell: once the option has remained focused for the
+minimum interval, with the pointer position before that movement and the turn
+corner at least the stroke distance from the menu origin, a turn whose outbound
+direction differs from the inbound radial direction by at least the turn
+threshold, over an outbound segment of at least the minimum turn segment, opens
+the child menu at that corner; the outbound endpoint may fall inside the stroke
+distance. That mode gates only this ordinary-branch turn shortcut: the
+stationary dwell, Back's return including its qualified turn, and the inventory
+list's Forward navigation do not depend on it. The frozen mode qualifies turns
+in [replayed pre-open movement](#pre-open-trajectory-and-resource-fallback)
+exactly as in live movement. Disabled and reserved entries never enter. A rebase
 or focus change clears any pending turn corner. A focused Back uses the same
 dwell when hover is disabled and the [Back-hover](#back-hover-return-state)
 state when hover is enabled. With hover disabled, a reverse stroke back toward
 the parent origin pops one radial level; row-anchored external menus do not
 retrace. A user pop arms a fresh-stroke requirement: a new full stroke plus
-dwell, or a qualified turn after that stroke, is required. Cancel ends the
-session without an action and is idempotent. An externally composed submenu is
-pushed at a caller-computed origin, which rebases the virtual pointer and
-starts a fresh trail.
+dwell, or a qualified turn after that stroke while gesture selection mode is
+enabled. Cancel ends the session without an action and is idempotent. An
+externally composed submenu is pushed at a caller-computed origin, which rebases
+the virtual pointer and starts a fresh trail.
 
 Root entries carry caller-fixed sector geometry, so a root menu never derives
 its own geometry. Every non-root menu instead computes equal sectors from its
@@ -471,7 +508,7 @@ there is no reordering, a disabled inventory choice retains its slot, and
 nested groups are unaffected.
 The root's upper-right Details entry followed by a rightward gesture can
 therefore reach inventory when the ordinary branch-entry gates admit it; this
-placement bypasses no stroke, dwell or turn requirement.
+placement bypasses none of those gates.
 
 Whether the Details hierarchy offers its additional property and item Ping
 Type menus is frozen per hold from the client's content-intent preference

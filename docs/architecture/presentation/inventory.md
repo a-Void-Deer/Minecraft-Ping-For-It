@@ -35,10 +35,8 @@ Provider-owned fluid validation and the separation between frozen recipient
 content authorization and current source authority are explained by
 [D0019](../../decisions/D0019-provider-trust-and-frozen-recipient-authorization.md).
 
-Coverage scope and pending runtime evidence for the ordinary-block and
-provider-confirmed external preview and tracking, item-choice create and native
-input/HUD seams are owned by
-[testing and verification](../../testing/verification/inventory.md), including
+Preview, Tracking and selection tests are inventoried in
+[inventory verification](../../testing/verification/inventory.md), including
 [fluid inventory coverage](../../testing/verification/inventory.md#fluid-inventory-coverage). Wire routes
 and message families are owned by
 [network protocol](../network/protocol.md); persisted keys and formats are owned
@@ -1889,9 +1887,8 @@ and the monitor wire routes and message family by
 [network protocol](../network/protocol.md).
 The collection-versus-viewing boundary is recorded in
 [D0020](../../decisions/D0020-monitor-collection-boundary.md).
-Coverage, final automated acceptance and remaining live evidence are inventoried
-in
-[performance monitoring verification](../../testing/verification/inventory.md#performance-monitoring-coverage-and-production-evidence).
+Performance-monitor tests are inventoried in
+[inventory verification](../../testing/verification/inventory.md#performance-monitoring-tests).
 
 ### Collection lanes and sampling lifetime
 

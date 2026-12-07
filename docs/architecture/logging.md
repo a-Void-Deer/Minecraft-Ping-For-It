@@ -249,4 +249,4 @@ limitations. Domain evidence remains with the
 [inventory](../testing/verification/inventory.md) and
 [optional integrations and rendering](../testing/verification/integrations.md).
 These inventories do not establish deployed appender behavior or completion of
-the [pending live scenarios](../testing/verification/manual-integration.md#pending-manual-and-integration-matrix).
+the [live scenarios](../testing/verification/manual-integration.md#manual-and-integration-scenarios).

@@ -78,7 +78,5 @@ reuse remain unchanged under [D0004](D0004-server-authority.md),
 [D0010](D0010-persistent-component-codec-trust.md) and
 [D0017](D0017-certified-tracking-observation-pools.md).
 
-Coverage and remaining runtime evidence are owned by
-[presentation verification](../testing/verification/presentation.md#content-receipt-chat-and-pending-completion)
-and [inventory verification](../testing/verification/inventory.md#preview-seeded-tracking-coverage);
-this decision records no test or manual result.
+See [creation snapshot receipt tests](../testing/verification/presentation.md#content-receipt-chat-and-pending-completion)
+and [preview-seeded tracking tests](../testing/verification/inventory.md#preview-seeded-tracking-coverage).
