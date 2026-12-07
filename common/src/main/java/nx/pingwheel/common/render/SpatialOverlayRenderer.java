@@ -41,10 +41,10 @@ import nx.pingwheel.common.presentation.inventory.client.ClientItemDisplay;
  * semi-transparent circular-sector backdrop painted beneath the radial nodes,
  * using each entry's own bearing span, and the centre guides at each menu's
  * origin — one divider per true shared sector boundary, from the frozen
- * deadzone circle to that menu's backdrop outer radius, plus closed concentric
- * circles at the frozen deadzone radius and, when the two differ, at the frozen
- * entry stroke. A bearing still only positions a node along a straight guide
- * line.
+ * deadzone circle to that menu's backdrop outer radius, plus a closed circle at
+ * the frozen deadzone radius and, for the active menu when the two differ, a
+ * concentric closed circle at the frozen entry stroke. A bearing still only
+ * positions a node along a straight guide line.
  *
  * <p>Wheel opacity governs only the sector underlay; target opacity governs
  * every text-bearing frame together with its label and external name preview.
@@ -432,10 +432,11 @@ public final class SpatialOverlayRenderer {
 	/**
 	 * Centre guides of one radial menu: one shared-boundary divider per adjacent
 	 * pair whose end and start meet, the closed circle at the frozen deadzone
-	 * radius and, when that radius differs, a concentric closed circle at the
-	 * frozen entry stroke, the distance threshold for a qualified turn into a
-	 * branch. Painted at the menu origin and following only the menu's transition
-	 * fade, never the wheel or target opacity preference.
+	 * radius and, for the active menu, a concentric closed circle at the frozen
+	 * entry stroke when that radius differs, the distance threshold for a
+	 * qualified turn into a branch; an inactive ancestor supplies only the
+	 * deadzone radius. Painted at the menu origin and following only the menu's
+	 * transition fade, never the wheel or target opacity preference.
 	 */
 	record GuidePaint(@Unmodifiable List<GuideLine> boundaries, double deadzoneRadius, double strokeRadius,
 		@Nullable @Unmodifiable List<GuideLine> explicitCircle) implements Paint {
@@ -465,9 +466,10 @@ public final class SpatialOverlayRenderer {
 		}
 
 		/**
-		 * Closed circle at the frozen entry stroke. A missing stroke, or one that
-		 * coincides with the deadzone radius, adds no second ring because the one
-		 * circle already marks that shared boundary.
+		 * Closed circle at the frozen entry stroke. Only the active menu supplies a
+		 * distinct stroke radius; a missing stroke, or one that coincides with the
+		 * deadzone radius, adds no second ring because the one circle already marks
+		 * that shared boundary.
 		 */
 		@Unmodifiable List<GuideLine> strokeCircle() {
 			return strokeRadius > 0.0 && strokeRadius != deadzoneRadius
@@ -1202,9 +1204,14 @@ public final class SpatialOverlayRenderer {
 				// Centre guides belong to a real radial menu, even when an external
 				// child leaves its ancestor with no visible breadcrumb. Dividers use
 				// only visible choices; only the menu's transition fade dims guides.
+				@Unmodifiable List<GuideLine> boundaries = menuBoundaries(visible, deadzone, outerRadius);
+				// Only the active menu marks its entry stroke. An inactive ancestor
+				// keeps just its deadzone circle, so a parent cannot duplicate the
+				// stroke boundary that belongs to the menu being entered.
 				add(targets, new VisualKey("guide", menu.menuId(), ""), menuX, menuY, 1.0,
 					nodeAlpha(active, false, false), 0.0, menuX, menuY,
-					new GuidePaint(menuBoundaries(visible, deadzone, outerRadius), deadzone, entryStroke));
+					active ? new GuidePaint(boundaries, deadzone, entryStroke)
+						: new GuidePaint(boundaries, deadzone));
 			}
 			double maxExtent = visible.stream().anyMatch(choice -> choice.id().startsWith("precise:"))
 				? preciseNodeExtentBudget(baseRadius) : Double.POSITIVE_INFINITY;

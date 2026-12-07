@@ -25,9 +25,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Headless oracles for the radial centre guides: one divider per true shared
- * sector boundary, the closed deadzone and entry-stroke circles, their
- * transition-chrome alpha, paint order and controller-driven placement under the
- * rigid view translation.
+ * sector boundary, the closed deadzone circle, the active menu's entry-stroke
+ * circle, their transition-chrome alpha, paint order and controller-driven
+ * placement under the rigid view translation.
  * Every endpoint is checked against geometry computed independently in the
  * test. No GuiGraphics, GPU submission or manual rendering evidence is claimed.
  */
@@ -194,6 +194,52 @@ class SpatialOverlayRendererGuideTest {
 			double start = snapshot.menus().getLast().choices().get(i).startDegrees();
 			assertIndependentEndpoints(childPaint.boundaries().get(i), start, 22.0, 62.0);
 		}
+	}
+
+	@Test
+	void onlyTheActiveMenuMarksItsEntryStrokeWhileEveryAncestorKeepsItsDeadzoneCircle() {
+		SpatialMenu grandchild = SpatialMenu.of("grandchild",
+			SpatialMenu.Choice.leaf("a", "A", "a"),
+			SpatialMenu.Choice.leaf("b", "B", "b"));
+		SpatialMenu child = SpatialMenu.of("child",
+			SpatialMenu.Choice.branch("deeper", "Deeper", grandchild),
+			SpatialMenu.Choice.leaf("other", "Other", "other"));
+		SpatialMenu rootMenu = SpatialMenu.of("root",
+			SpatialMenu.Choice.branch("content", "Content", child).withSector(90.0, 360.0));
+		SpatialController controller = new SpatialController(rootMenu,
+			new SpatialController.Tuning(22.0, 50.0, 180L, false, 500L));
+		controller.start(0L);
+
+		var activeRoot = (SpatialOverlayRenderer.GuidePaint) guide(targets(controller.snapshot()), "root").data();
+		assertClosedRing(activeRoot.circle(), 22.0);
+		assertClosedRing(activeRoot.strokeCircle(), 50.0);
+
+		controller.movePhysical(120.0, 0.0, 10L);
+		controller.tick(200L);
+		assertEquals("child", controller.snapshot().menus().getLast().menuId(), "ordinary dwell enters the child");
+		var childActive = targets(controller.snapshot());
+		var rootAncestor = (SpatialOverlayRenderer.GuidePaint) guide(childActive, "root").data();
+		var childGuide = (SpatialOverlayRenderer.GuidePaint) guide(childActive, "child").data();
+		assertClosedRing(rootAncestor.circle(), 22.0);
+		assertTrue(rootAncestor.strokeCircle().isEmpty(),
+			"the parent leaves the entry-stroke boundary to the child that now owns it");
+		assertClosedRing(childGuide.circle(), 22.0);
+		assertClosedRing(childGuide.strokeCircle(), 50.0);
+
+		controller.enterExternal(grandchild, 180.0, 0.0, 300L);
+		assertEquals("grandchild", controller.snapshot().menus().getLast().menuId());
+		var deep = targets(controller.snapshot());
+		assertTrue(((SpatialOverlayRenderer.GuidePaint) guide(deep, "root").data()).strokeCircle().isEmpty());
+		assertTrue(((SpatialOverlayRenderer.GuidePaint) guide(deep, "child").data()).strokeCircle().isEmpty(),
+			"every ancestor hides its entry-stroke circle, not only the immediate parent");
+		assertClosedRing(((SpatialOverlayRenderer.GuidePaint) guide(deep, "grandchild").data()).strokeCircle(), 50.0);
+
+		assertTrue(controller.back(400L), "one level returns to the child");
+		assertEquals("child", controller.snapshot().menus().getLast().menuId());
+		var returned = targets(controller.snapshot());
+		assertTrue(((SpatialOverlayRenderer.GuidePaint) guide(returned, "root").data()).strokeCircle().isEmpty(),
+			"the retained ancestor still marks only its deadzone circle");
+		assertClosedRing(((SpatialOverlayRenderer.GuidePaint) guide(returned, "child").data()).strokeCircle(), 50.0);
 	}
 
 	@Test
@@ -364,7 +410,8 @@ class SpatialOverlayRendererGuideTest {
 		var paint = (SpatialOverlayRenderer.GuidePaint) guide.data();
 		assertTrue(paint.boundaries().isEmpty(), "no adjacent ancestor sectors are drawn");
 		assertClosedRing(paint.circle(), deadzone);
-		assertClosedRing(paint.strokeCircle(), stroke);
+		assertTrue(paint.strokeCircle().isEmpty(),
+			"an inactive radial parent marks only its deadzone circle");
 	}
 
 	@Test

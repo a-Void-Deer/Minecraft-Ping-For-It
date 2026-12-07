@@ -209,10 +209,12 @@ class SpatialOverlayRendererHighContrastTest {
 		var ancestors = guidePixels(deepFrame, ancestorInk, new Grid(0, 0, 1, 1, 0), false);
 		assertCardinalCircle(ancestors, 170, 390, DEADZONE_RADIUS, ancestorCore);
 		assertCardinalCircle(ancestors, 320, 390, DEADZONE_RADIUS, ancestorCore);
-		// The held entry stroke really adds a second ring to each retained ancestor;
-		// it is expected chrome, not a leaked divider or title.
-		assertCardinalCircle(ancestors, 170, 390, ENTRY_STROKE, ancestorCore);
-		assertCardinalCircle(ancestors, 320, 390, ENTRY_STROKE, ancestorCore);
+		// Only the active menu marks the held entry stroke. An inactive ancestor
+		// keeps its deadzone circle alone, so no second ring is expected chrome.
+		assertFalse(ancestors.containsKey(new Pixel(170, 390 - ENTRY_STROKE)),
+			"an inactive ancestor no longer draws its entry-stroke circle");
+		assertFalse(ancestors.containsKey(new Pixel(320, 390 - ENTRY_STROKE)),
+			"an inactive ancestor no longer draws its entry-stroke circle");
 		// Menu links keep their own fade on the shared base color in either mode.
 		var links = pixelsOf(deepFrame, 0xAAA0A0A0);
 		assertTrue(links.containsKey(new Pixel(245, 390)), "the link from root to parent still paints");
@@ -223,9 +225,10 @@ class SpatialOverlayRendererHighContrastTest {
 			() -> assertFalse(ancestors.containsKey(new Pixel(290, 360)), "the old branch/Back shared edge left a northwest streak"),
 			() -> {
 				@Unmodifiable List<Pixel> outside = ancestors.keySet().stream()
-					.filter(pixel -> !nearCentreRing(pixel, 170, 390) && !nearCentreRing(pixel, 320, 390)).limit(8).toList();
+					.filter(pixel -> !nearAncestorDeadzoneRing(pixel, 170, 390)
+						&& !nearAncestorDeadzoneRing(pixel, 320, 390)).limit(8).toList();
 				assertTrue(outside.isEmpty(),
-					() -> "ancestor guide submissions outside their deadzone and entry-stroke rings: " + outside);
+					() -> "ancestor guide submissions outside their deadzone circles: " + outside);
 			},
 			() -> assertFalse(hasTitleNear(deepFrame, 250, 390), "the old parent Back still submitted a title"),
 			() -> assertFalse(hasUnderlayAt(deepFrame, 320, 390), "the old parent Back still submitted a sector underlay"));
@@ -264,10 +267,9 @@ class SpatialOverlayRendererHighContrastTest {
 		return guidePixels(frame, color -> color == argb, new Grid(0, 0, 1, 1, 0), false);
 	}
 
-	private static boolean nearCentreRing(Pixel pixel, int x, int y) {
+	private static boolean nearAncestorDeadzoneRing(Pixel pixel, int x, int y) {
 		// Allow raster rounding on both axes and the one-pixel square rim.
-		double radius = Math.hypot(pixel.x() - x, pixel.y() - y);
-		return Math.abs(radius - DEADZONE_RADIUS) <= 3 || Math.abs(radius - ENTRY_STROKE) <= 3;
+		return Math.abs(Math.hypot(pixel.x() - x, pixel.y() - y) - DEADZONE_RADIUS) <= 3;
 	}
 
 	private static boolean hasTitleNear(@Unmodifiable List<Batch> frame, int x, int y) {
