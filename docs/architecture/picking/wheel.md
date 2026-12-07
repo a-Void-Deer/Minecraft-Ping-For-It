@@ -58,7 +58,7 @@ the shortcut again, without changing its persisted preference.
 ## Native selector presentation
 
 The selector keeps square nodes and straight interaction guides, with the
-radial underlays and the center circle as its only curved elements: options are
+radial underlays and the center circles as its only curved elements: options are
 framed by rectangular borders, the pointer is a straight crosshair, the trail
 is a series of small squares, menu guides are straight lines, and the
 Back-hover progress traces the focused Back title frame's actual boundary. A
@@ -73,19 +73,27 @@ smoothly outward from their center coverage to transparency at their outer
 edge. The existing focus, transition and opacity layers still determine that
 center coverage. This radial fade affects only those underlay backgrounds.
 
-Each radial menu draws a closed center circle at its own origin, at the frozen
+Each radial menu draws a closed guide circle at its own origin at the frozen
 center deadzone's radius — the deadzone's actual boundary, not a circle at half
-that radius. The active menu also draws one straight divider on every actual
-shared boundary between adjacent sectors, from that circle out to the outer
-radius of that menu's sector underlay. The dividers follow the real sector
-boundaries, including the root's unequal spans and the boundaries of any Back,
-disabled or reserved entry. The center guides are interaction chrome.
+that radius. Only the active radial menu marks the frozen entry stroke: a
+separate outer circle exists when the entry-stroke radius differs from the
+deadzone radius, marking the minimum distance from the origin for a
+[turn into a submenu](#headless-spatial-menu-model); when the radii are equal,
+the deadzone circle also marks the entry stroke. When that menu becomes an
+ancestor, the outer circle disappears immediately while its deadzone circle and
+menu links remain; it returns when the menu is again the active radial menu.
+The active menu draws one straight divider on every actual shared boundary
+between adjacent sectors, from the deadzone circle out to the outer radius of
+that menu's sector underlay. The dividers follow the real sector boundaries,
+including the root's unequal spans and the boundaries of any Back, disabled or
+reserved entry. The center guides are interaction chrome.
 
 An opt-in local high-contrast preference changes only the visible center guides,
-giving each menu's real shared-boundary dividers and center deadzone circle a
-light core inside a dark outer edge. It follows the same retained-guide set as
-ordinary rendering; the existing selector layers, focus, release and gesture
-rules otherwise apply unchanged, and the preference key is owned by
+giving the visible shared-boundary dividers, the deadzone circle and the active
+menu's entry-stroke circle a light core inside a dark outer edge. It follows the
+same retained-guide set as ordinary rendering; the existing selector layers,
+focus, release and gesture rules otherwise apply unchanged, and the preference
+key is owned by
 [client configuration](../../config/client.md#spatial-selector-interaction).
 
 Radial option distances are visual placement and do not change the gesture
@@ -211,8 +219,9 @@ focused entry is an enabled action or branch that is neither Back nor reserved,
 the crosshair is hidden and that entry's node follows the pointer: the node
 stays on the ray from the menu origin through the hidden pointer, so the circle
 center, the pointer and the node stay collinear, and a connector line joins the
-center circle's boundary to the near edge of the node's actual scaled title
-frame only when the frame leaves an uncovered segment between it and the circle.
+center deadzone circle's boundary to the near edge of the node's actual scaled
+title frame only when the frame leaves an uncovered segment between it and that
+circle.
 The node's radial distance eases with the existing transition and reduced motion,
 and a return to rest uses that same transition. Only the active menu's own
 node, successfully painted with at least part of its actual scaled title frame
@@ -321,14 +330,14 @@ The translation is smoothly interpolated like the other selector transitions,
 and reduced motion snaps it immediately. It does not change gesture thresholds
 or selection rules.
 
-When a child opens, each radial ancestor retains its deadzone circle and menu
-links. If a radial entry opened the child, its title moves to that ancestor's
-origin as the breadcrumb. This also applies to the Details entry that opens the
-inventory list. Ancestor dividers disappear when the guide geometry changes;
-the Back frame, other hidden titles and all ancestor sector backgrounds use the
-usual exit transition, or disappear immediately with reduced motion. Returning
-restores the newly active layer's choices and dividers. Hidden entries retain
-their logical sector geometry but cannot commit an action; ancestor and
+When a child opens, the title of the radial entry that opened it moves to the
+origin of the parent menu that contains that entry and becomes that menu's
+breadcrumb. This also applies to the Details entry that opens the inventory
+list. Ancestor dividers disappear when the guide geometry changes; the Back
+frame, other hidden titles and all ancestor sector backgrounds use the usual
+exit transition, or disappear immediately with reduced motion.
+Returning restores the newly active layer's choices and dividers. Hidden entries
+retain their logical sector geometry but cannot commit an action; ancestor and
 detached frames cannot acknowledge a choice or own the active follower.
 
 ## Radial release result
@@ -368,20 +377,22 @@ pointer or followed-option ownership in
 A focused branch is entered by one of two admitted gestures. A stationary dwell
 enters it after the dwell threshold, requiring prior pointer travel beyond the
 stroke distance plus an additional minimum travel. A qualified direction turn
-enters it at the turn corner without waiting for the dwell: after the focused
-entry's minimum interval, with the pointer and the turn corner beyond the
-stroke distance from the menu origin, a turn whose outbound direction differs
-from the inbound radial direction by at least the turn threshold, over an
-outbound segment of at least the minimum turn segment, opens the child menu at
-that corner. Disabled and reserved entries never enter. A rebase or focus change
-clears any pending turn corner. A focused Back uses the same dwell when hover is
-disabled and the [Back-hover](#back-hover-return-state) state when hover is
-enabled. With hover disabled, a reverse stroke back toward the parent origin
-pops one radial level; row-anchored external menus do not retrace. A user pop
-arms a fresh-stroke requirement: a new full stroke plus dwell, or a qualified
-turn after that stroke, is required. Cancel ends the session without an action
-and is idempotent. An externally composed submenu is pushed at a caller-computed
-origin, which rebases the virtual pointer and starts a fresh trail.
+enters it at the turn corner without waiting for the dwell: after the active
+menu's minimum interval since its entry, with the pointer position before that
+movement and the turn corner at least the stroke distance from the menu origin,
+a turn whose outbound direction differs from the inbound radial direction by at
+least the turn threshold, over an outbound segment of at least the minimum turn
+segment, opens the child menu at that corner; the outbound endpoint may fall
+inside the stroke distance. Disabled and reserved entries never enter. A rebase
+or focus change clears any pending turn corner. A focused Back uses the same
+dwell when hover is disabled and the [Back-hover](#back-hover-return-state)
+state when hover is enabled. With hover disabled, a reverse stroke back toward
+the parent origin pops one radial level; row-anchored external menus do not
+retrace. A user pop arms a fresh-stroke requirement: a new full stroke plus
+dwell, or a qualified turn after that stroke, is required. Cancel ends the
+session without an action and is idempotent. An externally composed submenu is
+pushed at a caller-computed origin, which rebases the virtual pointer and
+starts a fresh trail.
 
 Root entries carry caller-fixed sector geometry, so a root menu never derives
 its own geometry. Every non-root menu instead computes equal sectors from its

@@ -110,7 +110,11 @@ and the trail's own zero/Off value, are configuration coverage under
 `SpatialOverlayRendererGuideTest`, `SpatialOverlayRendererGuideBatchTest`,
 `SpatialOverlayRendererSolidBatchTest` and `WheelQuadBatchTest` cover radial
 guides, deadzones and frame composition through recording paint and batch/queue
-seams. They inspect CPU-recorded vertices and queue state. The solid-batch cases
+seams. They inspect CPU-recorded vertices and queue state.
+`SpatialOverlayRendererGuideTest` also covers non-default deadzone and
+entry-stroke radii, the coincident case that draws one circle, and the nested
+case where each inactive ancestor retains its deadzone circle and omits its
+entry-stroke circle while the active menu marks that ring. The solid-batch cases
 also cover boosted underlay, target and trail contributions through the actual
 entry fade and composed-background saturation.
 
@@ -145,13 +149,40 @@ border, scale, connector and crosshair handoff at the stroke, the same-focus
 retreat, and both radial-Back ranges' sector-underlay hint, retained crosshair
 and hover edge. This readback predates the high-contrast option.
 
+Stable root-wheel frames from the renderer in `a2b65698` were read back from a
+GLFW framebuffer in ordinary and high-contrast modes. With deadzone/stroke
+radii of 20/64, 40/64 and 40/40 GUI pixels, each circle followed its setting
+and equal radii produced one circle. Changing only the stroke from 40 to 64
+changed pixels only along the added ring.
+
+The guide-color change from `a2b65698` to `c4f2d7c7` was compared through each
+revision's production renderer, the Minecraft 1.21.1 GUI shader and font, and a
+hidden GLFW framebuffer. Both revisions rendered the same ordinary and
+high-contrast root wheel and nested frames over simulated vanilla dark-cave,
+snow and stone textures, with one nested sample about 80 ms into appearance.
+Across the 18 before/after pairs, the ordinary-mode sector dividers, deadzone
+circle and entry-stroke circle changed color, as did the menu links and the
+follower connector in both modes. Differences were confined to those strokes;
+uncovered high-contrast white cores and dark rims matched between revisions.
+Some sampled connector pixels over stone still matched despite the new color.
+
+An offscreen GPU A/B comparison of `e1e94ff3` against `9163b174` rendered
+ordinary and high-contrast nested selectors over simulated dark-cave, snow and
+stone backgrounds. Across two-level nested steady frames and one intermediate
+frame during appearance, pixel differences were confined to the two inactive
+ancestors' former entry-stroke rings. Both ancestors retained their deadzone
+circles, the active submenu retained both its deadzone and entry-stroke circles,
+and the active root menu's control frames were byte-identical.
+
 `SpatialOverlayRendererHighContrastTest` records native GUI submissions for child
 and ancestor composition: it checks the light-core/dark-rim guides against the
-legacy centerline, a single submission at circle/divider junctions, guide-tone
-independence from wheel, target and trail opacity, unchanged non-guide
-submissions and batch boundaries, inactive-ancestor divider omission with
-ancestor deadzone circles retained, and cache reuse. It is CPU recording, not
-GPU rasterization or perceived contrast.
+ordinary single-color guide centerline, a single submission at circle/divider
+junctions, guide-tone independence from wheel, target and trail opacity,
+unchanged non-guide submissions and batch boundaries, menu links and the
+follower connector keeping their own fade and the same color in both modes,
+inactive-ancestor divider omission with the ancestor retaining its deadzone
+circle and omitting its entry-stroke circle, and cache reuse. It is CPU
+recording, not GPU rasterization or perceived contrast.
 
 A root-wheel GPU comparison of `528ad6d1` against `b595361d` exercised 20% and
 150% wheel opacity, with target opacity at 150% and both font preferences at
@@ -178,9 +209,10 @@ Back, sectors and dividers preserves the logical menu stack, breadcrumb and
 deadzone circle. It also checks the active child's Back and dividers and the
 parent's restored controls after return, with and without reduced motion.
 `SpatialOverlayRendererGuideTest` covers an externally opened child with no
-entry id: the radial parent retains its circle and the empty list surface adds
-none. `SpatialOverlayRendererBackgroundTest` covers the resting exterior Back
-on a standalone list projection without a radial snapshot.
+entry id: the radial parent retains its deadzone circle and omits its
+entry-stroke circle, while the empty list surface draws no circle.
+`SpatialOverlayRendererBackgroundTest` covers the resting exterior Back on a
+standalone list projection without a radial snapshot.
 `SpatialInventoryNavigationIntegrationTest#inventoryForwardPlacementKeepsTheStrokeFlooredItemClearOnBothResizeDirections`
 records the headless session frame path to check the item submenu's clearance
 under the [inventory list's clearance contract](../../architecture/picking/wheel.md#inventory-list)
