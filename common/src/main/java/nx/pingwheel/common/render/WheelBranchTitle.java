@@ -6,10 +6,10 @@ import org.jetbrains.annotations.NotNullByDefault;
  * Screen side of one title frame's rear layer, and the local geometry that layer
  * adds around the caller's front frame.
  *
- * <p>{@link #toward} compares the title frame's final painted centre with the
+ * <p>{@link #awayFrom} compares the title frame's final painted centre with the
  * origin of the radial menu that owns it, because the rear frame is displaced
- * from that painted centre toward the origin. An exact axis match resolves the
- * perpendicular offset to the right or upward, and a title centred on its
+ * from that painted centre away from that origin. An exact axis match resolves
+ * the perpendicular offset to the right or upward, and a title centred on its
  * origin resolves to the upper right. The value is a paint key: a following
  * title takes its side from its painted pose, not from its bearing.
  *
@@ -60,16 +60,17 @@ enum WheelBranchTitle {
 	/**
 	 * The rear side for a title frame centred at {@code titleX,titleY} whose
 	 * radial menu is centred at {@code centerX,centerY}, in GUI coordinates where
-	 * positive y points down. A difference this small on one axis is an exact
-	 * match, which resolves that axis to the right or upward.
+	 * positive y points down. The side follows the title's outward offset; a
+	 * difference this small on one axis is an exact match, which resolves that
+	 * axis to the right or upward.
 	 */
-	static WheelBranchTitle toward(double titleX, double titleY, double centerX, double centerY) {
+	static WheelBranchTitle awayFrom(double titleX, double titleY, double centerX, double centerY) {
 		double dx = titleX - centerX;
 		double dy = titleY - centerY;
-		// The rear layer moves toward the menu origin, so it takes the opposite
-		// horizontal sign; a title below or level with the origin keeps it upward.
-		if (dx <= AXIS_TOLERANCE) return dy >= -AXIS_TOLERANCE ? UP_RIGHT : DOWN_RIGHT;
-		return dy >= -AXIS_TOLERANCE ? UP_LEFT : DOWN_LEFT;
+		// The rear layer moves away from the menu origin, so both axes keep the
+		// outward sign; an exact match on an axis still resolves right and up.
+		if (dx >= -AXIS_TOLERANCE) return dy <= AXIS_TOLERANCE ? UP_RIGHT : DOWN_RIGHT;
+		return dy <= AXIS_TOLERANCE ? UP_LEFT : DOWN_LEFT;
 	}
 
 	/**

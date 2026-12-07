@@ -982,7 +982,7 @@ public final class SpatialOverlayRenderer {
 						: activeTitle ? branchProgress.coverage(node.choice().id()) : 1.0;
 					// Even an exit can cross an axis as it heads back to its entry pose.
 					// Use its frozen menu center, projected exactly like this frame's title.
-					WheelBranchTitle direction = WheelBranchTitle.toward((float) displayX, (float) displayY,
+					WheelBranchTitle direction = WheelBranchTitle.awayFrom((float) displayX, (float) displayY,
 						(float) (node.ownerX() + ownerOffsetX), (float) (node.ownerY() + ownerOffsetY));
 					NodePaint drawn = node.withBranchPaint(direction, coverage);
 					data = drawn;
@@ -1336,7 +1336,7 @@ public final class SpatialOverlayRenderer {
 				double hoverProgress = pointed && choice.back() ? snapshot.hoverProgress() : 0.0;
 				var key = new VisualKey(follows ? "follow" : "node", menu.menuId(), choice.id());
 				@Nullable WheelBranchTitle stack = choice.canEnter()
-					? WheelBranchTitle.toward(follows ? centerX + pointer.x() : homeX, follows ? centerY + pointer.y() : homeY,
+					? WheelBranchTitle.awayFrom(follows ? centerX + pointer.x() : homeX, follows ? centerY + pointer.y() : homeY,
 						menuX, menuY) : null;
 				NodePaint paint = new NodePaint(choice, labels.apply(choice),
 					details == null ? null : details.apply(choice), selected, hoverProgress, maxExtent,

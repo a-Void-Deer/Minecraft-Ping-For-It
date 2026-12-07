@@ -47,13 +47,15 @@ class SpatialOverlayRendererBranchCueTest {
 	static void bootstrap() { RecordingWheelGraphics.bootstrap(); }
 
 	@ParameterizedTest
-	@CsvSource({"70,70,-1,-1", "-70,70,1,-1", "-70,-70,1,1", "70,-70,-1,1",
-		"70,0,-1,-1", "-70,0,1,-1", "0,-70,1,1", "0,70,1,-1"})
+	@CsvSource({"70,70,1,1", "-70,70,-1,1", "-70,-70,-1,-1", "70,-70,1,-1",
+		"70,0,1,-1", "-70,0,-1,-1", "0,-70,1,-1", "0,70,1,1"})
 	void rearFrameUsesThePaintedPositionAndOnlyExposesItsUncoveredEdges(int x, int y, int sx, int sy)
 		throws ReflectiveOperationException {
 		// The single 360-degree slot has a nominal east bearing in every case.
 		// The follower's actual position, not that bearing or the GUI centre,
-		// decides the two offsets (including each of the four exact-axis ties).
+		// carries the rear frame outward from its own menu centre; a zero
+		// horizontal component resolves right and a zero vertical component
+		// resolves up, including each of the four exact-axis ties.
 		var pointer = new Point(MENU.x() + x, MENU.y() + y);
 		ChoiceView branch = choice("entry", "Branch", true);
 		assertTrue(branch.canEnter(), "enabled branch with a default action is an enterable fixture");
@@ -203,7 +205,7 @@ class SpatialOverlayRendererBranchCueTest {
 		double menuY = VIEW.centerY() + VIEW.viewY() + MENU.y();
 		assertTrue(title(before, pointer).right() < menuX && front.left() > menuX
 			&& (front.top() + front.bottom()) / 2 < menuY, "the detached title has crossed from NW to NE");
-		assertRear(decorated, plain, front, frontPixel(plain, front), -1, 1);
+		assertRear(decorated, plain, front, frontPixel(plain, front), 1, -1);
 	}
 
 	@Test
@@ -214,7 +216,11 @@ class SpatialOverlayRendererBranchCueTest {
 		Scene shown = capture(new Session(), snapshot(List.of(branch, child), MENU, false, null), 0, true, false);
 		Scene plain = capture(new Session(), snapshot(List.of(plainTitle, child), MENU, false, null), 0, true, false);
 		Rect front = title(plain, ORIGIN);
-		assertCoverage(marks(shown, plain, front), front, frontPixel(plain, front), 1);
+		double unit = frontPixel(plain, front);
+		assertCoverage(marks(shown, plain, front), front, unit, 1);
+		// The breadcrumb frame sits exactly on its own menu centre, so the
+		// concentric tie keeps the rear frame up and to the right.
+		assertRear(shown, plain, front, unit, 1, -1);
 	}
 
 	@ParameterizedTest
