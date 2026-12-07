@@ -412,6 +412,8 @@
   ,"settings.pingforit.spatial_selector.stroke.tooltip": "How far to move to enter a submenu or move sideways through the inventory list.\nDecrease: enter or navigate sooner.\nIncrease: need more movement."
   ,"settings.pingforit.spatial_selector.dwell_millis": "Entry Dwell: %s"
   ,"settings.pingforit.spatial_selector.dwell_millis.tooltip": "How long to rest on an option before its submenu opens.\nDecrease: open sooner.\nIncrease: require a longer pause."
+  ,"settings.pingforit.spatial_selector.gesture_selection_mode_enabled": "Gesture Selection Mode"
+  ,"settings.pingforit.spatial_selector.gesture_selection_mode_enabled.tooltip": "Choose how the submenu of the option you point at opens.\nOff: stay on the option until Entry Dwell ends.\nOn: after pointing at the option, changing the mouse movement direction can also open its submenu early."
   ,"settings.pingforit.spatial_selector.root_distance": "Root Menu Distance: %s"
   ,"settings.pingforit.spatial_selector.root_distance.tooltip": "How far root menu choices sit from the center. The value cannot go below Entry Stroke Length.\nDecrease: bring root choices inward.\nIncrease: spread root choices outward."
   ,"settings.pingforit.spatial_selector.submenu_radius_scale": "Submenu Size: %s"

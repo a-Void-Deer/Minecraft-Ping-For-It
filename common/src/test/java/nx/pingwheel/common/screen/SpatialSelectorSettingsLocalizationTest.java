@@ -35,6 +35,8 @@ class SpatialSelectorSettingsLocalizationTest {
 	private static final String HIGH_CONTRAST_LABEL_KEY =
 		"settings.pingforit.spatial_selector.high_contrast_enabled";
 	private static final String HIGH_CONTRAST_TOOLTIP_KEY = HIGH_CONTRAST_LABEL_KEY + ".tooltip";
+	private static final String GESTURE_SELECTION_MODE_LABEL_KEY =
+		"settings.pingforit.spatial_selector.gesture_selection_mode_enabled";
 	private static final String CANCEL_KEY = "pingforit.spatial.cancel";
 
 	/** Each locale's marker-removal wording for the root cancel label. */
@@ -76,6 +78,12 @@ class SpatialSelectorSettingsLocalizationTest {
 		}
 		assertEquals("高对比度模式", nonBlank(read("zh_cn"), "zh_cn", HIGH_CONTRAST_LABEL_KEY),
 			"the confirmed Chinese high-contrast label is exact");
+	}
+
+	@Test
+	void confirmedChineseGestureSelectionModeLabelIsExact() throws IOException {
+		assertEquals("手势选择模式", nonBlank(read("zh_cn"), "zh_cn", GESTURE_SELECTION_MODE_LABEL_KEY),
+			"the confirmed Chinese gesture selection mode label is exact");
 	}
 
 	@Test void gestureShortcutAndMinimumTimeAreLocalizedInEveryBundledLocale() throws IOException {

@@ -410,6 +410,8 @@
   ,"settings.pingforit.spatial_selector.stroke.tooltip": "进入子菜单或浏览物品栏列表侧面所需的移动距离。\n减少值：更快进入或移动。\n增加值：需要更多移动。"
   ,"settings.pingforit.spatial_selector.dwell_millis": "进入停顿时长：%s"
   ,"settings.pingforit.spatial_selector.dwell_millis.tooltip": "在选项上停留多久才打开子菜单。\n减少值：更快打开。\n增加值：需要停留更久。"
+  ,"settings.pingforit.spatial_selector.gesture_selection_mode_enabled": "手势选择模式"
+  ,"settings.pingforit.spatial_selector.gesture_selection_mode_enabled.tooltip": "选择如何打开当前指向的子菜单。\n关闭：在选项上停留至设定时长。\n开启：也可在指向选项后改变鼠标移动方向，提前打开子菜单。"
   ,"settings.pingforit.spatial_selector.root_distance": "根菜单距离：%s"
   ,"settings.pingforit.spatial_selector.root_distance.tooltip": "根菜单选项与中心的距离。数值不能低于进入笔画长度。\n减少值：根菜单更靠近中心。\n增加值：根菜单更向外展开。"
   ,"settings.pingforit.spatial_selector.submenu_radius_scale": "子圆盘大小：%s"

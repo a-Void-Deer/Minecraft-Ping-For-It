@@ -411,6 +411,8 @@
   ,"settings.pingforit.spatial_selector.stroke.tooltip": "Wie weit man sich bewegen muss, um ein Untermenü zu öffnen oder in der Inventarliste zur Seite zu wechseln.\nVerringern: früher öffnen oder wechseln.\nErhöhen: mehr Bewegung erfordern."
   ,"settings.pingforit.spatial_selector.dwell_millis": "Pause zum Öffnen: %s"
   ,"settings.pingforit.spatial_selector.dwell_millis.tooltip": "Wie lange auf einer Option verweilt werden muss, bevor ihr Untermenü öffnet.\nVerringern: früher öffnen.\nErhöhen: längeres Verweilen erfordern."
+  ,"settings.pingforit.spatial_selector.gesture_selection_mode_enabled": "Gesten-Auswahlmodus"
+  ,"settings.pingforit.spatial_selector.gesture_selection_mode_enabled.tooltip": "Bestimmt, wie das Untermenü der Option öffnet, auf die der Zeiger zeigt.\nAus: auf der Option verweilen, bis die Pause zum Öffnen endet.\nAn: nach dem Zeigen auf die Option kann auch eine geänderte Mausbewegungsrichtung das Untermenü früher öffnen."
   ,"settings.pingforit.spatial_selector.root_distance": "Abstand des Hauptmenüs: %s"
   ,"settings.pingforit.spatial_selector.root_distance.tooltip": "Wie weit die Optionen des Hauptmenüs von der Mitte entfernt sind. Der Wert kann nicht unter die Länge der Eintrittsgeste sinken.\nVerringern: Hauptoptionen nach innen rücken.\nErhöhen: Hauptoptionen weiter nach außen verteilen."
   ,"settings.pingforit.spatial_selector.submenu_radius_scale": "Größe der Untermenüs: %s"

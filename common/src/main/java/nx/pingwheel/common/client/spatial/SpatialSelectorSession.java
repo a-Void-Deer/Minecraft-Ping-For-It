@@ -318,7 +318,8 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		itemClearance = geometry.childClearance();
 		gesture = new InventoryGesture(list, settings.deadzone(), settings.stroke(), settings.hoverEnabled());
 		radial = new SpatialController(buildRoot(), new SpatialController.Tuning(settings.deadzone(), settings.stroke(),
-			settings.dwellMillis(), settings.hoverEnabled(), settings.hoverMillis(), settings.trailLength()));
+			settings.dwellMillis(), settings.hoverEnabled(), settings.hoverMillis(), settings.trailLength(),
+			settings.gestureSelectionModeEnabled()));
 	}
 
 	public boolean open(long nowMillis) {

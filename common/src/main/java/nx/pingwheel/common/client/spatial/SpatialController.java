@@ -21,7 +21,8 @@ import nx.pingwheel.common.client.spatial.BackHoverController.Result;
  * deadzone means abandon, and release is the only operation that commits an
  * action.
  *
- * <p>A focused branch admits a stationary dwell or a qualified direction turn.
+ * <p>A focused branch admits a stationary dwell or, when gesture selection mode
+ * is enabled, a qualified direction turn.
  * User returns align the retained pattern with the pointer and always arm
  * {@code freshStrokeRequired}; programmatic returns preserve the old placement.
  * Hover-enabled returns share one {@link BackHoverController} across menus and
@@ -78,10 +79,20 @@ public final class SpatialController {
 
 	/** Frozen session parameters supplied by the configuration owner. */
 	public record Tuning(double deadzone, double stroke, long dwellMillis, boolean hoverEnabled, long hoverMillis,
-		int trailLength) {
+		int trailLength, boolean gestureSelectionModeEnabled) {
 
 		public Tuning(double deadzone, double stroke, long dwellMillis, boolean hoverEnabled, long hoverMillis) {
 			this(deadzone, stroke, dwellMillis, hoverEnabled, hoverMillis, TRAIL_LIMIT);
+		}
+
+		public Tuning(double deadzone, double stroke, long dwellMillis, boolean hoverEnabled, long hoverMillis,
+			int trailLength) {
+			this(deadzone, stroke, dwellMillis, hoverEnabled, hoverMillis, trailLength, false);
+		}
+
+		public Tuning(double deadzone, double stroke, long dwellMillis, boolean hoverEnabled, long hoverMillis,
+			boolean gestureSelectionModeEnabled) {
+			this(deadzone, stroke, dwellMillis, hoverEnabled, hoverMillis, TRAIL_LIMIT, gestureSelectionModeEnabled);
 		}
 
 		public Tuning {
@@ -377,11 +388,11 @@ public final class SpatialController {
 			return;
 		}
 
-		Resolved before = menu.focus;
+		@Nullable Resolved before = menu.focus;
 		double radiusBefore = distance(menu.origin, previous);
-		boolean branchable = before != null && !before.disabled() && (before.branch() || before.back());
 
-		if (branchable
+		if (before != null && !before.disabled()
+			&& (before.back() || (tuning.gestureSelectionModeEnabled() && before.branch()))
 			&& radiusBefore >= tuning.stroke()
 			&& (!menu.freshStrokeRequired || menu.traveled >= tuning.stroke())
 			&& nowMillis - menu.enteredAt >= ENTRY_MIN_ELAPSED_MILLIS) {
@@ -420,7 +431,7 @@ public final class SpatialController {
 		}
 
 		setFocus(nowMillis);
-		Resolved after = menu.focus;
+		@Nullable Resolved after = menu.focus;
 
 		if (!Objects.equals(after == null ? null : after.id(), before == null ? null : before.id())) {
 			menu.candidate = null;

@@ -89,6 +89,7 @@ class SettingsScreenInputLayoutTest {
 	private static final String STROKE_ID = "spatial_selector.stroke";
 	private static final String ROOT_DISTANCE_ID = "spatial_selector.root_distance";
 	private static final String HIGH_CONTRAST_ID = "spatial_selector.high_contrast_enabled";
+	private static final String GESTURE_SELECTION_MODE_ID = "spatial_selector.gesture_selection_mode_enabled";
 	private static final String SENSITIVITY_ID = "spatial_selector.virtual_pointer_sensitivity";
 	private static final BigDecimal OFF_STOP_SENSITIVITY = new BigDecimal("0.63");
 	private static final BigDecimal PROJECTED_SENSITIVITY_STOP = new BigDecimal("0.65");
@@ -454,6 +455,8 @@ class SettingsScreenInputLayoutTest {
 			assertFocused(screen, newSlider);
 			assertFalse(pageWidget(screen, "spatial_selector.gesture_skip_hold_millis", AbstractSliderButton.class).active);
 			assertFalse(pageWidget(screen, "double_click_danger_angle_degrees", AbstractSliderButton.class).active);
+			assertTrue(keyedWidget(screen, GESTURE_SELECTION_MODE_ID, CycleButton.class).active,
+				"gesture selection mode stays editable while compatibility mode is enabled");
 			assertEquals(24, replacement.getSpatialSelector().getDeadzone());
 			assertEquals(savesBeforeRefresh, fixture.options().saves, "invalidating the old tree must not replay slider edits");
 
@@ -700,6 +703,27 @@ class SettingsScreenInputLayoutTest {
 			assertTrue(selector.isHighContrastEnabled());
 			assertTrue(selector.snapshot().highContrastEnabled());
 			assertFalse(frozen.highContrastEnabled(), "a held snapshot keeps its press-time choice");
+			assertEquals(1, fixture.options().saves, "the native cycle action saves once");
+		});
+	}
+
+	@Test
+	void mountedGestureSelectionModeToggleUpdatesThePreferenceAndSnapshot() throws Exception {
+		withScreen(fixture -> {
+			var screen = fixture.screen();
+			var selector = fixture.config().getSpatialSelector();
+			keyboardOpenCategory(screen, Category.INPUT_INTERACTION);
+			var frozen = selector.snapshot();
+			var toggle = keyedWidget(screen, GESTURE_SELECTION_MODE_ID, CycleButton.class);
+
+			assertFalse(selector.isGestureSelectionModeEnabled());
+			assertTrue(toggle.active);
+			keyboardFocus(screen, toggle);
+			click(screen, toggle);
+
+			assertTrue(selector.isGestureSelectionModeEnabled());
+			assertTrue(selector.snapshot().gestureSelectionModeEnabled());
+			assertFalse(frozen.gestureSelectionModeEnabled(), "a held snapshot keeps its press-time choice");
 			assertEquals(1, fixture.options().saves, "the native cycle action saves once");
 		});
 	}

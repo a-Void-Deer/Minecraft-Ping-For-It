@@ -868,6 +868,7 @@ public class SettingsScreen extends OptionsSubScreen {
 			case DOUBLE_CLICK_DANGER_ANGLE -> this.getDoubleClickDangerAngleDegreesOption();
 			case SPATIAL_VIRTUAL_POINTER_SENSITIVITY -> this.getSpatialVirtualPointerSensitivityOption();
 			case SPATIAL_DWELL_MILLIS -> this.getSpatialDwellOption();
+			case SPATIAL_GESTURE_SELECTION_MODE_ENABLED -> this.getSpatialGestureSelectionModeEnabledOption();
 			case SPATIAL_HOVER_ENABLED -> this.getSpatialHoverEnabledOption();
 			case SPATIAL_HOVER_MILLIS -> this.getSpatialHoverMillisOption();
 			case SPATIAL_CONTENT_INTENT_ENABLED -> this.getSpatialContentIntentEnabledOption();
@@ -2952,6 +2953,15 @@ public class SettingsScreen extends OptionsSubScreen {
 		}
 		return text.get(LanguageUtils.UNIT_SECONDS.get(
 			OptionUtils.formatDecimal(BigDecimal.valueOf(millis, 3))));
+	}
+
+	private OptionInstance<Boolean> getSpatialGestureSelectionModeEnabledOption() {
+		final SpatialSelectorSettings selector = config.getSpatialSelector();
+		final var text = LanguageUtils.settings("spatial_selector").path("gesture_selection_mode_enabled");
+		return OptionUtils.ofBool(text.getKey(),
+			selector::isGestureSelectionModeEnabled,
+			selector::setGestureSelectionModeEnabled,
+			() -> text.path("tooltip").get());
 	}
 
 	private OptionInstance<Boolean> getSpatialHoverEnabledOption() {

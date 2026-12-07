@@ -411,6 +411,8 @@
   ,"settings.pingforit.spatial_selector.stroke.tooltip": "Cuánto hay que moverse para entrar en un submenú o moverte de lado por la lista del inventario.\nReducir: entrar o navegar antes.\nAumentar: exigir más movimiento."
   ,"settings.pingforit.spatial_selector.dwell_millis": "Pausa de entrada: %s"
   ,"settings.pingforit.spatial_selector.dwell_millis.tooltip": "Cuánto hay que quedarse en una opción antes de que se abra su submenú.\nReducir: abrir antes.\nAumentar: exigir una pausa más larga."
+  ,"settings.pingforit.spatial_selector.gesture_selection_mode_enabled": "Modo de selección por gesto"
+  ,"settings.pingforit.spatial_selector.gesture_selection_mode_enabled.tooltip": "Elegí cómo se abre el submenú de la opción que apuntás.\nDesactivado: quedate en la opción hasta que termine la pausa de entrada.\nActivado: después de apuntar a la opción, también podés cambiar la dirección del movimiento del ratón para abrir el submenú antes."
   ,"settings.pingforit.spatial_selector.root_distance": "Distancia del menú raíz: %s"
   ,"settings.pingforit.spatial_selector.root_distance.tooltip": "Qué tan lejos del centro están las opciones del menú principal. El valor no puede bajar de la longitud del trazo de entrada.\nReducir: acercar las opciones principales al centro.\nAumentar: alejar las opciones principales hacia afuera."
   ,"settings.pingforit.spatial_selector.submenu_radius_scale": "Tamaño del submenú: %s"

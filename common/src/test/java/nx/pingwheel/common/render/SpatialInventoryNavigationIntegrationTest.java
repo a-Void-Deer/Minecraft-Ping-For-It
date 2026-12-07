@@ -479,7 +479,10 @@ class SpatialInventoryNavigationIntegrationTest {
 
 	@Test
 	void nativeUpperRightThenExactlyRightUsesTheSameEqualInventorySectorForHitFollowerAndPaint() {
-		var f = new Fixture(1000, 700, true, 2, 18, false);
+		var f = new Fixture(1000, 700, true, 2, 18, false, true,
+			SpatialSelectorSettings.DEFAULT_INVENTORY_MAX_WIDTH_FRACTION.doubleValue(),
+			SpatialSelectorSettings.DEFAULT_INVENTORY_MAX_HEIGHT_FRACTION.doubleValue(),
+			preferences -> preferences.setGestureSelectionModeEnabled(true));
 		f.move(140, -140, 10);
 		assertEquals("content", f.snapshot().radial().focusId());
 		f.move(120, 0, 50); // qualified upper-right -> right turn, without a Content dwell

@@ -88,6 +88,7 @@ class ClientPingRuntimeInteractionTest {
 	private int oldHold, oldSlice;
 	private boolean oldCompatibility;
 	private boolean oldGesture;
+	private boolean oldGestureSelectionMode;
 	private int oldGestureMillis, oldDeadzone;
 	private int oldStroke, oldRootDistance;
 	private int oldDangerWindow;
@@ -101,6 +102,7 @@ class ClientPingRuntimeInteractionTest {
 		oldHold = config.getWheelHoldMillis();
 		oldSlice = config.getLongPressCompatibilitySliceMillis(); oldCompatibility = config.isLongPressCompatibilityMode();
 		oldGesture = config.getSpatialSelector().isGestureSkipHoldEnabled();
+		oldGestureSelectionMode = config.getSpatialSelector().isGestureSelectionModeEnabled();
 		oldGestureMillis = config.getSpatialSelector().getGestureSkipHoldMillis();
 		oldDeadzone = config.getSpatialSelector().getDeadzone();
 		oldStroke = config.getSpatialSelector().getStroke();
@@ -112,6 +114,8 @@ class ClientPingRuntimeInteractionTest {
 		config.setWheelHoldMillis(250);
 		config.setLongPressCompatibilityMode(false); config.setLongPressCompatibilitySliceMillis(125);
 		config.setGestureSkipHoldEnabled(false); config.getSpatialSelector().setGestureSkipHoldMillis(75);
+		// The independent gesture selection mode is opt-in; cases that need it enable it explicitly.
+		config.getSpatialSelector().setGestureSelectionModeEnabled(false);
 		config.setDoubleClickDangerWindowMs(100); config.setDoubleClickDangerAngleDegrees(3.5);
 		config.getSpatialSelector().setInventorySelectionStayOpenEnabled(false);
 		// These gesture timelines spend one explicit dwell budget instead of assuming the product default.
@@ -122,6 +126,7 @@ class ClientPingRuntimeInteractionTest {
 		config.setWheelHoldMillis(oldHold);
 		config.setLongPressCompatibilitySliceMillis(oldSlice); config.setLongPressCompatibilityMode(oldCompatibility);
 		config.getSpatialSelector().setGestureSkipHoldEnabled(oldGesture);
+		config.getSpatialSelector().setGestureSelectionModeEnabled(oldGestureSelectionMode);
 		config.getSpatialSelector().setGestureSkipHoldMillis(oldGestureMillis);
 		config.getSpatialSelector().setDwellMillis(oldDwell);
 		// The stroke floor applies to later root edits, so restore the stroke first.
@@ -540,6 +545,7 @@ class ClientPingRuntimeInteractionTest {
 
 	@Test void preOpenTrajectoryPaysStrokeAndTurnInOrderOnceAndNativeHandoffAddsNoJump() {
 		ClientConfig.HANDLER.getConfig().setGestureSkipHoldEnabled(true);
+		ClientConfig.HANDLER.getConfig().getSpatialSelector().setGestureSelectionModeEnabled(true);
 		Fixture f = new Fixture(); f.press(0); f.move(-100, 0, 10); f.move(0, -20, 60); f.frame(75, true);
 		assertEquals(2, f.snapshot().radial().menus().size(), "a pre-open right-angle turn enters Intent, not just its final bearing");
 		assertEquals("intent", f.snapshot().radial().menus().getLast().entryChoiceId());
@@ -551,6 +557,22 @@ class ClientPingRuntimeInteractionTest {
 		f.access.nativeOwned = false; f.move(1000, 1000, 100); before = f.snapshot().radial().pointer();
 		f.access.nativeOwned = true; f.move(1000, 1000, 110); assertEquals(before, f.snapshot().radial().pointer());
 		f.move(1, 2, 120); assertEquals(new SpatialController.Point(before.x() + 1, before.y() + 2), f.snapshot().radial().pointer());
+	}
+
+	@Test void disabledGestureSelectionModeDefersTheSamePreOpenTurnToDwell() {
+		ClientConfig.HANDLER.getConfig().setGestureSkipHoldEnabled(true);
+		Fixture f = new Fixture(); f.press(0); f.move(-100, 0, 10); f.move(0, -20, 60); f.frame(75, true);
+		assertEquals(PingInteractionPhase.WHEEL_OPEN, f.runtime.phase(), "the shortcut still opens the root wheel early");
+		assertEquals(1, f.snapshot().radial().menus().size(), "a qualified turn cannot bypass dwell while the mode is disabled");
+		assertEquals("intent", f.snapshot().radial().focusId());
+		assertEquals(new SpatialController.Point(-100, -20), f.snapshot().radial().pointer(),
+			"the whole pre-open trajectory still reaches the selector");
+		f.frame(239, true);
+		assertEquals(1, f.snapshot().radial().menus().size(), "the last replayed sample still owns the dwell window");
+		f.frame(240, true);
+		assertEquals(2, f.snapshot().radial().menus().size(), "ordinary dwell still enters the focused branch");
+		assertEquals("intent", f.menu().entryChoiceId());
+		assertEquals(new SpatialController.Point(-100, -20), f.menu().origin(), "dwell enters at the pointer, not the old turn corner");
 	}
 
 	@Test void preOpenStrokeStillPaysDwellAfterOpeningInsteadOfOnlySeedingTheFinalPointer() {
@@ -1668,6 +1690,21 @@ class ClientPingRuntimeInteractionTest {
 		assertEquals(PingInteractionPhase.WHEEL_OPEN, f.runtime.phase());
 		assertTrue(f.runtime.selectorSnapshot().isPresent());
 		assertTrue(f.selects().isEmpty()); assertTrue(f.creates().isEmpty());
+	}
+	@Test void gestureSelectionModeEditAfterPressKeepsTheHeldWheelAndAppliesToTheNextPress() {
+		var config = ClientConfig.HANDLER.getConfig();
+		config.setGestureSkipHoldEnabled(true);
+		Fixture f = new Fixture(); f.press(0);
+		config.getSpatialSelector().setGestureSelectionModeEnabled(true);
+		f.move(-100, 0, 10); f.move(0, -20, 60); f.frame(75, true);
+		assertFalse(f.snapshot().settings().gestureSelectionModeEnabled(), "the held wheel keeps its press-time mode");
+		assertEquals(1, f.snapshot().radial().menus().size(), "the held wheel still waits for dwell");
+		assertEquals("intent", f.snapshot().radial().focusId());
+		f.runtime.abort();
+		f.press(200); f.move(-100, 0, 210); f.move(0, -20, 260); f.frame(275, true);
+		assertTrue(f.snapshot().settings().gestureSelectionModeEnabled(), "the next press snapshots the edited mode");
+		assertEquals(2, f.snapshot().radial().menus().size(), "the next wheel enters the qualified turn without dwell");
+		assertEquals("intent", f.menu().entryChoiceId());
 	}
 	@Test void invalidViewportCannotActuallyOpenAndReleaseStillUsesDefaultPath() {
 		Fixture f = new Fixture(); f.access.validFrame = false; f.press(0); f.frame(500, true);

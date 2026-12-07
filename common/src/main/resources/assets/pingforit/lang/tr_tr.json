@@ -374,6 +374,8 @@
   ,"settings.pingforit.spatial_selector.stroke.tooltip": "Alt menüye girmek veya envanter listesinde yana hareket etmek için ne kadar ilerlemek gerektiği.\nAzalt: daha erken girer veya hareket eder.\nArtır: daha fazla hareket gerekir."
   ,"settings.pingforit.spatial_selector.dwell_millis": "Giriş bekleme süresi: %s"
   ,"settings.pingforit.spatial_selector.dwell_millis.tooltip": "Bir seçeneğin alt menüsü açılmadan önce üzerinde ne kadar durulacağı.\nAzalt: daha erken açılır.\nArtır: daha uzun duraklama gerekir."
+  ,"settings.pingforit.spatial_selector.gesture_selection_mode_enabled": "Hareket seçim modu"
+  ,"settings.pingforit.spatial_selector.gesture_selection_mode_enabled.tooltip": "İşaret ettiğiniz seçeneğin alt menüsünün nasıl açılacağını seçin.\nKapalı: giriş bekleme süresi bitene kadar seçeneğin üzerinde bekleyin.\nAçık: seçeneği işaret ettikten sonra fare hareket yönünü değiştirmek de alt menüsünü daha erken açabilir."
   ,"settings.pingforit.spatial_selector.root_distance": "Kök menü uzaklığı: %s"
   ,"settings.pingforit.spatial_selector.root_distance.tooltip": "Kök menü seçeneklerinin merkezden ne kadar uzakta durduğu. Değer giriş hareketi uzunluğunun altına inemez.\nAzalt: kök seçenekleri merkeze yaklaştırır.\nArtır: kök seçenekleri dışa doğru yayar."
   ,"settings.pingforit.spatial_selector.submenu_radius_scale": "Alt menü boyutu: %s"

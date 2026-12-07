@@ -411,6 +411,8 @@
   ,"settings.pingforit.spatial_selector.stroke.tooltip": "Distance à parcourir pour entrer dans un sous-menu ou se déplacer latéralement dans la liste d'inventaire.\nDiminuer : entrer ou naviguer plus tôt.\nAugmenter : exiger plus de mouvement."
   ,"settings.pingforit.spatial_selector.dwell_millis": "Pause d'entrée : %s"
   ,"settings.pingforit.spatial_selector.dwell_millis.tooltip": "Temps de pause sur une option avant l'ouverture de son sous-menu.\nDiminuer : ouvrir plus tôt.\nAugmenter : exiger une pause plus longue."
+  ,"settings.pingforit.spatial_selector.gesture_selection_mode_enabled": "Mode de sélection gestuelle"
+  ,"settings.pingforit.spatial_selector.gesture_selection_mode_enabled.tooltip": "Choisissez comment s'ouvre le sous-menu de l'option que vous pointez.\nDésactivé : rester sur l'option jusqu'à la fin de la pause d'entrée.\nActivé : après avoir pointé l'option, changer la direction du mouvement de la souris peut aussi ouvrir son sous-menu plus tôt."
   ,"settings.pingforit.spatial_selector.root_distance": "Distance du menu racine : %s"
   ,"settings.pingforit.spatial_selector.root_distance.tooltip": "Distance entre les choix du menu racine et le centre. La valeur ne peut pas descendre sous la longueur du trait d'entrée.\nDiminuer : rapprocher les choix racine.\nAugmenter : écarter les choix racine."
   ,"settings.pingforit.spatial_selector.submenu_radius_scale": "Taille du sous-menu : %s"

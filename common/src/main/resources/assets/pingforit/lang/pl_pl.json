@@ -374,6 +374,8 @@
   ,"settings.pingforit.spatial_selector.stroke.tooltip": "Jak daleko przesunąć, aby wejść do podmenu lub przejść w bok po liście ekwipunku.\nZmniejsz: szybsze wejście lub nawigacja.\nZwiększ: wymaga więcej ruchu."
   ,"settings.pingforit.spatial_selector.dwell_millis": "Pauza wejścia: %s"
   ,"settings.pingforit.spatial_selector.dwell_millis.tooltip": "Jak długo zatrzymać się na opcji, zanim otworzy się jej podmenu.\nZmniejsz: szybsze otwarcie.\nZwiększ: wymaga dłuższego zatrzymania."
+  ,"settings.pingforit.spatial_selector.gesture_selection_mode_enabled": "Tryb wyboru gestem"
+  ,"settings.pingforit.spatial_selector.gesture_selection_mode_enabled.tooltip": "Wybierz, jak otwiera się podmenu opcji, na którą wskazujesz.\nWyłączone: zatrzymaj się na opcji do końca pauzy wejścia.\nWłączone: po wskazaniu opcji zmiana kierunku ruchu myszy może również wcześniej otworzyć jej podmenu."
   ,"settings.pingforit.spatial_selector.root_distance": "Odległość menu głównego: %s"
   ,"settings.pingforit.spatial_selector.root_distance.tooltip": "Odległość głównych opcji menu od środka. Wartość nie może zejść poniżej długości gestu wejścia.\nZmniejsz: przybliż główne opcje.\nZwiększ: rozsuń główne opcje."
   ,"settings.pingforit.spatial_selector.submenu_radius_scale": "Rozmiar podmenu: %s"

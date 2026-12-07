@@ -92,6 +92,7 @@ public final class ConfigDefaults {
 			public static final boolean INVENTORY_SELECTION_STAY_OPEN_ENABLED = false;
 			public static final boolean GESTURE_SKIP_HOLD_ENABLED = false;
 			public static final int GESTURE_SKIP_HOLD_MILLIS = 75;
+			public static final boolean GESTURE_SELECTION_MODE_ENABLED = false;
 			/** Exact local virtual-pointer sensitivity; not quantized to the selector stops. */
 			public static final BigDecimal VIRTUAL_POINTER_SENSITIVITY = BigDecimal.ONE;
 

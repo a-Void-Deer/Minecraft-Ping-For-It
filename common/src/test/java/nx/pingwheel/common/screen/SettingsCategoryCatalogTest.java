@@ -95,7 +95,7 @@ class SettingsCategoryCatalogTest {
 
 	@Test
 	void everySettingAppearsExactlyOnceInItsApprovedCategory() {
-		assertEquals(81, Setting.values().length, "the approved catalog has 81 entries");
+		assertEquals(82, Setting.values().length, "the approved catalog has 82 entries");
 		assertEquals(EnumSet.allOf(Category.class), EnumSet.copyOf(EXPECTED_SECTIONS.keySet()),
 			"the approved section map must cover every settings category");
 
@@ -116,9 +116,9 @@ class SettingsCategoryCatalogTest {
 		}
 
 		assertEquals(EnumSet.allOf(Setting.class), all);
-		assertEquals(79L, all.stream()
+		assertEquals(80L, all.stream()
 			.filter(setting -> setting != Setting.OPEN_CLIENT_CONFIG && setting != Setting.PRESENTATION_SERVER_POLICY)
-			.count(), "only the file action and presentation editor are outside the 79 value controls");
+			.count(), "only the file action and presentation editor are outside the 80 value controls");
 	}
 
 	@Test
@@ -437,6 +437,7 @@ class SettingsCategoryCatalogTest {
 				row(Setting.SPATIAL_VIRTUAL_POINTER_SENSITIVITY),
 				row(Setting.SPATIAL_DEADZONE, Setting.SPATIAL_STROKE),
 				row(Setting.SPATIAL_DWELL_MILLIS),
+				row(Setting.SPATIAL_GESTURE_SELECTION_MODE_ENABLED),
 				row(Setting.SPATIAL_HOVER_ENABLED, Setting.SPATIAL_HOVER_MILLIS)),
 			section(CONTENT_SELECTION_HEADING,
 				row(Setting.SPATIAL_CONTENT_INTENT_ENABLED),
