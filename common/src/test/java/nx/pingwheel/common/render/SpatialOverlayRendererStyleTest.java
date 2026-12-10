@@ -98,9 +98,9 @@ class SpatialOverlayRendererStyleTest {
 		var choice = new SpatialController.ChoiceView("back", "pingforit.spatial.back", null,
 			true, false, false, false, true, 0.0, 90.0, null);
 		var sector = new SpatialOverlayRenderer.SectorPaint(choice, 20.0);
-		var node = new SpatialOverlayRenderer.NodePaint(choice, Component.literal("Back"), true, 0.0);
+		var node = new SpatialOverlayRenderer.NodePaint(choice, Component.literal("Back"), true);
 		var chrome = new SpatialOverlayRenderer.ChromePaint(
-			new SpatialController.Snapshot(true, null, java.util.List.of(), null, java.util.List.of(), 0.0, 0.0, false));
+			new SpatialController.Snapshot(true, null, java.util.List.of(), null, java.util.List.of(), 0.0, false));
 
 		assertEquals(0.2, SpatialOverlayRenderer.backdropAlpha(1.0, style), 1.0e-12);
 		assertEquals(0.8, SpatialOverlayRenderer.targetAlpha(1.0, style), 1.0e-12);
@@ -115,7 +115,7 @@ class SpatialOverlayRendererStyleTest {
 		var choice = new SpatialController.ChoiceView("back", "pingforit.spatial.back", null,
 			true, false, false, false, true, 0.0, 90.0, null);
 		var snapshot = new SpatialController.Snapshot(true, null, java.util.List.of(), null,
-			java.util.List.of(), 0.0, 0.0, false);
+			java.util.List.of(), 0.0, false);
 		var chrome = new SpatialOverlayRenderer.ChromePaint(snapshot);
 
 		assertTrue(SpatialOverlayRenderer.renders(chrome, 1.0, style),
@@ -123,7 +123,7 @@ class SpatialOverlayRendererStyleTest {
 		assertFalse(SpatialOverlayRenderer.renders(
 			new SpatialOverlayRenderer.SectorPaint(choice, 20.0), 1.0, style));
 		assertFalse(SpatialOverlayRenderer.renders(
-			new SpatialOverlayRenderer.NodePaint(choice, Component.literal("Back"), true, 0.0), 1.0, style));
+			new SpatialOverlayRenderer.NodePaint(choice, Component.literal("Back"), true), 1.0, style));
 		assertFalse(SpatialOverlayRenderer.renders(
 			new SpatialOverlayRenderer.PanelPaint(20.0, 20.0, 6.0), 1.0, style));
 		assertFalse(SpatialOverlayRenderer.renders(
@@ -133,50 +133,9 @@ class SpatialOverlayRendererStyleTest {
 			new SpatialOverlayRenderer.HeaderPaint(20.0, 6.0, "1 / 1",
 				SpatialInventoryView.Status.READY), 1.0, style));
 		assertFalse(SpatialOverlayRenderer.renders(
-			new SpatialOverlayRenderer.FooterPaint(20.0, 6.0, true,
-				new SpatialInventoryView.BackAffordance(true, 0.5)), 1.0, style));
+			new SpatialOverlayRenderer.FooterPaint(20.0, 6.0, true, true, null), 1.0, style));
 		assertFalse(SpatialOverlayRenderer.renders(chrome, 0.0, style),
 			"the chrome still fades with its own transition");
-	}
-
-	@Test
-	void backProgressUsesTheActualRectangularFrameBoundary() {
-		// drawNode paints fill(left, top, right, bottom) plus a one-pixel
-		// strokeRect; both treat right/bottom as exclusive, so a 20x10 frame
-		// paints columns 0..19 and rows 0..9. The path must trace those pixels.
-		assertEquals(java.util.List.of(
-			new SpatialSquareProgress.Segment(0.0, 0.0, 19.0, 0.0),
-			new SpatialSquareProgress.Segment(19.0, 0.0, 19.0, 9.0)),
-			SpatialOverlayRenderer.backProgressSegments(0, 0, 20, 10, 0.5));
-		assertEquals(java.util.List.of(
-			new SpatialSquareProgress.Segment(0.0, 0.0, 19.0, 0.0),
-			new SpatialSquareProgress.Segment(19.0, 0.0, 19.0, 9.0),
-			new SpatialSquareProgress.Segment(19.0, 9.0, 0.0, 9.0),
-			new SpatialSquareProgress.Segment(0.0, 9.0, 0.0, 0.0)),
-			SpatialOverlayRenderer.backProgressSegments(0, 0, 20, 10, 1.0));
-		// A 17x9 frame paints 16x8 pixels, so a quarter of its 48-pixel
-		// perimeter is 12 pixels along the top edge.
-		assertEquals(java.util.List.of(
-			new SpatialSquareProgress.Segment(0.0, 0.0, 12.0, 0.0)),
-			SpatialOverlayRenderer.backProgressSegments(0, 0, 17, 9, 0.25));
-	}
-
-	@Test
-	void backProgressNeverLeavesTheFramesPaintedPixels() {
-		int left = 0;
-		int top = 0;
-		int right = 20;
-		int bottom = 10;
-
-		for (int percent = 0; percent <= 100; percent++) {
-			for (SpatialSquareProgress.Segment segment :
-				SpatialOverlayRenderer.backProgressSegments(left, top, right, bottom, percent / 100.0)) {
-				assertTrue(segment.x1() >= left && segment.x1() <= right - 1
-					&& segment.x2() >= left && segment.x2() <= right - 1, "x stays on painted columns");
-				assertTrue(segment.y1() >= top && segment.y1() <= bottom - 1
-					&& segment.y2() >= top && segment.y2() <= bottom - 1, "y stays on painted rows");
-			}
-		}
 	}
 
 	@Test

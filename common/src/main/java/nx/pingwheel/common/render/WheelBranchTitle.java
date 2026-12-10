@@ -13,9 +13,9 @@ import org.jetbrains.annotations.NotNullByDefault;
  * origin resolves to the upper right. The value is a paint key: a following
  * title takes its side from its painted pose, not from its bearing.
  *
- * <p>{@link #paint} keeps every rear-layer rect outside the front frame, so a
- * translucent front keeps its own colour; only the two progress-line ends lie
- * inside it. It adds no flush, render-type change, scissor or independent
+ * <p>{@link #paintRear} keeps every rear-layer rect outside the front frame, so a
+ * translucent front keeps its own colour. The independently paintable progress
+ * ends lie inside it. Neither adds a flush, render-type change, scissor or independent
  * target, and the caller keeps the front fill, border and text in their
  * established order.
  */
@@ -77,7 +77,7 @@ enum WheelBranchTitle {
 	 * Whether the length {@code coverage} adds beyond the two resting ends of the
 	 * progress line is visible in a {@code viewWidth} by {@code viewHeight}
 	 * viewport. {@code x,y} is the final GUI centre of the frame that
-	 * {@link #paint} was given, {@code scale} its GUI scale, and
+	 * {@link #paintProgress} was given, {@code scale} its GUI scale, and
 	 * {@code left,right,bottom} the same local bounds. The test uses that line's
 	 * own row and ends, so the caller's outer border hides the extreme ends and
 	 * pixel bounds that only touch contribute nothing.
@@ -121,14 +121,11 @@ enum WheelBranchTitle {
 	}
 
 	/**
-	 * Paints the shadow, the rear frame and both progress-line ends in the title
-	 * frame's own local coordinates. {@code coverage} is the two ends' combined
-	 * share of the frame's full width; {@code left,top,right,bottom} are the
-	 * front frame's half-open local bounds that the caller has already filled,
-	 * before it strokes the border and draws the text.
+	 * Paints the shadow and rear frame around the front frame's half-open local
+	 * bounds, before the caller strokes the front border and draws the text.
 	 */
-	void paint(WheelQuadBatch batch, int left, int top, int right, int bottom, double coverage,
-		int shadowArgb, int faceArgb, int edgeArgb, int markArgb) {
+	void paintRear(WheelQuadBatch batch, int left, int top, int right, int bottom,
+		int shadowArgb, int faceArgb, int edgeArgb) {
 		if (right <= left || bottom <= top) {
 			return;
 		}
@@ -156,7 +153,10 @@ enum WheelBranchTitle {
 			REAR_OFFSET, height, REAR_OFFSET + edge, height + edge, edgeArgb);
 		rearRect(batch, left, top, right, bottom,
 			width, REAR_OFFSET, width + edge, REAR_OFFSET + edge, edgeArgb);
+	}
 
+	/** Paints the two ends with a combined share of the title frame's full width, before stroking the border. */
+	static void paintProgress(WheelQuadBatch batch, int left, int right, int bottom, double coverage, int markArgb) {
 		if (!(coverage > 0.0) || (markArgb >>> 24) == 0) {
 			return;
 		}

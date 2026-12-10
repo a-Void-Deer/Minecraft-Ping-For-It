@@ -59,10 +59,10 @@ public record SpatialInventoryView(String listKey, boolean open, @Unmodifiable L
 		double axisX, double glideBaseY, double selectedRowCenterY, BackAffordance backAffordance) {
 		this(listKey, open, rows, selectedIndex, windowFirst, visibleRows, backLeft, status,
 			axisX, glideBaseY, selectedRowCenterY, backAffordance, null, true,
-			validSelectedIndex(selectedIndex, rows) && (backAffordance == null || !backAffordance.focused()));
+			validSelectedIndex(selectedIndex, rows) && !backAffordance.focused());
 	}
 
-	/** Compatibility constructor without list-Back focus/progress. */
+	/** Compatibility constructor without list-Back focus. */
 	public SpatialInventoryView(String listKey, boolean open, List<Row> rows,
 		int selectedIndex, int windowFirst, int visibleRows, boolean backLeft, Status status,
 		double axisX, double glideBaseY, double selectedRowCenterY) {
@@ -108,10 +108,10 @@ public record SpatialInventoryView(String listKey, boolean open, @Unmodifiable L
 			retainedRowKey, forwardAvailable, selectedRowCommittable, resourceGroups, statusMessage);
 	}
 
-	/** Caller supplies timer output; rendering owns no hover timer or navigation. */
-	public SpatialInventoryView withBackAffordance(boolean focused, double progress) {
+	/** Caller supplies list-Back focus; dwell timing is read from the selector snapshot. */
+	public SpatialInventoryView withBackAffordance(boolean focused) {
 		return new SpatialInventoryView(listKey, open, rows, selectedIndex, windowFirst, visibleRows,
-			backLeft, status, axisX, glideBaseY, selectedRowCenterY, new BackAffordance(focused, progress),
+			backLeft, status, axisX, glideBaseY, selectedRowCenterY, new BackAffordance(focused),
 			retainedRowKey, forwardAvailable, selectedRowCommittable, resourceGroups, statusMessage);
 	}
 
@@ -155,11 +155,8 @@ public record SpatialInventoryView(String listKey, boolean open, @Unmodifiable L
 		return selectedIndex >= 0 && rows != null && selectedIndex < rows.size();
 	}
 
-	public record BackAffordance(boolean focused, double progress) {
-		public static final BackAffordance NONE = new BackAffordance(false, 0.0);
-		public BackAffordance {
-			progress = !focused || !Double.isFinite(progress) ? 0.0 : Math.clamp(progress, 0.0, 1.0);
-		}
+	public record BackAffordance(boolean focused) {
+		public static final BackAffordance NONE = new BackAffordance(false);
 	}
 
 	/**

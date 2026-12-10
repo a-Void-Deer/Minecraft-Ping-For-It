@@ -91,7 +91,7 @@ class SpatialOverlayRendererFocusScaleTest {
 	}
 	private static SpatialController.Snapshot snapshot(List<SpatialController.MenuView> menus, SpatialController.Point pointer) {
 		return new SpatialController.Snapshot(true, pointer, List.of(p(0, 0), pointer), menus.getLast().focusId(), menus,
-			0, 12, menus.getLast().focusId() != null);
+			12, menus.getLast().focusId() != null);
 	}
 	private static void frame(SpatialOverlayRenderer.Session session, SpatialController.Snapshot radial, Painter painter,
 		SpatialOverlayRenderer.Style style, long time, SpatialController.Viewport viewport) {
@@ -179,7 +179,7 @@ class SpatialOverlayRendererFocusScaleTest {
 		var itemMenu = menu("item", p(90, 200), p(0, 200), "item:attention",
 			List.of(leaf("item:attention"), back("item:back")), null);
 		var radial = new SpatialController.Snapshot(true, p(180, 200), List.of(p(90, 200), p(180, 200)),
-			"item:attention", List.of(rootMenu, contentMenu, surfaceMenu, itemMenu), 0, 12, true);
+			"item:attention", List.of(rootMenu, contentMenu, surfaceMenu, itemMenu), 12, true);
 		var list = new SpatialInventoryView("list", true,
 			List.of(new SpatialInventoryView.Row("row", "Item", 1L, null, SpatialInventoryView.Status.READY)),
 			0, 0, 3, true, SpatialInventoryView.Status.READY, 90, 0);

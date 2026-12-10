@@ -8,7 +8,7 @@ import org.jetbrains.annotations.Nullable;
 
 import nx.pingwheel.common.client.spatial.SpatialController;
 
-/** One live dwell window and bounded, paint-only returns for the current radial layer. */
+/** One live dwell window and bounded, paint-only returns for the active surface. */
 @NotNullByDefault
 final class WheelBranchProgress {
 
@@ -18,8 +18,10 @@ final class WheelBranchProgress {
 	private final LinkedHashMap<String, Retreat> retreats = new LinkedHashMap<>();
 	private @Nullable String menuId;
 	private @Nullable String menuEntry;
+	private @Nullable String listOwner;
 	private int depth;
-	private SpatialController.@Nullable ForwardDwellWindow window;
+	private long trailEpoch;
+	private SpatialController.@Nullable DwellWindow window;
 	private long nowMillis;
 	private long paintFrame;
 	private double liveCoverage;
@@ -30,7 +32,8 @@ final class WheelBranchProgress {
 		this.capacity = capacity;
 	}
 
-	void begin(SpatialController.@Nullable Snapshot snapshot, long nowNanos, boolean reduceMotion) {
+	void begin(SpatialController.@Nullable Snapshot snapshot, @Nullable String listOwner, @Nullable String focusId,
+		boolean relayout, long nowNanos, boolean reduceMotion) {
 		pendingVisibleLive = REST;
 		paintFrame++;
 		if (snapshot == null || !snapshot.active() || snapshot.menus().isEmpty()) {
@@ -40,18 +43,30 @@ final class WheelBranchProgress {
 		var menu = snapshot.menus().getLast();
 		int nextDepth = snapshot.menus().size();
 		long frameMillis = nowNanos / 1_000_000L;
-		if (nextDepth != depth || !menu.menuId().equals(menuId) || !Objects.equals(menu.entryChoiceId(), menuEntry)) {
+		// A pop and re-entry can occur between paints with the same menu and
+		// choice IDs. Navigation and explicit rebases advance the controller's epoch.
+		if (nextDepth != depth || snapshot.trailEpoch() != trailEpoch
+			|| !menu.menuId().equals(menuId) || !Objects.equals(menu.entryChoiceId(), menuEntry)
+			|| !Objects.equals(listOwner, this.listOwner)) {
 			clear();
 			menuId = menu.menuId();
 			menuEntry = menu.entryChoiceId();
+			this.listOwner = listOwner;
 			depth = nextDepth;
+			trailEpoch = snapshot.trailEpoch();
 			nowMillis = frameMillis;
 		} else {
 			nowMillis = Math.max(nowMillis, frameMillis);
 		}
 		if (reduceMotion) retreats.clear();
-		SpatialController.@Nullable ForwardDwellWindow next = snapshot.forwardDwell();
-		if (next != null && !next.choiceId().equals(menu.focusId())) next = null;
+		if (relayout) {
+			// A controller window may still be valid, but ink from the old geometry
+			// cannot seed a retreat on the new one.
+			retreats.clear();
+			lastVisibleLive = REST;
+		}
+		SpatialController.@Nullable DwellWindow next = snapshot.dwellWindow();
+		if (next != null && !next.choiceId().equals(focusId)) next = null;
 		if (!Objects.equals(window, next)) {
 			if (!reduceMotion && window != null && lastVisibleLive > REST) {
 				// Only new dwell ink can restart a return; reselecting briefly while
@@ -94,7 +109,9 @@ final class WheelBranchProgress {
 		retreats.clear();
 		menuId = null;
 		menuEntry = null;
+		listOwner = null;
 		depth = 0;
+		trailEpoch = 0;
 		window = null;
 		liveCoverage = lastVisibleLive = pendingVisibleLive = REST;
 	}

@@ -16,7 +16,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import nx.pingwheel.common.client.spatial.SpatialController.ChoiceView;
-import nx.pingwheel.common.client.spatial.SpatialController.ForwardDwellWindow;
+import nx.pingwheel.common.client.spatial.SpatialController.DwellWindow;
 import nx.pingwheel.common.client.spatial.SpatialController.MenuView;
 import nx.pingwheel.common.client.spatial.SpatialController.Point;
 import nx.pingwheel.common.client.spatial.SpatialController.Snapshot;
@@ -69,12 +69,11 @@ class SpatialOverlayRendererBranchCueTest {
 	}
 
 	@Test
-	void onlyEnterableRadialTitlesReceiveTheCue() throws ReflectiveOperationException {
+	void leavesAndUnavailableRadialTitlesHaveNoDwellCue() throws ReflectiveOperationException {
 		// A disabled choice can still have children. Checking only the raw branch bit is not sufficient.
 		@Unmodifiable List<ChoiceView> choices = List.of(choice("leaf", "Leaf", false),
 			new ChoiceView("disabled", "Disabled", "send", false, true, false, true, false, 270, 360, OUTLINE),
-			new ChoiceView("reserved", "Reserved", null, false, false, true, false, false, 270, 360, null),
-			new ChoiceView("back", "Back", null, true, false, false, false, false, 270, 360, null));
+			new ChoiceView("reserved", "Reserved", null, false, false, true, false, false, 270, 360, null));
 		for (ChoiceView choice : choices) {
 			Scene frame = capture(new Session(), snapshot(List.of(menu(MENU, null, List.of(choice))), MENU, false, null),
 				0, true, false);
@@ -107,6 +106,99 @@ class SpatialOverlayRendererBranchCueTest {
 		assertEquals(hidden.quads(), visible.quads(), "enabling the footer hint does not add frame or cue ink");
 	}
 
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void backUsesTheOrdinaryTitleLineWithoutRearOrPerimeterInk(boolean list) throws ReflectiveOperationException {
+		var session = new Session();
+		var back = new ChoiceView("radial:back", "Long return title", null, true, false, false, false, false, 270, 360, null);
+		String target = list ? "surface:back" : back.id();
+		var window = new DwellWindow(target, 1_000, 400);
+		var branch = choice("entry", WIDE, true);
+		var leaf = choice("entry", WIDE, false);
+		var pointer = new Point(MENU.x(), MENU.y() - 105);
+		var forward = new Session();
+		var control = new Session();
+		backScene(list, session, back, null, false, 0, false);
+		single(forward, branch, pointer, null, 0, false);
+		single(control, leaf, pointer, null, 0, false);
+		for (long now : List.of(1_000L, 1_100L, 1_200L, 1_300L, 1_400L)) {
+			Scene actual = backScene(list, session, back, window, true, now, false);
+			Scene reference = single(forward, branch, pointer, new DwellWindow(branch.id(), 1_000, 400), now, false);
+			Scene plain = single(control, leaf, pointer, null, now, false);
+			Rect front = title(plain, pointer);
+			assertEquals(ratio(reference, plain, front), backCoverage(actual), .025,
+				"both Back surfaces use the ordinary branch line's curve and full width basis");
+		}
+		double justReleased = backCoverage(backScene(list, session, back, null, false, 1_400, false));
+		assertEquals(1, justReleased, EPS, "withdrawal starts at the last drawn length, not a fresh timer sample");
+		double receding = backCoverage(backScene(list, session, back, null, false, 1_420, false));
+		assertTrue(receding > .40 && receding < justReleased);
+		assertEquals(.40, backCoverage(backScene(list, session, back, null, false, 1_420, true)), EPS,
+			"reduced motion snaps to rest without changing an admitted dwell");
+		var wrong = new DwellWindow(list ? back.id() : "surface:back", 1000, 400);
+		assertEquals(.40, backCoverage(backScene(list, session, back, wrong, true, 1_421, true)), EPS,
+			"another surface's target cannot move the current title line");
+		var restarted = new DwellWindow(target, 1_500, 400);
+		assertEquals(.90, backCoverage(backScene(list, session, back, restarted, true, 1_700, false)), EPS);
+		var closed = new Snapshot(false, ORIGIN, List.of(), null, List.of(), 0, false);
+		assertEquals(.40, backCoverage(capture(session, closed, 1_700, false, false)), EPS,
+			"the departing Back title fades with its resting line, not the old active length");
+		assertEquals(.40, backCoverage(capture(session, closed, 1_730, false, false)), EPS,
+			"the resting marks continue to share the fading frame's geometry and foreground alpha");
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void offscreenBackInkCannotSeedTheNextVisibleRetreat(boolean list) throws ReflectiveOperationException {
+		var back = new ChoiceView("radial:back", "Long return title", null, true, false, false, false, false, 270, 360, null);
+		var session = new Session();
+		var dwell = new DwellWindow(list ? "surface:back" : back.id(), 1_000, 400);
+		var offscreen = new Viewport(VIEW.width(), VIEW.height(), VIEW.viewX(), VIEW.height() / 2.0 + 100);
+		backScene(list, session, back, null, false, 0, false, offscreen);
+		var clipped = backScene(list, session, back, dwell, true, 1_200, false, offscreen);
+		assertTrue(backFace(clipped).top() >= VIEW.height(), "the last frame never showed its growth");
+		assertEquals(.90, backCoverage(clipped), EPS, "the offscreen batch was produced, not admitted as visible ink");
+		assertEquals(.40, backCoverage(backScene(list, session, back, null, false, 1_200, false)), EPS,
+			"withdrawing while revealing the frame cannot display its formerly clipped length");
+	}
+
+	private static Scene backScene(boolean list, Session session, ChoiceView back, @Nullable DwellWindow dwell,
+		boolean focused, long now, boolean reduced) throws ReflectiveOperationException {
+		return backScene(list, session, back, dwell, focused, now, reduced, VIEW);
+	}
+
+	private static Scene backScene(boolean list, Session session, ChoiceView back, @Nullable DwellWindow dwell,
+		boolean focused, long now, boolean reduced, Viewport viewport) throws ReflectiveOperationException {
+		var active = list ? new MenuView("surface", ORIGIN, ORIGIN, null, List.of())
+			: menu(MENU, focused ? back.id() : null, List.of(back));
+		return capture(session, snapshot(List.of(active), ORIGIN, false, dwell),
+			list ? inventory(false).withBackAffordance(focused) : null, now, reduced, false, viewport);
+	}
+
+	private static Rect backFace(Scene frame) {
+		return frame.quads().stream().filter(q -> (q.argb() & 0xFFFFFF) == 0 && q.width() > 22 && q.height() > 7)
+			.findFirst().orElseThrow();
+	}
+
+	private static double backCoverage(Scene frame) {
+		@Unmodifiable List<Rect> solids = frame.withoutGuideInk().quads();
+		Rect face = backFace(frame);
+		double unit = frontPixel(frame, face);
+		@Unmodifiable List<Rect> ink = solids.stream().filter(q -> !q.equals(face) && q.overlaps(face.expand(4))).toList();
+		@Unmodifiable List<Rect> marks = ink.stream()
+			.filter(q -> near(q.top(), face.bottom() - 2 * unit) && near(q.bottom(), face.bottom() - unit)).toList();
+		assertFalse(marks.isEmpty(), "Back always paints the lower inside line, even at rest");
+		assertEquals(4 + marks.size(), ink.size(), "only the four normal frame strips and the lower line may paint");
+		assertTrue(ink.stream().allMatch(q -> q.within(face.expand(EPS))), "no rear frame or shadow may paint around Back");
+		double length = marks.stream().mapToDouble(Rect::width).sum();
+		assertCoverage(marks, face, unit, length / face.width());
+		int foregroundAlpha = ink.stream().filter(q -> near(q.top(), face.top()) && near(q.width(), face.width()))
+			.findFirst().orElseThrow().argb() >>> 24;
+		assertTrue(marks.stream().allMatch(mark -> mark.argb() >>> 24 == foregroundAlpha),
+			"the line shares the actual frame's foreground alpha");
+		return length / face.width();
+	}
+
 	@Test
 	void dwellPaintsTheContractCurveAndReturnsAndRearmsWithoutJumping() throws ReflectiveOperationException {
 		var branch = choice("entry", WIDE, true);
@@ -116,7 +208,7 @@ class SpatialOverlayRendererBranchCueTest {
 		var control = new Session();
 		single(session, branch, pointer, null, 0, false);
 		single(control, leaf, pointer, null, 0, false);
-		var window = new ForwardDwellWindow("entry", 1_000, 400);
+		var window = new DwellWindow("entry", 1_000, 400);
 		Scene plain = single(control, leaf, pointer, null, 1_000, false);
 		Rect front = title(plain, pointer);
 		double unit = frontPixel(plain, front);
@@ -130,7 +222,7 @@ class SpatialOverlayRendererBranchCueTest {
 		assertEquals(.9625, released, coverageTolerance(front, unit));
 		double retreat = ratio(single(session, branch, pointer, null, 1_320, false), plain, front);
 		assertTrue(retreat > .40 && retreat < released, "disarmed cue is visibly retracting: " + retreat);
-		var rearmed = new ForwardDwellWindow("entry", 1_320, 400);
+		var rearmed = new DwellWindow("entry", 1_320, 400);
 		double resumed = ratio(single(session, branch, pointer, rearmed, 1_320, false), plain, front);
 		assertEquals(retreat, resumed, coverageTolerance(front, unit), "rearm starts from the drawn length");
 		double regrown = ratio(single(session, branch, pointer, rearmed, 1_420, false), plain, front);
@@ -148,7 +240,7 @@ class SpatialOverlayRendererBranchCueTest {
 		var control = new Session();
 		var revealed = new Viewport(VIEW.width(), VIEW.height(), VIEW.viewX(), VIEW.viewY() - 48);
 		var pointer = new Point(MENU.x(), VIEW.height() - 1 - VIEW.centerY() - VIEW.viewY());
-		var window = new ForwardDwellWindow("entry", 1_000, 400);
+		var window = new DwellWindow("entry", 1_000, 400);
 		single(session, branch, pointer, null, 0, false);
 		single(control, leaf, pointer, null, 0, false);
 		single(session, branch, pointer, window, 1_300, false);
@@ -172,7 +264,7 @@ class SpatialOverlayRendererBranchCueTest {
 		assertCoverage(exitMarks, front, frontPixel(plainExit, front), .40);
 		assertTrue(session.paintedChoiceIds().isEmpty(), "detached paint cannot acknowledge the no-longer-focused choice");
 
-		var rearmed = new ForwardDwellWindow("entry", 1_302, 400);
+		var rearmed = new DwellWindow("entry", 1_302, 400);
 		for (long now : List.of(1_302L, 1_402L)) {
 			Scene current = capture(session, snapshot(List.of(menu(MENU, branch.id(), List.of(branch))), pointer, true, rearmed),
 				null, now, false, false, revealed);
@@ -247,12 +339,12 @@ class SpatialOverlayRendererBranchCueTest {
 	}
 
 	private static Snapshot snapshot(@Unmodifiable List<MenuView> menus, Point pointer, boolean stroke,
-		@Nullable ForwardDwellWindow dwell) {
-		return new Snapshot(true, pointer, List.of(), menus.getLast().focusId(), menus, 0, 0, 0, stroke,
+		@Nullable DwellWindow dwell) {
+		return new Snapshot(true, pointer, List.of(), menus.getLast().focusId(), menus, 0, 0, stroke,
 			-1, 0, 0, 0, dwell);
 	}
 
-	private static Scene single(Session session, ChoiceView choice, Point pointer, @Nullable ForwardDwellWindow dwell,
+	private static Scene single(Session session, ChoiceView choice, Point pointer, @Nullable DwellWindow dwell,
 		long nowMs, boolean reduced) throws ReflectiveOperationException {
 		return capture(session, snapshot(List.of(menu(MENU, choice.id(), List.of(choice))), pointer, true, dwell), nowMs, reduced, false);
 	}

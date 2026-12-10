@@ -87,7 +87,7 @@ class SpatialOverlayRendererFollowerTest {
 		boolean strokeReached = !menu.choices().isEmpty()
 			&& Math.hypot(pointer.x() - menu.origin().x(), pointer.y() - menu.origin().y()) >= 20;
 		return new SpatialController.Snapshot(true, pointer, List.of(point(0, 0), pointer), menu.focusId(), menus,
-			0, 12, strokeReached);
+			12, strokeReached);
 	}
 	private static void frame(SpatialOverlayRenderer.Session session, SpatialController.Snapshot radial, Painter painter,
 		SpatialOverlayRenderer.Style style, long time, SpatialController.Viewport viewport) {

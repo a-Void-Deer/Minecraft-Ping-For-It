@@ -211,12 +211,12 @@ class SpatialOverlayRendererSolidBatchTest {
 	}
 
 	@Test
-	void nativeTitlesSeparateDecorationFromProgressAndKeepConnectorOutOfTheirInterior() throws ReflectiveOperationException {
+	void nativeTitlesBatchBackProgressWithTheFrameAndKeepConnectorOutOfTheirInterior() throws ReflectiveOperationException {
 		var graphics = new RecordingWheelGraphics();
 		var painter = SpatialOverlayRenderer.nativePainter(graphics, new MarkerFont());
 		painter.flush();
-		var disabled = new NodePaint(choice("disabled", false, true), Component.literal("D"), false, 0);
-		var back = new NodePaint(choice("back", true, false), Component.literal("B"), true, 1);
+		var disabled = new NodePaint(choice("disabled", false, true), Component.literal("D"), false);
+		var back = new NodePaint(choice("back", true, false), Component.literal("B"), true).withTitlePaint(null, 1);
 		painter.paint(state(disabled, 20, 20, 1, .5), new NodeLayout(20, 14, 1, null), STYLE);
 		painter.paint(state(back, 48, 20, 1, .5), new NodeLayout(10, 8, 1, null), STYLE);
 		painter.connector(new GuideLine(5, 20, 60, 20), .5);
@@ -224,7 +224,7 @@ class SpatialOverlayRendererSolidBatchTest {
 		painter.finish();
 
 		@Unmodifiable List<Batch> batches = graphics.batches();
-		assertEquals(6, batches.size(), "each title is after its decoration, then Back progress, then connector/pointer");
+		assertEquals(5, batches.size(), "each title is after its decoration; Back progress adds no submission");
 		@Unmodifiable List<Vertex> dashed = batches.get(0).vertices();
 		assertQuad(dashed, 0, quad(10, 13, 20, 14, 0, 0x80000000));
 		@Unmodifiable List<Float> topXs = dashed.subList(4, dashed.size()).stream()
@@ -232,16 +232,13 @@ class SpatialOverlayRendererSolidBatchTest {
 		assertTrue(topXs.contains(10f) && topXs.contains(30f) && topXs.size() < 21, "top edge is dashed, not a solid strip");
 		assertSame(RecordingWheelGraphics.foreignType(), batches.get(1).type());
 		@Unmodifiable List<Vertex> solid = batches.get(2).vertices();
-		assertEquals(20, solid.size(), "background and four full border strips");
+		assertEquals(24, solid.size(), "background, joined progress line and four full border strips");
 		assertQuad(solid, 0, quad(43, 16, 10, 8, 0, 0x801A1A1A));
-		assertEquals(2, solid.subList(4, solid.size()).stream().filter(v -> v.x() == 43 && v.y() == 16).count(),
+		assertQuad(solid, 1, quad(43, 22, 10, 1, 0, 0xFFFFFFFF));
+		assertEquals(2, solid.subList(8, solid.size()).stream().filter(v -> v.x() == 43 && v.y() == 16).count(),
 			"overlapping solid strips still paint the top-left corner twice");
 		assertSame(RecordingWheelGraphics.foreignType(), batches.get(3).type());
-		@Unmodifiable List<Vertex> progress = batches.get(4).vertices();
-		assertTrue(progress.stream().allMatch(v -> v.argb() == 0xFFBAFFD2));
-		assertEquals(2, progress.stream().filter(v -> v.x() == 43 && v.y() == 16).count(),
-			"the two progress segments sharing the top-left endpoint retain both quads");
-		@Unmodifiable List<Vertex> chrome = batches.get(5).vertices();
+		@Unmodifiable List<Vertex> chrome = batches.get(4).vertices();
 		@Unmodifiable List<Vertex> connector = chrome.subList(0, chrome.size() - 12);
 		assertEquals(0x55A0A0A0, connector.getFirst().argb(),
 			"the follower connector shares the centre-guide base color at its own half fade");
@@ -257,7 +254,7 @@ class SpatialOverlayRendererSolidBatchTest {
 		graphics.drawManaged(() -> {
 			graphics.queueMarker(RecordingWheelGraphics.foreignType(), HOST);
 			var painter = SpatialOverlayRenderer.nativePainter(graphics, new MarkerFont());
-			var focused = new NodePaint(choice("back", true, false), Component.literal("B"), true, 0);
+			var focused = new NodePaint(choice("back", true, false), Component.literal("B"), true);
 			painter.paint(state(focused, 20, 20, 1, .5), new NodeLayout(10, 8, 1, null), STYLE);
 			@Unmodifiable List<Batch> batches = graphics.batches();
 			assertEquals(3, batches.size(), "focus hard-fences both sides even while the host is managed");
@@ -372,6 +369,6 @@ class SpatialOverlayRendererSolidBatchTest {
 	}
 
 	private static SpatialController.Snapshot snapshot() {
-		return new SpatialController.Snapshot(true, ORIGIN, List.of(), null, List.of(), 0, 8, false);
+		return new SpatialController.Snapshot(true, ORIGIN, List.of(), null, List.of(), 8, false);
 	}
 }

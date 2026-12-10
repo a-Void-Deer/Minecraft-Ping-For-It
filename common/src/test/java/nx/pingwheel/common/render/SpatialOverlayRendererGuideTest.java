@@ -452,7 +452,7 @@ class SpatialOverlayRendererGuideTest {
 		var splitOpacity = new SpatialOverlayRenderer.Style(20, 80, 1.0, 1.0, true, false);
 		var choice = choice("back", 0.0, 90.0, true);
 		var sector = new SpatialOverlayRenderer.SectorPaint(choice, 67.0);
-		var node = new SpatialOverlayRenderer.NodePaint(choice, Component.literal("Back"), true, 0.0);
+		var node = new SpatialOverlayRenderer.NodePaint(choice, Component.literal("Back"), true);
 
 		assertEquals(0.5, SpatialOverlayRenderer.layerAlpha(guide, 0.5, zeroOpacity), EPSILON,
 			"neither opacity preference reaches the guides");

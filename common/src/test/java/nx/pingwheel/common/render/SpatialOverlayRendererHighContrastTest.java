@@ -1,13 +1,16 @@
 package nx.pingwheel.common.render;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.IntPredicate;
 
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.NotNullByDefault;
+import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 import org.joml.Matrix4f;
 import org.junit.jupiter.api.BeforeAll;
@@ -137,8 +140,6 @@ class SpatialOverlayRendererHighContrastTest {
 			assertFalse(containsQuad(off, 394, 164, 3, 3, 0x80FFFFFF), "painted follower hides the baseline crosshair");
 			assertFalse(containsQuad(on, 394, 164, 3, 3, 0x80FFFFFF), "contrast does not restore the crosshair");
 		} else {
-			assertTrue(on.stream().flatMap(batch -> batch.vertices().stream())
-				.anyMatch(v -> (v.argb() & WHITE) == 0xBAFFD2), "Back progress draws with its own color");
 			assertTrue(containsQuad(on, 255, 300, 11, 1, 0x80FFFFFF), "Back keeps the horizontal crosshair arm");
 			assertTrue(containsQuad(on, 260, 295, 1, 11, 0x80FFFFFF), "Back keeps the vertical crosshair arm");
 			assertTrue(containsQuad(on, 259, 299, 3, 3, 0x80FFFFFF), "Back keeps the crosshair center");
@@ -161,7 +162,7 @@ class SpatialOverlayRendererHighContrastTest {
 		var controller = new SpatialController(root, new SpatialController.Tuning(DEADZONE_RADIUS, ENTRY_STROKE, 180, true, 800));
 		var session = new Session();
 		var style = Style.fromLegacyFontSizes(100, 100, 100, 100, 88, 1, false, false, 24, 100, .7, .7, highContrast);
-	var cache = new GuideStrokeRaster.Cache();
+		var cache = new GuideStrokeRaster.Cache();
 		controller.start(0);
 		var rootFrame = settledFrame(session, controller, style, cache, 0);
 		int activeCore = highContrast ? 0xCCFFFFFF : 0x88A0A0A0;
@@ -175,7 +176,8 @@ class SpatialOverlayRendererHighContrastTest {
 		assertEquals("parent", controller.snapshot().menus().getLast().menuId(), "east dwell enters the parent");
 		var parentFrame = settledFrame(session, controller, style, cache, 400);
 		assertActiveSubmenu(parentFrame, activeCore, 250, 240);
-		assertFalse(hasBackProgress(parentFrame), "resting Back does not show a return timer");
+		double rest = backCoverageAt(parentFrame, 250, 240);
+		assertEquals(.40, rest, 1.0e-4, "resting Back shows the two short ends");
 
 		controller.movePhysical(0, -150, 610);
 		controller.tick(800);
@@ -184,23 +186,26 @@ class SpatialOverlayRendererHighContrastTest {
 		controller.movePhysical(0, 30, 1010);
 		controller.tick(1410);
 		assertEquals("grandchild:back", controller.snapshot().focusId());
-		assertEquals(.5, controller.snapshot().hoverProgress(), 1.0e-9);
+		SpatialController.@Nullable DwellWindow dwell = controller.snapshot().dwellWindow();
+		assertEquals(new SpatialController.DwellWindow("grandchild:back", 1010, 800), dwell);
 		var deepFrame = settledFrame(session, controller, style, cache, 1410);
 		assertActiveSubmenu(deepFrame, activeCore, 320, 310);
-		assertBackProgressAt(deepFrame, 320, 310);
+		assertTrue(backCoverageAt(deepFrame, 320, 310) > rest, "the active, below-stroke Back title paints growth");
 
 		controller.tick(1810);
 		assertEquals("parent", controller.snapshot().menus().getLast().menuId(), "the active Back returns one level");
 		var returnedFrame = settledFrame(session, controller, style, cache, 1810);
 		assertActiveSubmenu(returnedFrame, activeCore, 250, 240);
-		assertFalse(hasBackProgress(returnedFrame), "the departed Back timer does not restart on the returned parent");
+		assertEquals(rest, backCoverageAt(returnedFrame, 250, 240), 1.0e-4,
+			"the departed Back timer does not restart on the returned parent");
 		// Return alignment alone cannot clear a held-Back block. Physically move
 		// inside the deadzone before the next independent Back focus.
 		controller.movePhysical(0, -6, 2015);
 		controller.movePhysical(-30, 6, 2020);
 		controller.tick(2420);
 		assertEquals("parent:back", controller.snapshot().focusId());
-		assertBackProgressAt(settledFrame(session, controller, style, cache, 2420), 250, 240);
+		assertTrue(backCoverageAt(settledFrame(session, controller, style, cache, 2420), 250, 240) > rest,
+			"fresh physical re-entry starts the returned parent's own timer");
 
 		// The deep frame is viewed after exits settle. The two earlier origins lie
 		// at (170,390) and (320,390) after the rigid pan, not at GUI center.
@@ -284,14 +289,34 @@ class SpatialOverlayRendererHighContrastTest {
 			&& (v.argb() & WHITE) == WHITE && v.argb() >>> 24 > 0);
 	}
 
-	private static boolean hasBackProgress(@Unmodifiable List<Batch> frame) {
-		return frame.stream().flatMap(batch -> batch.vertices().stream()).anyMatch(v -> (v.argb() & WHITE) == 0xBAFFD2);
+	private static double backCoverageAt(@Unmodifiable List<Batch> frame, int backX, int backY) {
+		// Measure the actual dark Back face and look directly inside its bottom
+		// border. Guide cores outside that band cannot pass for timer ink.
+		var quads = new ArrayList<QuadBounds>();
+		for (Batch batch : frame) {
+			if (batch.type() != RenderType.gui()) continue;
+			@Unmodifiable List<Vertex> vertices = batch.vertices();
+			for (int i = 0; i + 3 < vertices.size(); i += 4) {
+				@Unmodifiable List<Vertex> quad = vertices.subList(i, i + 4);
+				int color = quad.getFirst().argb();
+				if (color >>> 24 == 0 || quad.stream().anyMatch(v -> v.argb() != color)) continue;
+				quads.add(new QuadBounds(quad.stream().mapToDouble(Vertex::x).min().orElseThrow(),
+					quad.stream().mapToDouble(Vertex::y).min().orElseThrow(), quad.stream().mapToDouble(Vertex::x).max().orElseThrow(),
+					quad.stream().mapToDouble(Vertex::y).max().orElseThrow(), color));
+			}
+		}
+		var face = quads.stream().filter(q -> (q.argb() & WHITE) == 0 && q.width() > 20 && q.bottom() - q.top() > 6
+			&& backX > q.left() && backX < q.right() && backY > q.top() && backY < q.bottom()).findFirst().orElseThrow();
+		double unit = quads.stream().filter(q -> q.left() == face.left() && q.right() == face.right()
+			&& q.bottom() == face.bottom() && q.top() > face.top()).mapToDouble(q -> q.bottom() - q.top()).min().orElseThrow();
+		double width = quads.stream().filter(q -> (q.argb() & WHITE) != 0 && q.left() >= face.left() - 1.0e-4
+			&& q.right() <= face.right() + 1.0e-4 && Math.abs(q.top() - face.bottom() + 2 * unit) < 1.0e-4
+			&& Math.abs(q.bottom() - face.bottom() + unit) < 1.0e-4).mapToDouble(QuadBounds::width).sum();
+		return width / face.width();
 	}
 
-	private static void assertBackProgressAt(@Unmodifiable List<Batch> frame, int backX, int backY) {
-		assertTrue(hasBackProgress(frame), "focused Back submits a return timer");
-		assertTrue(frame.stream().flatMap(batch -> batch.vertices().stream()).filter(v -> (v.argb() & WHITE) == 0xBAFFD2)
-			.allMatch(v -> nearTitle(v, backX, backY)), "return progress is drawn only at the active Back title");
+	private record QuadBounds(double left, double top, double right, double bottom, int argb) {
+		double width() { return right - left; }
 	}
 
 	private static boolean nearTitle(Vertex v, int x, int y) {
@@ -369,7 +394,7 @@ class SpatialOverlayRendererHighContrastTest {
 				new ChoiceView("reserved", "R", null, false, false, true, false, false, 90, 90, null),
 				back("child-back", 180),
 				new ChoiceView("disabled", "D", null, false, true, false, false, false, 270, 90, null)), "child")),
-			.5, DEADZONE_RADIUS, ENTRY_STROKE, strokeReached, -1, 0, 0, 0);
+			DEADZONE_RADIUS, ENTRY_STROKE, strokeReached, -1, 0, 0, 0);
 	}
 
 	private static ChoiceView branch(String id, int start, int span) {

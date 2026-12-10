@@ -156,7 +156,7 @@ class SpatialOverlayRendererBackgroundTest {
 	private static SpatialController.Snapshot snapshot(List<SpatialController.MenuView> menus, SpatialController.Point pointer,
 		boolean strokeReached) {
 		return new SpatialController.Snapshot(true, pointer, List.of(p(0, 0), pointer), menus.getLast().focusId(), menus,
-			0, 12, strokeReached);
+			12, strokeReached);
 	}
 
 	private static List<SpatialOverlayTransitions.Target<SpatialOverlayRenderer.VisualKey, SpatialOverlayRenderer.Paint>>
@@ -213,10 +213,6 @@ class SpatialOverlayRendererBackgroundTest {
 		painter.paint(draw.state(), draw.layout(), style);
 		painter.finish();
 		return graphics.batches().stream().flatMap(batch -> batch.vertices().stream()).toList();
-	}
-
-	private static boolean isProgressVertex(RecordingWheelGraphics.Vertex vertex) {
-		return (vertex.argb() & 0x00FFFFFF) == 0xBAFFD2;
 	}
 
 	private static void assertRestingNode(Draw resting, Draw actual) {
@@ -415,7 +411,7 @@ class SpatialOverlayRendererBackgroundTest {
 	}
 
 	@Test
-	void radialBackKeepsBothBandsSectorGainsAndPaintsHoverProgressWithoutEverFollowing() throws ReflectiveOperationException {
+	void radialBackKeepsBothBandsSectorGainsAndPaintsDwellProgressWithoutEverFollowing() throws ReflectiveOperationException {
 		RecordingWheelGraphics.bootstrap();
 		var controller = controller(true);
 		controller.movePhysical(0, -90, 1);
@@ -428,7 +424,7 @@ class SpatialOverlayRendererBackgroundTest {
 		var session = new SpatialOverlayRenderer.Session();
 		var painter = new Painter();
 		var style = HALF_WHEEL_REDUCED;
-		frame(session, idle, painter, style, 0, null, viewport);
+		frame(session, idle, painter, style, 1001_000_000L, null, viewport);
 		var restingBack = painter.presentNode("child:back");
 		var restingLeaf = painter.presentNode("child-leaf");
 		var breadcrumb = painter.presentNode("branch");
@@ -436,24 +432,27 @@ class SpatialOverlayRendererBackgroundTest {
 		@Unmodifiable List<RecordingWheelGraphics.Vertex> links =
 			nativeVertices(painter.presentData(SpatialOverlayRenderer.LinkPaint.class), style);
 		assertFalse(links.isEmpty());
-		assertTrue(restingTitle.stream().noneMatch(SpatialOverlayRendererBackgroundTest::isProgressVertex));
+		assertEquals(.40, restingBack.node().progressCoverage());
 
 		controller.movePhysical(0, 40, 1002); // Back toward the parent: r = 40 from child, 50 from root.
 		controller.tick(1052);
 		var preview = controller.snapshot();
 		assertEquals("child:back", preview.focusId());
-		frame(session, preview, painter, style, 1, null, viewport);
+		frame(session, preview, painter, style, 1052_000_000L, null, viewport);
 		assertEquals(54, painter.gradient("child", "child:back").centerAlpha());
 		assertEquals(15, painter.gradient("child", "child-leaf").centerAlpha());
 		var backPreview = painter.presentNode("child:back");
 		assertRestingNode(restingBack, backPreview);
 		assertRestingNode(restingLeaf, painter.presentNode("child-leaf"));
 		assertRestingNode(breadcrumb, painter.presentNode("branch"));
-		assertEquals(0.25, backPreview.node().hoverProgress(), 1.0e-12);
+		assertEquals(.775, backPreview.node().progressCoverage(), 1.0e-12);
 		@Unmodifiable List<RecordingWheelGraphics.Vertex> previewTitle = nativeVertices(backPreview, style);
-		assertTrue(previewTitle.stream().anyMatch(SpatialOverlayRendererBackgroundTest::isProgressVertex),
-			"the renderer must actually submit Back progress even while the title is visually resting");
-		assertEquals(restingTitle, previewTitle.stream().filter(vertex -> !isProgressVertex(vertex)).toList());
+		assertEquals(restingTitle.size(), previewTitle.size(), "no extra quad accompanies the growth");
+		assertEquals(restingTitle.subList(0, 4), previewTitle.subList(0, 4), "the resting face is unchanged");
+		assertEquals(restingTitle.subList(12, restingTitle.size()), previewTitle.subList(12, previewTitle.size()),
+			"the border and label retain their paint and alpha");
+		assertNotEquals(restingTitle.subList(4, 12), previewTitle.subList(4, 12),
+			"the renderer submits longer ends even while the title is visually resting");
 		assertEquals(links, nativeVertices(painter.presentData(SpatialOverlayRenderer.LinkPaint.class), style),
 			"the Back sector hint does not replace or dim the existing menu link");
 		assertFalse(painter.pointerHidden());
@@ -462,7 +461,7 @@ class SpatialOverlayRendererBackgroundTest {
 		controller.movePhysical(0, 10, 1102); // r = 50 from child, only 40 from root.
 		var full = controller.snapshot();
 		assertEquals("child:back", full.focusId());
-		frame(session, full, painter, style, 2, null, viewport);
+		frame(session, full, painter, style, 1102_000_000L, null, viewport);
 		assertEquals(54, painter.gradient("child", "child:back").centerAlpha());
 		assertEquals(15, painter.gradient("child", "child-leaf").centerAlpha());
 		var selectedBack = painter.presentNode("child:back");
@@ -472,10 +471,9 @@ class SpatialOverlayRendererBackgroundTest {
 		assertNull(selectedBack.node().follower());
 		assertRestingNode(restingLeaf, painter.presentNode("child-leaf"));
 		assertRestingNode(breadcrumb, painter.presentNode("branch"));
-		assertEquals(0.5, selectedBack.node().hoverProgress(), 1.0e-12, "crossing stroke does not restart the held Back timer");
+		assertEquals(.90, selectedBack.node().progressCoverage(), 1.0e-12, "crossing stroke does not restart the held Back timer");
 		@Unmodifiable List<RecordingWheelGraphics.Vertex> selectedTitle = nativeVertices(selectedBack, style);
 		assertEquals(0x731A1A1A, selectedTitle.getFirst().argb(), "Back restores its own selected frame color");
-		assertTrue(selectedTitle.stream().anyMatch(SpatialOverlayRendererBackgroundTest::isProgressVertex));
 		assertFalse(painter.pointerHidden());
 		assertEquals(0, painter.connectors);
 		assertEquals(full.trail(), session.trailPoints(), "neither Back band lets a title take the trail");
@@ -703,7 +701,7 @@ class SpatialOverlayRendererBackgroundTest {
 
 	@Test
 	void backgroundOnlyPaintIsAdmittedButNeverAcknowledges() {
-		var node = new SpatialOverlayRenderer.NodePaint(leaf("leaf"), Component.literal("leaf"), false, 0.0);
+		var node = new SpatialOverlayRenderer.NodePaint(leaf("leaf"), Component.literal("leaf"), false);
 		assertEquals(0.0, SpatialOverlayRenderer.layerAlpha(node, 0.0, NORMAL), 1.0e-12);
 		assertTrue(SpatialOverlayRenderer.backgroundLayerAlpha(node, 0.6, NORMAL) > 0.0);
 		assertTrue(SpatialOverlayRenderer.renders(node, 0.0, 0.6, NORMAL),
@@ -804,7 +802,7 @@ class SpatialOverlayRendererBackgroundTest {
 		assertEquals(0.42, painter.presentRow("r2").state().backgroundAlpha(), 1.0e-12,
 			"a non-committable selected row uses the resting gain");
 		frame(session, listSnapshot(p(90, 0)), painter, REDUCED, 2,
-			view.withBackAffordance(true, 0.5).withNavigation(null, true, true));
+			view.withBackAffordance(true).withNavigation(null, true, true));
 		assertEquals(0.42, painter.presentRow("r2").state().backgroundAlpha(), 1.0e-12,
 			"Back focus suppresses the selected-row emphasis");
 

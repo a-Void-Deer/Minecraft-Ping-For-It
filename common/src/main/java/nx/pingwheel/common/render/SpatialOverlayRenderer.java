@@ -36,8 +36,8 @@ import nx.pingwheel.common.presentation.inventory.client.ClientItemDisplay;
  *
  * <p>Every option is square and straight: options are framed by thin
  * rectangular borders, the pointer is a straight-line crosshair, the trail is a
- * series of small squares, and the Back hover progress is a square perimeter
- * walked in four straight segments. Two guides sample straight strokes: a
+ * series of small squares, and dwell progress grows from both ends of the
+ * title's lower inside edge. Two guides sample straight strokes: a
  * semi-transparent circular-sector backdrop painted beneath the radial nodes,
  * using each entry's own bearing span, and the centre guides at each menu's
  * origin — one divider per true shared sector boundary, from the frozen
@@ -118,7 +118,6 @@ public final class SpatialOverlayRenderer {
 	private static final int HIGH_CONTRAST_GUIDE_CORE = 0xFFFFFFFF;
 	private static final int HIGH_CONTRAST_GUIDE_EDGE = 0xFF101010;
 	static final int POINTER_COLOR = 0xFFFFFFFF;
-	static final int PROGRESS_COLOR = 0xFFBAFFD2;
 	static final int TRAIL_COLOR = 0x99FFFFFF;
 	static final int SECTOR_BACKGROUND = 0x26FFFFFF;
 
@@ -362,44 +361,48 @@ public final class SpatialOverlayRenderer {
 	 * external name preview, or {@code null} for a title-only node. The Precise
 	 * menu's shared {@code maxExtent} is the preview wrapping cell, retained even
 	 * for disabled slots, Back and exit paint; an infinite extent means the node
-	 * has no external preview budget, as on ordinary menus. Back's hover progress
-	 * follows logical focus, independently of the node's selected appearance.
+	 * has no external preview budget, as on ordinary menus. Back's progress
+	 * follows its active dwell, independently of the node's selected appearance.
 	 * Branch paint uses the owning menu's center before canvas rebases or pan.
 	 * Detached data keeps that center and its last painted coverage, not its direction.
 	 */
 	record NodePaint(SpatialController.ChoiceView choice, @Nullable Component label, @Nullable Component targetDetail,
-		boolean selected, double hoverProgress, double maxExtent, @Nullable Follower follower,
-		double ownerX, double ownerY, double branchCoverage, @Nullable WheelBranchTitle branchTitle) implements Paint {
+		boolean selected, double maxExtent, @Nullable Follower follower,
+		double ownerX, double ownerY, double progressCoverage, @Nullable WheelBranchTitle branchTitle) implements Paint {
 
 		NodePaint(SpatialController.ChoiceView choice, @Nullable Component label, @Nullable Component targetDetail,
-			boolean selected, double hoverProgress, double maxExtent, @Nullable Follower follower) {
-			this(choice, label, targetDetail, selected, hoverProgress, maxExtent, follower,
+			boolean selected, double maxExtent, @Nullable Follower follower) {
+			this(choice, label, targetDetail, selected, maxExtent, follower,
 				follower == null ? 0.0 : follower.originX(), follower == null ? 0.0 : follower.originY(),
 				WheelBranchProgress.REST, null);
 		}
 
 		NodePaint(SpatialController.ChoiceView choice, @Nullable Component label, @Nullable Component targetDetail,
-			boolean selected, double hoverProgress, double maxExtent) {
-			this(choice, label, targetDetail, selected, hoverProgress, maxExtent, null);
+			boolean selected, double maxExtent) {
+			this(choice, label, targetDetail, selected, maxExtent, null);
 		}
 
 		NodePaint(SpatialController.ChoiceView choice, @Nullable Component label, @Nullable Component targetDetail,
-			boolean selected, double hoverProgress) {
-			this(choice, label, targetDetail, selected, hoverProgress, Double.POSITIVE_INFINITY);
+			boolean selected) {
+			this(choice, label, targetDetail, selected, Double.POSITIVE_INFINITY);
 		}
 
 		/** Compatibility form for callers that predate the target detail. */
-		NodePaint(SpatialController.ChoiceView choice, @Nullable Component label, boolean selected, double hoverProgress) {
-			this(choice, label, null, selected, hoverProgress);
+		NodePaint(SpatialController.ChoiceView choice, @Nullable Component label, boolean selected) {
+			this(choice, label, null, selected);
 		}
 
 		boolean hasDetail() {
 			return targetDetail != null && !SpatialTargetDetailText.limit(targetDetail).getString().isBlank();
 		}
 
-		NodePaint withBranchPaint(WheelBranchTitle direction, double coverage) {
-			if (direction == branchTitle && coverage == branchCoverage) return this;
-			return new NodePaint(choice, label, targetDetail, selected, hoverProgress, maxExtent, follower,
+		boolean drawsBackProgress() {
+			return choice.back() && !choice.disabled() && !choice.reserved();
+		}
+
+		NodePaint withTitlePaint(@Nullable WheelBranchTitle direction, double coverage) {
+			if (direction == branchTitle && coverage == progressCoverage) return this;
+			return new NodePaint(choice, label, targetDetail, selected, maxExtent, follower,
 				ownerX, ownerY, coverage, direction);
 		}
 	}
@@ -423,20 +426,17 @@ public final class SpatialOverlayRenderer {
 			this(width, height, position, status, null);
 		}
 	}
-	record FooterPaint(double width, double height, boolean backLeft,
-		SpatialInventoryView.BackAffordance back, boolean forwardAvailable, InventoryGeometry geometry) implements Paint {
-		FooterPaint(double width, double height, boolean backLeft, SpatialInventoryView.BackAffordance back, boolean forwardAvailable) {
-			this(width, height, backLeft, back, forwardAvailable, null);
-		}
-
-		/** Historical form: independent paint callers always showed the Forward hint. */
-		FooterPaint(double width, double height, boolean backLeft, SpatialInventoryView.BackAffordance back) {
-			this(width, height, backLeft, back, true);
+	record FooterPaint(double width, double height, boolean backLeft, boolean forwardAvailable,
+		@Nullable InventoryGeometry geometry) implements Paint {}
+	/** Navigation paint, never a fabricated radial choice, follower, or release candidate. */
+	record InventoryBackPaint(Component label, NodeLayout frame, SpatialInventoryView.BackAffordance back,
+		double progressCoverage, InventoryGeometry geometry) implements Paint {
+		double width() { return frame.width(); }
+		double height() { return frame.height(); }
+		InventoryBackPaint withProgressCoverage(double coverage) {
+			return coverage == progressCoverage ? this : new InventoryBackPaint(label, frame, back, coverage, geometry);
 		}
 	}
-	/** Navigation paint, never a fabricated radial choice, follower, or release candidate. */
-	record InventoryBackPaint(Component label, double width, double height, SpatialInventoryView.BackAffordance back,
-		InventoryGeometry geometry) implements Paint {}
 	/** Outward-facing 180-degree underlay with its own wheel-opacity/background transition. */
 	record InventoryBackSectorPaint(double radius, double startDegrees, InventoryGeometry geometry) implements Paint {
 		double spanDegrees() { return 180.0; }
@@ -528,7 +528,7 @@ public final class SpatialOverlayRenderer {
 	}
 
 	/** Title-only frame bounds; the optional name preview has its own paint geometry. */
-	record NodeLayout(double width, double height, double titleScale, DetailLayout detail) {
+	record NodeLayout(double width, double height, double titleScale, @Nullable DetailLayout detail) {
 		int left() { return (int) Math.round(-width / 2.0); }
 		int top() { return (int) Math.round(-height / 2.0); }
 		int right() { return (int) Math.round(width / 2.0); }
@@ -752,7 +752,7 @@ public final class SpatialOverlayRenderer {
 	}
 
 	/** An open inventory surface hides the crosshair only while its empty list menu is active. */
-	private static boolean activeInventoryList(SpatialController.Snapshot radial, SpatialInventoryView inventory) {
+	private static boolean activeInventoryList(SpatialController.@Nullable Snapshot radial, @Nullable SpatialInventoryView inventory) {
 		return inventory != null && inventory.open() && radial != null && radial.active() && !radial.menus().isEmpty()
 			&& radial.menus().getLast().choices().isEmpty();
 	}
@@ -790,11 +790,11 @@ public final class SpatialOverlayRenderer {
 		private GuideStrokeRaster.@Nullable Cache centerGuideStrokes;
 		private SpatialController.Viewport publishedViewport;
 		/** One prior geometry sample, not a second animation/history or an input baseline. */
-		private FrameGeometry frameGeometry;
+		private @Nullable FrameGeometry frameGeometry;
 
-		private record FrameGeometry(double width, double height, String itemMenu, SpatialController.Point itemOrigin,
+		private record FrameGeometry(double width, double height, @Nullable String itemMenu, SpatialController.@Nullable Point itemOrigin,
 			SpatialInventoryLayout.Metrics inventoryMetrics) {
-			boolean relayoutFrom(FrameGeometry previous) {
+			boolean relayoutFrom(@Nullable FrameGeometry previous) {
 				return previous != null && (width != previous.width || height != previous.height
 					|| !inventoryMetrics.equals(previous.inventoryMetrics)
 					|| itemMenu != null && itemMenu.equals(previous.itemMenu) && !itemOrigin.equals(previous.itemOrigin));
@@ -909,7 +909,12 @@ public final class SpatialOverlayRenderer {
 			double viewY = viewport == null ? viewOffset.y() : viewport.viewY();
 			double ownerOffsetX = geometryShiftX + viewX;
 			double ownerOffsetY = geometryShiftY + viewY;
-			branchProgress.begin(radial, nowNanos, style.reduceMotion());
+			@Nullable String activeMenu = origin == null ? null : radial.menus().getLast().menuId();
+			@Nullable String listOwner = listActive && inventory.retainedRowKey() == null ? inventory.listKey() : null;
+			@Nullable String listBackId = listOwner == null ? null : activeMenu + ":back";
+			@Nullable String dwellFocus = listActive ? (inventory.backAffordance().focused() ? listBackId : null)
+				: activeMenu == null ? null : radial.menus().getLast().focusId();
+			branchProgress.begin(radial, listOwner, dwellFocus, relayout, nowNanos, style.reduceMotion());
 			if (radial != null && radial.active()) {
 				addRadial(targets, radial, labels == null ? TRANSLATION_KEY_LABELS : labels, details,
 					centerX, centerY, orbitFor(Math.min(guiWidth, guiHeight)), style.rootDistance(), style.submenuRadiusScale(),
@@ -954,18 +959,18 @@ public final class SpatialOverlayRenderer {
 			}
 			RowLayout selected = RowLayout.NONE;
 			Set<String> painted = new HashSet<>();
-			@Nullable String activeMenu = origin == null ? null : radial.menus().getLast().menuId();
 			boolean hidePointer = false;
-			String retainedRowKey = inventory == null ? null : inventory.retainedRowKey();
-			String selectedRowKey = listActive && inventory.selectedIndex() >= 0
+			@Nullable String retainedRowKey = inventory == null ? null : inventory.retainedRowKey();
+			@Nullable String selectedRowKey = listActive && inventory.selectedIndex() >= 0
 				&& inventory.selectedIndex() < inventory.rows().size()
 				? inventory.rows().get(inventory.selectedIndex()).key() : null;
 			SpatialController.Point followerPoint = null;
 			Map<InventoryGeometry, SpatialInventoryLayout> inventoryLayouts = new java.util.IdentityHashMap<>();
 			@Nullable Map<VisualKey, NodePaint> branchCommits = null;
 			boolean underlayBatch = false;
-			for (var state : states.stream().sorted(Comparator.comparingInt(value -> paintRank(value, activeMenu))).toList()) {
-				state = remeasureInventory(state, guiWidth, guiHeight, painter, style, inventoryLayouts);
+			for (var candidate : states.stream().sorted(Comparator.comparingInt(value -> paintRank(value, activeMenu))).toList()) {
+				SpatialOverlayTransitions.@Nullable State<VisualKey, Paint> state =
+					remeasureInventory(candidate, guiWidth, guiHeight, painter, style, inventoryLayouts);
 				if (state == null) continue;
 				// While an item submenu is active every other row, including its
 				// detached exit tail, is suppressed: only the entered item row paints.
@@ -975,22 +980,31 @@ public final class SpatialOverlayRenderer {
 				}
 				Paint data = state.data();
 				boolean activeTitle = state.present() && state.key().owner().equals(activeMenu);
+				@Nullable String progressId = null;
 				double displayX = state.x() + viewX, displayY = state.y() + viewY;
 				if (data instanceof NodePaint node && node.choice().canEnter()) {
 					// An ancestor presents only the entry proved open by the next layer.
-					double coverage = !state.present() ? node.branchCoverage()
+					double coverage = !state.present() ? node.progressCoverage()
 						: activeTitle ? branchProgress.coverage(node.choice().id()) : 1.0;
+					if (activeTitle) progressId = node.choice().id();
 					// Even an exit can cross an axis as it heads back to its entry pose.
 					// Use its frozen menu center, projected exactly like this frame's title.
 					WheelBranchTitle direction = WheelBranchTitle.awayFrom((float) displayX, (float) displayY,
 						(float) (node.ownerX() + ownerOffsetX), (float) (node.ownerY() + ownerOffsetY));
-					NodePaint drawn = node.withBranchPaint(direction, coverage);
+					NodePaint drawn = node.withTitlePaint(direction, coverage);
 					data = drawn;
-					if (state.present() && node.branchCoverage() > WheelBranchProgress.REST) {
+					if (state.present() && node.progressCoverage() > WheelBranchProgress.REST) {
 						if (branchCommits == null) branchCommits = new LinkedHashMap<>();
 						// Rest invalidates the previous length even if the mark has left the viewport.
 						branchCommits.put(state.key(), coverage <= WheelBranchProgress.REST ? drawn : node);
 					}
+				} else if (data instanceof NodePaint node && node.drawsBackProgress() && activeTitle) {
+					progressId = node.choice().id();
+					data = node.withTitlePaint(null, branchProgress.coverage(progressId));
+				} else if (data instanceof InventoryBackPaint back && state.present()
+					&& listBackId != null && state.key().owner().equals(listOwner)) {
+					progressId = listBackId;
+					data = back.withProgressCoverage(branchProgress.coverage(progressId));
 				}
 				var displayed = new SpatialOverlayTransitions.State<>(state.key(), displayX, displayY,
 					state.scale(), state.alpha(), state.present(), data, state.backgroundAlpha());
@@ -1044,13 +1058,19 @@ public final class SpatialOverlayRenderer {
 				// The stacked footprint protects the connector, but never certifies
 				// a title on its own for the pointer, trail or release acknowledgement.
 				boolean frontVisible = layout != null && titleFrameIntersectsViewport(displayed, layout, guiWidth, guiHeight);
-				boolean foregroundVisible = layout != null && (withAlpha(BORDER_COLOR, targetAlpha(state.alpha(), style)) >>> 24) != 0;
-				if (state.present() && layout != null && foregroundVisible && displayed.data() instanceof NodePaint node
-					&& node.branchTitle() != null && WheelBranchTitle.growthIntersects(layout.left(), layout.right(), layout.bottom(),
-						node.branchCoverage(), displayed.x(), displayed.y(), displayed.scale(), guiWidth, guiHeight)) {
-					if (branchCommits == null) branchCommits = new LinkedHashMap<>();
-					branchCommits.put(state.key(), node);
-					if (activeTitle) branchProgress.painted(node.choice().id(), node.branchCoverage());
+				boolean foregroundVisible = (withAlpha(BORDER_COLOR, targetAlpha(state.alpha(), style)) >>> 24) != 0;
+				if (state.present() && foregroundVisible) {
+					if (layout != null && displayed.data() instanceof NodePaint node && (node.branchTitle() != null || progressId != null)
+						&& growthVisible(displayed, layout, node.progressCoverage(), guiWidth, guiHeight)) {
+						if (node.branchTitle() != null) {
+							if (branchCommits == null) branchCommits = new LinkedHashMap<>();
+							branchCommits.put(state.key(), node);
+						}
+						if (progressId != null) branchProgress.painted(progressId, node.progressCoverage());
+					} else if (progressId != null && displayed.data() instanceof InventoryBackPaint back
+						&& growthVisible(displayed, back.frame(), back.progressCoverage(), guiWidth, guiHeight)) {
+						branchProgress.painted(progressId, back.progressCoverage());
+					}
 				}
 				if (frontVisible && foregroundVisible
 					&& (origin == null ? !state.present() && state.key().equals(trail.owner())
@@ -1078,7 +1098,7 @@ public final class SpatialOverlayRenderer {
 			if (branchCommits != null) {
 				for (var entry : branchCommits.entrySet()) {
 					NodePaint node = entry.getValue();
-					if (node.branchCoverage() > WheelBranchProgress.REST) branchLengths.put(entry.getKey(), node.branchCoverage());
+					if (node.progressCoverage() > WheelBranchProgress.REST) branchLengths.put(entry.getKey(), node.progressCoverage());
 					transitions.updatePaintData(entry.getKey(), node);
 				}
 			}
@@ -1086,6 +1106,12 @@ public final class SpatialOverlayRenderer {
 			paintedChoiceIds = Set.copyOf(painted);
 			if (!listActive) trail.commit(radial, desiredOwner, followerPoint, nowNanos, style.reduceMotion());
 			return selected;
+		}
+
+		private static boolean growthVisible(SpatialOverlayTransitions.State<VisualKey, Paint> state, NodeLayout frame,
+			double coverage, double width, double height) {
+			return WheelBranchTitle.growthIntersects(frame.left(), frame.right(), frame.bottom(), coverage,
+				(float) state.x(), (float) state.y(), (float) state.scale(), width, height);
 		}
 
 		private void avoidLabels(List<SpatialOverlayTransitions.Target<VisualKey, Paint>> targets,
@@ -1333,13 +1359,12 @@ public final class SpatialOverlayRenderer {
 				boolean breadcrumb = !active && !choice.back() && choice.id().equals(childEntry);
 				double homeX = breadcrumb ? menuX : menuX + Math.sin(bearing) * radius;
 				double homeY = breadcrumb ? menuY : menuY - Math.cos(bearing) * radius;
-				double hoverProgress = pointed && choice.back() ? snapshot.hoverProgress() : 0.0;
 				var key = new VisualKey(follows ? "follow" : "node", menu.menuId(), choice.id());
 				@Nullable WheelBranchTitle stack = choice.canEnter()
 					? WheelBranchTitle.awayFrom(follows ? centerX + pointer.x() : homeX, follows ? centerY + pointer.y() : homeY,
 						menuX, menuY) : null;
 				NodePaint paint = new NodePaint(choice, labels.apply(choice),
-					details == null ? null : details.apply(choice), selected, hoverProgress, maxExtent,
+					details == null ? null : details.apply(choice), selected, maxExtent,
 					follows ? new Follower(menuX, menuY, deadzone) : null, menuX - geometryShiftX, menuY - geometryShiftY,
 					stack == null ? WheelBranchProgress.REST : branchLengths.getOrDefault(key, WheelBranchProgress.REST), stack);
 				if (follows) {
@@ -1706,7 +1731,7 @@ public final class SpatialOverlayRenderer {
 			x, headerY + 4.0, new HeaderPaint(layout.width(), headerHeight, position, view.status(), source));
 		// The complete window, header and footer keep their full layout; while an
 		// item submenu is active only the entered row is planned at all.
-		String retainedRowKey = view.retainedRowKey();
+		@Nullable String retainedRowKey = view.retainedRowKey();
 		for (int i = layout.first(); i < layout.first() + layout.count(); i++) {
 			SpatialInventoryView.Row row = view.rows().get(i);
 			if (retainedRowKey != null && !retainedRowKey.equals(row.key())) {
@@ -1724,8 +1749,7 @@ public final class SpatialOverlayRenderer {
 		}
 		double footerY = y + layout.height() / 2.0 - footerHeight / 2.0;
 		add(targets, new VisualKey("footer", owner, ""), x, footerY, 1.0, 1.0, 0.0, x, footerY + 4.0,
-			new FooterPaint(layout.width(), footerHeight, view.backLeft(), view.backAffordance(),
-				view.forwardAvailable(), source));
+			new FooterPaint(layout.width(), footerHeight, view.backLeft(), view.forwardAvailable(), source));
 		// The panel remains; only a retained resource submenu withdraws the exterior
 		// Back title, half-disc and progress.
 		if (retainedRowKey == null) {
@@ -1736,13 +1760,13 @@ public final class SpatialOverlayRenderer {
 				back.originX(), y, new InventoryBackSectorPaint(back.radius(), view.backLeft() ? 180.0 : 0.0, source));
 			add(targets, new VisualKey("inventory-back", owner, ""), back.frameX(), y, 1.0, 1.0,
 				backgroundCoverage(BOX_BACKGROUND_PERCENT, 1.0, 1.0), back.frameX(), y,
-				new InventoryBackPaint(Component.translatable("pingforit.spatial.inventory.back"), back.width(), back.height(),
-					focused ? view.backAffordance() : SpatialInventoryView.BackAffordance.NONE, source));
+				new InventoryBackPaint(Component.translatable("pingforit.spatial.inventory.back"), back.frame(),
+					focused ? view.backAffordance() : SpatialInventoryView.BackAffordance.NONE, WheelBranchProgress.REST, source));
 		}
 	}
 
 	/** Back's half-disc starts just outside the panel; its measured frame stays within that outward half. */
-	record InventoryBackLayout(double originX, double frameX, double radius, double width, double height) {}
+	record InventoryBackLayout(double originX, double frameX, double radius, NodeLayout frame) {}
 	static InventoryBackLayout inventoryBackLayout(SpatialInventoryLayout panel, FramePainter painter, Style style, boolean backLeft) {
 		var frame = nodeLayout(painter.width(Component.translatable("pingforit.spatial.inventory.back")),
 			painter.lineHeight(), style.optionTextScale());
@@ -1750,15 +1774,15 @@ public final class SpatialOverlayRenderer {
 		double origin = panel.centerX() + sign * (panel.width() / 2.0 + NODE_TEXT_INSET);
 		double distance = frame.width() / 2.0 + NODE_TEXT_INSET;
 		double radius = Math.max(ORBIT_MIN, Math.hypot(distance + frame.width() / 2.0, frame.height() / 2.0) + NODE_TEXT_INSET);
-		return new InventoryBackLayout(origin, origin + sign * distance, radius, frame.width(), frame.height());
+		return new InventoryBackLayout(origin, origin + sign * distance, radius, frame);
 	}
 
 	/** Re-measure detached content under the same viewport, retaining its finite fade and rigid projection. */
-	private static SpatialOverlayTransitions.State<VisualKey, Paint> remeasureInventory(
+	private static SpatialOverlayTransitions.@Nullable State<VisualKey, Paint> remeasureInventory(
 		SpatialOverlayTransitions.State<VisualKey, Paint> state, double width, double height, FramePainter painter, Style style,
 		Map<InventoryGeometry, SpatialInventoryLayout> layouts) {
 		if (state.present()) return state; // current targets already share the freshly measured metrics
-		InventoryGeometry source = switch (state.data()) {
+		@Nullable InventoryGeometry source = switch (state.data()) {
 			case PanelPaint value -> value.geometry();
 			case RowPaint value -> value.geometry();
 			case HeaderPaint value -> value.geometry();
@@ -1784,7 +1808,7 @@ public final class SpatialOverlayRenderer {
 			paint = new HeaderPaint(next.width(), next.headerHeight(), value.position(), value.status(), source);
 		} else if (paint instanceof FooterPaint value) {
 			dy += (next.height() - next.footerHeight() - previous.height() + previous.footerHeight()) / 2.0;
-			paint = new FooterPaint(next.width(), next.footerHeight(), value.backLeft(), value.back(), value.forwardAvailable(), source);
+			paint = new FooterPaint(next.width(), next.footerHeight(), value.backLeft(), value.forwardAvailable(), source);
 		} else if (paint instanceof RowPaint value) {
 			int index = -1;
 			for (int i = 0; i < source.view().rows().size(); i++)
@@ -1797,7 +1821,7 @@ public final class SpatialOverlayRenderer {
 			var nextBack = inventoryBackLayout(next, painter, style, source.view().backLeft());
 			if (paint instanceof InventoryBackPaint value) {
 				dx = nextBack.frameX() - oldBack.frameX();
-				paint = new InventoryBackPaint(value.label(), nextBack.width(), nextBack.height(), value.back(), source);
+				paint = new InventoryBackPaint(value.label(), nextBack.frame(), value.back(), WheelBranchProgress.REST, source);
 			} else if (paint instanceof InventoryBackSectorPaint value) {
 				dx = nextBack.originX() - oldBack.originX();
 				paint = new InventoryBackSectorPaint(nextBack.radius(), value.startDegrees(), source);
@@ -1983,15 +2007,15 @@ public final class SpatialOverlayRenderer {
 					drawInventoryText(batch, font, forward, x, y, available, style.inventoryTextScale(), TEXT_DIMMED_COLOR, alpha);
 				}
 			} else if (state.data() instanceof InventoryBackPaint back) {
-				int left = (int) Math.round(-back.width() / 2.0), right = (int) Math.round(back.width() / 2.0);
-				int top = (int) Math.round(-back.height() / 2.0), bottom = (int) Math.round(back.height() / 2.0);
+				NodeLayout frame = back.frame();
+				int left = frame.left(), right = frame.right(), top = frame.top(), bottom = frame.bottom();
+				int textColor = back.back().focused() ? TEXT_COLOR : TEXT_DIMMED_COLOR;
 				batch.fill(left, top, right, bottom,
 					withBackgroundAlpha(NODE_BACKGROUND, state.backgroundAlpha(), style.targetOpacityPercent()));
+				WheelBranchTitle.paintProgress(batch, left, right, bottom, back.progressCoverage(), withAlpha(textColor, alpha));
 				strokeRect(batch, left, top, right, bottom, withAlpha(BORDER_COLOR, alpha));
 				drawText(batch, font, back.label(), left + NODE_TEXT_INSET, -font.lineHeight * style.optionTextScale() / 2.0,
-					style.optionTextScale(), back.back().focused() ? TEXT_COLOR : TEXT_DIMMED_COLOR, alpha);
-				if (state.present() && back.back().focused()) drawProgressSegments(batch,
-					backProgressSegments(left, top, right, bottom, back.back().progress()), withAlpha(PROGRESS_COLOR, alpha));
+					style.optionTextScale(), textColor, alpha);
 			}
 		} finally {
 			pose.popPose();
@@ -2210,10 +2234,13 @@ public final class SpatialOverlayRenderer {
 					state.backgroundAlpha(), style.targetOpacityPercent()));
 			@Nullable WheelBranchTitle stack = node.branchTitle();
 			if (stack != null) {
-				stack.paint(batch, left, top, right, bottom, node.branchCoverage(),
+				stack.paintRear(batch, left, top, right, bottom,
 					withBackgroundAlpha(0, state.backgroundAlpha() * BRANCH_SHADOW_FACTOR, style.targetOpacityPercent()),
 					withBackgroundAlpha(BRANCH_FACE_COLOR, state.backgroundAlpha(), style.targetOpacityPercent()),
-					withAlpha(BRANCH_EDGE_COLOR, alpha), withAlpha(textColor, alpha));
+					withAlpha(BRANCH_EDGE_COLOR, alpha));
+			}
+			if (stack != null || node.drawsBackProgress()) {
+				WheelBranchTitle.paintProgress(batch, left, right, bottom, node.progressCoverage(), withAlpha(textColor, alpha));
 			}
 
 			int borderColor = nodeBorderColor(choice, selected);
@@ -2235,62 +2262,15 @@ public final class SpatialOverlayRenderer {
 						detail.scale(), textColor, alpha);
 				}
 			}
-
-			if (choice.back() && state.present() && node.hoverProgress() > 0.0) {
-				drawProgressSegments(
-					batch,
-					backProgressSegments(left, top, right, bottom, node.hoverProgress()),
-					withAlpha(PROGRESS_COLOR, alpha));
-			}
 		} finally {
 			pose.popPose();
 		}
 	}
 
 	/** Keeps the renderer defensive when an older projection still supplies no Back label. */
-	private static Component nodeLabel(SpatialController.ChoiceView choice, Component resolved) {
+	private static Component nodeLabel(SpatialController.ChoiceView choice, @Nullable Component resolved) {
 		if (resolved != null && !resolved.getString().isBlank()) return resolved;
 		return choice.back() ? Component.translatable("pingforit.spatial.back") : Component.empty();
-	}
-
-	/**
-	 * Returns a progress path over the exact node frame, rather than a square
-	 * derived from the frame's width or height alone. The frame is painted by
-	 * {@code fill(left, top, right, bottom)} plus a one-pixel
-	 * {@code strokeRect}, so right and bottom are exclusive bounds: the path
-	 * must end on the last painted column and row, {@code right - 1} and
-	 * {@code bottom - 1}, or {@link #line} paints one pixel past the border.
-	 */
-	static List<SpatialSquareProgress.Segment> backProgressSegments(
-		int left, int top, int right, int bottom, double progress) {
-		int lastX = right - BORDER_THICKNESS;
-		int lastY = bottom - BORDER_THICKNESS;
-		if (!Double.isFinite(progress) || progress <= 0.0 || lastX <= left || lastY <= top) {
-			return List.of();
-		}
-		double clamped = Math.min(1.0, progress);
-		double[] xs = {left, lastX, lastX, left, left};
-		double[] ys = {top, top, lastY, lastY, top};
-		double[] lengths = {lastX - left, lastY - top, lastX - left, lastY - top};
-		double perimeter = 0.0;
-		for (double length : lengths) perimeter += length;
-		double remaining = perimeter * clamped;
-		List<SpatialSquareProgress.Segment> result = new ArrayList<>(4);
-		for (int i = 0; i < lengths.length && remaining > 0.0; i++) {
-			double fraction = Math.min(1.0, remaining / lengths[i]);
-			result.add(new SpatialSquareProgress.Segment(xs[i], ys[i],
-				xs[i] + (xs[i + 1] - xs[i]) * fraction,
-				ys[i] + (ys[i + 1] - ys[i]) * fraction));
-			remaining -= lengths[i] * fraction;
-		}
-		return List.copyOf(result);
-	}
-
-	private static void drawProgressSegments(WheelQuadBatch batch,
-		@Unmodifiable List<SpatialSquareProgress.Segment> segments, int color) {
-		for (SpatialSquareProgress.Segment segment : segments) {
-			line(batch, segment.x1(), segment.y1(), segment.x2(), segment.y2(), color, BORDER_THICKNESS);
-		}
 	}
 
 	static boolean isRadialUnderlay(Object data) {

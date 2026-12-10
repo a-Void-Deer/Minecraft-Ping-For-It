@@ -102,7 +102,7 @@ class SpatialOverlayRendererAncestorBreadcrumbTest {
 	private static SpatialController.Snapshot snapshot(@Unmodifiable List<SpatialController.MenuView> menus, SpatialController.Point pointer,
 		boolean strokeReached) {
 		return new SpatialController.Snapshot(true, pointer, List.of(p(0, 0), pointer), menus.getLast().focusId(), menus,
-			0, 12, strokeReached);
+			12, strokeReached);
 	}
 	private static void frame(SpatialOverlayRenderer.Session session, SpatialController.@Nullable Snapshot radial, Painter painter,
 		SpatialOverlayRenderer.Style style, long time) {
