@@ -850,6 +850,67 @@ class SpatialControllerTest {
 	}
 
 	@Test
+	void rowMenuRelayoutCannotSupplyRetraceTravelAndIdenticalPublicationDoesNotClearNewTravel() {
+		var controller = new SpatialController(root(), tuning(200, false, 500, true));
+		controller.start(0);
+		controller.enterExternal(SpatialMenu.of("list"), 0, 100, 10);
+		controller.useExternalSurface();
+		var row = new SpatialController.Point(0, 0);
+		var relaid = new SpatialController.Point(240, 120);
+		controller.enterExternal(SpatialMenu.of("item"), new SpatialController.Point(120, 60), row, 20);
+		controller.repositionExternal(relaid, row, 30);
+
+		controller.movePhysical(-1, 0, 31);
+		assertEquals(3, controller.snapshot().menus().size(), "the relayout cannot pay for the first one-pixel sample");
+		controller.movePhysical(-60, -30, 32);
+		assertEquals(3, controller.snapshot().menus().size(), "only the net physical projection toward the row counts");
+		controller.repositionExternal(relaid, row, 33);
+		controller.movePhysical(-1, 0, 34);
+		assertEquals(2, controller.snapshot().menus().size(), "unchanged geometry preserves the real partial retrace");
+		assertEquals("list", controller.snapshot().menus().getLast().menuId());
+		assertEquals(new SpatialController.Point(58, 30), activeOrigin(controller), "the user return aligns at the trigger");
+	}
+
+	@ParameterizedTest
+	@CsvSource({"rebase", "projection"})
+	void pointerCorrectionCannotSupplyRetraceTravel(String correction) {
+		var controller = new SpatialController(root(), tuning(200, false, 500, true));
+		controller.start(0);
+		controller.movePhysical(200, 0, 10);
+		controller.tick(210);
+		if (correction.equals("rebase")) {
+			controller.rebase(125, 0, 220);
+		} else {
+			assertTrue(controller.constrainPointer(new SpatialController.Viewport(200, 200, -26, 0), 220));
+		}
+		assertEquals(new SpatialController.Point(125, 0), controller.snapshot().pointer());
+
+		controller.movePhysical(-1, 0, 221);
+		assertEquals(2, controller.snapshot().menus().size(), "corrected pointer position is not effective travel");
+		controller.movePhysical(-67, 0, 222);
+		assertEquals(1, controller.snapshot().menus().size(), "the same direction still returns after enough real travel");
+		assertEquals(new SpatialController.Point(57, 0), activeOrigin(controller));
+	}
+
+	@Test
+	void retraceKeepsTheRealOutboundSegmentFromAForwardTurnCorner() {
+		var controller = new SpatialController(root(), tuning(200, false, 500, true));
+		controller.start(0);
+		controller.movePhysical(200, 0, 10);
+		controller.movePhysical(10, 0, 50);
+		controller.movePhysical(-60, 0, 60);
+		assertEquals(2, controller.snapshot().menus().size());
+		assertEquals(new SpatialController.Point(200, 0), activeOrigin(controller));
+		assertEquals(new SpatialController.Point(150, 0), controller.snapshot().pointer());
+
+		controller.movePhysical(-17, 0, 70);
+		assertEquals(2, controller.snapshot().menus().size());
+		controller.movePhysical(-1, 0, 71);
+		assertEquals(1, controller.snapshot().menus().size(), "the real corner-to-tip segment contributes to net travel");
+		assertEquals(new SpatialController.Point(132, 0), activeOrigin(controller));
+	}
+
+	@Test
 	void incrementalSubStepReverseSamplesPopExactlyOnceAtTheNetDistance() {
 		var controller = enteredContent(tuning(200, false, 500, true), 210);
 

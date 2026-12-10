@@ -279,6 +279,8 @@ public final class SpatialController {
 
 	private boolean active;
 	private Point pointer = new Point(0.0, 0.0);
+	/** Baseline of the active geometry's physical retrace, not the origin of its corridor. */
+	private Point retraceStart = pointer;
 	private final List<Point> trail = new ArrayList<>();
 	private final List<MenuState> stack = new ArrayList<>();
 	private @Nullable Viewport viewport;
@@ -304,6 +306,7 @@ public final class SpatialController {
 	public void start(long nowMillis) {
 		active = true;
 		pointer = confined(new Point(0.0, 0.0));
+		retraceStart = pointer;
 		pendingReturn = null;
 		userReturnPlacement = new UserReturnPlacement(0L, new Point(0.0, 0.0));
 		freshTrail();
@@ -340,6 +343,7 @@ public final class SpatialController {
 		Point next = confined(pointer);
 		if (next.equals(pointer)) return false;
 		pointer = next;
+		retraceStart = pointer;
 		trailAlignment++;
 		trailAlignmentSequence = trailSequence;
 		if (active) {
@@ -384,7 +388,7 @@ public final class SpatialController {
 		// Retrace can return before a turn and uses the actual Back anchor,
 		// including the selected row of an item or fluid menu.
 		boolean retraceHit = !menu.surface && tuning.backGesturesEnabled() && stack.size() > 1
-			&& retraces(menu.origin, menu.parentOrigin, previous, pointer);
+			&& retraces(menu.origin, menu.parentOrigin, previous, pointer, retraceStart);
 		if (retraceHit && updateBack(nowMillis, true, true)) return;
 
 		@Nullable Resolved before = menu.focus;
@@ -531,6 +535,7 @@ public final class SpatialController {
 		menu.candidate = null;
 		menu.candidateId = null;
 		if (placementChanged) {
+			retraceStart = pointer;
 			// setFocus alone only restarts the clock when the choice identity
 			// changes, so the same focused choice could otherwise pop on the
 			// stale deadline after its geometry moved.
@@ -673,6 +678,7 @@ public final class SpatialController {
 			if (next == null && !state.external) {
 				stack.subList(index, stack.size()).clear();
 				pendingReturn = null;
+				retraceStart = pointer;
 				freshTrail();
 				backHover.resetDwell();
 				break;
@@ -736,6 +742,7 @@ public final class SpatialController {
 
 	private void rebaseInternal(Point point, long nowMillis) {
 		pointer = confined(point);
+		retraceStart = pointer;
 		pendingReturn = null;
 		freshTrail();
 		MenuState menu = activeMenu();
@@ -795,6 +802,7 @@ public final class SpatialController {
 	/** Projection-only return placement: rebases trail and focus without travel or timers. */
 	private void applyReturn(Point point, long nowMillis) {
 		pointer = point;
+		retraceStart = pointer;
 		freshTrail();
 		MenuState menu = activeMenu();
 		menu.candidate = null;
@@ -919,6 +927,9 @@ public final class SpatialController {
 		child.enteredAt = nowMillis;
 		child.lastMovement = nowMillis;
 		stack.add(child);
+		// A physical turn's segment from the corner to the pointer still belongs
+		// to this stroke. For dwell entry the two points already coincide.
+		retraceStart = origin;
 		backHover.resetDwell();
 		freshTrail();
 		setFocus(nowMillis);
@@ -956,6 +967,7 @@ public final class SpatialController {
 				new Point(total.x() + delta.x(), total.y() + delta.y()));
 			parent.externalBackFocus = false;
 		}
+		retraceStart = pointer;
 		freshTrail();
 		parent.focus = focusAt(parent);
 		parent.enteredAt = nowMillis;
@@ -1071,6 +1083,10 @@ public final class SpatialController {
 	}
 
 	static boolean retraces(Point origin, Point target, Point before, Point after) {
+		return retraces(origin, target, before, after, origin);
+	}
+
+	private static boolean retraces(Point origin, Point target, Point before, Point after, Point physicalStart) {
 		double length = distance(origin, target);
 
 		if (length <= 0.0) {
@@ -1086,13 +1102,16 @@ public final class SpatialController {
 		double toward = (offsetX * directionX + offsetY * directionY) / length;
 		double previousToward = (previousX * directionX + previousY * directionY) / length;
 		double sideways = Math.abs(offsetX * directionY - offsetY * directionX) / length;
+		double requiredDistance = Math.min(RETRACE_MIN_DISTANCE, length * RETRACE_RATIO);
 
 		// Any strictly parent-directed progress qualifies, so incremental samples
-		// accumulate to the same net distance as one large reverse stroke; zero,
-		// tangential and outward samples add no progress.
-		return toward >= Math.min(RETRACE_MIN_DISTANCE, length * RETRACE_RATIO)
+		// match a single stroke. Geometry and physical evidence must independently
+		// reach the distance: a non-input relocation can move one but not both.
+		return toward >= requiredDistance
 			&& toward > previousToward
-			&& sideways <= RETRACE_LATERAL_LIMIT;
+			&& sideways <= RETRACE_LATERAL_LIMIT
+			&& ((after.x() - physicalStart.x()) * directionX + (after.y() - physicalStart.y()) * directionY) / length
+				>= requiredDistance;
 	}
 
 	static boolean hasTurnSegment(Point corner, Point tip) {
