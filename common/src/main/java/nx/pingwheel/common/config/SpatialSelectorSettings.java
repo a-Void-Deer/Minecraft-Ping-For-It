@@ -1,5 +1,6 @@
 package nx.pingwheel.common.config;
 
+import com.google.gson.annotations.JsonAdapter;
 import com.google.gson.annotations.SerializedName;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
@@ -120,6 +121,8 @@ public final class SpatialSelectorSettings {
 	private @Nullable BigDecimal inventoryMaxHeightFraction = ConfigDefaults.Client.SpatialSelector.INVENTORY_MAX_HEIGHT_FRACTION;
 	@SerializedName("hoverEnabled")
 	private boolean backGestureAwarenessDisabled = DEFAULT_BACK_GESTURE_AWARENESS_DISABLED;
+	/** -1 follows Entry Dwell; the adapter keeps only an exact -1 as that sentinel. */
+	@JsonAdapter(HoverMillisJsonAdapter.class)
 	private int hoverMillis = DEFAULT_HOVER_MILLIS;
 	private boolean showTrail = ConfigDefaults.Client.SpatialSelector.SHOW_TRAIL;
 	private int trailLength = ConfigDefaults.Client.SpatialSelector.TRAIL_LENGTH;
