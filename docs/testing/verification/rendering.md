@@ -84,12 +84,12 @@ case keeps the native texture alpha bound while only the composed fade changes.
 
 `SpatialOverlayRendererTimingTest`, `SpatialOverlayTransitionsTest`,
 `WheelOverlayRendererLayoutTest`, `SpatialOverlayRendererStyleTest`,
-`SpatialOverlayRendererSectorTest`, `SpatialSquareProgressTest` and
-`WheelOpacityTest` cover CPU overlay timing, layout, Back-progress models,
-alpha-only opacity gain, final-byte saturation, above-full-coverage input and
-chrome independence. Render inputs accept zero alpha for an internal
-underlay or text composition; the persisted wheel and target preference floors,
-and the trail's own zero/Off value, are configuration coverage under
+`SpatialOverlayRendererSectorTest` and `WheelOpacityTest` cover CPU overlay
+timing, layout, alpha-only opacity gain, final-byte saturation,
+above-full-coverage input and chrome independence. Render inputs accept zero
+alpha for an internal underlay or text composition; the persisted wheel and
+target preference floors, and the trail's own zero/Off value, are configuration
+coverage under
 [configuration verification](configuration-ui.md#inventory-and-spatial-selector-configuration).
 
 `SpatialOverlayRendererGuideTest`, `SpatialOverlayRendererGuideBatchTest`,
@@ -117,7 +117,7 @@ distance is reached, including the active radial Back's sibling scale, together
 with the established disabled and reserved resting scales.
 `SpatialOverlayRendererBackgroundTest` adds recording-paint coverage for the
 below-stroke hint, the full selection presentation, the active radial Back's
-sector emphasis and independent hover progress, an inactive ancestor Back
+sector emphasis and independent Back dwell progress, an inactive ancestor Back
 contributing no frame or sector coverage, disabled/reserved independence, and the
 ordinary-entry follower, connector, scale and crosshair handoff.
 `SpatialOverlayTransitionsBackgroundTest` and `RadialGradientTest` cover
@@ -139,7 +139,11 @@ front still acknowledges its choice, and a detached following title reorients it
 rear after crossing the menu axis. Identical content with zero, one and six
 branch cues is checked for flush and non-empty submission counts unchanged from
 the zero-cue baseline in managed and unmanaged modes, while the recorded cue
-geometry grows. The centred breadcrumb checks both axis ties together.
+geometry grows. The centred breadcrumb checks both axis ties together. A radial
+Back and the list's exterior Back both use that same title line: their
+lower-edge progress grows with the ordinary easing and full-width basis, paints
+no rear frame, shadow or perimeter ink, tracks the list's snapshot dwell, and
+returns to rest after release without seeding a retreat from offscreen ink.
 
 `SpatialOverlayRendererHighContrastTest` records native GUI submissions for child
 and ancestor composition: it checks the light-core/dark-rim guides against the
@@ -219,8 +223,8 @@ submission.
   non-empty `RenderType.draw` and `glDrawElements` counts in each host mode.
 - **Focus:** Drive the controller with synthetic movement and time. Inspect the
   sector hint below the stroke, the follower, connector and crosshair at the
-  stroke, and the return to rest. Check Back's crosshair and hover edge in both
-  distance ranges.
+  stroke, and the return to rest. Check Back's crosshair and its two-ended
+  lower-edge progress line in both distance ranges, with no rear frame.
 - **Guide geometry:** Vary the deadzone/stroke radii (20/64, 40/64 and 40/40
   GUI pixels). Check each ring against its radius and check that equal radii
   produce a single ring. In nested menus, check for the entry ring on the

@@ -80,8 +80,9 @@ The client scope has eight categories:
     Angle.
   - Marker cancellation: Cancel Cone Half-Angle.
   - Spatial selector gestures: Virtual Pointer Sensitivity, then paired Center
-    Deadzone and Entry Stroke Length, then Entry Dwell, then Gesture Selection
-    Mode, then paired Require Sustained Hover to Return and Back-Hover Dwell.
+    Deadzone and Entry Stroke Length, then Entry Dwell, then Gesture Awareness,
+    then Return Ignores Gesture Awareness (present only while Gesture Awareness
+    is on), then Back-Hover Dwell.
   - Content selection: Content Intent Selection, then Inventory Selection Stay
     Open.
 - **Channel, Sound & Notices**: Ping Channel as a full-width text input under
@@ -242,11 +243,17 @@ covers the handle and edit behavior, and
 [client configuration](../config/client.md#spatial-selector-interaction) owns
 the accepted range and clamping.
 
-Gesture Selection Mode is the opt-in turn shortcut for entering a focused
-option's submenu early. Its key and default are owned by
+Gesture Awareness and Return Ignores Gesture Awareness are the two switches in
+this group. The exception row is present only while Gesture Awareness is on;
+turning Gesture Awareness off hides it without changing its stored choice.
+Back-Hover Dwell is always exposed. Its leftmost stop is the Follow Entry Dwell
+choice, and later stops reuse the Entry Dwell editing stops. A hand-written
+duration between stops stays the displayed and effective value with the handle
+at the nearest stop and is neither quantized nor re-saved. The keys, defaults,
+accepted values and gesture semantics are owned by
 [client configuration](../config/client.md#spatial-selector-interaction), and
 [wheel](../architecture/picking/wheel.md#headless-spatial-menu-model) owns the
-gesture.
+gestures and return behavior.
 
 While compatibility mode is enabled, Gesture Skips Long Press displays OFF;
 that toggle and Minimum Gesture Hold are disabled, and changing compatibility

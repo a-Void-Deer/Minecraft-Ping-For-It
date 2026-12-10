@@ -106,10 +106,13 @@ and integration matrix.
 
 ## Back-hover return state
 
-`BackHoverControllerTest` covers the standalone timing model: a single threshold
-trigger, no repeat while focus is held, restart on leave and re-entry, a blocked
-parent Back through held focus, clamped rewinds, idempotent `end`, and inert or
-disabled sessions.
+`BackHoverControllerTest` covers the standalone always-on model: the frozen
+resolved dwell, the exact deadline and read-only dwell-window progress, one
+return per held focus, restart on focus change, a clamped clock rewind, a
+gesture hit and a due
+dwell on the same sample sharing one return, a blocked gesture that ends outside
+Back not clearing the lock, and idempotent `end` with an unblocked fresh
+session.
 
 ## Headless spatial radial menu
 
@@ -139,23 +142,27 @@ facade, input normalization, content bridge and labels. The
 `SpatialSelectorSessionTest` sensitivity case covers clamping a finite sample
 whose scaled product overflows and moving inward immediately on reversal.
 
-## Gesture selection mode
+## Gesture awareness and Back gestures
 
 `SpatialControllerTest` covers the qualified-turn gate at headless level. With
-the mode enabled, a qualified forward turn opens the focused branch at its
-retained corner without dwell; with it disabled, the same turn contributes
+gesture awareness enabled, a qualified forward turn opens the focused branch at
+its retained corner without dwell; with it disabled, the same turn contributes
 effective trail travel and restarts the dwell window, and ordinary dwell opens
 the branch at the pointer. The qualified-turn and forward-dwell cases run with
-the mode both disabled and enabled. A separate Back trajectory stays outside the
-retrace corridor and crosses both mode choices with both hover choices: with
-hover off, a qualified Back turn returns under either mode; with hover on, the
-shared Back-hover deadline still controls the return under either mode.
-
-`ClientPingRuntimeInteractionTest` covers the pre-open trajectory with the mode
-disabled: the early-open shortcut still opens the root, the complete trajectory
-reaches the selector, and ordinary dwell opens the focused branch at the
-pointer. Its post-press edit case keeps the held wheel's mode frozen until the
-next press, where the edited mode admits the qualified turn without dwell.
+gesture awareness both disabled and enabled, and the Back exception does not
+change an ordinary forward branch. Back retrace and Back turn both require
+gesture awareness enabled and the Back exception off; an ordinary radial menu
+retraces toward its parent anchor, a row-anchored item or fluid menu retraces
+toward its selected row, and a blocked retrace cannot rearm itself inside a new
+deadzone. Sustained Back hover remains available under every gesture
+combination. A gesture and a due dwell on the same sample return only one level,
+and a gesture return blocks the same physical action from cascading through the
+parent Back. `ClientPingRuntimeInteractionTest` covers the pre-open trajectory
+with gesture awareness disabled: the early-open shortcut still opens the root,
+the complete trajectory reaches the selector, and ordinary dwell opens the
+focused branch at the pointer. Its post-press edit case keeps the held wheel's
+gesture awareness frozen until the next press, where the edited value admits
+the qualified turn without dwell.
 
 ## Native client interaction runtime
 
@@ -175,15 +182,30 @@ on the next hold.
 cover the gesture helper, row model and production session. Shared-threshold
 cases distinguish an exact equality landing (inclusive deadzone, no side intent,
 ordinary row release) from a further actual outward crossing that establishes
-side intent and can navigate, with overshoot still discarded on reversal.
-`NativeSelectorContentTest` feeds mixed item/fluid packets through the production
+side intent and can enter the selected item's menu on the Forward side, with
+overshoot still discarded on reversal. Reaching the stroke on the Back side
+never returns by itself. `InventoryGestureTest` covers the list Back retrace
+corridor at the logical midpoint of the Back-side panel edge in both
+orientations, and the list Back turn's own approach, corner and outbound
+evidence, including split outbound samples, net direction and rejection of
+screen-edge or raw overshoot that does not produce a real Back stroke.
+`SpatialControllerTest` covers the row-anchored radial item or fluid submenu
+retrace toward its row and its parent-row anchor. Its retrace-travel cases also
+cover `repositionExternal`, rebase and viewport clipping whose follow-up tiny
+input cannot supply travel; alignment and a blocked gesture cannot release the
+shared Back lock. `SpatialSelectorSessionTest` adds screen-edge-clipped batched and
+split mixed-XY strokes that cannot manufacture a retrace or turn, a row change
+after Back focus is lost that cannot reuse the prior approach bearing, and true
+perpendicular turns whose approach is split or batched.
+`NativeSelectorContentTest` feeds mixed
+item/fluid packets through the production
 content bridge. `SpatialInventoryNavigationIntegrationTest` provides the headless
 session and frame-painting fixture for list navigation and painted rows.
 
 The sensitivity cases in `SpatialSelectorSessionTest` distinguish
 raw fractional wheel rows and signed unlock travel from scaled pointer Y, and
 clamped pointer travel from unspent raw outward travel at the screen edge. They
-cover list endpoint clamping and held-Back rearming, plus direct row release
+cover list endpoint clamping and held-return rearming, plus direct row release
 versus Back focus for edge landings, with same-endpoint batched and split
 native-input streams on both sides and at 1×/1.2× sensitivity.
 

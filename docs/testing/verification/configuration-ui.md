@@ -30,25 +30,31 @@ covers owning-field fallback, explicit values, unlimited mode and compatibility
 APIs.
 
 `SpatialSelectorSettingsTest`, `SpatialSelectorMigrationTest`,
-`SpatialSelectorStrokeMigrationTest`, `SpatialSelectorDwellMigrationTest` and
-`GestureSkipHoldConfigTest` cover selector settings, migrations, gesture-skip
-configuration and the inventory-panel fraction fixtures, including the obsolete
-keys catalogued by
+`SpatialSelectorStrokeMigrationTest`, `SpatialSelectorDwellMigrationTest`,
+`SpatialSelectorHoverMillisBoundaryTest` and `GestureSkipHoldConfigTest` cover
+selector settings, migrations, gesture-skip configuration and the
+inventory-panel fraction fixtures, including the obsolete keys catalogued by
 [client configuration](../../config/client.md#obsolete-keys). The settings
 cases include the stroke-bounded deadzone maximum, equality, frozen snapshots,
-non-restoring stroke edits and extended trail-opacity clamping. Dwell cases
+non-restoring stroke edits and extended trail-opacity clamping. Entry Dwell cases
 cover saturation only outside the supported interval, exact manual and loaded
 off-stop retention, the confirmed default stop, and the ordered scale's ascending
 stops, endpoint saturation, nearest-stop round trips and upward midpoint
-projection.
+projection. Back-dwell cases cover the follow default and sentinel, every legal
+explicit duration, resolution against the same held snapshot's Entry Dwell, and
+freezing. The Back-dwell boundary case keeps the exact sentinel ahead of integer
+narrowing, clamps out-of-range and fractional values, leaves a same-version
+source unrewritten, and persists clamped older-source values through guarded
+writeback.
 `SpatialSelectorSettingsTest` covers root-distance normalization against the
 stroke; `SettingsScreenInputLayoutTest` covers the Wheel Appearance lower bound
-and displayed value after switching pages. The stroke and Entry Dwell 0.5.2
-migration fixtures cover the boundary, old-source-only rewrite, independent
-member revision, exact numeric matching, target and later retention,
-malformed-shape preservation and guarded handler writeback. The positive wheel
-and target opacity preference floors and clamping of an explicit zero are
-covered by `ClientConfigBoundsTest`; `ClientConfigValidationTest` covers JSON
+and displayed value after switching pages. The spatial-selector 0.5.2 migration
+fixtures cover the boundary, old-source-only rewrite, independent member
+revision, exact numeric matching, target and later retention, malformed-shape
+preservation and guarded handler writeback, including the Back-dwell follow
+revision. The positive wheel and target opacity preference floors and clamping
+of an explicit zero are covered by `ClientConfigBoundsTest`;
+`ClientConfigValidationTest` covers JSON
 validation and round trip across those floors alongside a trail-opacity value;
 `SpatialSelectorSettingsTest` covers trail-opacity clamping including its zero
 Off value, and `ConfigHandlerPersistenceTest` covers the combined load/save
@@ -64,21 +70,31 @@ These are headless model, persistence and mounted-screen cases. The render seam'
 separate zero-alpha inputs are inventoried under
 [selector overlay layout and frame rendering](rendering.md#selector-overlay-layout-and-frame-rendering).
 
-`GestureSelectionModeConfigTest` covers the independent mode's off default for
+`GestureSelectionModeConfigTest` covers Gesture Awareness's off default for
 fresh, missing and null input, the previous full snapshot constructor defaulting
-off, filesystem-backed loads without a rewrite, explicit false/true save and
-reload, and independence from long-press compatibility and opening-shortcut
-normalization. `SettingsCategoryCatalogTest` checks that the
-singleton row follows Entry Dwell in the Spatial selector gestures group;
-`ClientConfigLocalizationTest` covers its label and tooltip in every bundled
-locale, and `SpatialSelectorSettingsLocalizationTest` pins the exact Chinese
-label. `SettingsScreenInputLayoutTest` covers the mounted toggle updating the
-preference and the next snapshot while a press-time snapshot stays frozen, and
-checks that the toggle remains editable while compatibility mode is enabled.
-These are headless model, persistence, catalog, mounted-screen and resource
-fixtures.
-Runtime gating and the pre-open trajectory are inventoried under
-[interaction verification](interaction.md#gesture-selection-mode).
+off, filesystem-backed loads without a rewrite, explicit awareness and Back
+exception choices saved under their retained keys and reloaded independently,
+and independence from long-press compatibility and opening-shortcut
+normalization. `SettingsCategoryCatalogTest` checks the Spatial selector
+gestures group's row order, including the exception's own row.
+`SettingsScreenInputLayoutTest` covers the mounted Gesture Awareness switch and
+its press-time snapshot independence, the exception appearing only while
+awareness is enabled and retaining and restoring its stored choice across
+hiding and re-enabling, Gesture Awareness remaining editable while compatibility
+mode is enabled, and the Back-Hover Dwell slider's follow stop and every Entry
+Dwell position while awareness is off. Its Back-Hover Dwell cases keep an
+off-stop duration exact through resize, category re-entry and same-stop pointer
+or keyboard input, leave the source untouched when a close saves no edit, and
+reload a crossed stop; they also cover the seconds-boundary captions.
+`ClientConfigLocalizationTest`, `SpatialSelectorSettingsLocalizationTest` and
+`SettingsLocalizationCoverageTest` cover the renamed labels, help and
+follow-value resources across the bundled locales, including the simplified
+Chinese Gesture Awareness terminology. These are headless model, persistence,
+catalog, mounted-screen and resource fixtures.
+Runtime gating, Back gestures and the pre-open trajectory are inventoried under
+[interaction verification](interaction.md#gesture-awareness-and-back-gestures),
+and the mounted visibility and combined gesture checks are exercised by
+[the selector gesture scenarios](manual-integration.md#selector-gestures).
 
 `VirtualPointerSensitivityScaleTest` covers stop ordering, spacing and index
 round trips, including out-of-range, nearest-stop and midpoint inputs.

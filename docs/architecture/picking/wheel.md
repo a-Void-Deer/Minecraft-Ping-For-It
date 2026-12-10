@@ -60,13 +60,11 @@ the shortcut again, without changing its persisted preference.
 The selector keeps square nodes and straight interaction guides, with the
 radial underlays and the center circles as its only curved elements: options are
 framed by rectangular borders, the pointer is a straight crosshair, the trail
-is a series of small squares, menu guides are straight lines, and the
-Back-hover progress traces the focused Back title frame's actual boundary. A
-radial menu may place a semi-transparent circular sector under each entry to
-make its bearing and angular span legible and to support label contrast. This
-sector is a visual underlay; it does not round or replace the node, pointer,
-trail, guide, or Back-hover geometry, and it does not change focus or release
-selection.
+is a series of small squares, and menu guides are straight lines. A radial menu
+may place a semi-transparent circular sector under each entry to make its
+bearing and angular span legible and to support label contrast. This sector is
+a visual underlay; it does not round or replace the node, pointer, trail or
+guide geometry, and it does not change focus or release selection.
 
 Circular sector underlays and the inventory list's Back semicircle fade
 smoothly outward from their center coverage to transparency at their outer
@@ -159,13 +157,18 @@ At rest each end of the progress line covers 20% of the title frame's full
 width. A dwell admitted by [the existing gates](#headless-spatial-menu-model)
 grows the two ends equally toward the midpoint, quickly at first and more
 slowly near completion, and only that length expresses progress; a turn entry
-admitted by gesture selection mode or the navigation it causes never waits for
+admitted by gesture awareness or the navigation it causes never waits for
 it. Withdrawing or reselecting the focus returns the painted length quickly to
 rest from where it stands, and a reselected entry needs a fresh dwell rather
 than resuming the earlier one.
 While a deeper layer is active, an ancestor title keeps the full line, so an
 opened branch stays full on its existing breadcrumb frame. The cue never
 acknowledges a choice on its own.
+
+An available Back affordance keeps its two-ended short line at rest even while
+unfocused; sustained focus grows that line, losing focus returns it to rest, and
+Back adds no branch rear frame or shadow. A Back turn shortcut does not wait for
+the line.
 
 Titles remain single-line at their configured text size and are painted
 complete; each title frame takes its natural width from its own complete label.
@@ -213,15 +216,15 @@ two background layers are dimmed, and the node
 takes the emphasis scale and following described below. Crossing either
 distance reuses the existing background, scale, follower and trail transitions
 and the reduced-motion collapse. Release in either range uses the same
-directional focus; a qualified dwell, or a turn admitted by gesture selection
-mode, enters a focused branch.
+directional focus; a qualified dwell, or a turn admitted by gesture awareness,
+enters a focused branch.
 
 A focused radial Back receives the sector-underlay emphasis and sibling
 sector-underlay dimming in both ranges. Its frame background stays at base
 coverage and the other frames rest. Below the stroke distance its frame stays at
 the resting appearance; at or beyond it, the frame takes its established
-selected frame appearance. With [Back-hover](#back-hover-return-state) enabled,
-its progress and return timing continue across the distance without restarting.
+selected frame appearance. Its [Back dwell](#back-hover-return-state) progress
+and return timing continue across the distance without restarting.
 A focused Back never follows the pointer or owns the trail. Disabled or reserved
 focus and ancestor menus do not join the emphasis and keep their established
 base coverage and treatments; inventory-list surfaces and their Back affordance
@@ -407,8 +410,8 @@ pointer or followed-option ownership in
 A focused ordinary branch is entered by a stationary dwell after the dwell
 threshold, once two independent movement gates are met: the pointer's radius
 from the menu origin reaches the entry stroke, and the menu has accumulated the
-minimum effective travel. While the held
-[gesture selection mode](../../config/client.md#spatial-selector-interaction)
+minimum effective travel. While
+[gesture awareness](../../config/client.md#spatial-selector-interaction)
 is enabled, a qualified direction turn also enters it at the turn corner
 without waiting for the dwell: once the option has remained focused for the
 minimum interval, with the pointer position before that movement and the turn
@@ -416,18 +419,26 @@ corner at least the stroke distance from the menu origin, a turn whose outbound
 direction differs from the inbound radial direction by at least the turn
 threshold, over an outbound segment of at least the minimum turn segment, opens
 the child menu at that corner; the outbound endpoint may fall inside the stroke
-distance. That mode gates only this ordinary-branch turn shortcut: the
-stationary dwell, Back's return including its qualified turn, and the inventory
-list's Forward navigation do not depend on it. The frozen mode qualifies turns
+distance. Gesture awareness gates only the gesture shortcuts: the stationary
+dwell, sustained Back hover, the inventory list's Forward navigation, wheel
+selection and release do not depend on it. The frozen mode qualifies turns
 in [replayed pre-open movement](#pre-open-trajectory-and-resource-fallback)
 exactly as in live movement. Disabled and reserved entries never enter. A rebase
-or focus change clears any pending turn corner. A focused Back uses the same
-dwell when hover is disabled and the [Back-hover](#back-hover-return-state)
-state when hover is enabled. With hover disabled, a reverse stroke back toward
-the parent origin pops one radial level; row-anchored external menus do not
-retrace. A user pop arms a fresh-stroke requirement: a new full stroke plus
-dwell, or a qualified turn after that stroke while gesture selection mode is
-enabled. Cancel ends the session without an action and is idempotent. An
+or focus change clears any pending turn corner.
+
+A focused Back always returns through the
+[Back-hover](#back-hover-return-state) state. While gesture awareness is enabled
+and its Back exception is off, a reverse stroke within the Back retrace corridor
+also pops one radial level: an ordinary radial menu retraces toward its parent
+anchor, while a row-anchored inventory item or fluid menu retraces toward its
+selected row. A qualified direction turn is a separate Back admission under the
+same gesture-awareness and Back-exception gate. Only a Back retrace or Back turn
+consults that exception; an ordinary forward branch turn depends on gesture
+awareness alone. An ordinary side stroke outside the retrace corridor does not
+return; the [inventory list](#inventory-list) owns its own outward corridor. A
+user pop arms a fresh-stroke requirement: a new full stroke
+plus dwell, or a qualified turn after that stroke while the applicable gesture
+shortcut is enabled. Cancel ends the session without an action and is idempotent. An
 externally composed submenu is pushed at a caller-computed origin, which rebases
 the virtual pointer and starts a fresh trail.
 
@@ -603,11 +614,16 @@ bearing: Back is placed on the side that faces the parent, and a vertical parent
 keeps Back on the left. The localized rectangular Back title frame sits outside
 that side of the panel at its vertical midpoint, mirrored when the Back side
 changes. An outward-facing semicircular underlay sits behind it and is enhanced
-while Back is focused; the rectangular frame and its progress remain distinct
-from the underlay. A Forward stroke enters the selected row's
+while Back is focused; the rectangular frame and its [Back
+dwell](#back-hover-return-state) progress remain distinct from the underlay. A
+Forward stroke enters the selected row's
 item menu while content intent is enabled, and has no effect while it is
-disabled ([Details](#details)). Back uses the stroke when hover is disabled and
-the shared Back-hover timer when enabled; either returns one level.
+disabled ([Details](#details)). Back always uses the shared Back-hover timer to
+return one level. While gesture awareness is enabled and its Back exception is
+off, an admitted Back retrace through the narrow corridor at the midpoint of the
+list's Back-side panel edge, or a qualified Back turn under [the same Back
+gesture gate](#headless-spatial-menu-model), returns one level early; other
+Back-side strokes carry no return.
 Once the [inventory selection stay-open](#inventory-selection-stay-open)
 handling leaves it to the ordinary result, a release with a selected row commits
 through the inventory owner's single-resource create path under the frozen
@@ -642,8 +658,8 @@ not change the row model or its order, the selection, the visible window or
 the panel layout. While content intent is disabled there is no row submenu and
 every ordinary row paints.
 
-A user Back from the list, by Back stroke or Back-hover, returns to the parent
-Details menu through the general user-return alignment
+A user Back from the list returns to the parent Details menu through the
+general user-return alignment
 ([submenu centering and view translation](#submenu-centering-and-view-translation)):
 the logical pointer stays fixed while the remaining radial pattern is rigidly
 translated so the returned Details origin lands on the pointer. Leaving the
@@ -691,10 +707,9 @@ the sum of absolute travel, so opposing movement cancels the pending unlock
 travel. After a wheel step, the threshold is paid with raw, unscaled signed GUI
 displacement; travel already spent paying it is never replayed, and only the
 signed excess beyond the threshold moves pointer Y, scaled by the held virtual
-pointer sensitivity. Only Back-hover focus suppresses wheel selection. With
-hover disabled, Back-side focus still permits wheel selection and its pointer-Y
-synchronization, while a release remains noncommitting. Vertical input
-suppressed by side intent cannot pay unlock travel.
+pointer sensitivity. Back-side focus suppresses wheel selection, while a
+release remains noncommitting. Vertical input suppressed by side intent cannot
+pay unlock travel.
 
 Initial list entry selects the first available row and places pointer Y at the
 screen top. New-row discovery, a resize, publication of a changed viewport or
@@ -726,10 +741,9 @@ together. Travel that stays within the deadzone carries no side intent. With a
 longer stroke, progress beyond the deadzone engages the side hint and freezes
 pointer Y and mouse selection; on the Back side it also establishes Back focus
 and prevents a release from committing the selected row. Reaching the stroke
-distance returns one level on the Back side only when Back-hover is disabled;
-with hover enabled, the shared
-[Back-hover state](#back-hover-return-state) exclusively controls that return
-and the stroke cannot preempt its timer or held-focus block. On the Forward
+distance is not itself a return; [Back-hover](#back-hover-return-state) owns the
+sustained return, and [the Back gesture
+gate](#headless-spatial-menu-model) owns the gesture admissions. On the Forward
 side, reaching the stroke distance can enter the selected item's menu only
 under [the Details intent gate](#details). A disabled Forward path creates
 no new release-cancellation behavior: it does not turn that side into Back.
@@ -916,24 +930,29 @@ Removing a valid winner triggers
 ## Back-hover return state
 
 The return state machine is a standalone, headless client model. One held
-interaction shares its timer and held-Back block across radial and inventory-list
-Back affordances. A session freezes whether Back-hover is enabled and the
-required dwell at its start, so a later preference change cannot alter a running
-interaction. While a Back affordance is focused, sustained focus accumulates
-dwell and reports a progress value in `[0, 1]` that a renderer can paint along the
-focused frame's actual
-perimeter. At the dwell threshold the model reports one return trigger and then
-blocks the same held
-focus, so a single sustained focus never cascades through several levels — even
-when the menu changes to the parent and the focus stays in the Back direction.
-The block is released only when effective physical movement takes focus out of
-Back; projection-only or stationary focus loss and outward movement saturated
-at zero effective travel leave it blocked. A deliberate physical leave and
-re-entry arms exactly one new return. Switching the focused menu restarts the
-dwell clock. A rewound clock keeps its original baseline and reports the
-minimum instead of restarting. Ending the interaction clears the timer and the
-block, and a new session always starts unblocked. When the hover preference is
-disabled, the session stays inert and never triggers.
+interaction shares its timer and held-Back block across radial and
+inventory-list Back affordances, including an inventory item's or fluid row's
+Back. Sustained hover is always available. A session freezes the resolved dwell
+at its start, so a later preference change cannot alter a running interaction;
+the follow choice resolves to the same held snapshot's Entry Dwell. While a
+Back affordance is focused, sustained focus accumulates dwell in the shared
+read-only dwell window; rendering samples that window without advancing
+navigation, and [the native Back line](#native-selector-presentation) owns its
+paint. At the dwell threshold the model reports one return trigger and then
+blocks the same held focus, so a single sustained focus never cascades through
+several levels — even when the menu changes to the parent and the focus stays in
+the Back direction.
+The same block covers a gesture return: a gesture and a due dwell on one sample
+can issue only one return, and a return produced by an admitted Back retrace or
+qualified Back turn cannot cascade through the parent Back. The block is
+released only when effective physical movement takes focus out of Back;
+projection-only or stationary focus loss and outward movement saturated at zero
+effective travel leave it blocked. A deliberate physical leave and re-entry
+arms exactly one new return. Switching the focused menu restarts the dwell
+clock. A rewound clock keeps its original baseline and reports the minimum
+instead of restarting. Ending the interaction clears the timer and the block,
+and a new session always starts unblocked.
 
-The preference keys and their local authority are owned by
+The preference keys, including the follow sentinel, and their local authority
+are owned by
 [client configuration](../../config/client.md#spatial-selector-interaction).

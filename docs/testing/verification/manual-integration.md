@@ -36,13 +36,36 @@
 
 ### Selector gestures
 
-1. In Controls & Gestures → Spatial selector gestures, switch Gesture Selection
-   Mode between Off and On, starting a fresh hold after each change. Focus an
-   entry that has a submenu, then make a [qualified turn](../../architecture/picking/wheel.md#headless-spatial-menu-model)
+1. In Controls & Gestures → Spatial selector gestures, switch Gesture Awareness
+   between Off and On, starting a fresh hold after each change. Focus an entry
+   that has a submenu, then make a [qualified turn](../../architecture/picking/wheel.md#headless-spatial-menu-model)
    within that entry before Entry Dwell completes: with Off the submenu waits
    for Entry Dwell, and with On the qualified turn opens it.
-2. With Require Sustained Hover to Return off, check in both modes that Back
-   still returns by a turn rather than by reversing along the approach path.
+2. Confirm that Return Ignores Gesture Awareness appears only while Gesture
+   Awareness is on. With Gesture Awareness on and that exception off, return
+   one level from a radial submenu by reversing toward the parent anchor, from
+   an item or fluid row menu by reversing toward the selected row, and from a
+   focused Back option by a qualified Back turn. With the exception on, confirm
+   none of those gesture returns and that sustained Back hover still does.
+3. In the inventory list, confirm an ordinary Back-side stroke does not
+   return. With Gesture Awareness on and the exception off, reverse outward
+   through the narrow corridor centered on the list's Back-edge midpoint and
+   confirm one return, then confirm a qualified Back turn on the Back side also
+   returns one level. After a return, keep the Ping key held, move the pointer
+   out of Back focus and back into it, and confirm exactly one further return;
+   releasing and starting a new session does not satisfy this check.
+4. Hover Back on a radial menu, the list, and an item or fluid row's menu.
+   Confirm each returns once, that its progress is the two-ended line along
+   the bottom inside edge of the Back frame without a rear frame, and that
+   holding the same focus does not cascade through levels. Confirm Forward
+   enters the selected row's menu when content intent allows it, a wheel step
+   selects the expected row, and releasing while Back is focused does not
+   commit the selected row.
+5. In Back-Hover Dwell, select the leftmost Follow Entry Dwell stop and check
+   that the return waits the current Entry Dwell. Change Entry Dwell and
+   confirm a fresh hold follows the new value. After a client restart with a
+   hand-edited duration between slider stops, open the page, resize it, and
+   save; confirm the exact value stays displayed and effective.
 
 ### Settings
 

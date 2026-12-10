@@ -110,11 +110,14 @@ window value only for a source document at or before `0.5.1-pfi-beta1`:
   `0.5.1-pfi-beta2` or later, keeps its value; an intentional `100` outside the
   legacy boundary is therefore retained.
 
-The client step at `0.5.2-pfi-beta1` revises up to two raw spatial-selector
-JSON members: a `spatialSelector.stroke` value of `50` becomes `42`, and a
-`spatialSelector.dwellMillis` value of `180` becomes `450`. Each comparison uses
-the exact mathematical value, so an equivalent spelling such as `50.0` or
-`1.8e2` is revised; any other value is retained.
+The client step at `0.5.2-pfi-beta1` revises up to three raw spatial-selector
+JSON members: a `spatialSelector.stroke` value of `50` becomes `42`, a
+`spatialSelector.dwellMillis` value of `180` becomes `450`, and a
+`spatialSelector.hoverMillis` value of `500` becomes `-1`, the follow-Entry-Dwell
+sentinel. Each comparison uses the exact mathematical value, so an equivalent
+spelling such as `50.0`, `1.8e2` or `5e2` is revised; any other value is
+retained. A `hoverMillis` of `500` in a document already at `0.5.2-pfi-beta1`
+or later is therefore an intentional explicit duration and is not revised.
 
 After the ordered steps, the migration stamps the current marker. Before the
 handler writes it, it compares the current on-disk bytes with the bytes read for
