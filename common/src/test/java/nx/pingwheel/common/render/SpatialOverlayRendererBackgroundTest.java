@@ -19,6 +19,7 @@ import nx.pingwheel.common.render.SpatialInventoryView.Status;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -767,7 +768,7 @@ class SpatialOverlayRendererBackgroundTest {
 				var title = painter.presentData(SpatialOverlayRenderer.InventoryBackPaint.class).state();
 				var back = (SpatialOverlayRenderer.InventoryBackPaint) title.data();
 				assertFalse(back.back().focused());
-				assertEquals(0.0, back.back().progress());
+				assertEquals(0.40, back.progressCoverage(), "without a controller dwell the two resting ends cover 40% together");
 				assertTrue(title.x() + back.width() / 2 < panel.x() - ((SpatialOverlayRenderer.PanelPaint) panel.data()).width() / 2,
 					"the whole Back rectangle is outside the left panel edge");
 			},

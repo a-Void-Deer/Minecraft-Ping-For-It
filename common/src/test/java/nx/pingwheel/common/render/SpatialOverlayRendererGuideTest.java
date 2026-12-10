@@ -254,7 +254,7 @@ class SpatialOverlayRendererGuideTest {
 		var held = preferences.snapshot();
 		assertEquals(80, held.rootDistance(), "raising the stroke also raises the held root distance");
 		var controller = controller(new SpatialController.Tuning(held.deadzone(), held.stroke(), held.dwellMillis(),
-			held.hoverEnabled(), held.hoverMillis(), held.trailLength()));
+			held.backGestureAwarenessDisabled(), held.effectiveBackDwellMillis(), held.trailLength(), held.gestureAwarenessEnabled()));
 		var style = new SpatialOverlayRenderer.Style(100, 100, 1, 1, held.rootDistance(),
 			held.submenuRadiusScale().doubleValue(), held.showTrail(), held.reduceMotion());
 
