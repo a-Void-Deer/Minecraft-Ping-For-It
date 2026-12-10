@@ -15,10 +15,25 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class SpatialSelectorSettingsTest {
 
 	@Test
-	void hoverMillisClampsToTheConfirmedDwellRange() {
-		assertEquals(SpatialSelectorSettings.MIN_HOVER_MILLIS, SpatialSelectorSettings.clampHoverMillis(0));
-		assertEquals(SpatialSelectorSettings.MAX_HOVER_MILLIS, SpatialSelectorSettings.clampHoverMillis(2001));
-		assertEquals(750, SpatialSelectorSettings.clampHoverMillis(750));
+	void backDwellKeepsTheFollowSentinelAndEveryExplicitLegalDuration() {
+		var settings = new SpatialSelectorSettings();
+		settings.setHoverMillis(-1);
+		assertEquals(-1, settings.getHoverMillis());
+		assertEquals(-1, settings.snapshot().hoverMillis());
+
+		for (int millis = 50; millis <= 4000; millis++) {
+			settings.setHoverMillis(millis);
+			assertEquals(millis, settings.getHoverMillis());
+			assertEquals(millis, settings.snapshot().effectiveBackDwellMillis());
+		}
+		for (int invalidLow : List.of(Integer.MIN_VALUE, -2, 0, 49)) {
+			settings.setHoverMillis(invalidLow);
+			assertEquals(50, settings.getHoverMillis());
+		}
+		for (int invalidHigh : List.of(4001, Integer.MAX_VALUE)) {
+			settings.setHoverMillis(invalidHigh);
+			assertEquals(4000, settings.getHoverMillis());
+		}
 	}
 
 	@Test
@@ -26,18 +41,55 @@ class SpatialSelectorSettingsTest {
 		SpatialSelectorSettings settings = new SpatialSelectorSettings();
 		settings.setSubmenuRadiusScale(null);
 		settings.setHoverMillis(Integer.MIN_VALUE);
-		settings.setHoverEnabled(true);
+		settings.setBackGestureAwarenessDisabled(true);
 
 		settings.validate();
 
 		assertEquals(SpatialSelectorSettings.DEFAULT_SUBMENU_RADIUS_SCALE, settings.getSubmenuRadiusScale());
 		assertEquals(SpatialSelectorSettings.MIN_HOVER_MILLIS, settings.getHoverMillis());
-		assertTrue(settings.isHoverEnabled());
+		assertTrue(settings.isBackGestureAwarenessDisabled());
 	}
 
 	@Test
-	void defaultHoverIsDisabledUntilTheUserEnablesIt() {
-		assertFalse(new SpatialSelectorSettings().isHoverEnabled());
+	void freshMissingAndNullBackPreferencesFollowEntryDwellWithoutTheException() {
+		var fresh = new SpatialSelectorSettings();
+		assertFalse(fresh.isBackGestureAwarenessDisabled());
+		assertEquals(-1, fresh.getHoverMillis());
+		assertEquals(fresh.getDwellMillis(), fresh.snapshot().effectiveBackDwellMillis());
+
+		for (String json : List.of("{\"dwellMillis\":651}",
+			"{\"dwellMillis\":651,\"hoverEnabled\":null,\"hoverMillis\":null}")) {
+			var settings = new Gson().fromJson(json, SpatialSelectorSettings.class);
+			settings.validate();
+			assertFalse(settings.isBackGestureAwarenessDisabled(), json);
+			assertFalse(settings.snapshot().backGestureAwarenessDisabled(), json);
+			assertEquals(-1, settings.getHoverMillis(), json);
+			assertEquals(-1, settings.snapshot().hoverMillis(), json);
+			assertEquals(651, settings.snapshot().effectiveBackDwellMillis(), json);
+		}
+	}
+
+	@Test
+	void heldBackDwellResolvesAgainstItsOwnExactEntryDwellOrExplicitOverride() {
+		var settings = new Gson().fromJson("{\"dwellMillis\":651,\"hoverMillis\":650,\"hoverEnabled\":true}",
+			SpatialSelectorSettings.class);
+		var explicit = settings.snapshot();
+		settings.validate();
+		assertEquals(650, settings.getHoverMillis());
+		assertEquals(explicit, settings.snapshot());
+		assertTrue(explicit.backGestureAwarenessDisabled());
+
+		settings.setHoverMillis(SpatialSelectorSettings.FOLLOW_ENTRY_DWELL_MILLIS);
+		var following = settings.snapshot();
+		settings.setDwellMillis(1234);
+		settings.setBackGestureAwarenessDisabled(false);
+		assertEquals(650, explicit.hoverMillis());
+		assertEquals(650, explicit.effectiveBackDwellMillis());
+		assertEquals(-1, following.hoverMillis());
+		assertEquals(651, following.effectiveBackDwellMillis());
+		assertTrue(following.backGestureAwarenessDisabled());
+		assertEquals(1234, settings.snapshot().effectiveBackDwellMillis());
+		assertFalse(settings.snapshot().backGestureAwarenessDisabled());
 	}
 
 	@Test
@@ -152,8 +204,6 @@ class SpatialSelectorSettingsTest {
 				SpatialSelectorSettings::clampDwellMillis),
 			new IntBound(SpatialSelectorSettings.MIN_ROOT_DISTANCE, SpatialSelectorSettings.MAX_ROOT_DISTANCE,
 				SpatialSelectorSettings::clampRootDistance),
-			new IntBound(SpatialSelectorSettings.MIN_HOVER_MILLIS, SpatialSelectorSettings.MAX_HOVER_MILLIS,
-				SpatialSelectorSettings::clampHoverMillis),
 			new IntBound(SpatialSelectorSettings.MIN_PRECISE_CAPTURE_PERIOD_TICKS,
 				SpatialSelectorSettings.MAX_PRECISE_CAPTURE_PERIOD_TICKS,
 				SpatialSelectorSettings::clampPreciseCapturePeriodTicks),
@@ -504,7 +554,7 @@ class SpatialSelectorSettingsTest {
 	void rawJsonValidationAndSnapshotClampAllValuesWithoutResettingBooleanChoices() {
 		SpatialSelectorSettings settings = new Gson().fromJson("""
 			{"deadzone":-1,"stroke":2147483647,"dwellMillis":-1,"rootDistance":2147483647,
-			 "hoverEnabled":true,"hoverMillis":-1,"showTrail":false,"reduceMotion":true,
+			 "hoverEnabled":true,"hoverMillis":-2,"showTrail":false,"reduceMotion":true,
 			 "trailLength":-1,"trailOpacity":2147483647}
 			""", SpatialSelectorSettings.class);
 		SpatialSelectorSettings.Snapshot frozen = settings.snapshot();
@@ -515,7 +565,7 @@ class SpatialSelectorSettingsTest {
 		assertEquals(SpatialSelectorSettings.MIN_DWELL_MILLIS, settings.getDwellMillis());
 		assertEquals(SpatialSelectorSettings.MAX_ROOT_DISTANCE, settings.getRootDistance());
 		assertEquals(SpatialSelectorSettings.MIN_HOVER_MILLIS, settings.getHoverMillis());
-		assertTrue(settings.isHoverEnabled());
+		assertTrue(settings.isBackGestureAwarenessDisabled());
 		assertFalse(settings.isShowTrail());
 		assertTrue(settings.isReduceMotion());
 		assertEquals(SpatialSelectorSettings.MIN_TRAIL_LENGTH, settings.getTrailLength());
@@ -599,7 +649,7 @@ class SpatialSelectorSettingsTest {
 		settings.setStroke(80);
 		settings.setDwellMillis(250);
 		settings.setRootDistance(100);
-		settings.setHoverEnabled(false);
+		settings.setBackGestureAwarenessDisabled(false);
 		settings.setHoverMillis(1000);
 		settings.setShowTrail(false);
 		settings.setReduceMotion(true);
@@ -622,14 +672,14 @@ class SpatialSelectorSettingsTest {
 		assertEquals(70, settings.getStroke());
 		assertEquals(200, settings.getDwellMillis());
 		assertEquals(750, settings.getHoverMillis());
-		assertTrue(settings.isHoverEnabled());
+		assertTrue(settings.isBackGestureAwarenessDisabled());
 
 		settings.setRootDistance(90);
 		settings.setDeadzone(Integer.MAX_VALUE);
 		settings.setStroke(Integer.MIN_VALUE);
 		settings.setDwellMillis(Integer.MAX_VALUE);
 		settings.setHoverMillis(Integer.MAX_VALUE);
-		settings.setHoverEnabled(false);
+		settings.setBackGestureAwarenessDisabled(false);
 		settings.validate();
 		assertEquals(90, settings.getRootDistance(),
 			"a legal root distance survives unrelated gesture edits and validation");
@@ -737,7 +787,7 @@ class SpatialSelectorSettingsTest {
 		ClientConfig second = new ClientConfig();
 		var untouched = second.getSpatialSelector().snapshot();
 		first.getSpatialSelector().setRootDistance(90);
-		first.getSpatialSelector().setHoverEnabled(true);
+		first.getSpatialSelector().setBackGestureAwarenessDisabled(true);
 		assertEquals(untouched, second.getSpatialSelector().snapshot());
 	}
 

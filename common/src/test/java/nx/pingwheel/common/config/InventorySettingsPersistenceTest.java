@@ -826,7 +826,7 @@ class InventorySettingsPersistenceTest {
 		assertEquals(37, handler.getConfig().getPingVolume());
 		SpatialSelectorSettings selector = handler.getConfig().getSpatialSelector();
 		assertNotNull(selector);
-		assertFalse(selector.isHoverEnabled());
+		assertFalse(selector.isBackGestureAwarenessDisabled());
 		assertEquals(0, SpatialSelectorSettings.DEFAULT_SUBMENU_RADIUS_SCALE
 			.compareTo(selector.getSubmenuRadiusScale()));
 		assertEquals(SpatialSelectorSettings.DEFAULT_TRAIL_LENGTH, selector.getTrailLength());
@@ -851,7 +851,7 @@ class InventorySettingsPersistenceTest {
 		assertEquals(0, SpatialSelectorSettings.MAX_SUBMENU_RADIUS_SCALE
 			.compareTo(selector.getSubmenuRadiusScale()));
 		assertEquals(SpatialSelectorSettings.MIN_HOVER_MILLIS, selector.getHoverMillis());
-		assertTrue(selector.isHoverEnabled());
+		assertTrue(selector.isBackGestureAwarenessDisabled());
 		assertFalse(hasBrokenBackup(tempDir));
 	}
 

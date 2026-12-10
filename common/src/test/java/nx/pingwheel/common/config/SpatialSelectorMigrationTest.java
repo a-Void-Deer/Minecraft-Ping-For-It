@@ -351,7 +351,7 @@ class SpatialSelectorMigrationTest {
 			fallback.snapshot().inventoryMaxWidthFraction());
 		assertDecimalEquals(expectedDefaults.getInventoryMaxHeightFraction(),
 			fallback.snapshot().inventoryMaxHeightFraction());
-		handler.getConfig().getSpatialSelector().setHoverEnabled(true);
+		handler.getConfig().getSpatialSelector().setBackGestureAwarenessDisabled(true);
 		handler.getConfig().getSpatialSelector().setInventoryMaxWidthFraction(new BigDecimal("0.45"));
 		assertFalse(handler.saveSafely());
 		handler.resetToDefaults();
@@ -565,7 +565,7 @@ class SpatialSelectorMigrationTest {
 		handler.load();
 
 		SpatialSelectorSettings expected = new ClientConfig().getSpatialSelector();
-		expected.setHoverEnabled(true);
+		expected.setBackGestureAwarenessDisabled(true);
 		SpatialSelectorSettings selector = handler.getConfig().getSpatialSelector();
 		assertEquals(expected, selector);
 		assertDecimalEquals(expected.getInventoryMaxWidthFraction(),

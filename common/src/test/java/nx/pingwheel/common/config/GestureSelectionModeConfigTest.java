@@ -22,12 +22,12 @@ class GestureSelectionModeConfigTest {
 	private static final String VERSION = "0.5.0-pfi-beta1";
 
 	@Test void freshMissingAndNullValuesDefaultDisabled() {
-		assertFalse(new SpatialSelectorSettings().isGestureSelectionModeEnabled());
+		assertFalse(new SpatialSelectorSettings().isGestureAwarenessEnabled());
 
 		for (String json : List.of("{}", "{\"gestureSelectionModeEnabled\":null}")) {
 			var settings = new Gson().fromJson(json, SpatialSelectorSettings.class);
 			settings.validate();
-			assertFalse(settings.isGestureSelectionModeEnabled(), json);
+			assertFalse(settings.isGestureAwarenessEnabled(), json);
 		}
 	}
 
@@ -36,45 +36,57 @@ class GestureSelectionModeConfigTest {
 			new BigDecimal("1.5"), 130, 50, true, true, 75,
 			new BigDecimal("0.3"), new BigDecimal("0.7"), false, BigDecimal.ONE, true);
 		assertTrue(previous.highContrastEnabled());
-		assertFalse(previous.gestureSelectionModeEnabled());
+		assertFalse(previous.gestureAwarenessEnabled());
 	}
 
-	@Test void missingMemberLoadsWithoutRewriteAndExplicitValuesPersist(@TempDir Path directory) throws IOException {
+	@Test void missingMembersLoadWithoutRewriteAndExplicitChoicesPersistIndependently(@TempDir Path directory)
+		throws IOException {
 		Path path = directory.resolve("client.json");
 		String source = "{\"pingforit-version\":\"" + VERSION
 			+ "\",\"pingVolume\":37,\"spatialSelector\":{\"deadzone\":30}}";
 		Files.writeString(path, source, StandardCharsets.UTF_8);
 		var handler = new ConfigHandler<>(ClientConfig.class, path, VERSION);
 		handler.load();
-		assertFalse(handler.getConfig().getSpatialSelector().isGestureSelectionModeEnabled());
+		assertFalse(handler.getConfig().getSpatialSelector().isGestureAwarenessEnabled());
+		assertFalse(handler.getConfig().getSpatialSelector().isBackGestureAwarenessDisabled());
 		assertEquals(source, Files.readString(path));
 		assertTrue(handler.saveSafely());
 		assertEquals(source, Files.readString(path),
-			"a missing optional boolean does not schedule a migration rewrite");
+			"missing optional booleans do not schedule a migration rewrite");
 
-		for (boolean value : List.of(true, false)) {
-			handler.getConfig().getSpatialSelector().setGestureSelectionModeEnabled(value);
-			assertTrue(handler.saveSafely());
-			var saved = JsonParser.parseString(Files.readString(path)).getAsJsonObject()
-				.getAsJsonObject("spatialSelector");
-			assertEquals(value, saved.get("gestureSelectionModeEnabled").getAsBoolean());
-			handler.load();
-			assertEquals(value, handler.getConfig().getSpatialSelector().isGestureSelectionModeEnabled());
+		for (boolean awareness : List.of(true, false)) {
+			for (boolean backException : List.of(true, false)) {
+				var settings = handler.getConfig().getSpatialSelector();
+				settings.setGestureAwarenessEnabled(awareness);
+				settings.setBackGestureAwarenessDisabled(backException);
+				assertTrue(handler.saveSafely());
+				var saved = JsonParser.parseString(Files.readString(path)).getAsJsonObject()
+					.getAsJsonObject("spatialSelector");
+				assertEquals(awareness, saved.get("gestureSelectionModeEnabled").getAsBoolean());
+				assertEquals(backException, saved.get("hoverEnabled").getAsBoolean());
+				assertFalse(saved.has("gestureAwarenessEnabled"));
+				assertFalse(saved.has("backGestureAwarenessDisabled"));
+
+				handler.load();
+				var reloaded = handler.getConfig().getSpatialSelector().snapshot();
+				assertEquals(awareness, reloaded.gestureAwarenessEnabled());
+				assertEquals(backException, reloaded.backGestureAwarenessDisabled());
+			}
 		}
 	}
 
 	@Test void longPressCompatibilityDoesNotTouchTheIndependentMode() {
 		var config = new ClientConfig();
-		config.getSpatialSelector().setGestureSelectionModeEnabled(true);
+		config.getSpatialSelector().setGestureAwarenessEnabled(true);
 		config.getSpatialSelector().setGestureSkipHoldEnabled(true);
 		config.setLongPressCompatibilityMode(true);
 		assertFalse(config.isGestureSkipHoldEnabled());
 		assertFalse(config.getSpatialSelector().isGestureSkipHoldEnabled());
-		assertTrue(config.getSpatialSelector().isGestureSelectionModeEnabled());
+		assertTrue(config.getSpatialSelector().isGestureAwarenessEnabled());
 
 		config.setLongPressCompatibilityMode(false);
 		assertFalse(config.isGestureSkipHoldEnabled());
-		assertTrue(config.getSpatialSelector().isGestureSelectionModeEnabled());
+		assertTrue(config.getSpatialSelector().isGestureAwarenessEnabled());
 	}
 
 	@Test void gestureShortcutNormalizationOnlyClearsTheShortcut(@TempDir Path directory) throws IOException {
@@ -85,7 +97,7 @@ class GestureSelectionModeConfigTest {
 		var handler = new ConfigHandler<>(ClientConfig.class, path, VERSION);
 		handler.load();
 		assertFalse(handler.getConfig().isGestureSkipHoldEnabled());
-		assertTrue(handler.getConfig().getSpatialSelector().isGestureSelectionModeEnabled());
+		assertTrue(handler.getConfig().getSpatialSelector().isGestureAwarenessEnabled());
 
 		var saved = JsonParser.parseString(Files.readString(path)).getAsJsonObject()
 			.getAsJsonObject("spatialSelector");

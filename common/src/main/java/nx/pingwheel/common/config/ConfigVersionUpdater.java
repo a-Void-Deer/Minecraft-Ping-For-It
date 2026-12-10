@@ -3,6 +3,7 @@ package nx.pingwheel.common.config;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import org.jetbrains.annotations.Nullable;
+import org.jetbrains.annotations.Unmodifiable;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -43,8 +44,10 @@ final class ConfigVersionUpdater {
 	private static final int LEGACY_SPATIAL_SELECTOR_DWELL_MILLIS = 180;
 	/** Historical migration target; deliberately independent of the current model default. */
 	private static final int REVISED_SPATIAL_SELECTOR_DWELL_MILLIS = 450;
+	private static final String SPATIAL_SELECTOR_HOVER_MILLIS_KEY = "hoverMillis";
+	private static final int LEGACY_SPATIAL_SELECTOR_HOVER_MILLIS = 500;
 
-	private static final List<MigrationStep> MIGRATION_STEPS = orderedSteps(List.of(
+	private static final @Unmodifiable List<MigrationStep> MIGRATION_STEPS = orderedSteps(List.of(
 		new MigrationStep(
 			SYNC_DURATION_INTRODUCED_VERSION,
 			ServerConfig.class,
@@ -64,7 +67,8 @@ final class ConfigVersionUpdater {
 			SPATIAL_SELECTOR_REVISED_VERSION,
 			ClientConfig.class,
 			ConfigVersionUpdater::migrateClientSpatialSelectorPreferences,
-			"client: spatialSelector.stroke legacy default 50 -> 42 and dwellMillis legacy default 180 -> 450")
+			"client: spatialSelector legacy defaults stroke 50 -> 42, dwellMillis 180 -> 450, "
+				+ "hoverMillis 500 -> follow Entry Dwell")
 	));
 
 	private ConfigVersionUpdater() {}
@@ -208,7 +212,7 @@ final class ConfigVersionUpdater {
 	}
 
 	/**
-	 * Revises both nested selector defaults that changed at this target. The two
+	 * Revises the nested selector defaults that changed at this target. The
 	 * revisions run independently, so a retained or malformed value for one
 	 * preference cannot hide the other one; the ordered step condition already
 	 * scopes the rewrite to {@code stored < 0.5.2-pfi-beta1 <= running}.
@@ -224,6 +228,11 @@ final class ConfigVersionUpdater {
 			SPATIAL_SELECTOR_DWELL_MILLIS_KEY,
 			LEGACY_SPATIAL_SELECTOR_DWELL_MILLIS,
 			REVISED_SPATIAL_SELECTOR_DWELL_MILLIS);
+		reviseSpatialSelectorInteger(
+			root,
+			SPATIAL_SELECTOR_HOVER_MILLIS_KEY,
+			LEGACY_SPATIAL_SELECTOR_HOVER_MILLIS,
+			SpatialSelectorSettings.FOLLOW_ENTRY_DWELL_MILLIS);
 	}
 
 	/**
@@ -250,7 +259,7 @@ final class ConfigVersionUpdater {
 
 		try {
 			// Compare the exact numeric value rather than truncating through
-			// getAsInt, so a value such as 50.5 or 180.5 is preserved.
+			// getAsInt, so a value such as 500.5 is preserved.
 			if (value.getAsBigDecimal().compareTo(BigDecimal.valueOf(legacyValue)) == 0) {
 				selectorObject.addProperty(key, revisedValue);
 			}

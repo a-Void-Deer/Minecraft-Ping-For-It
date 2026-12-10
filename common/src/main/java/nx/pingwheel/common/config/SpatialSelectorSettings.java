@@ -1,5 +1,6 @@
 package nx.pingwheel.common.config;
 
+import com.google.gson.annotations.SerializedName;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.Setter;
@@ -66,12 +67,13 @@ public final class SpatialSelectorSettings {
 	public static final BigDecimal DEFAULT_INVENTORY_MAX_HEIGHT_FRACTION = ConfigDefaults.Client.SpatialSelector.INVENTORY_MAX_HEIGHT_FRACTION;
 	public static final BigDecimal INVENTORY_MAX_HEIGHT_FRACTION_STEP = new BigDecimal("0.05");
 
-	/** Confirmed Back-hover dwell range, step and disabled-by-default policy. */
-	public static final int MIN_HOVER_MILLIS = 100;
-	public static final int MAX_HOVER_MILLIS = 2000;
-	public static final int HOVER_MILLIS_STEP = 50;
+	/** Back Dwell follows the exact Entry Dwell in the same held snapshot. */
+	public static final int FOLLOW_ENTRY_DWELL_MILLIS = -1;
+	public static final int MIN_HOVER_MILLIS = MIN_DWELL_MILLIS;
+	public static final int MAX_HOVER_MILLIS = MAX_DWELL_MILLIS;
 	public static final int DEFAULT_HOVER_MILLIS = ConfigDefaults.Client.SpatialSelector.HOVER_MILLIS;
-	public static final boolean DEFAULT_HOVER_ENABLED = ConfigDefaults.Client.SpatialSelector.HOVER_ENABLED;
+	public static final boolean DEFAULT_BACK_GESTURE_AWARENESS_DISABLED =
+		ConfigDefaults.Client.SpatialSelector.BACK_GESTURE_AWARENESS_DISABLED;
 
 	/** Content property/item intent menus are opt-in and disabled by default. */
 	public static final boolean DEFAULT_CONTENT_INTENT_ENABLED = ConfigDefaults.Client.SpatialSelector.CONTENT_INTENT_ENABLED;
@@ -116,8 +118,9 @@ public final class SpatialSelectorSettings {
 	private @Nullable BigDecimal submenuRadiusScale = ConfigDefaults.Client.SpatialSelector.SUBMENU_RADIUS_SCALE;
 	private @Nullable BigDecimal inventoryMaxWidthFraction = ConfigDefaults.Client.SpatialSelector.INVENTORY_MAX_WIDTH_FRACTION;
 	private @Nullable BigDecimal inventoryMaxHeightFraction = ConfigDefaults.Client.SpatialSelector.INVENTORY_MAX_HEIGHT_FRACTION;
-	private boolean hoverEnabled = ConfigDefaults.Client.SpatialSelector.HOVER_ENABLED;
-	private int hoverMillis = ConfigDefaults.Client.SpatialSelector.HOVER_MILLIS;
+	@SerializedName("hoverEnabled")
+	private boolean backGestureAwarenessDisabled = DEFAULT_BACK_GESTURE_AWARENESS_DISABLED;
+	private int hoverMillis = DEFAULT_HOVER_MILLIS;
 	private boolean showTrail = ConfigDefaults.Client.SpatialSelector.SHOW_TRAIL;
 	private int trailLength = ConfigDefaults.Client.SpatialSelector.TRAIL_LENGTH;
 	private int trailOpacity = ConfigDefaults.Client.SpatialSelector.TRAIL_OPACITY;
@@ -128,7 +131,8 @@ public final class SpatialSelectorSettings {
 	private boolean inventorySelectionStayOpenEnabled = ConfigDefaults.Client.SpatialSelector.INVENTORY_SELECTION_STAY_OPEN_ENABLED;
 	private boolean gestureSkipHoldEnabled = ConfigDefaults.Client.SpatialSelector.GESTURE_SKIP_HOLD_ENABLED;
 	private int gestureSkipHoldMillis = ConfigDefaults.Client.SpatialSelector.GESTURE_SKIP_HOLD_MILLIS;
-	private boolean gestureSelectionModeEnabled = ConfigDefaults.Client.SpatialSelector.GESTURE_SELECTION_MODE_ENABLED;
+	@SerializedName("gestureSelectionModeEnabled")
+	private boolean gestureAwarenessEnabled = ConfigDefaults.Client.SpatialSelector.GESTURE_AWARENESS_ENABLED;
 	private @Nullable BigDecimal virtualPointerSensitivity = ConfigDefaults.Client.SpatialSelector.VIRTUAL_POINTER_SENSITIVITY;
 
 	/**
@@ -255,7 +259,7 @@ public final class SpatialSelectorSettings {
 	}
 
 	public static int clampHoverMillis(int value) {
-		return Math.clamp(value, MIN_HOVER_MILLIS, MAX_HOVER_MILLIS);
+		return value == FOLLOW_ENTRY_DWELL_MILLIS ? value : Math.clamp(value, MIN_HOVER_MILLIS, MAX_HOVER_MILLIS);
 	}
 
 	public static BigDecimal clampInventoryMaxWidthFraction(@Nullable BigDecimal value) {
@@ -291,7 +295,7 @@ public final class SpatialSelectorSettings {
 		int clampedStroke = clampStroke(stroke);
 		return new Snapshot(clampDeadzone(deadzone, clampedStroke), clampedStroke,
 			clampDwellMillis(dwellMillis), clampRootDistance(rootDistance, clampedStroke),
-			hoverEnabled, clampHoverMillis(hoverMillis),
+			backGestureAwarenessDisabled, clampHoverMillis(hoverMillis),
 			showTrail, reduceMotion, clampPreciseCapturePeriodTicks(preciseCapturePeriodTicks),
 			clampSubmenuRadiusScale(submenuRadiusScale),
 			clampTrailLength(trailLength), clampTrailOpacity(trailOpacity),
@@ -300,44 +304,49 @@ public final class SpatialSelectorSettings {
 			clampInventoryMaxHeightFraction(inventoryMaxHeightFraction),
 			inventorySelectionStayOpenEnabled,
 			clampVirtualPointerSensitivity(virtualPointerSensitivity), highContrastEnabled,
-			gestureSelectionModeEnabled);
+			gestureAwarenessEnabled);
 	}
 
 	public record Snapshot(int deadzone, int stroke, int dwellMillis, int rootDistance,
-		boolean hoverEnabled, int hoverMillis,
+		boolean backGestureAwarenessDisabled, int hoverMillis,
 		boolean showTrail, boolean reduceMotion, int preciseCapturePeriodTicks,
 		BigDecimal submenuRadiusScale, int trailLength, int trailOpacity,
 		boolean contentIntentEnabled, boolean gestureSkipHoldEnabled, int gestureSkipHoldMillis,
 		BigDecimal inventoryMaxWidthFraction, BigDecimal inventoryMaxHeightFraction,
 		boolean inventorySelectionStayOpenEnabled, BigDecimal virtualPointerSensitivity,
-		boolean highContrastEnabled, boolean gestureSelectionModeEnabled) {
+		boolean highContrastEnabled, boolean gestureAwarenessEnabled) {
 
-		/** Previous snapshot forms default the independent gesture selection mode off. */
+		/** Resolves the raw Back Dwell preference against the Entry Dwell frozen in this snapshot. */
+		public int effectiveBackDwellMillis() {
+			return hoverMillis == FOLLOW_ENTRY_DWELL_MILLIS ? dwellMillis : hoverMillis;
+		}
+
+		/** Previous snapshot forms default Gesture Awareness off. */
 		public Snapshot(int deadzone, int stroke, int dwellMillis, int rootDistance,
-			boolean hoverEnabled, int hoverMillis,
+			boolean backGestureAwarenessDisabled, int hoverMillis,
 			boolean showTrail, boolean reduceMotion, int preciseCapturePeriodTicks,
 			BigDecimal submenuRadiusScale, int trailLength, int trailOpacity,
 			boolean contentIntentEnabled, boolean gestureSkipHoldEnabled, int gestureSkipHoldMillis,
 			BigDecimal inventoryMaxWidthFraction, BigDecimal inventoryMaxHeightFraction,
 			boolean inventorySelectionStayOpenEnabled, BigDecimal virtualPointerSensitivity,
 			boolean highContrastEnabled) {
-			this(deadzone, stroke, dwellMillis, rootDistance, hoverEnabled,
+			this(deadzone, stroke, dwellMillis, rootDistance, backGestureAwarenessDisabled,
 				hoverMillis, showTrail, reduceMotion, preciseCapturePeriodTicks, submenuRadiusScale,
 				trailLength, trailOpacity, contentIntentEnabled, gestureSkipHoldEnabled, gestureSkipHoldMillis,
 				inventoryMaxWidthFraction, inventoryMaxHeightFraction, inventorySelectionStayOpenEnabled,
 				virtualPointerSensitivity, highContrastEnabled,
-				ConfigDefaults.Client.SpatialSelector.GESTURE_SELECTION_MODE_ENABLED);
+				ConfigDefaults.Client.SpatialSelector.GESTURE_AWARENESS_ENABLED);
 		}
 
 		/** Previous snapshot forms keep the standard center-guide colors. */
 		public Snapshot(int deadzone, int stroke, int dwellMillis, int rootDistance,
-			boolean hoverEnabled, int hoverMillis,
+			boolean backGestureAwarenessDisabled, int hoverMillis,
 			boolean showTrail, boolean reduceMotion, int preciseCapturePeriodTicks,
 			BigDecimal submenuRadiusScale, int trailLength, int trailOpacity,
 			boolean contentIntentEnabled, boolean gestureSkipHoldEnabled, int gestureSkipHoldMillis,
 			BigDecimal inventoryMaxWidthFraction, BigDecimal inventoryMaxHeightFraction,
 			boolean inventorySelectionStayOpenEnabled, BigDecimal virtualPointerSensitivity) {
-			this(deadzone, stroke, dwellMillis, rootDistance, hoverEnabled,
+			this(deadzone, stroke, dwellMillis, rootDistance, backGestureAwarenessDisabled,
 				hoverMillis, showTrail, reduceMotion, preciseCapturePeriodTicks, submenuRadiusScale,
 				trailLength, trailOpacity, contentIntentEnabled, gestureSkipHoldEnabled, gestureSkipHoldMillis,
 				inventoryMaxWidthFraction, inventoryMaxHeightFraction, inventorySelectionStayOpenEnabled,
@@ -346,13 +355,13 @@ public final class SpatialSelectorSettings {
 
 		/** Previous snapshot forms keep the exact default virtual-pointer sensitivity. */
 		public Snapshot(int deadzone, int stroke, int dwellMillis, int rootDistance,
-			boolean hoverEnabled, int hoverMillis,
+			boolean backGestureAwarenessDisabled, int hoverMillis,
 			boolean showTrail, boolean reduceMotion, int preciseCapturePeriodTicks,
 			BigDecimal submenuRadiusScale, int trailLength, int trailOpacity,
 			boolean contentIntentEnabled, boolean gestureSkipHoldEnabled, int gestureSkipHoldMillis,
 			BigDecimal inventoryMaxWidthFraction, BigDecimal inventoryMaxHeightFraction,
 			boolean inventorySelectionStayOpenEnabled) {
-			this(deadzone, stroke, dwellMillis, rootDistance, hoverEnabled,
+			this(deadzone, stroke, dwellMillis, rootDistance, backGestureAwarenessDisabled,
 				hoverMillis, showTrail, reduceMotion, preciseCapturePeriodTicks, submenuRadiusScale,
 				trailLength, trailOpacity, contentIntentEnabled, gestureSkipHoldEnabled, gestureSkipHoldMillis,
 				inventoryMaxWidthFraction, inventoryMaxHeightFraction, inventorySelectionStayOpenEnabled,
@@ -361,12 +370,12 @@ public final class SpatialSelectorSettings {
 
 		/** Previous snapshot forms keep inventory selection closed after the first release. */
 		public Snapshot(int deadzone, int stroke, int dwellMillis, int rootDistance,
-			boolean hoverEnabled, int hoverMillis,
+			boolean backGestureAwarenessDisabled, int hoverMillis,
 			boolean showTrail, boolean reduceMotion, int preciseCapturePeriodTicks,
 			BigDecimal submenuRadiusScale, int trailLength, int trailOpacity,
 			boolean contentIntentEnabled, boolean gestureSkipHoldEnabled, int gestureSkipHoldMillis,
 			BigDecimal inventoryMaxWidthFraction, BigDecimal inventoryMaxHeightFraction) {
-			this(deadzone, stroke, dwellMillis, rootDistance, hoverEnabled,
+			this(deadzone, stroke, dwellMillis, rootDistance, backGestureAwarenessDisabled,
 				hoverMillis, showTrail, reduceMotion, preciseCapturePeriodTicks, submenuRadiusScale,
 				trailLength, trailOpacity, contentIntentEnabled, gestureSkipHoldEnabled, gestureSkipHoldMillis,
 				inventoryMaxWidthFraction, inventoryMaxHeightFraction,
@@ -375,11 +384,11 @@ public final class SpatialSelectorSettings {
 
 		/** Previous snapshot forms retain the initialized inventory panel limits. */
 		public Snapshot(int deadzone, int stroke, int dwellMillis, int rootDistance,
-			boolean hoverEnabled, int hoverMillis,
+			boolean backGestureAwarenessDisabled, int hoverMillis,
 			boolean showTrail, boolean reduceMotion, int preciseCapturePeriodTicks,
 			BigDecimal submenuRadiusScale, int trailLength, int trailOpacity,
 			boolean contentIntentEnabled, boolean gestureSkipHoldEnabled, int gestureSkipHoldMillis) {
-			this(deadzone, stroke, dwellMillis, rootDistance, hoverEnabled,
+			this(deadzone, stroke, dwellMillis, rootDistance, backGestureAwarenessDisabled,
 				hoverMillis, showTrail, reduceMotion, preciseCapturePeriodTicks, submenuRadiusScale,
 				trailLength, trailOpacity, contentIntentEnabled, gestureSkipHoldEnabled, gestureSkipHoldMillis,
 				ConfigDefaults.Client.SpatialSelector.INVENTORY_MAX_WIDTH_FRACTION,
@@ -388,10 +397,10 @@ public final class SpatialSelectorSettings {
 
 		/** Previous snapshot forms keep the opt-in gesture shortcut disabled. */
 		public Snapshot(int deadzone, int stroke, int dwellMillis, int rootDistance,
-			boolean hoverEnabled, int hoverMillis,
+			boolean backGestureAwarenessDisabled, int hoverMillis,
 			boolean showTrail, boolean reduceMotion, int preciseCapturePeriodTicks,
 			BigDecimal submenuRadiusScale, int trailLength, int trailOpacity, boolean contentIntentEnabled) {
-			this(deadzone, stroke, dwellMillis, rootDistance, hoverEnabled,
+			this(deadzone, stroke, dwellMillis, rootDistance, backGestureAwarenessDisabled,
 				hoverMillis, showTrail, reduceMotion, preciseCapturePeriodTicks, submenuRadiusScale,
 				trailLength, trailOpacity, contentIntentEnabled,
 				ConfigDefaults.Client.SpatialSelector.GESTURE_SKIP_HOLD_ENABLED,
@@ -403,10 +412,10 @@ public final class SpatialSelectorSettings {
 		 * toggle; the confirmed default keeps the direct Attention annotation.
 		 */
 		public Snapshot(int deadzone, int stroke, int dwellMillis, int rootDistance,
-			boolean hoverEnabled, int hoverMillis,
+			boolean backGestureAwarenessDisabled, int hoverMillis,
 			boolean showTrail, boolean reduceMotion, int preciseCapturePeriodTicks,
 			BigDecimal submenuRadiusScale, int trailLength, int trailOpacity) {
-			this(deadzone, stroke, dwellMillis, rootDistance, hoverEnabled,
+			this(deadzone, stroke, dwellMillis, rootDistance, backGestureAwarenessDisabled,
 				hoverMillis, showTrail, reduceMotion, preciseCapturePeriodTicks,
 				submenuRadiusScale, trailLength, trailOpacity, ConfigDefaults.Client.SpatialSelector.CONTENT_INTENT_ENABLED);
 		}
@@ -417,10 +426,10 @@ public final class SpatialSelectorSettings {
 		 * changing the caller's trail visibility choice.
 		 */
 		public Snapshot(int deadzone, int stroke, int dwellMillis, int rootDistance,
-			boolean hoverEnabled, int hoverMillis,
+			boolean backGestureAwarenessDisabled, int hoverMillis,
 			boolean showTrail, boolean reduceMotion, int preciseCapturePeriodTicks,
 			BigDecimal submenuRadiusScale) {
-			this(deadzone, stroke, dwellMillis, rootDistance, hoverEnabled,
+			this(deadzone, stroke, dwellMillis, rootDistance, backGestureAwarenessDisabled,
 				hoverMillis, showTrail, reduceMotion, preciseCapturePeriodTicks,
 				submenuRadiusScale, ConfigDefaults.Client.SpatialSelector.TRAIL_LENGTH,
 				ConfigDefaults.Client.SpatialSelector.TRAIL_OPACITY);
@@ -431,9 +440,9 @@ public final class SpatialSelectorSettings {
 		 * scale; the confirmed default is the baseline 1.5 multiplier.
 		 */
 		public Snapshot(int deadzone, int stroke, int dwellMillis, int rootDistance,
-			boolean hoverEnabled, int hoverMillis,
+			boolean backGestureAwarenessDisabled, int hoverMillis,
 			boolean showTrail, boolean reduceMotion, int preciseCapturePeriodTicks) {
-			this(deadzone, stroke, dwellMillis, rootDistance, hoverEnabled,
+			this(deadzone, stroke, dwellMillis, rootDistance, backGestureAwarenessDisabled,
 				hoverMillis, showTrail, reduceMotion, preciseCapturePeriodTicks,
 				ConfigDefaults.Client.SpatialSelector.SUBMENU_RADIUS_SCALE);
 		}
@@ -443,9 +452,9 @@ public final class SpatialSelectorSettings {
 		 * period; the confirmed default captures every tick.
 		 */
 		public Snapshot(int deadzone, int stroke, int dwellMillis, int rootDistance,
-			boolean hoverEnabled, int hoverMillis,
+			boolean backGestureAwarenessDisabled, int hoverMillis,
 			boolean showTrail, boolean reduceMotion) {
-			this(deadzone, stroke, dwellMillis, rootDistance, hoverEnabled,
+			this(deadzone, stroke, dwellMillis, rootDistance, backGestureAwarenessDisabled,
 				hoverMillis, showTrail, reduceMotion, ConfigDefaults.Client.SpatialSelector.PRECISE_CAPTURE_PERIOD_TICKS);
 		}
 	}

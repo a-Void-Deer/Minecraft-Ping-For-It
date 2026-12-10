@@ -79,8 +79,8 @@ public final class ConfigDefaults {
 			public static final BigDecimal SUBMENU_RADIUS_SCALE = new BigDecimal("1.5");
 			public static final BigDecimal INVENTORY_MAX_WIDTH_FRACTION = new BigDecimal("0.3");
 			public static final BigDecimal INVENTORY_MAX_HEIGHT_FRACTION = new BigDecimal("0.7");
-			public static final boolean HOVER_ENABLED = false;
-			public static final int HOVER_MILLIS = 500;
+			public static final boolean BACK_GESTURE_AWARENESS_DISABLED = false;
+			public static final int HOVER_MILLIS = SpatialSelectorSettings.FOLLOW_ENTRY_DWELL_MILLIS;
 			public static final boolean SHOW_TRAIL = true;
 			public static final int TRAIL_LENGTH = 130;
 			public static final int TRAIL_OPACITY = 50;
@@ -92,7 +92,7 @@ public final class ConfigDefaults {
 			public static final boolean INVENTORY_SELECTION_STAY_OPEN_ENABLED = false;
 			public static final boolean GESTURE_SKIP_HOLD_ENABLED = false;
 			public static final int GESTURE_SKIP_HOLD_MILLIS = 75;
-			public static final boolean GESTURE_SELECTION_MODE_ENABLED = false;
+			public static final boolean GESTURE_AWARENESS_ENABLED = false;
 			/** Exact local virtual-pointer sensitivity; not quantized to the selector stops. */
 			public static final BigDecimal VIRTUAL_POINTER_SENSITIVITY = BigDecimal.ONE;
 

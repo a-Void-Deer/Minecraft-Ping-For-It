@@ -24,15 +24,15 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Tests the 0.5.2-pfi-beta1 Entry Dwell revision, which shares one ordered
- * target with the existing stroke revision, in raw JSON and persisted client
- * configuration.
+ * Tests the 0.5.2-pfi-beta1 dwell revisions, which share one ordered target
+ * with the stroke revision, in raw JSON and persisted client configuration.
  */
 @NotNullByDefault
 class SpatialSelectorDwellMigrationTest {
 	private static final String SELECTOR_KEY = "spatialSelector";
 	private static final String STROKE_KEY = "stroke";
 	private static final String DWELL_KEY = "dwellMillis";
+	private static final String BACK_DWELL_KEY = "hoverMillis";
 	private static final int LEGACY_STROKE = 50;
 	private static final int REVISED_STROKE = 42;
 	private static final int LEGACY_DWELL_MILLIS = 180;
@@ -42,7 +42,7 @@ class SpatialSelectorDwellMigrationTest {
 	private static final String AFTER_TARGET = "0.5.2-pfi-beta2";
 
 	@Test
-	void bothSelectorDefaultsMigrateInOneStepAcrossEveryOlderSource() {
+	void selectorDefaultsMigrateInOneStepAcrossEveryOlderSource() {
 		@Unmodifiable List<String> sourceVersions = List.of(
 			"0.4.2-pfi-beta1",
 			"0.5.0-pfi-beta1",
@@ -52,7 +52,7 @@ class SpatialSelectorDwellMigrationTest {
 
 		for (String sourceVersion : sourceVersions) {
 			JsonObject source = root(sourceVersion, """
-				{"deadzone":18,"stroke":50,"dwellMillis":180,
+				{"deadzone":18,"stroke":50,"dwellMillis":180,"hoverMillis":500,"hoverEnabled":true,
 				 "unknownPreference":{"enabled":true}}
 				""");
 			source.add("unknownRoot", json("{\"list\":[1,null,\"x\"]}"));
@@ -61,6 +61,8 @@ class SpatialSelectorDwellMigrationTest {
 
 			assertEquals(REVISED_STROKE, element(selector(migrated), STROKE_KEY).getAsInt(), sourceVersion);
 			assertEquals(REVISED_DWELL_MILLIS, element(selector(migrated), DWELL_KEY).getAsInt(), sourceVersion);
+			assertEquals(-1, element(selector(migrated), BACK_DWELL_KEY).getAsInt(), sourceVersion);
+			assertTrue(element(selector(migrated), "hoverEnabled").getAsBoolean());
 			assertEquals(TARGET, element(migrated, ConfigVersionUpdater.VERSION_KEY).getAsString());
 			assertEquals(18, element(selector(migrated), "deadzone").getAsInt());
 			assertEquals(json("{\"enabled\":true}"), element(selector(migrated), "unknownPreference"));
@@ -68,8 +70,36 @@ class SpatialSelectorDwellMigrationTest {
 			assertEquals(LEGACY_STROKE, element(selector(source), STROKE_KEY).getAsInt(),
 				"the raw update must not mutate its source: " + sourceVersion);
 			assertEquals(LEGACY_DWELL_MILLIS, element(selector(source), DWELL_KEY).getAsInt());
+			assertEquals(500, element(selector(source), BACK_DWELL_KEY).getAsInt());
 			assertEquals(sourceVersion, element(source, ConfigVersionUpdater.VERSION_KEY).getAsString());
 		}
+	}
+
+	@Test
+	void onlyExactNestedLegacyBackDwellNumbersBecomeFollow() {
+		for (String form : List.of("500", "500.0", "5e2")) {
+			JsonObject source = root(PREVIOUS, "{\"hoverMillis\":" + form + ",\"dwellMillis\":\"180\"}");
+			source.addProperty(BACK_DWELL_KEY, 500);
+			JsonObject migrated = migrate(source, ClientConfig.class, PREVIOUS, TARGET);
+
+			assertEquals(-1, element(selector(migrated), BACK_DWELL_KEY).getAsInt(), form);
+			assertEquals(form, element(selector(source), BACK_DWELL_KEY).toString());
+			assertEquals(500, element(migrated, BACK_DWELL_KEY).getAsInt(), "root-level key is not the preference");
+			assertEquals(string("180"), element(selector(migrated), DWELL_KEY),
+				"a non-number Entry Dwell does not suppress the Back Dwell revision");
+		}
+
+		for (String form : List.of("-1", "100", "499.99999999999999999", "500.00000000000000001",
+			"650", "2000", "\"500\"", "null", "false", "[500]", "{\"value\":500}")) {
+			JsonObject source = root(PREVIOUS, "{\"hoverMillis\":" + form + ",\"dwellMillis\":180}");
+			JsonObject migrated = migrate(source, ClientConfig.class, PREVIOUS, TARGET);
+
+			assertEquals(form, element(selector(migrated), BACK_DWELL_KEY).toString(), form);
+			assertEquals(REVISED_DWELL_MILLIS, element(selector(migrated), DWELL_KEY).getAsInt());
+		}
+
+		JsonObject noBackDwell = migrate(root(PREVIOUS, "{\"dwellMillis\":180}"), ClientConfig.class, PREVIOUS, TARGET);
+		assertFalse(selector(noBackDwell).has(BACK_DWELL_KEY), "the raw step does not inject a missing value");
 	}
 
 	@Test
@@ -149,15 +179,16 @@ class SpatialSelectorDwellMigrationTest {
 	}
 
 	@Test
-	void targetAndLaterSourcesKeepAnIntentionalLegacyDwell() {
+	void targetAndLaterSourcesKeepIntentionalLegacyDwellValues() {
 		@Unmodifiable List<String> sourceVersions = List.of(TARGET, "0.5.2-pfi-beta1a", AFTER_TARGET);
 		for (String sourceVersion : sourceVersions) {
-			JsonObject source = root(sourceVersion, "{\"stroke\":50,\"dwellMillis\":180}");
+			JsonObject source = root(sourceVersion, "{\"stroke\":50,\"dwellMillis\":180,\"hoverMillis\":500}");
 			JsonObject migrated = migrate(source, ClientConfig.class, sourceVersion, AFTER_TARGET);
 
 			assertEquals(LEGACY_STROKE, element(selector(migrated), STROKE_KEY).getAsInt(), sourceVersion);
 			assertEquals(LEGACY_DWELL_MILLIS, element(selector(migrated), DWELL_KEY).getAsInt(),
 				"a source at or after the target keeps an intentional 180: " + sourceVersion);
+			assertEquals(500, element(selector(migrated), BACK_DWELL_KEY).getAsInt(), sourceVersion);
 			assertEquals(AFTER_TARGET, element(migrated, ConfigVersionUpdater.VERSION_KEY).getAsString());
 		}
 
@@ -172,22 +203,24 @@ class SpatialSelectorDwellMigrationTest {
 	}
 
 	@Test
-	void runningBeforeTheTargetAndServerConfigLeaveBothSelectorDefaultsUnchanged() {
+	void runningBeforeTheTargetAndServerConfigLeaveSelectorDefaultsUnchanged() {
 		@Unmodifiable List<String> runningVersions = List.of("0.5.0-pfi-beta1", "0.5.1-pfi-beta1", PREVIOUS);
 		for (String runningVersion : runningVersions) {
-			JsonObject source = root("0.4.2-pfi-beta1", "{\"stroke\":50,\"dwellMillis\":180}");
+			JsonObject source = root("0.4.2-pfi-beta1", "{\"stroke\":50,\"dwellMillis\":180,\"hoverMillis\":500}");
 			JsonObject migrated = migrate(source, ClientConfig.class, "0.4.2-pfi-beta1", runningVersion);
 
 			assertEquals(LEGACY_STROKE, element(selector(migrated), STROKE_KEY).getAsInt(), runningVersion);
 			assertEquals(LEGACY_DWELL_MILLIS, element(selector(migrated), DWELL_KEY).getAsInt(), runningVersion);
+			assertEquals(500, element(selector(migrated), BACK_DWELL_KEY).getAsInt(), runningVersion);
 			assertEquals(runningVersion, element(migrated, ConfigVersionUpdater.VERSION_KEY).getAsString());
 		}
 
-		JsonObject serverSource = root("0.4.2-pfi-beta1", "{\"stroke\":50,\"dwellMillis\":180}");
+		JsonObject serverSource = root("0.4.2-pfi-beta1", "{\"stroke\":50,\"dwellMillis\":180,\"hoverMillis\":500}");
 		JsonObject serverMigrated = migrate(serverSource, ServerConfig.class, "0.4.2-pfi-beta1", TARGET);
 
 		assertEquals(LEGACY_STROKE, element(selector(serverMigrated), STROKE_KEY).getAsInt());
 		assertEquals(LEGACY_DWELL_MILLIS, element(selector(serverMigrated), DWELL_KEY).getAsInt());
+		assertEquals(500, element(selector(serverMigrated), BACK_DWELL_KEY).getAsInt());
 		assertEquals(TARGET, element(serverMigrated, ConfigVersionUpdater.VERSION_KEY).getAsString());
 	}
 
@@ -242,7 +275,7 @@ class SpatialSelectorDwellMigrationTest {
 	}
 
 	@Test
-	void handlerMigratesBothSelectorDefaultsInOneGuardedWriteback(@TempDir Path directory)
+	void handlerMigratesSelectorDefaultsInOneGuardedWriteback(@TempDir Path directory)
 		throws IOException {
 		Path path = directory.resolve("client.json");
 		Files.writeString(path, """
@@ -251,21 +284,28 @@ class SpatialSelectorDwellMigrationTest {
 			 "stroke":50,
 			 "dwellMillis":230,
 			 "unknownRoot":{"enabled":true},
-			 "spatialSelector":{"deadzone":18,"stroke":50,"dwellMillis":180,
+			 "spatialSelector":{"deadzone":18,"stroke":50,"dwellMillis":180,"hoverMillis":5e2,"hoverEnabled":true,
 			  "unknownPreference":{"enabled":true}}}
 			""", StandardCharsets.UTF_8);
 
 		ConfigHandler<ClientConfig> handler = new ConfigHandler<>(ClientConfig.class, path, TARGET);
 		handler.load();
 
-		assertEquals(REVISED_STROKE, handler.getConfig().getSpatialSelector().getStroke());
-		assertEquals(REVISED_DWELL_MILLIS, handler.getConfig().getSpatialSelector().getDwellMillis());
+		var migrated = handler.getConfig().getSpatialSelector().snapshot();
+		assertEquals(REVISED_STROKE, migrated.stroke());
+		assertEquals(REVISED_DWELL_MILLIS, migrated.dwellMillis());
+		assertEquals(-1, migrated.hoverMillis());
+		assertEquals(REVISED_DWELL_MILLIS, migrated.effectiveBackDwellMillis());
+		assertFalse(migrated.gestureAwarenessEnabled());
+		assertTrue(migrated.backGestureAwarenessDisabled());
 		assertEquals(37, handler.getConfig().getPingVolume());
 
 		JsonObject persisted = read(path);
 		assertEquals(TARGET, element(persisted, ConfigVersionUpdater.VERSION_KEY).getAsString());
 		assertEquals(REVISED_STROKE, element(selector(persisted), STROKE_KEY).getAsInt());
 		assertEquals(REVISED_DWELL_MILLIS, element(selector(persisted), DWELL_KEY).getAsInt());
+		assertEquals(-1, element(selector(persisted), BACK_DWELL_KEY).getAsInt());
+		assertTrue(element(selector(persisted), "hoverEnabled").getAsBoolean());
 		assertEquals(LEGACY_STROKE, element(persisted, STROKE_KEY).getAsInt(),
 			"a root-level member with the same name is not the nested preference");
 		assertEquals(230, element(persisted, DWELL_KEY).getAsInt());
@@ -276,16 +316,15 @@ class SpatialSelectorDwellMigrationTest {
 
 		ConfigHandler<ClientConfig> reloaded = new ConfigHandler<>(ClientConfig.class, path, TARGET);
 		reloaded.load();
-		assertEquals(REVISED_STROKE, reloaded.getConfig().getSpatialSelector().getStroke());
-		assertEquals(REVISED_DWELL_MILLIS, reloaded.getConfig().getSpatialSelector().getDwellMillis());
+		assertEquals(migrated, reloaded.getConfig().getSpatialSelector().snapshot());
 	}
 
 	@Test
-	void handlerRetainsAnExplicitNonLegacyDwellAndMigratesTheStroke(@TempDir Path directory)
+	void handlerRetainsExplicitNonLegacyDwellsAndMigratesTheStroke(@TempDir Path directory)
 		throws IOException {
 		Path path = directory.resolve("client-custom-dwell.json");
 		Files.writeString(path, "{\"pingforit-version\":\"" + PREVIOUS + "\","
-			+ "\"spatialSelector\":{\"stroke\":50,\"dwellMillis\":450,"
+			+ "\"spatialSelector\":{\"stroke\":50,\"dwellMillis\":450,\"hoverMillis\":650,"
 			+ "\"unknownPreference\":{\"enabled\":true}},\"unknown\":true}", StandardCharsets.UTF_8);
 
 		ConfigHandler<ClientConfig> handler = new ConfigHandler<>(ClientConfig.class, path, TARGET);
@@ -294,12 +333,14 @@ class SpatialSelectorDwellMigrationTest {
 		assertEquals(REVISED_STROKE, handler.getConfig().getSpatialSelector().getStroke());
 		assertEquals(REVISED_DWELL_MILLIS, handler.getConfig().getSpatialSelector().getDwellMillis(),
 			"a non-legacy dwell is retained in memory");
+		assertEquals(650, handler.getConfig().getSpatialSelector().snapshot().effectiveBackDwellMillis());
 
 		JsonObject persisted = read(path);
 		assertEquals(TARGET, element(persisted, ConfigVersionUpdater.VERSION_KEY).getAsString());
 		assertEquals(REVISED_STROKE, element(selector(persisted), STROKE_KEY).getAsInt());
 		assertEquals(REVISED_DWELL_MILLIS, element(selector(persisted), DWELL_KEY).getAsInt(),
 			"a non-legacy dwell is retained on disk");
+		assertEquals(650, element(selector(persisted), BACK_DWELL_KEY).getAsInt());
 		assertEquals(json("{\"enabled\":true}"), element(selector(persisted), "unknownPreference"));
 		assertTrue(element(persisted, "unknown").getAsBoolean());
 		assertNoBackup(directory);
@@ -308,6 +349,51 @@ class SpatialSelectorDwellMigrationTest {
 		reloaded.load();
 		assertEquals(REVISED_DWELL_MILLIS, reloaded.getConfig().getSpatialSelector().getDwellMillis());
 		assertEquals(REVISED_STROKE, reloaded.getConfig().getSpatialSelector().getStroke());
+		assertEquals(650, reloaded.getConfig().getSpatialSelector().getHoverMillis());
+	}
+
+	@Test
+	void sameVersionExplicitFiveHundredSurvivesLoadAnOrdinarySaveAndReload(@TempDir Path directory)
+		throws IOException {
+		Path path = directory.resolve("client-explicit-500.json");
+		String source = root(TARGET, "{\"dwellMillis\":651,\"hoverMillis\":500}").toString();
+		Files.writeString(path, source, StandardCharsets.UTF_8);
+		var handler = new ConfigHandler<>(ClientConfig.class, path, TARGET);
+		handler.load();
+		assertEquals(500, handler.getConfig().getSpatialSelector().snapshot().effectiveBackDwellMillis());
+		assertEquals(source, Files.readString(path));
+
+		handler.getConfig().getSpatialSelector().setDwellMillis(190);
+		assertTrue(handler.saveSafely());
+		assertEquals(500, element(selector(read(path)), BACK_DWELL_KEY).getAsInt());
+		handler.load();
+		assertEquals(190, handler.getConfig().getSpatialSelector().getDwellMillis());
+		assertEquals(500, handler.getConfig().getSpatialSelector().snapshot().effectiveBackDwellMillis());
+		assertNoBackup(directory);
+	}
+
+	@Test
+	void freshInstallPersistsFollowAndKeepsFollowingAfterEntryDwellIsEdited(@TempDir Path directory)
+		throws IOException {
+		Path path = directory.resolve("client-fresh.json");
+		var handler = new ConfigHandler<>(ClientConfig.class, path, TARGET);
+		handler.load();
+		var defaults = handler.getConfig().getSpatialSelector().snapshot();
+		JsonObject saved = read(path);
+		assertFalse(defaults.gestureAwarenessEnabled());
+		assertFalse(defaults.backGestureAwarenessDisabled());
+		assertEquals(defaults.dwellMillis(), defaults.effectiveBackDwellMillis());
+		assertEquals(TARGET, element(saved, ConfigVersionUpdater.VERSION_KEY).getAsString());
+		assertEquals(-1, element(selector(saved), BACK_DWELL_KEY).getAsInt());
+
+		handler.getConfig().getSpatialSelector().setDwellMillis(651);
+		assertTrue(handler.saveSafely());
+		assertEquals(-1, element(selector(read(path)), BACK_DWELL_KEY).getAsInt());
+		handler.load();
+		var reloaded = handler.getConfig().getSpatialSelector().snapshot();
+		assertEquals(-1, reloaded.hoverMillis());
+		assertEquals(651, reloaded.effectiveBackDwellMillis());
+		assertNoBackup(directory);
 	}
 
 	private static JsonObject migrate(
