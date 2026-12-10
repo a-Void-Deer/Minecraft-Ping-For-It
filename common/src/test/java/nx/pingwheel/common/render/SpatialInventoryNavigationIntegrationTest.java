@@ -143,7 +143,7 @@ class SpatialInventoryNavigationIntegrationTest {
 			radialPreferences.accept(preferences); // Supply the stroke before setting the dependent deadzone.
 			preferences.setReduceMotion(reduced);
 			preferences.setDeadzone(deadzone);
-			preferences.setHoverEnabled(hover);
+			preferences.setBackGestureAwarenessDisabled(hover);
 			preferences.setContentIntentEnabled(contentIntent);
 			preferences.setInventoryMaxWidthFraction(BigDecimal.valueOf(maxWidthFraction));
 			preferences.setInventoryMaxHeightFraction(BigDecimal.valueOf(maxHeightFraction));
@@ -242,13 +242,9 @@ class SpatialInventoryNavigationIntegrationTest {
 			move(sign * (distance + exterior), 0, now + 1);
 		}
 		void leaveListBySideBack() {
-			if (settings.hoverEnabled()) {
-				side(backSign(), settings.deadzone() + 1);
-				assertTrue(snapshot().inventoryView().backAffordance().focused(), "Back hover precedes the return");
-				frame(now + settings.hoverMillis() + 1);
-			} else {
-				side(backSign(), settings.stroke() + 1);
-			}
+			side(backSign(), settings.deadzone() + 1);
+			assertTrue(snapshot().inventoryView().backAffordance().focused(), "Back hover precedes the return");
+			frame(now + settings.effectiveBackDwellMillis());
 		}
 		void settle() { frame(now + 1); frame(now + 160); }
 		void enter(String id, double distance) {
@@ -272,7 +268,7 @@ class SpatialInventoryNavigationIntegrationTest {
 			var pointer = snapshot().radial().pointer();
 			move(menu.origin().x() + dx - pointer.x(), menu.origin().y() - pointer.y(), now + 1);
 			assertEquals(id, snapshot().radial().focusId());
-			frame(now + settings.dwellMillis());
+			frame(now + settings.effectiveBackDwellMillis());
 			assertEquals(depth - 1, snapshot().radial().menus().size());
 		}
 		void openList(boolean edge) { openList(edge, false); }
@@ -420,7 +416,7 @@ class SpatialInventoryNavigationIntegrationTest {
 		assertSharedInventoryPanel(f);
 		assertActiveListBackOutsidePanel(f);
 		assertTrue(f.menu().menuId().endsWith(":inventory"), "resize is not navigation");
-		assertEquals(0, f.snapshot().radial().hoverProgress());
+		assertNull(f.snapshot().radial().dwellWindow());
 	}
 
 	@Test
@@ -482,7 +478,7 @@ class SpatialInventoryNavigationIntegrationTest {
 		var f = new Fixture(1000, 700, true, 2, 18, false, true,
 			SpatialSelectorSettings.DEFAULT_INVENTORY_MAX_WIDTH_FRACTION.doubleValue(),
 			SpatialSelectorSettings.DEFAULT_INVENTORY_MAX_HEIGHT_FRACTION.doubleValue(),
-			preferences -> preferences.setGestureSelectionModeEnabled(true));
+			preferences -> preferences.setGestureAwarenessEnabled(true));
 		f.move(140, -140, 10);
 		assertEquals("content", f.snapshot().radial().focusId());
 		f.move(120, 0, 50); // qualified upper-right -> right turn, without a Content dwell
@@ -704,7 +700,7 @@ class SpatialInventoryNavigationIntegrationTest {
 		// Seed visible list progress before crossing to Forward, so even a detached
 		// copy of the formerly focused title must not draw the old timer.
 		f.side(f.backSign(), f.settings.deadzone() + 1);
-		f.frame(f.now + f.settings.hoverMillis() / 2);
+		f.frame(f.now + f.settings.effectiveBackDwellMillis() / 2);
 		assertTrue(f.snapshot().inventoryView().backAffordance().focused());
 		assertTrue(paintsBackProgress(f.style, listBackDraws(f.painter)), "the active list submitted progress before entry");
 		f.side(-f.backSign(), f.settings.stroke() + 1);
@@ -735,12 +731,12 @@ class SpatialInventoryNavigationIntegrationTest {
 		f.moveTo(item.origin().x() + Math.sin(bearing) * distance, item.origin().y() - Math.cos(bearing) * distance, f.now + 1);
 		assertEquals(back.id(), f.snapshot().radial().focusId());
 		long backStarted = f.now;
-		f.frame(backStarted + f.settings.hoverMillis() / 2);
+		f.frame(backStarted + f.settings.effectiveBackDwellMillis() / 2);
 		@Unmodifiable List<Draw> resourceBack = f.painter.draws.stream().filter(draw -> draw.state().present()
 			&& draw.state().data() instanceof SpatialOverlayRenderer.NodePaint node && node.choice().id().equals(back.id())).toList();
 		assertTrue(paintsBackProgress(f.style, resourceBack), "the active radial Back still submits its own timer");
 		var duringResourceHover = listBackDraws(f.painter);
-		f.frame(backStarted + f.settings.hoverMillis());
+		f.frame(backStarted + f.settings.effectiveBackDwellMillis());
 		f.settle();
 		assertTrue(f.menu().menuId().endsWith(":inventory"), "the resource Back returns exactly one level");
 		var returned = f.snapshot();
@@ -788,15 +784,29 @@ class SpatialInventoryNavigationIntegrationTest {
 
 	private static boolean paintsBackProgress(SpatialOverlayRenderer.Style style, @Unmodifiable List<Draw> draws)
 		throws ReflectiveOperationException {
-		var graphics = new RecordingWheelGraphics();
-		var nativePainter = SpatialOverlayRenderer.nativePainter(graphics, new RecordingWheelGraphics.MarkerFont());
 		for (Draw draw : draws) {
 			if (draw.state().data() instanceof SpatialOverlayRenderer.InventoryBackSectorPaint) continue;
+			var layout = draw.state().data() instanceof SpatialOverlayRenderer.InventoryBackPaint back ? back.frame() : draw.layout();
+			var row = transformedBounds(draw, layout.left(), layout.bottom() - 2, layout.right(), layout.bottom() - 1);
+			var graphics = new RecordingWheelGraphics();
+			var nativePainter = SpatialOverlayRenderer.nativePainter(graphics, new RecordingWheelGraphics.MarkerFont());
 			nativePainter.paint(draw.state(), draw.layout(), style);
+			nativePainter.finish();
+			for (var batch : graphics.batches()) {
+				var vertices = batch.vertices();
+				for (int start = 0; start + 3 < vertices.size(); start += 4) {
+					var quad = vertices.subList(start, start + 4);
+					double top = quad.stream().mapToDouble(RecordingWheelGraphics.Vertex::y).min().orElseThrow();
+					double bottom = quad.stream().mapToDouble(RecordingWheelGraphics.Vertex::y).max().orElseThrow();
+					double left = quad.stream().mapToDouble(RecordingWheelGraphics.Vertex::x).min().orElseThrow();
+					double right = quad.stream().mapToDouble(RecordingWheelGraphics.Vertex::x).max().orElseThrow();
+					// Rest paints the same row. Only a mark wider than one fifth of the frame is live growth.
+					if (Math.abs(top - row.top()) < 1e-3 && Math.abs(bottom - row.bottom()) < 1e-3
+						&& right - left > (row.right() - row.left()) * 0.2 + 1e-3) return true;
+				}
+			}
 		}
-		nativePainter.finish();
-		return graphics.batches().stream().flatMap(batch -> batch.vertices().stream())
-			.anyMatch(vertex -> (vertex.argb() & 0xFFFFFF) == 0xBAFFD2);
+		return false;
 	}
 
 	private static @Unmodifiable List<Bounds> inventoryFurniture(Painter painter) {
@@ -866,7 +876,7 @@ class SpatialInventoryNavigationIntegrationTest {
 		assertTrue(resized.selectedIndex() >= resized.windowFirst()
 			&& resized.selectedIndex() < resized.windowFirst() + resized.visibleRows(), "rewindowing keeps the key visible");
 		assertEquals(List.of(f.snapshot().radial().pointer()), f.snapshot().radial().trail(), "correction starts a fresh seed without a joining stroke");
-		assertEquals(0, f.snapshot().radial().hoverProgress(), "projection does not advance Back");
+		assertNull(f.snapshot().radial().dwellWindow(), "projection does not advance Back");
 		assertTrue(f.menu().menuId().endsWith(":inventory"));
 		f.moveToOption(18);
 		f.frame(f.now + 1); f.frame(f.now + 16);
@@ -912,7 +922,7 @@ class SpatialInventoryNavigationIntegrationTest {
 		f.frame(f.now + f.settings.dwellMillis() * 3);
 		assertTrue(f.menu().menuId().endsWith(":content"), "stationary frames cannot reopen the list or navigate");
 		assertFalse(f.snapshot().inventory().open());
-		assertEquals(0.0, f.snapshot().radial().hoverProgress(), "stationary frames do not rearm Back");
+		assertNull(f.snapshot().radial().dwellWindow(), "stationary frames do not rearm Back");
 		assertInstanceOf(SelectorIntent.None.class, f.session.releaseIntent(f.now + 1),
 			"the deadzone release abandons instead of repeating the previous direction");
 		assertFalse(f.session.snapshot().active());
@@ -937,7 +947,7 @@ class SpatialInventoryNavigationIntegrationTest {
 		f.settle();
 		var settled = f.snapshot().radial();
 		assertEquals(trigger, settled.pointer(), "no deferred placement target is chased");
-		assertEquals(0.0, f.snapshot().radial().hoverProgress());
+		assertNull(f.snapshot().radial().dwellWindow());
 		assertInstanceOf(SelectorIntent.None.class, f.session.releaseIntent(f.now + 1));
 		assertFalse(f.session.snapshot().active());
 	}
@@ -1025,7 +1035,7 @@ class SpatialInventoryNavigationIntegrationTest {
 		var after = f.snapshot().radial();
 		assertEquals(before.pointer(), after.pointer(), "a pure metric update moves no pointer");
 		assertEquals(before.trail(), after.trail(), "a pure metric update adds no trail");
-		assertEquals(0.0, after.hoverProgress());
+		assertNull(after.dwellWindow());
 	}
 
 	@Test
@@ -1083,9 +1093,10 @@ class SpatialInventoryNavigationIntegrationTest {
 		assertEquals("k1", f.snapshot().inventory().selectedKey(), "resize does not drop the ordinary-wheel remainder");
 		f.side(f.backSign(), f.settings.deadzone() + 1);
 		long started = f.now;
-		f.frame(started + f.settings.hoverMillis() / 2);
+		f.frame(started + f.settings.effectiveBackDwellMillis() / 2);
 		var before = f.snapshot();
-		assertEquals(0.5, before.radial().hoverProgress(), 0.01);
+		assertEquals(new SpatialController.DwellWindow(f.menu().menuId() + ":back", started,
+			f.settings.effectiveBackDwellMillis()), before.radial().dwellWindow());
 		var next = SpatialSelectorSession.ListGeometry.fromMetrics(SpatialInventoryLayout.measure(640, 360, 12, 1),
 			f.geometry.childClearance());
 		f.session.updateListGeometry(next, f.now);
@@ -1095,7 +1106,7 @@ class SpatialInventoryNavigationIntegrationTest {
 		assertEquals(before.inventory().entries(), after.inventory().entries());
 		assertTrue(after.inventoryView().backAffordance().focused());
 		assertTrue(after.inventoryView().visibleRows() < before.inventoryView().visibleRows());
-		f.session.tick(started + f.settings.hoverMillis());
+		f.session.tick(started + f.settings.effectiveBackDwellMillis());
 		assertTrue(f.session.snapshot().radial().menus().getLast().menuId().endsWith(":content"),
 			"relayout does not restart or fire the established running list Back timer");
 	}

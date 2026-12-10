@@ -316,10 +316,11 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		inventoryMenu = contentMenu + ":inventory";
 		list = new InventoryListModel(geometry.visibleRows());
 		itemClearance = geometry.childClearance();
-		gesture = new InventoryGesture(list, settings.deadzone(), settings.stroke(), settings.hoverEnabled());
+		gesture = new InventoryGesture(list, settings.deadzone(), settings.stroke(),
+			settings.gestureAwarenessEnabled() && !settings.backGestureAwarenessDisabled());
 		radial = new SpatialController(buildRoot(), new SpatialController.Tuning(settings.deadzone(), settings.stroke(),
-			settings.dwellMillis(), settings.hoverEnabled(), settings.hoverMillis(), settings.trailLength(),
-			settings.gestureSelectionModeEnabled()));
+			settings.dwellMillis(), settings.backGestureAwarenessDisabled(), settings.effectiveBackDwellMillis(),
+			settings.trailLength(), settings.gestureAwarenessEnabled()));
 	}
 
 	public boolean open(long nowMillis) {
@@ -333,16 +334,16 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 
 	/** Publish the frame's exact projection, or updated dimensions with its last published offset. */
 	public void constrainPointer(SpatialController.Viewport viewport, long nowMillis) {
-		var previous = this.viewport;
+		@Nullable SpatialController.Viewport previous = this.viewport;
 		var pointer = radial.snapshot().pointer();
 		this.viewport = Objects.requireNonNull(viewport);
-		radial.constrainPointer(viewport, nowMillis);
+		boolean corrected = radial.constrainPointer(viewport, nowMillis);
+		if (corrected && isListActive()) gesture.resetBackEvidence();
 		if (previous == null || previous.height() != viewport.height()) listAlignmentPending = true;
 		else if (isListActive() && !listAlignmentPending && previous.viewY() != viewport.viewY()) {
 			// A projection translation changes coordinates, not the actual screen Y
 			// or the physical displacement already earned inside the selected bin.
-			radial.alignExternalPointer(radial.snapshot().pointer().x(),
-				pointer.y() + previous.viewY() - viewport.viewY(), nowMillis);
+			alignListY(pointer.y() + previous.viewY() - viewport.viewY(), viewport, nowMillis);
 		}
 		alignListPointer(nowMillis);
 	}
@@ -350,13 +351,20 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 	private void alignListPointer(long nowMillis) {
 		if (!isListActive()) return;
 		if (listAlignmentPending && viewport != null) {
-			var pointer = radial.snapshot().pointer();
-			radial.alignExternalPointer(pointer.x(), gesture.selectedY(viewport), nowMillis);
+			alignListY(gesture.selectedY(viewport), viewport, nowMillis);
 			listAlignmentPending = false;
 		}
-		boolean backFocused = gesture.isBackHoverFocused();
+		boolean backFocused = gesture.isBackSideFocused();
 		list.setBackHoverFocused(backFocused);
 		radial.alignExternalBack(backFocused);
+	}
+
+	private void alignListY(double y, SpatialController.Viewport currentViewport, long nowMillis) {
+		var pointer = radial.snapshot().pointer();
+		var aligned = currentViewport.confine(new SpatialController.Point(pointer.x(), y));
+		if (aligned.equals(pointer)) return;
+		radial.alignExternalPointer(aligned.x(), aligned.y(), nowMillis);
+		gesture.resetBackEvidence();
 	}
 
 	/** Settles raw GUI movement from either the pre-open trajectory or owned live input. */
@@ -366,27 +374,35 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		if (isListActive()) {
 			alignListPointer(nowMillis);
 			var before = radial.snapshot().pointer();
+			boolean wasBackFocused = gesture.isBackSideFocused();
 			double rawDx = gesture.horizontalDelta(deltaX, deltaY);
 			double requestedDx = scalePointerDelta(rawDx);
 			var effective = radial.moveExternalPointerWithoutTrail(requestedDx, 0, nowMillis);
-			var after = radial.snapshot().pointer();
+			var state = radial.snapshot();
+			var after = state.pointer();
 			var panel = listLayout();
+			double left = panel.centerX() - panel.width() / 2, right = panel.centerX() + panel.width() / 2;
 			@Nullable SpatialController.Viewport currentViewport = viewport;
-			InventoryGesture.Action navigation = gesture.moveHorizontal(rawDx, requestedDx, before.x(), after.x(),
-				panel.centerX() - panel.width() / 2, panel.centerX() + panel.width() / 2, currentViewport, pointerSensitivity);
+			InventoryGesture.Action navigation = gesture.moveHorizontal(rawDx, requestedDx, before.x(), after.x(), left, right,
+				currentViewport, pointerSensitivity);
 			if (currentViewport != null) {
 				double admittedRawDy = gesture.verticalDelta(deltaY);
 				var vertical = radial.moveExternalPointerWithoutTrail(0, scalePointerDelta(admittedRawDy), nowMillis);
-				if (vertical.y() != 0) gesture.selectAt(radial.snapshot().pointer().y(), currentViewport);
+				if (vertical.y() != 0) {
+					after = radial.snapshot().pointer();
+					gesture.selectAt(after.y(), currentViewport);
+				}
 			}
-			boolean backFocused = gesture.isBackHoverFocused();
+			var menu = state.menus().getLast();
+			double parentDistance = Math.hypot(menu.parentOrigin().x() - menu.origin().x(), menu.parentOrigin().y() - menu.origin().y());
+			boolean backHit = gesture.sampleBack(before, after, scalePointerDelta(deltaY), wasBackFocused, navigation,
+				left, right, panel.centerY(), parentDistance, currentViewport, nowMillis);
+			boolean backFocused = gesture.isBackSideFocused();
 			list.setBackHoverFocused(backFocused);
 			// Raw screen-edge extrapolation is navigation progress, not a physical
 			// leave of Back. Only actual filtered X movement can release its latch.
-			if (!radial.updateExternalBack(backFocused, nowMillis, effective.x() != 0)) {
-				if (navigation == InventoryGesture.Action.BACK) radial.back(nowMillis);
-				else if (navigation == InventoryGesture.Action.FORWARD) enterItem(nowMillis);
-			}
+			if (!radial.updateExternalBack(backFocused, nowMillis, effective.x() != 0, backHit)
+				&& navigation == InventoryGesture.Action.FORWARD) enterItem(nowMillis);
 		} else radial.movePhysical(scalePointerDelta(deltaX), scalePointerDelta(deltaY), nowMillis);
 		synchronizeNavigation(nowMillis);
 	}
@@ -408,7 +424,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 	public void tick(long nowMillis) {
 		if (!active) return;
 		pollContent(nowMillis);
-		if (isListActive()) radial.updateExternalBack(gesture.isBackHoverFocused(), nowMillis);
+		if (isListActive()) radial.updateExternalBack(gesture.isBackSideFocused(), nowMillis);
 		else radial.tick(nowMillis);
 		synchronizeNavigation(nowMillis);
 	}
@@ -797,10 +813,13 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		if (geometryMeasurement != null) updateListGeometry(geometryMeasurement.apply(inventoryView()), nowMillis);
 	}
 
-	/** Refresh all shared metrics atomically before input; never reopen the list or rebase its gesture. */
+	/** Refresh shared metrics without reopening the list or altering its focus or wheel state. */
 	public void updateListGeometry(ListGeometry next, long nowMillis) {
 		Objects.requireNonNull(next, "geometry");
 		if (next.equals(geometry) && next.childClearance() == itemClearance) return;
+		// The active panel keeps its center. Only a width change moves the Back
+		// edge; row/capacity/clearance changes leave this physical candidate intact.
+		if (next.width() != geometry.width() && isListActive()) gesture.resetBackEvidence();
 		geometry = next;
 		list.setVisibleRows(next.visibleRows());
 		itemClearance = next.childClearance();
@@ -918,7 +937,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 			.map(group -> new SpatialInventoryView.ResourceGroup(group.resourceKind(), group.labelKey(), group.status(), group.statusMessage())).toList())
 			.withStatusMessage(preview.statusMessage());
 		boolean backFocused = isListActive() && gesture.isBackSideFocused();
-		view = view.withBackAffordance(backFocused, backFocused ? radial.snapshot().hoverProgress() : 0.0);
+		view = view.withBackAffordance(backFocused);
 		if (itemKey != null) view = view.withSelectedRowCenterY(itemAnchorY);
 		return view.withNavigation(isItemActive() ? itemKey : null, forwardAvailable(), selectedRowCommittable());
 	}

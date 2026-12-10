@@ -3,6 +3,7 @@ package nx.pingwheel.common.client.spatial;
 import java.util.List;
 import java.util.stream.IntStream;
 
+import org.jetbrains.annotations.Unmodifiable;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -19,13 +20,13 @@ class InventoryGestureTest {
 		final SpatialController controller;
 		SpatialController.Viewport viewport = new SpatialController.Viewport(401, 101, -30, 17);
 		double left = -50, right = 50;
-		Fixture(int count, boolean hover, boolean mirrored) {
-			this(count, hover, mirrored, 24, 50);
+		Fixture(int count, boolean backGestures, boolean mirrored) {
+			this(count, backGestures, mirrored, 24, 50);
 		}
-		Fixture(int count, boolean hover, boolean mirrored, int deadzone, int stroke) {
+		Fixture(int count, boolean backGestures, boolean mirrored, int deadzone, int stroke) {
 			list.open(IntStream.range(0, count).mapToObj(i -> new InventoryListModel.Entry("k" + i, "Item", count - i, "ready")).toList(),
 				0, 0, mirrored ? 90 : 180);
-			gesture = new InventoryGesture(list, deadzone, stroke, hover);
+			gesture = new InventoryGesture(list, deadzone, stroke, backGestures);
 			gesture.begin(list.direction());
 			controller = new SpatialController(SpatialMenu.of("root"),
 				new SpatialController.Tuning(deadzone, stroke, 100, false, 250));
@@ -46,6 +47,12 @@ class InventoryGestureTest {
 			var effective = controller.moveExternalPointerWithoutTrail(0, admitted, 1);
 			if (effective.y() != 0) gesture.selectAt(pointer().y(), viewport);
 			return action;
+		}
+		boolean backSample(double dx, double dy, long now, double parentDistance) {
+			var before = pointer();
+			boolean focused = gesture.isBackSideFocused();
+			var action = move(dx, dy);
+			return gesture.sampleBack(before, pointer(), dy, focused, action, left, right, 0, parentDistance, viewport, now);
 		}
 		boolean wheel(double rows) {
 			if (!gesture.wheelRows(rows)) return false;
@@ -168,7 +175,7 @@ class InventoryGestureTest {
 				f.move(side * 0.5, 0); assertTrue(f.gesture.sideIntent());
 				f.move(0, 50); assertEquals(10, f.screenY(), EPS, "side hint freezes Y");
 				assertEquals(InventoryGesture.Action.NONE, f.move(side * 25, 0));
-				var expected = (side > 0) == mirrored ? InventoryGesture.Action.BACK : InventoryGesture.Action.FORWARD;
+				var expected = (side > 0) == mirrored ? InventoryGesture.Action.NONE : InventoryGesture.Action.FORWARD;
 				assertEquals(expected, f.move(side * 0.5, 0), "stroke is measured from the panel, not the deadzone edge");
 			}
 		}
@@ -185,7 +192,7 @@ class InventoryGestureTest {
 				f.move(side * 0.5, 0);
 				assertTrue(f.gesture.sideIntent(), "16.5 px is beyond the deadzone");
 				assertEquals(InventoryGesture.Action.NONE, f.move(side * 47, 0)); // 63.5 total
-				var expected = (side > 0) == mirrored ? InventoryGesture.Action.BACK : InventoryGesture.Action.FORWARD;
+				var expected = (side > 0) == mirrored ? InventoryGesture.Action.NONE : InventoryGesture.Action.FORWARD;
 				assertEquals(expected, f.move(side * 0.5, 0),
 					"the 64 px stroke is measured from the panel edge, not added to the deadzone");
 			}
@@ -203,7 +210,7 @@ class InventoryGestureTest {
 				f.move(0, 10);
 				assertEquals(10, f.screenY(), EPS, "Y is still admitted at the shared boundary");
 
-				assertEquals(back ? InventoryGesture.Action.BACK : InventoryGesture.Action.FORWARD, f.move(side * 0.25, 0));
+				assertEquals(back ? InventoryGesture.Action.NONE : InventoryGesture.Action.FORWARD, f.move(side * 0.25, 0));
 				assertTrue(f.gesture.sideIntent());
 				assertEquals(back, f.gesture.isBackSideFocused());
 				f.move(0, 10);
@@ -259,7 +266,7 @@ class InventoryGestureTest {
 			f.move(edge, 0); assertEquals(0, f.gesture.horizontalTravel());
 			f.move(sign * 24, 0); assertFalse(f.gesture.sideIntent());
 			f.move(sign, 0); assertTrue(f.gesture.sideIntent());
-			assertEquals(sign < 0 ? InventoryGesture.Action.BACK : InventoryGesture.Action.FORWARD, f.move(sign * 25, 0));
+			assertEquals(sign < 0 ? InventoryGesture.Action.NONE : InventoryGesture.Action.FORWARD, f.move(sign * 25, 0));
 			f.move(-sign, 0);
 			assertEquals(0, f.gesture.horizontalTravel(), "actual screen-edge reentry clears fallback progress");
 		}
@@ -278,7 +285,7 @@ class InventoryGestureTest {
 				assertFalse(f.gesture.sideIntent());
 				f.move(side, 0);
 				assertTrue(f.gesture.sideIntent());
-				var expected = (side > 0) == mirrored ? InventoryGesture.Action.BACK : InventoryGesture.Action.FORWARD;
+				var expected = (side > 0) == mirrored ? InventoryGesture.Action.NONE : InventoryGesture.Action.FORWARD;
 				assertEquals(expected, f.move(side * 25, 0),
 					"an edge exactly on the screen edge can start fallback from that edge");
 			}
@@ -304,8 +311,8 @@ class InventoryGestureTest {
 		assertEquals(0, beyond.gesture.horizontalTravel(), EPS);
 		beyond.move(-24, 0); assertFalse(beyond.gesture.sideIntent());
 		beyond.move(-1, 0); assertTrue(beyond.gesture.sideIntent());
-		assertEquals(InventoryGesture.Action.BACK, beyond.move(-25, 0),
-			"the offscreen edge uses its screen-edge fallback");
+		assertEquals(InventoryGesture.Action.NONE, beyond.move(-25, 0), "screen-edge fallback only focuses Back");
+		assertTrue(beyond.gesture.isBackSideFocused());
 	}
 
 	@Test void whollyOffscreenPanelAndSinglePixelWidthUseOrderedScreenBoundariesWithoutSyntheticProgress() {
@@ -330,40 +337,34 @@ class InventoryGestureTest {
 		}
 	}
 
-	@Test void hoverOwnsBackInsteadOfStrokeAndSuppressesWheelUntilPhysicalReentry() {
+	@Test void focusingBackSuppressesWheelUntilPhysicalReentry() {
 		var f = new Fixture(11, true, false);
 		assertEquals(InventoryGesture.Action.NONE, f.move(-1000, 0));
-		assertTrue(f.gesture.isBackHoverFocused()); f.wheel(3);
+		assertTrue(f.gesture.isBackSideFocused()); f.wheel(3);
 		assertEquals(0, f.list.selectedIndex());
 		f.move(1000, 0); // Forward still emits normally in hover mode
-		assertFalse(f.gesture.isBackHoverFocused()); f.wheel(1);
+		assertFalse(f.gesture.isBackSideFocused()); f.wheel(1);
 		assertEquals(1, f.list.selectedIndex());
 	}
 
-	@Test void nonHoverBackSideStillAllowsWheelSelectionButHoverBackSuppressesIt() {
-		var nonHover = new Fixture(11, false, false);
-		nonHover.move(-75, 0);
-		assertTrue(nonHover.gesture.isBackSideFocused());
-		assertFalse(nonHover.gesture.isBackHoverFocused());
-		assertTrue(nonHover.wheel(1));
-		assertEquals(1, nonHover.list.selectedIndex());
-		assertEquals(10, nonHover.screenY(), EPS, "whole-row wheel synchronizes the pointer to the row representative");
-
-		var hover = new Fixture(11, true, false);
-		hover.move(-75, 0);
-		assertTrue(hover.gesture.isBackHoverFocused());
-		assertFalse(hover.wheel(1));
-		assertEquals(0, hover.list.selectedIndex());
-		assertEquals(0, hover.screenY(), EPS);
+	@Test void wheelSuppressionDoesNotDependOnOptionalBackGestures() {
+		for (boolean enabled : List.of(false, true)) {
+			var f = new Fixture(11, enabled, false);
+			f.move(-75, 0);
+			assertTrue(f.gesture.isBackSideFocused());
+			assertFalse(f.wheel(1));
+			assertEquals(0, f.list.selectedIndex());
+			assertEquals(0, f.screenY(), EPS);
+		}
 	}
 
 	@Test void hoverModeForwardStillReturnsForwardAction() {
 		var f = new Fixture(11, true, false);
 		assertEquals(InventoryGesture.Action.NONE, f.move(-75, 0));
-		assertTrue(f.gesture.isBackHoverFocused());
+		assertTrue(f.gesture.isBackSideFocused());
 		assertEquals(InventoryGesture.Action.FORWARD, f.move(300, 0),
 			"Back-hover suppresses wheel and distance Back, not the Forward action");
-		assertFalse(f.gesture.isBackHoverFocused());
+		assertFalse(f.gesture.isBackSideFocused());
 	}
 
 	@Test void hoverBackFocusClearsPartialWheelUnlockTravel() {
@@ -373,9 +374,9 @@ class InventoryGestureTest {
 		f.move(0, 10);
 		assertEquals(20, f.screenY(), EPS);
 		f.move(-75, 0);
-		assertTrue(f.gesture.isBackHoverFocused());
+		assertTrue(f.gesture.isBackSideFocused());
 		f.move(75, 0);
-		assertFalse(f.gesture.isBackHoverFocused());
+		assertFalse(f.gesture.isBackSideFocused());
 		f.move(0, 13);
 		assertEquals(20, f.screenY(), EPS, "Back-hover reset the earlier partial unlock travel");
 		f.move(0, 1);
@@ -414,5 +415,45 @@ class InventoryGestureTest {
 			assertEquals(0, f.gesture.verticalDelta(bad)); assertFalse(f.gesture.wheelRows(bad));
 		}
 		f.wheel(0.25); assertEquals(1, f.list.selectedIndex());
+	}
+
+	@Test void retraceUsesTheFixedMidEdgeAndNetPhysicalDistanceInBothDirections() {
+		for (double sign : List.of(-1.0, 1.0)) {
+			for (double y : List.of(-17.0, 0.0, 17.0)) {
+				var f = new Fixture(11, true, sign > 0);
+				f.moveToScreenY(y + f.viewport.centerY() + f.viewport.viewY());
+				assertFalse(f.backSample(sign * 85, 0, 10, 100)); // edge plus 35: focused but too short.
+				assertTrue(f.gesture.isBackSideFocused());
+				assertFalse(f.backSample(-sign * 5, 0, 20, 100));
+				assertFalse(f.backSample(sign * 25, 0, 30, 100)); // net 55, not gross 60.
+				assertEquals(y == 0, f.backSample(sign * 1.25, 0, 31, 100), "passing 56 net pixels qualifies only inside the fixed corridor");
+			}
+		}
+	}
+
+	@Test void reachingTheScreenEdgeOrAddingRawOvershootCannotSupplyARealBackStroke() {
+		var f = new Fixture(11, true, false);
+		f.left = -160.5; // just ten real pixels outside the Back edge are reachable.
+		f.moveToScreenY(67.5);
+		assertFalse(f.backSample(-500, 0, 10, 100));
+		assertTrue(f.gesture.isBackSideFocused(), "raw overshoot can focus Back");
+		assertFalse(f.backSample(-500, 0, 50, 100));
+		assertFalse(f.backSample(0, -10, 60, 100), "raw overshoot also cannot pay the preceding stroke for a turn");
+	}
+
+	@Test void splitOutboundSamplesUseNetDirectionWithoutMovingFrozenYOrPayingTheWheelLock() {
+		var f = new Fixture(11, true, false);
+		assertTrue(f.wheel(2));
+		assertFalse(f.backSample(-100, 0, 10, 200), "off-lane horizontal full stroke is not a return");
+		var pointer = f.pointer();
+		double @Unmodifiable [] vertical = {5, -3, 4};
+		for (int i = 0; i < vertical.length; i++) assertFalse(f.backSample(0, vertical[i], 50 + i, 200));
+		assertEquals(pointer, f.pointer());
+		assertEquals(2, f.list.selectedIndex());
+		assertTrue(f.backSample(0, 3, 55, 200), "nine net reachable Y pixels complete the outbound segment");
+		assertEquals(pointer, f.pointer());
+		f.backSample(100, 0, 56, 200);
+		f.move(0, 13);
+		assertEquals(pointer.y(), f.pointer().y(), "suppressed directional evidence did not unlock the wheel");
 	}
 }
