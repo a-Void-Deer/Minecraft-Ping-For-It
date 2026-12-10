@@ -316,11 +316,11 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		inventoryMenu = contentMenu + ":inventory";
 		list = new InventoryListModel(geometry.visibleRows());
 		itemClearance = geometry.childClearance();
-		gesture = new InventoryGesture(list, settings.deadzone(), settings.stroke(),
-			settings.gestureAwarenessEnabled() && !settings.backGestureAwarenessDisabled());
-		radial = new SpatialController(buildRoot(), new SpatialController.Tuning(settings.deadzone(), settings.stroke(),
+		var tuning = new SpatialController.Tuning(settings.deadzone(), settings.stroke(),
 			settings.dwellMillis(), settings.backGestureAwarenessDisabled(), settings.effectiveBackDwellMillis(),
-			settings.trailLength(), settings.gestureAwarenessEnabled()));
+			settings.trailLength(), settings.gestureAwarenessEnabled());
+		gesture = new InventoryGesture(list, tuning.deadzone(), tuning.stroke(), tuning.backGesturesEnabled());
+		radial = new SpatialController(buildRoot(), tuning);
 	}
 
 	public boolean open(long nowMillis) {
@@ -395,7 +395,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 			}
 			var menu = state.menus().getLast();
 			double parentDistance = Math.hypot(menu.parentOrigin().x() - menu.origin().x(), menu.parentOrigin().y() - menu.origin().y());
-			boolean backHit = gesture.sampleBack(before, after, scalePointerDelta(deltaY), wasBackFocused, navigation,
+			boolean backHit = gesture.sampleBack(before, after, requestedDx, scalePointerDelta(deltaY), wasBackFocused, navigation,
 				left, right, panel.centerY(), parentDistance, currentViewport, nowMillis);
 			boolean backFocused = gesture.isBackSideFocused();
 			list.setBackHoverFocused(backFocused);

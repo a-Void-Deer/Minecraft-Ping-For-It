@@ -201,7 +201,7 @@ public final class InventoryGesture {
 	 * screen-edge extrapolation. Frozen Y can contribute direction evidence but
 	 * is never written to the pointer or passed to the wheel unlock.
 	 */
-	boolean sampleBack(Point before, Point after, double scaledDy, boolean wasBackFocused, Action navigation,
+	boolean sampleBack(Point before, Point after, double requestedDx, double requestedDy, boolean wasBackFocused, Action navigation,
 		double panelLeft, double panelRight, double panelCenterY, double parentDistance, @Nullable Viewport viewport,
 		long nowMillis) {
 		if (!backGesturesEnabled) return false;
@@ -225,18 +225,22 @@ public final class InventoryGesture {
 			double top = -viewport.centerY() - viewport.viewY();
 			double bottom = viewport.height() - 1.0 - viewport.centerY() - viewport.viewY();
 			beforeY = Math.clamp(beforeY, top, bottom);
-			double directionDy = sideIntent() ? scaledDy : after.y() - before.y();
+			// A mixed sample's frozen Y belongs to the same prefix as its effective
+			// X. An unspent screen-edge tail can focus Back but cannot finish a
+			// diagonal or become vertical evidence. A new vertical sample uses all Y.
+			double portion = requestedDx == 0 ? 1 : Math.min(1, Math.abs(outward / requestedDx));
+			double directionDy = sideIntent() ? requestedDy * portion : after.y() - before.y();
 			afterY = Math.clamp(beforeY + directionDy, top, bottom);
 		}
 		backDirectionY = focused ? afterY : Double.NaN;
 
 		var previous = new Point(beforeTravel, beforeY);
 		var current = new Point(physicalBackTravel, afterY);
-		if (backApproach == null && physicalBackTravel > 0) {
+		if (backApproach == null && physicalBackTravel > beforeTravel) {
 			// Interpolate the actual approach at the panel crossing. Off-centre
-			// strokes have their own inbound bearing for a turn, unlike retrace.
+			// strokes have their own inbound bearing; re-entry can start exterior.
 			double intoExterior = Math.clamp(1 - (afterExterior - beforeExterior) / outward, 0, 1);
-			backApproach = new Point(0, Math.fma(intoExterior, afterY - beforeY, beforeY));
+			backApproach = new Point(beforeTravel, Math.fma(intoExterior, afterY - beforeY, beforeY));
 		}
 		boolean turn = false;
 		if (wasBackFocused && beforeTravel >= stroke && nowMillis - backFocusedAt >= SpatialController.ENTRY_MIN_ELAPSED_MILLIS
@@ -246,10 +250,17 @@ public final class InventoryGesture {
 			var tip = new Point(beforeTravel + outward, afterY);
 			if (SpatialController.hasTurnSegment(backCorner, tip)) {
 				turn = SpatialController.turns(backApproach, backCorner, tip);
-				backCorner = previous;
+				// The qualified-length segment was straight, so none of it belongs
+				// to the next outbound segment. Short ones still accumulate net.
+				if (!turn) backCorner = tip;
 			}
 		} else backCorner = null;
-		if (!focused) backCorner = null;
+		if (!focused) {
+			backCorner = null;
+			// A later row can begin a new stroke while X is still exterior. Only
+			// the continuous physical projection for the fixed retrace axis survives.
+			if (wasBackFocused) backApproach = null;
+		}
 		if (physicalBackTravel == 0) backApproach = null;
 
 		// Project the real parent/child distance outward from the fixed mid-edge.

@@ -52,7 +52,8 @@ class InventoryGestureTest {
 			var before = pointer();
 			boolean focused = gesture.isBackSideFocused();
 			var action = move(dx, dy);
-			return gesture.sampleBack(before, pointer(), dy, focused, action, left, right, 0, parentDistance, viewport, now);
+			return gesture.sampleBack(before, pointer(), gesture.horizontalDelta(dx, dy), dy, focused, action,
+				left, right, 0, parentDistance, viewport, now);
 		}
 		boolean wheel(double rows) {
 			if (!gesture.wheelRows(rows)) return false;

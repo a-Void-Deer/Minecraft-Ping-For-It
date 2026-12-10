@@ -648,6 +648,102 @@ class SpatialSelectorSessionTest {
 		return session;
 	}
 
+	private static void constrainBackReach(SpatialSelectorSession<?> session, double sign, double reach) {
+		var menu = current(session);
+		double edge = menu.origin().x() + sign * reach;
+		double viewX = (sign < 0 ? -200.5 : 199.5) - edge;
+		session.constrainPointer(new SpatialController.Viewport(401, 201, viewX, -menu.origin().y() - 0.5), 403);
+	}
+
+	@ParameterizedTest
+	@CsvSource({"LEFT, false", "LEFT, true", "RIGHT, false", "RIGHT, true"})
+	void clippedMixedNativeStrokeDoesNotEnterTheRetraceCorridorByFinishingItsUnreachableY(
+		InventoryListModel.Side side, boolean split) {
+		double sign = side == InventoryListModel.Side.LEFT ? -1 : 1;
+		var session = listAtOffset(backGestureSettings(true, false, 257), side, -55);
+		constrainBackReach(session, sign, 159); // 90px to the panel edge, 69px of reachable exterior travel.
+		String listId = current(session).menuId();
+		var before = session.snapshot().radial().pointer();
+		var nativeFrame = new NativeSelectorInput.Frame(1, 1200, 500, 1200, 500, true, false);
+		var input = new NativeSelectorInput(session);
+		input.open();
+		input.prime(0, 0, nativeFrame);
+		if (split) input.onMove(1, sign * 160, 27.5, nativeFrame, 410);
+		input.onMove(1, sign * 320, 55, nativeFrame, 410);
+		assertEquals(listId, current(session).menuId(), "at the X clamp the mixed segment's Y is still about 28px above the corridor");
+		assertTrue(session.snapshot().inventoryView().backAffordance().focused());
+		assertPointer(session, before.x() + sign * 159, before.y());
+
+		input.onMove(1, sign * 320, 65, nativeFrame, 450);
+		assertTrue(current(session).menuId().endsWith(":content"), "a separate reachable vertical segment still completes a true turn");
+		assertPointer(session, before.x() + sign * 159, before.y());
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void aClippedContinuationOfTheSameMixedStrokeCannotManufactureATurn(boolean mirror) {
+		var side = mirror ? InventoryListModel.Side.RIGHT : InventoryListModel.Side.LEFT;
+		double sign = mirror ? 1 : -1;
+		var session = listAtOffset(backGestureSettings(true, false, 257), side, -90);
+		constrainBackReach(session, sign, 155); // 65px outside the panel, sufficient for a real turn.
+		String listId = current(session).menuId();
+		var before = session.snapshot().radial().pointer();
+		session.moveGui(sign * 155, 20, 410);
+		session.moveGui(sign * 77.5, 10, 450);
+		assertEquals(listId, current(session).menuId(), "the same continuing slope cannot be interpreted as vertical because X hit the clamp");
+		assertPointer(session, before.x() + sign * 155, before.y());
+		session.moveGui(0, 10, 451);
+		assertTrue(current(session).menuId().endsWith(":content"), "zero requested X leaves genuine vertical direction evidence at the clamp");
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void leavingBackAndChangingRowsCannotUseThePriorApproachBearing(boolean mirror) {
+		var side = mirror ? InventoryListModel.Side.RIGHT : InventoryListModel.Side.LEFT;
+		double sign = mirror ? 1 : -1;
+		var session = listAtOffset(backGestureSettings(true, false, 257), side, -55);
+		String listId = current(session).menuId();
+		assertEquals("a", session.snapshot().inventory().selectedKey());
+		session.moveGui(sign * 115, 0, 410);
+		assertTrue(session.snapshot().inventoryView().backAffordance().focused());
+		session.moveGui(-sign * 15, 0, 420);
+		assertFalse(session.snapshot().inventoryView().backAffordance().focused());
+		session.moveGui(0, 110, 430);
+		assertEquals("c", session.snapshot().inventory().selectedKey());
+		session.moveGui(sign * 54, 0, 440);
+		session.moveGui(sign * 8, 0, 480);
+		assertEquals(listId, current(session).menuId(), "the new approach at the later row is horizontal, not a turn from the old row");
+		assertEquals("c", session.snapshot().inventory().selectedKey());
+		session.moveGui(0, 10, 481);
+		assertTrue(current(session).menuId().endsWith(":content"), "the new row can still host a real turn");
+	}
+
+	@ParameterizedTest
+	@CsvSource({"LEFT, false, 10", "LEFT, true, 10", "RIGHT, false, 10", "RIGHT, true, 10", "LEFT, true, 7", "RIGHT, true, 7"})
+	void turnStartsAtTheCurrentPhysicalTipAfterBatchedOrSplitStraightApproach(InventoryListModel.Side side, boolean split, int outbound) {
+		double sign = side == InventoryListModel.Side.LEFT ? -1 : 1;
+		var session = listAtOffset(backGestureSettings(true, false, 257), side, -55);
+		String listId = current(session).menuId();
+		session.moveGui(sign * (split ? 154 : 174), 0, 410);
+		if (split) session.moveGui(sign * 20, 0, 450);
+		assertEquals(listId, current(session).menuId(), "neither straight approach triggers Back");
+		session.moveGui(0, outbound, 451);
+		if (outbound == 7) assertEquals(listId, current(session).menuId(), "a short perpendicular segment still cannot pay the minimum");
+		else assertTrue(current(session).menuId().endsWith(":content"), "the previous 20px straight sample cannot dilute a perpendicular turn");
+	}
+
+	@Test void aPartialPhysicalReversalKeepsOnlyTheNetContinuousRetraceProjection() {
+		var session = listAtOffset(backGestureSettings(true, false, 257), InventoryListModel.Side.LEFT, 0);
+		String listId = current(session).menuId();
+		session.moveGui(-115, 0, 410); // 25px exterior; just focused.
+		session.moveGui(15, 0, 420); // 10px exterior, unfocused, but the panel edge has not been crossed again.
+		assertFalse(session.snapshot().inventoryView().backAffordance().focused());
+		session.moveGui(-57, 0, 430);
+		assertEquals(listId, current(session).menuId(), "67 net exterior pixels are short, even though gross travel exceeds the gate");
+		session.moveGui(-2, 0, 431);
+		assertTrue(current(session).menuId().endsWith(":content"), "dropping focus did not erase the real residual retrace projection");
+	}
+
 	@ParameterizedTest
 	@CsvSource({"false, false, LEFT", "false, true, RIGHT", "true, true, LEFT", "true, false, LEFT", "true, false, RIGHT"})
 	void onlyGlobalAwarenessWithoutTheExceptionAdmitsTrueRetraceAndTurn(boolean global, boolean exception,
