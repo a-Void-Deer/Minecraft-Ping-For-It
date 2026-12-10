@@ -912,6 +912,13 @@ class NativeSelectorContentTest {
 		assertEquals(before + 1, session.snapshot().radial().menus().size());
 	}
 
+	private static void hoverBack(SpatialSelectorSession<?> session, long now) {
+		String back = session.snapshot().radial().menus().getLast().choices().stream()
+			.filter(SpatialController.ChoiceView::back).findFirst().orElseThrow().id();
+		focus(session, back, now);
+		session.tick(now + session.snapshot().settings().effectiveBackDwellMillis());
+	}
+
 	private static String firstNonBack(SpatialSelectorSession<?> session) {
 		return session.snapshot().radial().menus().getLast().choices().stream()
 			.filter(choice -> !choice.back()).findFirst().orElseThrow().id();
@@ -972,9 +979,7 @@ class NativeSelectorContentTest {
 		enter(fixture.session, "content", 10L);
 		String parent = firstNonBack(fixture.session);
 		enter(fixture.session, parent, 150L);
-		String back = fixture.menu().choices().stream().filter(SpatialController.ChoiceView::back).findFirst().orElseThrow().id();
-		focus(fixture.session, back, 200L);
-		fixture.session.tick(400L);
+		hoverBack(fixture.session, 280L);
 		assertTrue(fixture.menu().menuId().endsWith(":content"), "Back returns one level to the content menu");
 		assertEquals(parent, firstNonBack(fixture.session), "the group parent keeps its identity after the return");
 		fixture.content.close();
@@ -1171,9 +1176,7 @@ class NativeSelectorContentTest {
 			assertEquals(List.of("create:inventory.summary: 1", "minecraft:stone: 3", "create:kinetic.has_network: Yes",
 				"create:kinetic.speed: 128 RPM", "effective_rpm: 128", "moving: Yes", "theoretical_rpm: 128"),
 				fixture.menu().choices().stream().filter(choice -> !choice.back()).map(fixture::label).toList());
-			String back = fixture.menu().choices().stream().filter(SpatialController.ChoiceView::back).findFirst().orElseThrow().id();
-			focus(fixture.session, back, 200L);
-			fixture.session.tick(400L);
+			hoverBack(fixture.session, 280L);
 			assertTrue(fixture.menu().menuId().endsWith(":content"), "Back returns one level to the content menu");
 			assertEquals(create.id(), fixture.menu().choices().stream().filter(choice -> !choice.back()).findFirst().orElseThrow().id(),
 				"the Create parent keeps its stable identity after the return");
@@ -1313,9 +1316,7 @@ class NativeSelectorContentTest {
 			assertEquals(List.of("create:kinetic.available_capacity: -2 SU", "create:kinetic.capacity: 10 SU",
 				"create:kinetic.stress: 12 SU (120%)"), navigation.menu().choices().stream().filter(choice -> !choice.back())
 				.map(navigation::label).toList(), "Stress contains exactly the three kinetic stress fields");
-			String back = navigation.menu().choices().stream().filter(SpatialController.ChoiceView::back).findFirst().orElseThrow().id();
-			focus(navigation.session, back, 400L);
-			navigation.session.tick(600L);
+			hoverBack(navigation.session, 430L);
 			assertEquals(createMenuId, navigation.menu().menuId(), "Back returns one level to the Create menu");
 			var stressAfterBack = navigation.menu().choices().stream()
 				.filter(choice -> "Stress...".equals(navigation.label(choice))).findFirst().orElseThrow();
