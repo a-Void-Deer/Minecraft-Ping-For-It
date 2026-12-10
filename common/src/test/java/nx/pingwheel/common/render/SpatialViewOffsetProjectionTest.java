@@ -1,11 +1,16 @@
 package nx.pingwheel.common.render;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import net.minecraft.client.StringSplitter;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.FormattedText;
+import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import nx.pingwheel.common.client.spatial.InventoryListModel;
@@ -40,6 +45,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 class SpatialViewOffsetProjectionTest {
 
 	private static final long DURATION = 1000L;
+	private static final long BACK_DWELL_MILLIS = 250L;
 	private static final double GUI_WIDTH = 400.0;
 	private static final double GUI_HEIGHT = 300.0;
 	private static final int FONT_LINE_HEIGHT = 9;
@@ -52,31 +58,54 @@ class SpatialViewOffsetProjectionTest {
 		var paint = new SpatialOverlayRenderer.Session();
 		controller.constrainPointer(paint.prepareViewport(controller.snapshot(), 400, 300, SpatialOverlayRenderer.Style.NATIVE, 0), 0);
 		controller.enterExternal(child("child"), -60, 0, 1);
-		controller.constrainPointer(paint.prepareViewport(controller.snapshot(), 400, 300, SpatialOverlayRenderer.Style.NATIVE, 0), 1);
+		controller.constrainPointer(paint.prepareViewport(controller.snapshot(), 400, 300, SpatialOverlayRenderer.Style.NATIVE, 1_000_000L), 1);
 		controller.movePhysical(Double.MAX_VALUE, 0, 2);
 		assertEquals(new SpatialController.Point(199, 0), controller.snapshot().pointer());
 		var before = controller.snapshot();
-		var quarter = paint.prepareViewport(before, 400, 300, SpatialOverlayRenderer.Style.NATIVE, 40_000_000L);
+		assertEquals("child", before.menus().getLast().menuId(), "reaching Back starts dwell but does not return yet");
+		assertEquals(new SpatialController.DwellWindow("child:back", 2, BACK_DWELL_MILLIS), before.dwellWindow());
+		var quarter = paint.prepareViewport(before, 400, 300, SpatialOverlayRenderer.Style.NATIVE, 41_000_000L);
 		assertEquals(9.375, quarter.viewX(), 1e-9, "40ms is one quarter of the actual 160ms pan");
 		assertEquals(before, controller.snapshot(), "sampling render state cannot mutate interaction");
-		controller.constrainPointer(quarter, 40);
+		controller.constrainPointer(quarter, 41);
 		assertEquals(new SpatialController.Point(189.625, 0), controller.snapshot().pointer());
 		assertEquals(399, quarter.centerX() + quarter.viewX() + controller.snapshot().pointer().x(), 1e-9);
-		var half = paint.prepareViewport(controller.snapshot(), 400, 300, SpatialOverlayRenderer.Style.NATIVE, 80_000_000L);
+		var half = paint.prepareViewport(controller.snapshot(), 400, 300, SpatialOverlayRenderer.Style.NATIVE, 81_000_000L);
 		assertEquals(30, half.viewX(), 1e-9);
-		controller.constrainPointer(half, 80);
+		controller.constrainPointer(half, 81);
 		var painted = controller.snapshot();
 		assertEquals(new SpatialController.Point(169, 0), painted.pointer());
 		assertEquals("child:back", painted.focusId());
-		paint.drawFrame(null, painted, null, null, null, SpatialOverlayRenderer.Style.NATIVE, 160_000_000L, half);
+		var chrome = new ArrayList<SpatialOverlayTransitions.State<SpatialOverlayRenderer.VisualKey, SpatialOverlayRenderer.Paint>>();
+		var painter = new SpatialOverlayRenderer.FramePainter() {
+			@Override public int lineHeight() { return FONT_LINE_HEIGHT; }
+			@Override public int width(FormattedText text) { return text.getString().length() * 6; }
+			@Override public StringSplitter splitter() { return new StringSplitter((point, style) -> 6); }
+			@Override public boolean paint(SpatialOverlayTransitions.State<SpatialOverlayRenderer.VisualKey, SpatialOverlayRenderer.Paint> state,
+				SpatialOverlayRenderer.@Nullable NodeLayout layout, SpatialOverlayRenderer.Style style) {
+				if (state.data() instanceof SpatialOverlayRenderer.ChromePaint) chrome.add(state);
+				return true;
+			}
+			@Override public void connector(SpatialOverlayRenderer.GuideLine line, double alpha) {}
+		};
+		paint.drawFrame(painted, null, choice -> Component.literal(choice.label()), null, SpatialOverlayRenderer.Style.NATIVE,
+			81_000_000L, half, 400, 300, painter);
+		chrome.clear();
+		// Let appearance finish, but keep painting the published projection. The
+		// paint clock must not sample the pan or complete the controller's dwell.
+		paint.drawFrame(painted, null, choice -> Component.literal(choice.label()), null, SpatialOverlayRenderer.Style.NATIVE,
+			260_000_000L, half, 400, 300, painter);
+		assertEquals(1, chrome.size());
+		assertEquals(399, chrome.getFirst().x() + painted.pointer().x(), 1e-9,
+			"the drawn pointer shares the projection that confined it to the last GUI pixel");
 		assertEquals(painted, controller.snapshot(), "paint is not an interaction tick");
 		assertEquals(half, paint.lastViewport(400, 300), "paint/release read the published pan, not its future endpoint");
 		var resized = paint.lastViewport(200, 100);
 		assertEquals(30, resized.viewX());
-		controller.constrainPointer(resized, 81);
+		controller.constrainPointer(resized, 261);
 		assertEquals(new SpatialController.Point(69, 0), controller.snapshot().pointer());
 		assertEquals(199, 100 + 30 + controller.snapshot().pointer().x());
-		var result = assertInstanceOf(SpatialController.Release.NoAction.class, controller.release(82));
+		var result = assertInstanceOf(SpatialController.Release.NoAction.class, controller.release(262));
 		assertEquals("child:back", result.choiceId());
 		assertEquals(SpatialController.Release.NoAction.Reason.NAVIGATION, result.reason());
 	}
@@ -163,7 +192,7 @@ class SpatialViewOffsetProjectionTest {
 
 	private static SpatialController controller() {
 		var controller = new SpatialController(controllerRoot(),
-			new SpatialController.Tuning(36.0, 110.0, 250L, false, 0L));
+			new SpatialController.Tuning(36.0, 110.0, 250L, false, BACK_DWELL_MILLIS, false));
 		controller.start(0L);
 		return controller;
 	}

@@ -305,8 +305,12 @@ class SpatialOverlayRendererHighContrastTest {
 					quad.stream().mapToDouble(Vertex::y).max().orElseThrow(), color));
 			}
 		}
-		var face = quads.stream().filter(q -> (q.argb() & WHITE) == 0 && q.width() > 20 && q.bottom() - q.top() > 6
-			&& backX > q.left() && backX < q.right() && backY > q.top() && backY < q.bottom()).findFirst().orElseThrow();
+		// The legacy option font and resting node scale can make "Back" less
+		// than 20 GUI pixels wide. Identify its face by its painted center, not
+		// by an assumed minimum title width.
+		var face = quads.stream().filter(q -> (q.argb() & WHITE) == 0
+			&& backX > q.left() && backX < q.right() && backY > q.top() && backY < q.bottom()).findFirst()
+			.orElseThrow(() -> new AssertionError("no Back title face at " + backX + "," + backY));
 		double unit = quads.stream().filter(q -> q.left() == face.left() && q.right() == face.right()
 			&& q.bottom() == face.bottom() && q.top() > face.top()).mapToDouble(q -> q.bottom() - q.top()).min().orElseThrow();
 		double width = quads.stream().filter(q -> (q.argb() & WHITE) != 0 && q.left() >= face.left() - 1.0e-4
