@@ -722,7 +722,12 @@ public class SettingsScreen extends OptionsSubScreen {
 			if (category == Category.SERVER_PRESENTATION) {
 				heading.setTooltip(Tooltip.create(LanguageUtils.settings("presentation.server.tooltip").get()));
 			}
-			for (Row row : section.rows()) this.addSettingRow(row);
+			for (Row row : section.rows()) {
+				// A dependent row is absent rather than inert while its prerequisite is off;
+				// skipping the whole row never leaves a half-filled native pair.
+				if (row.settings().stream().anyMatch(setting -> !this.settingVisible(setting))) continue;
+				this.addSettingRow(row);
+			}
 			if (section.content() == SettingsCategoryCatalog.Content.CLIENT_METRICS) {
 				this.addClientMonitorMetricRows();
 			}
@@ -739,6 +744,15 @@ public class SettingsScreen extends OptionsSubScreen {
 		return category.scope() == Scope.CLIENT
 			? this.config.getLoggingProfile() == LoggingProfile.DEBUG
 			: this.serverSettings.loggingProfile() == LoggingProfile.DEBUG;
+	}
+
+	/** A client control gated by another live preference is omitted, not disabled. */
+	private boolean settingVisible(Setting setting) {
+		if (setting == Setting.SPATIAL_BACK_GESTURE_AWARENESS_DISABLED) {
+			// Hiding the return switch keeps its stored choice for a later re-enable.
+			return this.config.getSpatialSelector().isGestureAwarenessEnabled();
+		}
+		return true;
 	}
 
 	private void refreshMonitorSection() {
@@ -868,8 +882,8 @@ public class SettingsScreen extends OptionsSubScreen {
 			case DOUBLE_CLICK_DANGER_ANGLE -> this.getDoubleClickDangerAngleDegreesOption();
 			case SPATIAL_VIRTUAL_POINTER_SENSITIVITY -> this.getSpatialVirtualPointerSensitivityOption();
 			case SPATIAL_DWELL_MILLIS -> this.getSpatialDwellOption();
-			case SPATIAL_GESTURE_SELECTION_MODE_ENABLED -> this.getSpatialGestureSelectionModeEnabledOption();
-			case SPATIAL_HOVER_ENABLED -> this.getSpatialHoverEnabledOption();
+			case SPATIAL_GESTURE_AWARENESS_ENABLED -> this.getSpatialGestureAwarenessEnabledOption();
+			case SPATIAL_BACK_GESTURE_AWARENESS_DISABLED -> this.getSpatialBackGestureAwarenessDisabledOption();
 			case SPATIAL_HOVER_MILLIS -> this.getSpatialHoverMillisOption();
 			case SPATIAL_CONTENT_INTENT_ENABLED -> this.getSpatialContentIntentEnabledOption();
 			case SPATIAL_INVENTORY_SELECTION_STAY_OPEN_ENABLED -> this.getSpatialInventorySelectionStayOpenEnabledOption();
@@ -2955,28 +2969,53 @@ public class SettingsScreen extends OptionsSubScreen {
 			OptionUtils.formatDecimal(BigDecimal.valueOf(millis, 3))));
 	}
 
-	private OptionInstance<Boolean> getSpatialGestureSelectionModeEnabledOption() {
+	private OptionInstance<Boolean> getSpatialGestureAwarenessEnabledOption() {
 		final SpatialSelectorSettings selector = config.getSpatialSelector();
-		final var text = LanguageUtils.settings("spatial_selector").path("gesture_selection_mode_enabled");
+		final var text = LanguageUtils.settings("spatial_selector").path("gesture_awareness_enabled");
 		return OptionUtils.ofBool(text.getKey(),
-			selector::isGestureSelectionModeEnabled,
-			selector::setGestureSelectionModeEnabled,
+			selector::isGestureAwarenessEnabled,
+			enabled -> {
+				selector.setGestureAwarenessEnabled(enabled);
+				// The return switch exists only while gesture awareness is on; refresh the
+				// page without touching the stored return preference.
+				this.inputActions.runAfterDispatch(() -> this.rebuildPage(true));
+			},
 			() -> text.path("tooltip").get());
 	}
 
-	private OptionInstance<Boolean> getSpatialHoverEnabledOption() {
-		SpatialSelectorSettings selector = config.getSpatialSelector();
-		final var text = LanguageUtils.settings("spatial_selector").path("hover_enabled");
-		return OptionUtils.ofBool(text.getKey(), selector::isHoverEnabled, selector::setHoverEnabled,
+	private OptionInstance<Boolean> getSpatialBackGestureAwarenessDisabledOption() {
+		final SpatialSelectorSettings selector = config.getSpatialSelector();
+		final var text = LanguageUtils.settings("spatial_selector").path("back_gesture_awareness_disabled");
+		return OptionUtils.ofBool(text.getKey(),
+			selector::isBackGestureAwarenessDisabled,
+			selector::setBackGestureAwarenessDisabled,
 			() -> text.path("tooltip").get());
 	}
 
+	/**
+	 * The handle uses the nearest stop; the label keeps the exact stored duration
+	 * and the follow choice stays its own leftmost stop. Opening, rebuilding or
+	 * saving without another stop selected never rewrites the stored value.
+	 */
 	private OptionInstance<Integer> getSpatialHoverMillisOption() {
 		SpatialSelectorSettings selector = config.getSpatialSelector();
 		final var text = LanguageUtils.settings("spatial_selector").path("hover_millis");
-		return OptionUtils.ofInt(text.getKey(), MIN_HOVER_MILLIS, MAX_HOVER_MILLIS, HOVER_MILLIS_STEP,
-			value -> text.get(LanguageUtils.UNIT_MILLISECONDS.get(value)),
-			() -> text.path("tooltip").get(), selector::getHoverMillis, selector::setHoverMillis);
+		return OptionUtils.ofInt(text.getKey(), 0, HoverDwellScale.LAST_INDEX, 1,
+			ignored -> spatialHoverMillisValue(text, selector.getHoverMillis()),
+			() -> text.path("tooltip").get(),
+			() -> HoverDwellScale.nearestIndex(selector.getHoverMillis()),
+			index -> {
+				if (HoverDwellScale.nearestIndex(selector.getHoverMillis()) != index) {
+					selector.setHoverMillis(HoverDwellScale.valueAt(index));
+				}
+			});
+	}
+
+	private static MutableComponent spatialHoverMillisValue(LanguageUtils text, int millis) {
+		if (millis == SpatialSelectorSettings.FOLLOW_ENTRY_DWELL_MILLIS) {
+			return text.get(LanguageUtils.of("value", "follow_entry_dwell").get());
+		}
+		return spatialDwellValue(text, millis);
 	}
 
 	private OptionInstance<Boolean> getSpatialContentIntentEnabledOption() {

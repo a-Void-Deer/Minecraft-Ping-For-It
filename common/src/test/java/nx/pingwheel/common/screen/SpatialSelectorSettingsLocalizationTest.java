@@ -23,9 +23,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * root marker-removal label: every bundled locale carries the setting labels
  * and tooltips, numeric labels keep exactly one value slot, and the stable
  * root cancel key keeps its identity while its value states marker removal
- * instead of a generic cancellation. Exact non-English wording is not
- * asserted; only the confirmed Chinese labels and English removal word are
- * pinned.
+ * instead of a generic cancellation. Gesture Awareness and its Back exception
+ * share the new terminology without fixing the translated help prose.
  */
 class SpatialSelectorSettingsLocalizationTest {
 	private static final List<String> LOCALES = List.of(
@@ -35,8 +34,10 @@ class SpatialSelectorSettingsLocalizationTest {
 	private static final String HIGH_CONTRAST_LABEL_KEY =
 		"settings.pingforit.spatial_selector.high_contrast_enabled";
 	private static final String HIGH_CONTRAST_TOOLTIP_KEY = HIGH_CONTRAST_LABEL_KEY + ".tooltip";
-	private static final String GESTURE_SELECTION_MODE_LABEL_KEY =
-		"settings.pingforit.spatial_selector.gesture_selection_mode_enabled";
+	private static final String GESTURE_AWARENESS_LABEL_KEY =
+		"settings.pingforit.spatial_selector.gesture_awareness_enabled";
+	private static final String BACK_GESTURE_EXCEPTION_LABEL_KEY =
+		"settings.pingforit.spatial_selector.back_gesture_awareness_disabled";
 	private static final String CANCEL_KEY = "pingforit.spatial.cancel";
 
 	/** Each locale's marker-removal wording for the root cancel label. */
@@ -81,9 +82,21 @@ class SpatialSelectorSettingsLocalizationTest {
 	}
 
 	@Test
-	void confirmedChineseGestureSelectionModeLabelIsExact() throws IOException {
-		assertEquals("手势选择模式", nonBlank(read("zh_cn"), "zh_cn", GESTURE_SELECTION_MODE_LABEL_KEY),
-			"the confirmed Chinese gesture selection mode label is exact");
+	void gestureAwarenessRenameIsVisibleInTheGlobalAndBackExceptionLabels() throws IOException {
+		var english = read("en_us");
+		String englishName = nonBlank(english, "en_us", GESTURE_AWARENESS_LABEL_KEY);
+		assertEquals("Gesture Awareness", englishName);
+		String englishException = nonBlank(english, "en_us", BACK_GESTURE_EXCEPTION_LABEL_KEY);
+		assertFalse(englishName.equals(englishException), "the Back exception must not look like another global toggle");
+		assertTrue(lowered(englishException).contains(lowered(englishName)));
+
+		var chinese = read("zh_cn");
+		String chineseName = nonBlank(chinese, "zh_cn", GESTURE_AWARENESS_LABEL_KEY);
+		assertTrue(chineseName.contains("手势感知"));
+		assertFalse(chineseName.contains("手势选择模式"), "renaming only the key leaves the retired label visible");
+		String chineseException = nonBlank(chinese, "zh_cn", BACK_GESTURE_EXCEPTION_LABEL_KEY);
+		assertFalse(chineseName.equals(chineseException));
+		assertTrue(chineseException.contains("手势感知"));
 	}
 
 	@Test void gestureShortcutAndMinimumTimeAreLocalizedInEveryBundledLocale() throws IOException {

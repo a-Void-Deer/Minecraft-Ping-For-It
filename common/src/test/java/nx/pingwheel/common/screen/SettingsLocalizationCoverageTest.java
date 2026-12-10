@@ -344,6 +344,7 @@ class SettingsLocalizationCoverageTest {
 		ids.add(TeamContext.VANILLA_TEAM.toString());
 		ids.add("global");
 		ids.add("follow_server");
+		ids.add("follow_entry_dwell");
 		ids.add("enabled");
 		ids.add("disabled");
 		ids.add("off");

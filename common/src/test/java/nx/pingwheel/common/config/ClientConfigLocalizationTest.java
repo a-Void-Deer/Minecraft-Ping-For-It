@@ -298,10 +298,10 @@ class ClientConfigLocalizationTest {
 			"settings.pingforit.spatial_selector.trail_length",
 			"settings.pingforit.spatial_selector.trail_opacity",
 			"settings.pingforit.spatial_selector.precise_capture_period_ticks");
-		List<String> booleanLabels = List.of(
+		@Unmodifiable List<String> booleanLabels = List.of(
 			"settings.pingforit.spatial_selector.gesture_skip_hold_enabled",
-			"settings.pingforit.spatial_selector.gesture_selection_mode_enabled",
-			"settings.pingforit.spatial_selector.hover_enabled",
+			"settings.pingforit.spatial_selector.gesture_awareness_enabled",
+			"settings.pingforit.spatial_selector.back_gesture_awareness_disabled",
 			"settings.pingforit.spatial_selector.show_trail",
 			"settings.pingforit.spatial_selector.reduce_motion",
 			"settings.pingforit.spatial_selector.high_contrast_enabled",

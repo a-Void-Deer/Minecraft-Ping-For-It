@@ -89,7 +89,8 @@ class SettingsScreenInputLayoutTest {
 	private static final String STROKE_ID = "spatial_selector.stroke";
 	private static final String ROOT_DISTANCE_ID = "spatial_selector.root_distance";
 	private static final String HIGH_CONTRAST_ID = "spatial_selector.high_contrast_enabled";
-	private static final String GESTURE_SELECTION_MODE_ID = "spatial_selector.gesture_selection_mode_enabled";
+	private static final String GESTURE_AWARENESS_ID = "spatial_selector.gesture_awareness_enabled";
+	private static final String BACK_GESTURE_EXCEPTION_ID = "spatial_selector.back_gesture_awareness_disabled";
 	private static final String SENSITIVITY_ID = "spatial_selector.virtual_pointer_sensitivity";
 	private static final BigDecimal OFF_STOP_SENSITIVITY = new BigDecimal("0.63");
 	private static final BigDecimal PROJECTED_SENSITIVITY_STOP = new BigDecimal("0.65");
@@ -99,6 +100,8 @@ class SettingsScreenInputLayoutTest {
 		""";
 	private static final String ENTRY_DWELL_ID = "spatial_selector.dwell_millis";
 	private static final int ENTRY_DWELL_STOP_COUNT = 31;
+	private static final String BACK_DWELL_ID = "spatial_selector.hover_millis";
+	private static final int BACK_DWELL_STOP_COUNT = ENTRY_DWELL_STOP_COUNT + 1;
 
 	@BeforeAll
 	static void bootstrap() {
@@ -455,8 +458,8 @@ class SettingsScreenInputLayoutTest {
 			assertFocused(screen, newSlider);
 			assertFalse(pageWidget(screen, "spatial_selector.gesture_skip_hold_millis", AbstractSliderButton.class).active);
 			assertFalse(pageWidget(screen, "double_click_danger_angle_degrees", AbstractSliderButton.class).active);
-			assertTrue(keyedWidget(screen, GESTURE_SELECTION_MODE_ID, CycleButton.class).active,
-				"gesture selection mode stays editable while compatibility mode is enabled");
+			assertTrue(keyedWidget(screen, GESTURE_AWARENESS_ID, CycleButton.class).active,
+				"Gesture Awareness stays editable while compatibility mode is enabled");
 			assertEquals(24, replacement.getSpatialSelector().getDeadzone());
 			assertEquals(savesBeforeRefresh, fixture.options().saves, "invalidating the old tree must not replay slider edits");
 
@@ -708,23 +711,58 @@ class SettingsScreenInputLayoutTest {
 	}
 
 	@Test
-	void mountedGestureSelectionModeToggleUpdatesThePreferenceAndSnapshot() throws Exception {
+	void mountedGestureAwarenessShowsTheEditableBackExceptionAndHidesItWithoutClearingIt() throws Exception {
 		withScreen(fixture -> {
 			var screen = fixture.screen();
 			var selector = fixture.config().getSpatialSelector();
+			selector.setGestureAwarenessEnabled(false);
+			selector.setBackGestureAwarenessDisabled(false);
+			selector.setHoverMillis(650);
+			var before = selector.snapshot();
 			keyboardOpenCategory(screen, Category.INPUT_INTERACTION);
-			var frozen = selector.snapshot();
-			var toggle = keyedWidget(screen, GESTURE_SELECTION_MODE_ID, CycleButton.class);
+			var gesture = keyedWidget(screen, GESTURE_AWARENESS_ID, CycleButton.class);
+			var dwell = pageWidget(screen, BACK_DWELL_ID, AbstractSliderButton.class);
+			assertGestureRows(screen, List.of(gesture, dwell));
+			assertTrue(dwell.active, "Back-Hover Dwell is editable even with Gesture Awareness off");
 
-			assertFalse(selector.isGestureSelectionModeEnabled());
-			assertTrue(toggle.active);
-			keyboardFocus(screen, toggle);
-			click(screen, toggle);
+			keyboardFocus(screen, gesture);
+			click(screen, gesture);
+			assertTrue(selector.isGestureAwarenessEnabled());
+			assertFalse(selector.isBackGestureAwarenessDisabled(), "opening the exception must not enable it");
+			gesture = keyedWidget(screen, GESTURE_AWARENESS_ID, CycleButton.class);
+			var exception = keyedWidget(screen, BACK_GESTURE_EXCEPTION_ID, CycleButton.class);
+			assertGestureRows(screen, List.of(gesture, exception, pageWidget(screen, BACK_DWELL_ID, AbstractSliderButton.class)));
+			assertTrue(exception.visible && exception.active);
+			assertEquals(Boolean.FALSE, exception.getValue());
+			assertEquals(1, fixture.options().saves);
 
-			assertTrue(selector.isGestureSelectionModeEnabled());
-			assertTrue(selector.snapshot().gestureSelectionModeEnabled());
-			assertFalse(frozen.gestureSelectionModeEnabled(), "a held snapshot keeps its press-time choice");
-			assertEquals(1, fixture.options().saves, "the native cycle action saves once");
+			keyboardFocus(screen, exception);
+			click(screen, exception);
+			var enabled = selector.snapshot();
+			assertTrue(enabled.gestureAwarenessEnabled(), "editing the exception must not toggle the global preference");
+			assertTrue(enabled.backGestureAwarenessDisabled());
+			assertFalse(before.gestureAwarenessEnabled(), "the held snapshot retains its press-time global choice");
+			assertFalse(before.backGestureAwarenessDisabled(), "the held snapshot retains its press-time exception");
+
+			keyboardFocus(screen, gesture);
+			assertTrue(screen.keyPressed(32, 0, 0));
+			screen.keyReleased(32, 0, 0);
+			assertFalse(selector.isGestureAwarenessEnabled());
+			assertTrue(selector.isBackGestureAwarenessDisabled(), "hiding the exception must preserve its stored value");
+			assertTrue(enabled.gestureAwarenessEnabled());
+			gesture = keyedWidget(screen, GESTURE_AWARENESS_ID, CycleButton.class);
+			dwell = pageWidget(screen, BACK_DWELL_ID, AbstractSliderButton.class);
+			assertGestureRows(screen, List.of(gesture, dwell));
+			assertTrue(dwell.active);
+			assertEquals(650, selector.getHoverMillis(), "changing the switches must not change Back-Hover Dwell");
+			assertEquals(3, fixture.options().saves, "row removal must not replay any of the three edits");
+
+			keyboardFocus(screen, gesture);
+			click(screen, gesture);
+			var restored = keyedWidget(screen, BACK_GESTURE_EXCEPTION_ID, CycleButton.class);
+			assertTrue(restored.visible && restored.active);
+			assertEquals(Boolean.TRUE, restored.getValue(), "the re-mounted exception displays the retained choice");
+			assertEquals(4, fixture.options().saves, "re-mounting itself is not another edit");
 		});
 	}
 
@@ -891,6 +929,118 @@ class SettingsScreenInputLayoutTest {
 			selector.setDwellMillis(millis);
 			keyboardOpenCategory(screen, Category.INPUT_INTERACTION);
 			assertDwellProjection(screen, selector, millis, stopIndex, duration);
+		});
+	}
+
+	@Test
+	void mountedBackDwellUsesFollowThenEveryEntryDwellStopEvenWithGestureAwarenessOff() throws Exception {
+		withScreen(fixture -> {
+			var screen = fixture.screen();
+			var selector = fixture.config().getSpatialSelector();
+			selector.setGestureAwarenessEnabled(false);
+			selector.setDwellMillis(650);
+			selector.setHoverMillis(SpatialSelectorSettings.FOLLOW_ENTRY_DWELL_MILLIS);
+			keyboardOpenCategory(screen, Category.INPUT_INTERACTION);
+			String followCaption = Component.translatable("value.pingforit.follow_entry_dwell").getString();
+			var slider = assertBackDwellProjection(screen, selector, -1, 0, followCaption);
+			assertEquals(0, fixture.options().saves, "mounting the follow choice is not an edit");
+			keyboardFocus(screen, slider);
+			clickSliderAt(screen, slider, 1.0);
+			int savesBeforeSweep = fixture.options().saves;
+
+			for (int index = 0; index < BACK_DWELL_STOP_COUNT; index++) {
+				int expectedMillis = index == 0 ? -1 : EntryDwellScale.valueAt(index - 1);
+				clickSliderAt(screen, slider, dwellStopPosition(index, BACK_DWELL_STOP_COUNT));
+				assertEquals(expectedMillis, selector.getHoverMillis(), "Back-Hover Dwell stop " + index);
+				if (index == 0) {
+					assertDwellCaption(slider, BACK_DWELL_ID, followCaption);
+				}
+				// Probe both sides of each bin as well as its center, so an extra stop cannot hide between center samples.
+				clickSliderAt(screen, slider, (index + 0.25) / BACK_DWELL_STOP_COUNT);
+				clickSliderAt(screen, slider, (index + 0.75) / BACK_DWELL_STOP_COUNT);
+				assertEquals(expectedMillis, selector.getHoverMillis(), "input inside Back-Hover Dwell stop " + index);
+				assertEquals(savesBeforeSweep + index + 1, fixture.options().saves, "only crossing to each new stop edits the value");
+			}
+			assertEquals(650, selector.getDwellMillis(), "editing Back-Hover Dwell does not edit Entry Dwell");
+		});
+	}
+
+	// The Back scale reuses Entry Dwell's positive stops: these midpoints project upward to 700 and 1000 ms.
+	@ParameterizedTest
+	@CsvSource({"650, 14, 800, 800ms", "950, 17, 1100, 1.1s"})
+	void offStopBackDwellSurvivesSameStopInputRebuildAndSaveReloadUntilCrossingAStop(
+		int manualMillis, int projectedIndex, int nextMillis, String nextCaption, @TempDir Path directory) throws Exception {
+		Path path = directory.resolve("client.json");
+		String source = """
+			{"pingforit-version":"0.5.0-pfi-beta1","spatialSelector":{"dwellMillis":1400,"hoverMillis":%d}}
+			""".formatted(manualMillis);
+		var handler = loadedClientHandler(path, new AtomicBoolean(false), source);
+		String caption = manualMillis + "ms";
+
+		withScreen(handler, null, fixture -> {
+			var screen = fixture.screen();
+			var client = Minecraft.getInstance();
+			var selector = handler.getConfig().getSpatialSelector();
+			keyboardOpenCategory(screen, Category.INPUT_INTERACTION);
+			assertBackDwellProjection(screen, selector, manualMillis, projectedIndex, caption);
+			screen.resize(client, 300, 360);
+			assertBackDwellProjection(screen, selector, manualMillis, projectedIndex, caption);
+			click(screen, primaryButton(screen, CommonComponents.GUI_BACK));
+			keyboardOpenCategory(screen, Category.INPUT_INTERACTION);
+			var slider = assertBackDwellProjection(screen, selector, manualMillis, projectedIndex, caption);
+			keyboardFocus(screen, slider);
+
+			double sameStopPosition = dwellStopPosition(projectedIndex, BACK_DWELL_STOP_COUNT) - 0.25 / BACK_DWELL_STOP_COUNT;
+			clickSliderAt(screen, slider, sameStopPosition);
+			assertEquals(manualMillis, selector.getHoverMillis(), "a click within the occupied stop must not quantize the file value");
+			keyboardFocus(screen, slider);
+			client.setLastInputType(InputType.KEYBOARD_ARROW);
+			pressArrow(screen, GLFW_KEY_RIGHT);
+			assertEquals(manualMillis, selector.getHoverMillis(), "an arrow movement within the occupied stop must not quantize it");
+			assertDwellCaption(slider, BACK_DWELL_ID, caption);
+			assertEquals(0, fixture.options().saves, "projection, rebuild and same-stop input must not edit");
+
+			click(screen, primaryButton(screen, CommonComponents.GUI_BACK));
+			click(screen, primaryButton(screen, CommonComponents.GUI_DONE));
+			assertNull(client.screen);
+			assertEquals(1, screen.saveAttempts);
+			assertEquals(source, Files.readString(path), "closing without crossing a stop must leave the source file untouched");
+		});
+
+		handler.load();
+		withScreen(handler, null, fixture -> {
+			var screen = fixture.screen();
+			var client = Minecraft.getInstance();
+			var selector = handler.getConfig().getSpatialSelector();
+			keyboardOpenCategory(screen, Category.INPUT_INTERACTION);
+			var slider = assertBackDwellProjection(screen, selector, manualMillis, projectedIndex, caption);
+			keyboardFocus(screen, slider);
+			client.setLastInputType(InputType.KEYBOARD_ARROW);
+			// Vanilla moves one track pixel per key press. A track width bounds reaching the adjacent bin.
+			for (int press = 0; press < slider.getWidth() - 8 && selector.getHoverMillis() == manualMillis; press++) {
+				pressArrow(screen, GLFW_KEY_RIGHT);
+			}
+			assertEquals(nextMillis, selector.getHoverMillis(), "crossing the next stop writes its exact duration");
+			assertDwellCaption(slider, BACK_DWELL_ID, nextCaption);
+			assertEquals(1, fixture.options().saves, "only the crossed stop saves");
+			click(screen, primaryButton(screen, CommonComponents.GUI_BACK));
+			click(screen, primaryButton(screen, CommonComponents.GUI_DONE));
+			assertNull(client.screen);
+		});
+		handler.load();
+		assertEquals(nextMillis, handler.getConfig().getSpatialSelector().getHoverMillis(), "the crossed stop survives reload");
+	}
+
+	@ParameterizedTest
+	@CsvSource({"999, 999ms", "1000, 1s", "1001, 1.001s", "1250, 1.25s"})
+	void mountedBackDwellCaptionUsesTheRawDurationAcrossTheSecondsBoundary(int millis, String caption) throws Exception {
+		withScreen(fixture -> {
+			var screen = fixture.screen();
+			var selector = fixture.config().getSpatialSelector();
+			selector.setHoverMillis(millis);
+			keyboardOpenCategory(screen, Category.INPUT_INTERACTION);
+			assertDwellCaption(pageWidget(screen, BACK_DWELL_ID, AbstractSliderButton.class), BACK_DWELL_ID, caption);
+			assertEquals(millis, selector.getHoverMillis());
 		});
 	}
 
@@ -1335,8 +1485,12 @@ class SettingsScreenInputLayoutTest {
 	}
 
 	private static double dwellStopPosition(int index) {
+		return dwellStopPosition(index, ENTRY_DWELL_STOP_COUNT);
+	}
+
+	private static double dwellStopPosition(int index, int stopCount) {
 		// Vanilla IntRange puts the endpoints at the track edges and centers each interior bin.
-		return index == 0 ? 0.0 : index == ENTRY_DWELL_STOP_COUNT - 1 ? 1.0 : (index + 0.5) / ENTRY_DWELL_STOP_COUNT;
+		return index == 0 ? 0.0 : index == stopCount - 1 ? 1.0 : (index + 0.5) / stopCount;
 	}
 
 	private static AbstractSliderButton assertDwellProjection(SettingsScreen screen, SpatialSelectorSettings selector,
@@ -1349,7 +1503,38 @@ class SettingsScreenInputLayoutTest {
 	}
 
 	private static void assertDwellCaption(AbstractSliderButton slider, String duration) {
-		assertEquals(LanguageUtils.settings(ENTRY_DWELL_ID).get(duration).getString(), slider.getMessage().getString());
+		assertDwellCaption(slider, ENTRY_DWELL_ID, duration);
+	}
+
+	private static void assertDwellCaption(AbstractSliderButton slider, String settingId, String duration) {
+		assertEquals(LanguageUtils.settings(settingId).get(duration).getString(), slider.getMessage().getString());
+	}
+
+	private static AbstractSliderButton assertBackDwellProjection(SettingsScreen screen, SpatialSelectorSettings selector,
+		int millis, int stopIndex, String caption) throws ReflectiveOperationException {
+		var slider = pageWidget(screen, BACK_DWELL_ID, AbstractSliderButton.class);
+		assertEquals(millis, selector.getHoverMillis(), "projecting the handle must not change the stored raw duration");
+		assertEquals(dwellStopPosition(stopIndex, BACK_DWELL_STOP_COUNT), sliderPosition(slider), 1e-12,
+			"nearest Back-Hover Dwell stop for " + millis + " ms");
+		assertDwellCaption(slider, BACK_DWELL_ID, caption);
+		return slider;
+	}
+
+	private static void assertGestureRows(SettingsScreen screen, @Unmodifiable List<AbstractWidget> expected) {
+		@Unmodifiable List<ContainerEventHandler> rows = entries(screen);
+		var entryDwell = pageWidget(screen, ENTRY_DWELL_ID, AbstractSliderButton.class);
+		var backDwell = pageWidget(screen, BACK_DWELL_ID, AbstractSliderButton.class);
+		int from = rows.indexOf(entryFor(screen, entryDwell)) + 1;
+		int to = rows.indexOf(entryFor(screen, backDwell)) + 1;
+		assertTrue(to > from, "Back-Hover Dwell must follow Entry Dwell");
+		assertEquals(expected.stream().map(widget -> List.of(widget)).toList(),
+			rows.subList(from, to).stream().map(ContainerEventHandler::children).toList(),
+			"only the currently applicable gesture controls mount between Entry Dwell and Back-Hover Dwell, in separate rows");
+	}
+
+	private static void pressArrow(SettingsScreen screen, int key) {
+		assertTrue(screen.keyPressed(key, 0, 0));
+		screen.keyReleased(key, 0, 0);
 	}
 
 	private static void assertOffStopSensitivityProjection(SettingsScreen screen, ConfigHandler<ClientConfig> handler, String phase)
