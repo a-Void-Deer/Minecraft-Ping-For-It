@@ -213,9 +213,9 @@ class ClientConfigValidationTest {
 				+ ",\"longPressCompatibilityMode\":true,\"longPressCompatibilitySliceMillis\":"
 				+ ClientConfigBounds.MIN_LONG_PRESS_COMPATIBILITY_SLICE_MILLIS
 				+ ",\"cancelHalfConeAngleDegrees\":" + Integer.MIN_VALUE
-				+ ",\"wheelOpacity\":" + Integer.MIN_VALUE
+				+ ",\"wheelOpacity\":0"
 				+ ",\"wheelTargetOpacity\":" + Integer.MAX_VALUE
-				+ ",\"wheelFontSize\":" + Integer.MAX_VALUE
+				+ ",\"wheelFontSize\":1000"
 				+ ",\"wheelTargetFontSize\":" + Integer.MIN_VALUE + "}",
 			ClientConfig.class);
 		List<ClampWarning> warnings = new ArrayList<>();
@@ -237,9 +237,9 @@ class ClientConfigValidationTest {
 				new ClampWarning("wheelHoldMillis", Integer.MIN_VALUE, ClientConfigBounds.MIN_WHEEL_HOLD_MILLIS),
 				new ClampWarning("cancelHalfConeAngleDegrees", Integer.MIN_VALUE,
 					ClientConfigBounds.MIN_CANCEL_HALF_CONE_ANGLE_DEGREES),
-				new ClampWarning("wheelOpacity", Integer.MIN_VALUE, ClientConfigBounds.MIN_WHEEL_OPACITY),
+				new ClampWarning("wheelOpacity", 0, ClientConfigBounds.MIN_WHEEL_OPACITY),
 				new ClampWarning("wheelTargetOpacity", Integer.MAX_VALUE, ClientConfigBounds.MAX_WHEEL_TARGET_OPACITY),
-				new ClampWarning("wheelFontSize", Integer.MAX_VALUE, ClientConfigBounds.MAX_WHEEL_FONT_SIZE),
+				new ClampWarning("wheelFontSize", 1000, ClientConfigBounds.MAX_WHEEL_FONT_SIZE),
 				new ClampWarning("wheelTargetFontSize", Integer.MIN_VALUE,
 					ClientConfigBounds.MIN_WHEEL_TARGET_FONT_SIZE)),
 			warnings);
@@ -261,6 +261,32 @@ class ClientConfigValidationTest {
 		assertEquals(holdMillis / 2, config.getLongPressCompatibilitySliceMillis());
 		assertEquals(List.of(new ClampWarning("longPressCompatibilitySliceMillis", Integer.MAX_VALUE,
 			holdMillis / 2)), warnings);
+	}
+
+	@Test
+	void extendedOpacityRangesValidateAndRoundTripWithoutClampingLegalValues() {
+		ClientConfig config = new Gson().fromJson("""
+			{"wheelOpacity":127,"wheelTargetOpacity":150,
+			 "spatialSelector":{"stroke":30,"deadzone":30,"trailOpacity":149}}
+			""", ClientConfig.class);
+		List<ClampWarning> warnings = new ArrayList<>();
+
+		config.validate((key, suppliedValue, effectiveValue) ->
+			warnings.add(new ClampWarning(key, suppliedValue, effectiveValue)));
+
+		assertEquals(List.of(), warnings);
+		assertEquals(127, config.getWheelOpacity());
+		assertEquals(150, config.getWheelTargetOpacity());
+		assertEquals(30, config.getSpatialSelector().getDeadzone());
+		assertEquals(149, config.getSpatialSelector().getTrailOpacity());
+
+		ClientConfig restored = new Gson().fromJson(new Gson().toJson(config), ClientConfig.class);
+		restored.validate((key, suppliedValue, effectiveValue) -> {});
+
+		assertEquals(127, restored.getWheelOpacity());
+		assertEquals(150, restored.getWheelTargetOpacity());
+		assertEquals(30, restored.getSpatialSelector().getDeadzone());
+		assertEquals(149, restored.getSpatialSelector().getTrailOpacity());
 	}
 
 	@Test

@@ -122,9 +122,9 @@
 	"settings.pingforit.wheel_inner_radius": "Wheel Inner Radius: %s",
 	"settings.pingforit.wheel_outer_radius": "Wheel Outer Radius: %s",
 	"settings.pingforit.wheel_opacity": "Wheel Opacity: %s",
-	"settings.pingforit.wheel_opacity.tooltip": "Wheel background opacity.\nDecrease: reveal more of the world; 0 hides the background.\nIncrease: make the background more opaque.",
+	"settings.pingforit.wheel_opacity.tooltip": "Wheel background opacity.\nDecrease: reveal more of the world.\nIncrease: make the background more opaque.",
 	"settings.pingforit.wheel_target_opacity": "Wheel Target Opacity: %s",
-	"settings.pingforit.wheel_target_opacity.tooltip": "Option box and label opacity.\nDecrease: fade option boxes and text; 0 hides them.\nIncrease: make option boxes and text more visible.",
+	"settings.pingforit.wheel_target_opacity.tooltip": "Option box and label opacity.\nDecrease: fade option boxes and text.\nIncrease: make option boxes and text more visible.",
 	"settings.pingforit.wheel_font_size": "Wheel Option Font Size: %s",
 	"settings.pingforit.wheel_font_size.tooltip": "Text size of wheel options.\nDecrease: smaller option text.\nIncrease: larger option text.",
 	"settings.pingforit.wheel_target_font_size": "Wheel Target Font Size: %s",
@@ -233,6 +233,7 @@
   ,"settings.pingforit.marker_display_duration": "Marker Display Duration: %s"
   ,"settings.pingforit.marker_display_duration.tooltip": "How long newly received markers stay visible; 0 uses each marker's server duration.\nDecrease: disappear sooner.\nIncrease: stay visible longer."
   ,"value.pingforit.follow_server": "Follow server"
+  ,"value.pingforit.follow_entry_dwell": "Follow Entry Dwell setting"
   ,"unit.pingforit.seconds": "%ss"
   ,"notice.pingforit.mark_transparent_blocks": "Mark transparent blocks: "
   ,"notice.pingforit.mark_blacklisted_targets": "Mark blacklisted targets: "
@@ -412,22 +413,26 @@
   ,"settings.pingforit.spatial_selector.stroke.tooltip": "How far to move to enter a submenu or move sideways through the inventory list.\nDecrease: enter or navigate sooner.\nIncrease: need more movement."
   ,"settings.pingforit.spatial_selector.dwell_millis": "Entry Dwell: %s"
   ,"settings.pingforit.spatial_selector.dwell_millis.tooltip": "How long to rest on an option before its submenu opens.\nDecrease: open sooner.\nIncrease: require a longer pause."
+  ,"settings.pingforit.spatial_selector.gesture_awareness_enabled": "Gesture Awareness"
+  ,"settings.pingforit.spatial_selector.gesture_awareness_enabled.tooltip": "Whether gestures may skip hover time.\nOff: gestures never skip hover time.\nOn: a qualifying gesture can act before the hover time ends."
+  ,"settings.pingforit.spatial_selector.back_gesture_awareness_disabled": "Return Ignores Gesture Awareness"
+  ,"settings.pingforit.spatial_selector.back_gesture_awareness_disabled.tooltip": "Whether the return option uses gesture awareness.\nOff: a gesture can trigger the return before the hover time ends.\nOn: the return still requires the set hover time."
   ,"settings.pingforit.spatial_selector.root_distance": "Root Menu Distance: %s"
-  ,"settings.pingforit.spatial_selector.root_distance.tooltip": "How far root menu choices sit from the center.\nDecrease: bring root choices inward.\nIncrease: spread root choices outward."
+  ,"settings.pingforit.spatial_selector.root_distance.tooltip": "How far root menu choices sit from the center. The value cannot go below Entry Stroke Length.\nDecrease: bring root choices inward.\nIncrease: spread root choices outward."
   ,"settings.pingforit.spatial_selector.submenu_radius_scale": "Submenu Size: %s"
-  ,"settings.pingforit.spatial_selector.submenu_radius_scale.tooltip": "Size of radial submenus, including item menus.\nDecrease: more compact submenus.\nIncrease: more spacing between submenu choices."
+  ,"settings.pingforit.spatial_selector.submenu_radius_scale.tooltip": "Size of radial submenus, including item menus. After scaling, choices stay at least one Entry Stroke Length from the center.\nDecrease: more compact submenus.\nIncrease: more spacing between submenu choices."
   ,"settings.pingforit.spatial_selector.inventory_max_width_fraction": "Inventory Max Width: %s"
   ,"settings.pingforit.spatial_selector.inventory_max_width_fraction.tooltip": "Maximum width of the inventory panel as a share of the screen.\nDecrease: use less screen space.\nIncrease: fit wider contents."
   ,"settings.pingforit.spatial_selector.inventory_max_height_fraction": "Inventory Max Height: %s"
   ,"settings.pingforit.spatial_selector.inventory_max_height_fraction.tooltip": "Maximum height of the inventory panel as a share of the screen.\nDecrease: use less screen space.\nIncrease: show more rows."
-  ,"settings.pingforit.spatial_selector.hover_enabled": "Require Sustained Hover to Return"
-  ,"settings.pingforit.spatial_selector.hover_enabled.tooltip": "Return to the previous menu by hovering Back.\nOff: use the normal Back action.\nOn: hover Back for the set time to return."
   ,"settings.pingforit.spatial_selector.hover_millis": "Back-Hover Dwell: %s"
-  ,"settings.pingforit.spatial_selector.hover_millis.tooltip": "How long to hover Back before returning.\nDecrease: return sooner.\nIncrease: require longer hovering."
+  ,"settings.pingforit.spatial_selector.hover_millis.tooltip": "How long to hover Back before returning.\nDecrease: return sooner.\nIncrease: require longer hovering.\nThe Follow Entry Dwell setting value uses the current Entry Dwell."
   ,"settings.pingforit.spatial_selector.show_trail": "Show Gesture Trail"
   ,"settings.pingforit.spatial_selector.show_trail.tooltip": "Show a trail that follows your pointer and the selected option.\nOff: hide the trail.\nOn: show the trail."
   ,"settings.pingforit.spatial_selector.reduce_motion": "Reduce Selector Motion"
   ,"settings.pingforit.spatial_selector.reduce_motion.tooltip": "Reduce wheel animations.\nOff: use full animations.\nOn: use calmer animations."
+  ,"settings.pingforit.spatial_selector.high_contrast_enabled": "High Contrast Mode"
+  ,"settings.pingforit.spatial_selector.high_contrast_enabled.tooltip": "Draw sector dividers, the center deadzone circle, and the concentric ring at the Entry Stroke Length radius with a light core and dark outer edge.\nOff: keep the standard center-guide colors.\nOn: use high-contrast center guides."
   ,"settings.pingforit.spatial_selector.content_intent_enabled": "Enable Intent Selection for Content"
   ,"settings.pingforit.spatial_selector.content_intent_enabled.tooltip": "Choose the Ping Type for an item or property.\nOff: send Attention directly.\nOn: choose the Ping Type before sending."
   ,"pingforit.spatial.inventory.updating": "Updating…"

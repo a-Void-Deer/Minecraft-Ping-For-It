@@ -3,9 +3,7 @@
 ## Status
 
 Confirmed product decision, including explicit authorization of GUI controls and
-the server-configuration protocol upgrade. Verification inventories own execution
-evidence and outstanding review or live-integration gaps; this decision is not a
-completion report.
+the server-configuration protocol upgrade.
 
 The subsequent active-observation extension explicitly accepts pre-attachment
 mixed-time values for certified new Tracking and Preview consumers. It supersedes

@@ -180,6 +180,27 @@ class SpatialFluidIconQuadTest {
 		}
 	}
 
+	@Test void boostedFluidIconFadesButNeverIncreasesTextureAlphaAboveItsNativeValue() throws Exception {
+		try (var fixture = new ShaderFixture(); var contents = contents()) {
+			String fragment = fragmentFor(fixture.shader);
+			var style = new SpatialOverlayRenderer.Style(100, 150, 1, 1, true, false);
+			var sprite = new Sprite(contents);
+			var graphics = graphics();
+			var pass = new RecordingPass(fixture.shader, graphics);
+			SpatialFluidIconQuad.draw(graphics, sprite, 0, 0, .65f, .4f, .2f,
+				(float) SpatialOverlayRenderer.targetAlpha(.5, style), pass);
+			assertEquals(.75f, pass.modulatorAlpha, "apply the boost after computing the current transition sample");
+			assertEquals(.375f, stockAlpha(fragment, .5f, pass.vertexAlpha, pass.modulatorAlpha));
+			int red = Byte.toUnsignedInt(pass.bytes[SpatialFluidIconQuad.format().getOffset(VertexFormatElement.COLOR)]);
+			SpatialFluidIconQuad.draw(graphics, sprite, 0, 0, .65f, .4f, .2f,
+				(float) SpatialOverlayRenderer.targetAlpha(1, style), pass);
+			assertEquals(1, pass.modulatorAlpha);
+			assertEquals(.5f, stockAlpha(fragment, .5f, pass.vertexAlpha, pass.modulatorAlpha));
+			assertEquals(red, Byte.toUnsignedInt(pass.bytes[SpatialFluidIconQuad.format().getOffset(VertexFormatElement.COLOR)]),
+				"fading the fluid never boosts the mesh tint");
+		}
+	}
+
 	@Test void productionMeshKeepsSixteenPixelPoseUvTintAndAllNewEntityAttributes() throws Exception {
 		try (var fixture = new ShaderFixture(); var contents = contents()) {
 			var graphics = graphics();

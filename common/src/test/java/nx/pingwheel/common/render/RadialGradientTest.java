@@ -70,10 +70,28 @@ class RadialGradientTest {
 		assertEquals(RADIUS / 2, midpoint.radius(), 1.0e-5);
 		assertEquals(38, midpoint.alpha(),
 			"the smoothstep midpoint halves fractional 76.5, not a pre-rounded center byte of 77");
-		assertEquals(mesh(RADIUS, 0, 90, RGB, 1, 100), mesh(RADIUS, 0, 90, RGB, 4, 200),
+		assertEquals(mesh(RADIUS, 0, 90, RGB, 1, 150), mesh(RADIUS, 0, 90, RGB, 4, 200),
 			"finite out-of-range coverage and opacity are clamped before multiplication");
 		assertEquals(mesh(RADIUS, 0, 90, RGB, 0.30, 100),
 			mesh(RADIUS, 0, 90, RGB ^ 0xFF000000, 0.30, 100), "the old base alpha is not another multiplier");
+	}
+
+	@Test
+	void boostedGradientOnlySaturatesTheIndividualVertexAfterFalloff() {
+		var translucent = mesh(RADIUS, 0, 90, RGB, 0.30, 150);
+		assertEquals(115, translucent.getFirst().alpha(), "76.5 gains one half before rounding");
+		assertEquals(57, closestToRadius(translucent, RADIUS / 2).alpha());
+
+		var saturated = mesh(RADIUS, 0, 90, RGB, 1, 150);
+		assertEquals(255, saturated.getFirst().alpha());
+		assertEquals(191, closestToRadius(saturated, RADIUS / 2).alpha(),
+			"half of the unbounded peak is still brighter than half of the saturated center");
+		assertEquals(0, closestToRadius(saturated, RADIUS).alpha());
+		assertTrue(saturated.stream().allMatch(vertex -> (vertex.color() & 0xFFFFFF) == (RGB & 0xFFFFFF)));
+
+		assertTrue(mesh(RADIUS, 0, 90, RGB, 0.0015, 100).isEmpty());
+		assertEquals(1, mesh(RADIUS, 0, 90, RGB, 0.0015, 150).getFirst().alpha(),
+			"a weak transition can cross the visible peak threshold only after the boost");
 	}
 
 	@Test

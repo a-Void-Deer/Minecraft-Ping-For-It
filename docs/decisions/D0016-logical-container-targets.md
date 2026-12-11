@@ -3,8 +3,7 @@
 ## Status
 
 Confirmed product decision, including explicit approval of presentation protocol
-version two. The linked contracts own behavior; verification inventories own
-execution evidence and remaining integration gaps.
+version two.
 
 The later [D0017](D0017-certified-tracking-observation-pools.md) refines physical
 owner/face partitioning only for certified Tracking views. It does not replace

@@ -226,12 +226,12 @@ class SpatialOverlayRendererTrailTest {
 		var choices = java.util.stream.IntStream.range(0, 270).mapToObj(i -> new SpatialController.ChoiceView("choice" + i,
 			"choice" + i, "action", false, false, false, false, false, 0, 360, null)).toList();
 		var menu = new SpatialController.MenuView("root", p(0, 0), p(0, 0), "choice0", choices);
-		var snapshot = new SpatialController.Snapshot(true, p(90, 0), List.of(), "choice0", List.of(menu), 0, 12);
+		var snapshot = new SpatialController.Snapshot(true, p(90, 0), List.of(), "choice0", List.of(menu), 12, true);
 		var s = new SpatialOverlayRenderer.Session(); var painter = new Painter();
 		s.drawFrame(snapshot, null, choice -> Component.literal(choice.label()), null, style(true, 16, 50), 0, VIEW, 400, 300, painter);
 		var before = s.trailPoints();
 		menu = new SpatialController.MenuView("root", p(0, 0), p(0, 0), "choice269", choices);
-		snapshot = new SpatialController.Snapshot(true, p(95, 0), List.of(), "choice269", List.of(menu), 0, 12);
+		snapshot = new SpatialController.Snapshot(true, p(95, 0), List.of(), "choice269", List.of(menu), 12, true);
 		painter.clear(); s.drawFrame(snapshot, null, choice -> Component.literal(choice.label()), null, style(false, 16, 50),
 			1, VIEW, 400, 300, painter);
 		assertFalse(painter.hidden()); assertEquals(before, s.trailPoints()); assertTrue(s.trailPoints().size() <= 16);

@@ -55,7 +55,7 @@ class SpatialOverlayRendererSolidBatchTest {
 	private static final int HOST = 0xCC124578;
 	private static final int SHARED = 0xA0335699;
 	private static final int AFTER = 0xB0456A21;
-	private static final int GUIDE = 0x448A8A8A;
+	private static final int GUIDE = 0x88A0A0A0;
 
 	@BeforeAll static void bootstrap() { RecordingWheelGraphics.bootstrap(); }
 
@@ -136,11 +136,12 @@ class SpatialOverlayRendererSolidBatchTest {
 		assertEquals(2, batches.size(), "host, then one uninterrupted run across guide and ordinary paints");
 		assertEquals(quad(0, -24, 1, 1, 0, HOST), batches.getFirst().vertices());
 		@Unmodifiable List<Vertex> run = batches.getLast().vertices();
-		assertQuad(run, 0, quad(4, 5, 1, 1, 0, 0x558A8A8A));
-		assertQuad(run, 3, quad(9, 5, 1, 1, 0, 0x2B8A8A8A));
+		assertQuad(run, 0, quad(4, 5, 1, 1, 0, 0xAAA0A0A0));
+		assertQuad(run, 3, quad(9, 5, 1, 1, 0, 0x55A0A0A0));
 		@Unmodifiable List<Vertex> ordinary = run.subList(16, run.size());
 		assertEquals((3 + 12 + 6) * 4, ordinary.size(), "one link, a 4×3 union and six panel rectangles");
-		for (int x = 0; x < 3; x++) assertQuad(ordinary, x, quad(20 + x, 20, 1, 1, 0, 0x558A8A8A));
+		// The menu link shares the centre-guide base color at its own full fade.
+		for (int x = 0; x < 3; x++) assertQuad(ordinary, x, quad(20 + x, 20, 1, 1, 0, 0xAAA0A0A0));
 		// Two identical 3×3 footprints and one translated by a column. The middle sample
 		// wins the first column (73/255); the last sample wins all of the other columns (122/255).
 		for (int x = 0; x < 4; x++) for (int y = 0; y < 3; y++) {
@@ -150,13 +151,72 @@ class SpatialOverlayRendererSolidBatchTest {
 		assertQuad(ordinary, 16, quad(16, 17, 8, 2, 0, 0x80181818));
 	}
 
+	@ParameterizedTest
+	@ValueSource(ints = {100, 150})
+	void opacityBoostsNativeUnderlayTargetAndTrailThroughTheActualEntryFade(int percent) throws ReflectiveOperationException {
+		var style = new Style(percent, percent, 1, 1, 55, 1, true, false, 24, percent);
+		var controller = singleChoiceController();
+		var session = new SpatialOverlayRenderer.Session();
+		var viewport = new SpatialController.Viewport(320, 240, 0, 0);
+		var initial = new RecordingWheelGraphics();
+		frame(session, controller, initial, viewport, 0, style);
+		assertTrue(initial.batches().isEmpty(), "the first transition sample has no visible output at either setting");
+		assertTrue(session.paintedChoiceIds().isEmpty());
+
+		var half = new RecordingWheelGraphics();
+		frame(session, controller, half, viewport, 80_000_000L, style);
+		boolean boosted = percent == 150;
+		assertOpacityFrame(half, boosted ? 57 : 38, boosted ? 115 : 77, boosted ? 153 : 102, boosted ? 92 : 61, 128);
+		assertTrue(session.paintedChoiceIds().contains("ok"), "only a visible, submitted title confirms paint");
+
+		var full = new RecordingWheelGraphics();
+		frame(session, controller, full, viewport, 160_000_000L, style);
+		assertOpacityFrame(full, boosted ? 115 : 77, boosted ? 230 : 153, boosted ? 255 : 204,
+			boosted ? 184 : 122, 255);
+	}
+
+	private static void assertOpacityFrame(RecordingWheelGraphics graphics, int sector, int background,
+		int foreground, int trail, int pointer) {
+		@Unmodifiable List<Batch> batches = graphics.batches();
+		assertEquals((sector << 24) | 0xFFFFFF, batches.getFirst().vertices().getFirst().argb(), "unrounded sector center");
+		assertTrue(batches.stream().flatMap(batch -> batch.vertices().stream())
+			.anyMatch(vertex -> vertex.argb() == (background << 24)), "box coverage remains independent of foreground dimming");
+		assertTrue(batches.stream().flatMap(batch -> batch.vertices().stream())
+			.anyMatch(vertex -> vertex.argb() == ((foreground << 24) | 0x8A8A8A)), "target border");
+		assertTrue(batches.stream().filter(batch -> batch.type() == RecordingWheelGraphics.foreignType())
+			.flatMap(batch -> batch.vertices().stream()).anyMatch(vertex -> vertex.argb() == ((foreground << 24) | 0xB0B0B0)),
+			"target font receives the composed byte rather than the unbounded multiplier");
+		assertTrue(batches.stream().flatMap(batch -> batch.vertices().stream())
+			.anyMatch(vertex -> vertex.argb() == ((trail << 24) | 0xFFFFFF)), "trail composes its base alpha and point falloff");
+		@Unmodifiable List<Vertex> last = batches.getLast().vertices();
+		assertQuad(last, last.size() / 4 - 1, quad(159, 119, 3, 3, 0, (pointer << 24) | 0xFFFFFF));
+	}
+
 	@Test
-	void nativeTitlesSeparateDecorationFromProgressAndKeepConnectorOutOfTheirInterior() throws ReflectiveOperationException {
+	void boostedInventoryBackgroundSaturatesOnlyWhenComposedCoverageExceedsOne() throws ReflectiveOperationException {
+		var style = new Style(0, 150, 1, 1, true, false);
+		var graphics = new RecordingWheelGraphics();
+		var painter = SpatialOverlayRenderer.nativePainter(graphics, new MarkerFont());
+		var panel = new PanelPaint(8, 6, 2);
+		painter.paint(state(panel, 20, 20, 0, .45), null, style);
+		painter.paint(state(panel, 40, 20, 0, .90), null, style);
+		painter.finish();
+		@Unmodifiable List<Vertex> vertices = graphics.batches().stream().flatMap(batch -> batch.vertices().stream())
+			.filter(vertex -> (vertex.argb() >>> 24) != 0).toList();
+		assertEquals(16, vertices.size(), "only the two panel and header fills have visible alpha");
+		assertQuad(vertices, 0, quad(16, 17, 8, 6, 0, 0xAC101010));
+		assertQuad(vertices, 1, quad(16, 17, 8, 2, 0, 0xAC181818));
+		assertQuad(vertices, 2, quad(36, 17, 8, 6, 0, 0xFF101010));
+		assertQuad(vertices, 3, quad(36, 17, 8, 2, 0, 0xFF181818));
+	}
+
+	@Test
+	void nativeTitlesBatchBackProgressWithTheFrameAndKeepConnectorOutOfTheirInterior() throws ReflectiveOperationException {
 		var graphics = new RecordingWheelGraphics();
 		var painter = SpatialOverlayRenderer.nativePainter(graphics, new MarkerFont());
 		painter.flush();
-		var disabled = new NodePaint(choice("disabled", false, true), Component.literal("D"), false, 0);
-		var back = new NodePaint(choice("back", true, false), Component.literal("B"), true, 1);
+		var disabled = new NodePaint(choice("disabled", false, true), Component.literal("D"), false);
+		var back = new NodePaint(choice("back", true, false), Component.literal("B"), true).withTitlePaint(null, 1);
 		painter.paint(state(disabled, 20, 20, 1, .5), new NodeLayout(20, 14, 1, null), STYLE);
 		painter.paint(state(back, 48, 20, 1, .5), new NodeLayout(10, 8, 1, null), STYLE);
 		painter.connector(new GuideLine(5, 20, 60, 20), .5);
@@ -164,7 +224,7 @@ class SpatialOverlayRendererSolidBatchTest {
 		painter.finish();
 
 		@Unmodifiable List<Batch> batches = graphics.batches();
-		assertEquals(6, batches.size(), "each title is after its decoration, then Back progress, then connector/pointer");
+		assertEquals(5, batches.size(), "each title is after its decoration; Back progress adds no submission");
 		@Unmodifiable List<Vertex> dashed = batches.get(0).vertices();
 		assertQuad(dashed, 0, quad(10, 13, 20, 14, 0, 0x80000000));
 		@Unmodifiable List<Float> topXs = dashed.subList(4, dashed.size()).stream()
@@ -172,18 +232,16 @@ class SpatialOverlayRendererSolidBatchTest {
 		assertTrue(topXs.contains(10f) && topXs.contains(30f) && topXs.size() < 21, "top edge is dashed, not a solid strip");
 		assertSame(RecordingWheelGraphics.foreignType(), batches.get(1).type());
 		@Unmodifiable List<Vertex> solid = batches.get(2).vertices();
-		assertEquals(20, solid.size(), "background and four full border strips");
+		assertEquals(24, solid.size(), "background, joined progress line and four full border strips");
 		assertQuad(solid, 0, quad(43, 16, 10, 8, 0, 0x801A1A1A));
-		assertEquals(2, solid.subList(4, solid.size()).stream().filter(v -> v.x() == 43 && v.y() == 16).count(),
+		assertQuad(solid, 1, quad(43, 22, 10, 1, 0, 0xFFFFFFFF));
+		assertEquals(2, solid.subList(8, solid.size()).stream().filter(v -> v.x() == 43 && v.y() == 16).count(),
 			"overlapping solid strips still paint the top-left corner twice");
 		assertSame(RecordingWheelGraphics.foreignType(), batches.get(3).type());
-		@Unmodifiable List<Vertex> progress = batches.get(4).vertices();
-		assertTrue(progress.stream().allMatch(v -> v.argb() == 0xFFBAFFD2));
-		assertEquals(2, progress.stream().filter(v -> v.x() == 43 && v.y() == 16).count(),
-			"the two progress segments sharing the top-left endpoint retain both quads");
-		@Unmodifiable List<Vertex> chrome = batches.get(5).vertices();
+		@Unmodifiable List<Vertex> chrome = batches.get(4).vertices();
 		@Unmodifiable List<Vertex> connector = chrome.subList(0, chrome.size() - 12);
-		assertEquals(0x2B8A8A8A, connector.getFirst().argb());
+		assertEquals(0x55A0A0A0, connector.getFirst().argb(),
+			"the follower connector shares the centre-guide base color at its own half fade");
 		assertTrue(connector.stream().anyMatch(v -> v.x() == 5) && connector.stream().anyMatch(v -> v.x() == 60));
 		assertFalse(connector.stream().anyMatch(v -> v.x() == 20 || v.x() == 48), "connector misses both title interiors");
 		assertQuad(chrome, chrome.size() / 4 - 1, quad(69, 39, 3, 3, 0, 0x99FFFFFF));
@@ -196,7 +254,7 @@ class SpatialOverlayRendererSolidBatchTest {
 		graphics.drawManaged(() -> {
 			graphics.queueMarker(RecordingWheelGraphics.foreignType(), HOST);
 			var painter = SpatialOverlayRenderer.nativePainter(graphics, new MarkerFont());
-			var focused = new NodePaint(choice("back", true, false), Component.literal("B"), true, 0);
+			var focused = new NodePaint(choice("back", true, false), Component.literal("B"), true);
 			painter.paint(state(focused, 20, 20, 1, .5), new NodeLayout(10, 8, 1, null), STYLE);
 			@Unmodifiable List<Batch> batches = graphics.batches();
 			assertEquals(3, batches.size(), "focus hard-fences both sides even while the host is managed");
@@ -293,7 +351,12 @@ class SpatialOverlayRendererSolidBatchTest {
 
 	private static void frame(SpatialOverlayRenderer.Session session, SpatialController controller, RecordingWheelGraphics graphics,
 		SpatialController.Viewport viewport, long now) {
-		session.drawFrame(controller.snapshot(), null, choice -> Component.literal(choice.label()), null, STYLE, now,
+		frame(session, controller, graphics, viewport, now, STYLE);
+	}
+
+	private static void frame(SpatialOverlayRenderer.Session session, SpatialController controller, RecordingWheelGraphics graphics,
+		SpatialController.Viewport viewport, long now, Style style) {
+		session.drawFrame(controller.snapshot(), null, choice -> Component.literal(choice.label()), null, style, now,
 			viewport, 320, 240, SpatialOverlayRenderer.nativePainter(graphics, new MarkerFont()));
 	}
 
@@ -306,6 +369,6 @@ class SpatialOverlayRendererSolidBatchTest {
 	}
 
 	private static SpatialController.Snapshot snapshot() {
-		return new SpatialController.Snapshot(true, ORIGIN, List.of(), null, List.of(), 0, 8);
+		return new SpatialController.Snapshot(true, ORIGIN, List.of(), null, List.of(), 8, false);
 	}
 }

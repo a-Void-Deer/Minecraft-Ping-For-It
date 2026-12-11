@@ -1,11 +1,12 @@
 # Rendering verification
 
-[Verification index and evidence rules](README.md) ·
-[Pending manual and integration matrix](manual-integration.md#pending-manual-and-integration-matrix)
+[Verification index](README.md) · [Manual and integration scenarios](manual-integration.md#manual-and-integration-scenarios)
 
 This page inventories name, geometry, presentation-subject, overlay and
-renderer-seam coverage and its known automated gaps. The suites below collect CPU
-geometry, recording-painter/queue or fake GL-state evidence.
+renderer-seam coverage. The suites below collect CPU geometry,
+recording-painter/queue or fake GL-state evidence. Offscreen frames rasterize
+the production painter and renderer for stable, transition, guide, ancestor and
+inventory-list checks.
 
 ## Name and geometry outcomes
 
@@ -14,20 +15,14 @@ geometry, recording-painter/queue or fake GL-state evidence.
 wheel sector colors, entity-block source modes and per-attempt
 `RENDERED`/`EMPTY`/`FAILED` outcomes, and behavioral native-edge rendering.
 `TargetNameComposerTest` and `TargetNamePlainTextTest` cover name composition and
-the UTF-8 byte bound; the composer's event-named case builds no click or hover
-fixtures.
+the UTF-8 byte bound.
 
 `ClientTargetNameDecoderTest` and `TargetNameDiagnosticsTest` cover client
 target-name decoding and the injected entity-name lookup, including fallback and
-disclosure behavior. Real client-world getters, server name encoding and
-production logger admission are separate checks. Shared production-helper
-evidence is inventoried in
-[shared exception diagnostics](integrations.md#shared-exception-diagnostics).
+disclosure behavior.
 
 `OutlineDiagnosticsTest` and `BlockPresentationResolverTest` cover outline
-source, registry and resolver diagnostics. Optional Flywheel and Create
-diagnostic seams are inventoried under
-[optional rendering coverage](integrations.md#optional-rendering-structural-coverage).
+source, registry and resolver diagnostics.
 
 ## Direction-indicator placement
 
@@ -43,16 +38,12 @@ owns the behavior.
 `VanillaChestPresentationTest` exercises the production loaded-state chest
 resolver and its ordered snapshot path.
 
-NeoForge Vault registration and archive-backed metadata are inventoried under
-[Create topology verification](integrations.md#vault-topology-grouping-and-presentation).
 The
 [presentation contract](../../architecture/rendering/presentation_subjects.md#vanilla-chests)
 owns source ordering and coverage.
 
 `BlockPresentationContextTest` covers loaded-state source gates for known
-containers and tanks. The tank production optional route, filtered publication
-and shell fallback are inventoried under
-[tank topology verification](integrations.md#fluid-tank-topology-grouping-and-presentation).
+containers and tanks.
 
 ## External block frame presentation
 
@@ -67,9 +58,7 @@ provide ordinary-topology controls at the same frame entry.
 
 `clientLevelReplacementDropsPreparedExternalSnapshotsBoundToTheOldWorld` checks
 that a client-level change clears prepared external snapshots bound to the old
-world. Render-entity lookup and synthetic-display clears, the loader's
-`LevelRenderer.setLevel` injection and heap release in a running game are
-separate checks.
+world.
 
 `EntityBlockGeometryTransformTest` checks large-coordinate placement and the
 origin guard through the production pose path. `BlockPresentationResolverTest`
@@ -80,42 +69,122 @@ view split.
 
 `SpatialFluidIconRendererTest` records production draw dispatch through a
 recording sink, covering sprite fallback, diagnostics and lookup recovery.
-Resource replacement is simulated rather than a live reload.
+Resource replacement is simulated.
 `FluidSpritesTest` covers native, linkage and service configuration failures
-without a negative cache. Loader API and actual tea-asset assertions are
-inventoried under
-[native fluid presentation](integrations.md#native-fluid-presentation).
+without a negative cache.
 
 ### Low-opacity quad regressions
 
 `SpatialFluidIconQuadTest` checks the stock entity-translucent-emissive shader
 assets and `GameRenderer` binding, then records production mesh, uniform and
-submission state through a CPU oracle and fake GL-state seams.
+submission state through a CPU oracle and fake GL-state seams. Its boosted-fade
+case keeps the native texture alpha bound while only the composed fade changes.
 
 ## Selector overlay layout and frame rendering
 
 `SpatialOverlayRendererTimingTest`, `SpatialOverlayTransitionsTest`,
 `WheelOverlayRendererLayoutTest`, `SpatialOverlayRendererStyleTest`,
-`SpatialOverlayRendererSectorTest` and `SpatialSquareProgressTest` cover CPU
-overlay timing, layout and Back-progress models.
+`SpatialOverlayRendererSectorTest` and `WheelOpacityTest` cover CPU overlay
+timing, layout, alpha-only opacity gain, final-byte saturation,
+above-full-coverage input and chrome independence. Render inputs accept zero
+alpha for an internal underlay or text composition; the persisted wheel and
+target preference floors, and the trail's own zero/Off value, are configuration
+coverage under
+[configuration verification](configuration-ui.md#inventory-and-spatial-selector-configuration).
 
 `SpatialOverlayRendererGuideTest`, `SpatialOverlayRendererGuideBatchTest`,
 `SpatialOverlayRendererSolidBatchTest` and `WheelQuadBatchTest` cover radial
 guides, deadzones and frame composition through recording paint and batch/queue
 seams. They inspect CPU-recorded vertices and queue state.
+`SpatialOverlayRendererGuideTest` also covers non-default deadzone and
+entry-stroke radii, the coincident case that draws one circle, and the nested
+case where each inactive ancestor retains its deadzone circle and omits its
+entry-stroke circle while the active menu marks that ring. The solid-batch cases
+also cover boosted underlay, target and trail contributions through the actual
+entry fade and composed-background saturation.
 
-`SpatialOverlayRendererFocusScaleTest`, `SpatialOverlayTransitionsBackgroundTest`
-and `RadialGradientTest` cover focus scaling, background coverage and radial fill.
+`SpatialOverlayRendererGuideTest#childTitlesSectorsAndDividersShareTheScaledThenStrokeFlooredOrbit`
+drives the production controller and recorded frame path across viewport sizes
+and submenu multipliers to check that a non-root menu's title, sector and
+dividers share the same radial orbit, as specified by the
+[wheel's radial option-distance contract](../../architecture/picking/wheel.md#native-selector-presentation).
+`SpatialOverlayRendererGuideTest#shortRootDistanceRisesWithTheHeldStrokeWithoutBlockingReleaseInsideThePaintedSector`
+also covers release in the painted sector outside the deadzone when the root
+menu's sector underlay and divider are visible.
+
+`SpatialOverlayRendererFocusScaleTest` covers the scale emphasis once the stroke
+distance is reached, including the active radial Back's sibling scale, together
+with the established disabled and reserved resting scales.
+`SpatialOverlayRendererBackgroundTest` adds recording-paint coverage for the
+below-stroke hint, the full selection presentation, the active radial Back's
+sector emphasis and independent Back dwell progress, an inactive ancestor Back
+contributing no frame or sector coverage, disabled/reserved independence, and the
+ordinary-entry follower, connector, scale and crosshair handoff.
+`SpatialOverlayTransitionsBackgroundTest` and `RadialGradientTest` cover
+background interpolation and radial fill, including per-vertex saturation after
+a boosted falloff.
+
+`SpatialOverlayRendererBranchCueTest` drives the production native painter and
+inspects CPU-recorded GUI vertices. The four quadrant and four exact-axis cases
+expect the rear frame to sit away from its owning menu origin and check the
+exposed segments on all four edges against the painted title position;
+they compare the submitted translucent front-frame colour with the undecorated
+control, confirm that exposed rear geometry stays within the rear frame's
+bounds and never intrudes into the front frame, and composite those submissions
+with a CPU oracle. The dwell case checks the two-ended progress line's growth
+along the easing curve, the return from the drawn length and a rearmed dwell that
+does not reuse the old deadline; a cue band clipped entirely outside the viewport
+carries no length into the visible exit or the next dwell, a partially visible
+front still acknowledges its choice, and a detached following title reorients its
+rear after crossing the menu axis. Identical content with zero, one and six
+branch cues is checked for flush and non-empty submission counts unchanged from
+the zero-cue baseline in managed and unmanaged modes, while the recorded cue
+geometry grows. The centred breadcrumb checks both axis ties together. A radial
+Back and the list's exterior Back both use that same title line: their
+lower-edge progress grows with the ordinary easing and full-width basis, paints
+no rear frame or perimeter ink, tracks the list's snapshot dwell, and
+returns to rest after release without seeding a retreat from offscreen ink.
+
+`SpatialOverlayRendererHighContrastTest` records native GUI submissions for child
+and ancestor composition: it checks the light-core/dark-rim guides against the
+ordinary single-color guide centerline, a single submission at circle/divider
+junctions, guide-tone independence from wheel, target and trail opacity,
+unchanged non-guide submissions and batch boundaries, menu links and the
+follower connector keeping their own fade and the same color in both modes,
+inactive-ancestor divider omission with the ancestor retaining its deadzone
+circle and omitting its entry-stroke circle, and cache reuse.
 
 `SpatialInventoryLayoutTest`, `SpatialInventoryRowDisplayTest`,
 `SpatialInventoryTextTest` and `SpatialInventoryQuantityPriorityTest` cover CPU
 inventory layout, row display and text submission with supplied font metrics.
+`SpatialItemIconRendererTest` covers the item and glint path: opacity changes
+only the composed fade, the row tint and RGB stay unchanged, and a boost cannot
+brighten the base texture or glint beyond full strength.
 
-`SpatialInventoryBackTest`, `SpatialOverlayRendererAncestorBreadcrumbTest`,
-`SpatialInventoryClearanceTest` and `SpatialInventoryNavigationIntegrationTest`
-cover Back navigation, breadcrumb and clearance geometry, and native-normalized
-list input. Selection and item-return coverage is inventoried in
-[interaction verification](interaction.md#inventory-list-gestures-and-navigation).
+`SpatialInventoryBackTest`, `SpatialInventoryClearanceTest` and
+`SpatialInventoryNavigationIntegrationTest` cover Back navigation, clearance
+geometry and native-normalized list input.
+`SpatialOverlayRendererAncestorBreadcrumbTest` checks that hiding the ancestor's
+Back, sectors and dividers preserves the logical menu stack, breadcrumb and
+deadzone circle. It also checks the active child's Back and dividers and the
+parent's restored controls after return, with and without reduced motion.
+`SpatialOverlayRendererGuideTest` covers an externally opened child with no
+entry id: the radial parent retains its deadzone circle and omits its
+entry-stroke circle, while the empty list surface draws no circle.
+`SpatialOverlayRendererBackgroundTest` covers the resting exterior Back on a
+standalone list projection without a radial snapshot.
+`SpatialInventoryNavigationIntegrationTest#inventoryForwardPlacementKeepsTheStrokeFlooredItemClearOnBothResizeDirections`
+records the headless session frame path to check the item submenu's clearance
+under the [inventory list's clearance contract](../../architecture/picking/wheel.md#inventory-list)
+at both orientations, with long Back labels, a selected Back frame and both
+resize directions under the held selector preferences. It also covers the
+inactive Details radial Back remaining absent under an open inventory list or
+item submenu, and the active list's separate Back title while the list is the
+active surface. `SpatialInventoryNavigationIntegrationTest#itemOrFluidMenuHidesListBackWithoutLosingTheRetainedWindow`
+drives item and fluid rows with and without reduced motion. In the resource
+submenu it checks the list Back's exit and loss of progress, the resource menu's
+own Back, the retained row and panel furniture. On return it checks that the
+list Back reappears with the same window and selection.
 
 `SpatialOverlayRendererFollowerTest`, `SpatialVisualTrailTest` and
 `SpatialOverlayRendererTrailTest` cover crosshair and connector visibility,
@@ -127,7 +196,10 @@ list/radial presentation handoff.
 `SpatialSelectorSessionTest` cover border and selection-color projection.
 
 `SpatialLabelAvoidanceTest` and `SpatialOverlayReadabilityTest` cover label
-placement, collision resolution and readability with explicit font metrics.
+placement, collision resolution and readability with explicit font metrics; a
+real-controller case confirms that the below-stroke sector-only preview keeps
+crowded-title avoidance, final coordinates and actual paint order unchanged from
+the resting frame.
 
 `SpatialViewOffsetTest` and its projection suite cover the single rigid view
 translation through the real headless controller and session, including
@@ -137,32 +209,57 @@ projection and detached-exit behavior.
 planning, node layout, bounded avoidance and frame recording, including localized
 titles and previews.
 
-Tracking-line projection and provider/runtime limitations are inventoried in
-[inventory verification](inventory.md#inventory-preview-and-tracking-foundation).
+### Offscreen frame checks
+
+These checks rasterize production frames with the Minecraft 1.21.1 font and GUI
+shader in a hidden GLFW framebuffer and observe rendered pixels or native draw
+submission.
+
+- **Branch titles:** Hold the labels and layout fixed and vary the number of
+  expandable entries (zero, one or four). At 35% target opacity, compare the
+  exposed rear edges and translucent front with an undecorated control. Include
+  exact-axis titles and an off-centre submenu to check outward placement against
+  the owning wheel. Sample both line ends during dwell and withdrawal. Compare
+  non-empty `RenderType.draw` and `glDrawElements` counts in each host mode.
+- **Focus:** Drive the controller with synthetic movement and time. Inspect the
+  sector hint below the stroke, the follower, connector and crosshair at the
+  stroke, and the return to rest. Check Back's crosshair and its two-ended
+  lower-edge progress line in both distance ranges, with no rear frame.
+- **Guide geometry:** Vary the deadzone/stroke radii (20/64, 40/64 and 40/40
+  GUI pixels). Check each ring against its radius and check that equal radii
+  produce a single ring. In nested menus, check for the entry ring on the
+  active layer and only the deadzone ring on each ancestor.
+- **Guide contrast:** Compare a missing preference key, explicit Off and On.
+  Inspect root and nested guides against dark-cave, snow and stone backgrounds.
+  Check that contrast changes are confined to the visible centre guides, that
+  links and the follower connector retain their own colours, and that guide
+  junctions do not brighten twice during opening or closing. Exercise 20% and
+  150% wheel opacity, 150% target opacity and 400% font settings.
+- **Navigation:** Descend two radial levels and return one level. Check when the
+  parent's Back and dividers disappear and return, and that its breadcrumb,
+  deadzone ring and links stay visible. For item and fluid entries, check the
+  handoff between the list's exterior Back and the resource menu's Back without
+  losing the list panel or selected row.
 
 ## Render entity lookup and locator resolver seams
 
 `RenderEntityLookupCacheTest` covers the render-only lookup algorithm across
 cache lifecycle and world changes. `EntityOutlineLocatorResolverTest` covers UUID
-and XP locators and resolver mismatch handling. Dragon renderer, canonicalization
-beyond the resolver, real frame hooks and HUD callers are separate checks; the
-fresh non-render lookup bypass is source-inspected only.
+and XP locators and resolver mismatch handling.
 
 ## Frame-aware marker and outline placement
 
 `EntityMarkerPointTest`, `EntityMarkerPositionTrackerTest` and
 `CreateEntityOutlineDispatchTest` cover frame-aware marker points, fallback state
 and direct outline dispatch through CPU pose-construction and recording-sink
-seams. Loaded Sable and Aeronautics frames are separate checks. The
+seams. The
 [Aeronautics rotor contract](../../integrations/aeronautics.md#geometry-and-native-shapes)
 owns the frame and model formula; the
 [Create outline contract](../../integrations/create.md#contraption-and-package-dispatch)
 owns the single direct-dispatch requirement.
 
 `BlockOutlineStateTest` and `EntityOutlineStateTest` cover retained and
-authoritatively expired winner state through the display deadline. The marker
-helper's non-finite live-point rejection is source-inspected and has no dedicated
-test.
+authoritatively expired winner state through the display deadline.
 
 ## Focused native block-outline regression coverage
 
@@ -170,25 +267,4 @@ Native VoxelShape coverage combines production render-state assertions for the
 states owned by
 [outline rendering](../../architecture/rendering/outline.md#voxelshape-gpu-render-invariant),
 a native `BlockState#getShape` to `VoxelShape#forAllEdges` route check, and a
-separate late-submission and frame-ownership snapshot. Native-glow eligibility is
-covered separately.
-
-## Known automated gaps
-
-- continuous list/item crosshair handoff and crosshair/trail feedback during a
-  direct active-list detached exit, aligned with the list presentation contract;
-- repeated-ping HUD compositing for one target: winner selection and independent
-  visual lifetimes are covered, but no test checks whether several display-active
-  same-target records change the displayed HUD alpha; the invariant is owned by
-  [client marker state](../../architecture/markers/client-state.md#hud-winner-slot-and-presentation-selection);
-- the `ModelBlockRendererMixin` position-seed guard is a bytecode constant-count
-  check, not proof that both `RandomSource#setSeed` call sites remain covered at
-  runtime;
-- render-entity lookup on same-dimension world unload or rejoin, runtime-ID reuse
-  in a live session, shared epochs between real HUD and outline callers, and
-  integration proof that non-render callers bypass the render-path cache;
-- CPU frame cost and allocation for one, ten or fifty entity marks in a dense
-  world at high frame rates.
-
-Running-client evidence is needed for framebuffer readback, native font and GPU
-output, and visibility through occluders.
+separate late-submission and frame-ownership snapshot.

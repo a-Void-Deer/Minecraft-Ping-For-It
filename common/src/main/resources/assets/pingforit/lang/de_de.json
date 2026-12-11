@@ -120,9 +120,9 @@
 	"settings.pingforit.ping_size": "Ping-Größe: %s",
 	"settings.pingforit.ping_size.tooltip": "Größe von Markern und Richtungsindikatoren.\nVerringern: weniger vom Bild verdecken.\nErhöhen: stärker auffallen.",
 	"settings.pingforit.wheel_opacity": "Radialmenü-Deckkraft: %s",
-	"settings.pingforit.wheel_opacity.tooltip": "Deckkraft des Radhintergrunds.\nVerringern: mehr von der Welt sichtbar machen; 0 blendet den Hintergrund aus.\nErhöhen: den Hintergrund undurchsichtiger machen.",
+	"settings.pingforit.wheel_opacity.tooltip": "Deckkraft des Radhintergrunds.\nVerringern: mehr von der Welt sichtbar machen.\nErhöhen: den Hintergrund undurchsichtiger machen.",
 	"settings.pingforit.wheel_target_opacity": "Radialmenü-Zieldeckkraft: %s",
-	"settings.pingforit.wheel_target_opacity.tooltip": "Deckkraft der Optionsrahmen und Beschriftungen.\nVerringern: Optionsrahmen und Text schwächer; 0 blendet sie aus.\nErhöhen: Optionsrahmen und Text deutlicher anzeigen.",
+	"settings.pingforit.wheel_target_opacity.tooltip": "Deckkraft der Optionsrahmen und Beschriftungen.\nVerringern: Optionsrahmen und Text schwächer.\nErhöhen: Optionsrahmen und Text deutlicher anzeigen.",
 	"settings.pingforit.wheel_font_size": "Radialmenü-Optionsschrift: %s",
 	"settings.pingforit.wheel_font_size.tooltip": "Textgröße der Radoptionen.\nVerringern: kleinerer Optionstext.\nErhöhen: größerer Optionstext.",
 	"settings.pingforit.wheel_target_font_size": "Radialmenü-Zielschrift: %s",
@@ -232,6 +232,7 @@
   ,"settings.pingforit.marker_display_duration": "Markierungs-Anzeigedauer: %s"
   ,"settings.pingforit.marker_display_duration.tooltip": "Wie lange neu empfangene Marker sichtbar bleiben; 0 nutzt die Serverdauer jedes Markers.\nVerringern: schneller verschwinden.\nErhöhen: länger sichtbar bleiben."
   ,"value.pingforit.follow_server": "Server folgen"
+  ,"value.pingforit.follow_entry_dwell": "Einstellung der Pause zum Öffnen folgen"
   ,"unit.pingforit.seconds": "%ss"
   ,"notice.pingforit.mark_transparent_blocks": "Transparente Blöcke markieren: "
   ,"notice.pingforit.mark_blacklisted_targets": "Markierte Ziele auf der schwarzen Liste: "
@@ -411,22 +412,26 @@
   ,"settings.pingforit.spatial_selector.stroke.tooltip": "Wie weit man sich bewegen muss, um ein Untermenü zu öffnen oder in der Inventarliste zur Seite zu wechseln.\nVerringern: früher öffnen oder wechseln.\nErhöhen: mehr Bewegung erfordern."
   ,"settings.pingforit.spatial_selector.dwell_millis": "Pause zum Öffnen: %s"
   ,"settings.pingforit.spatial_selector.dwell_millis.tooltip": "Wie lange auf einer Option verweilt werden muss, bevor ihr Untermenü öffnet.\nVerringern: früher öffnen.\nErhöhen: längeres Verweilen erfordern."
+  ,"settings.pingforit.spatial_selector.gesture_awareness_enabled": "Gestenwahrnehmung"
+  ,"settings.pingforit.spatial_selector.gesture_awareness_enabled.tooltip": "Ob Gesten die Verweildauer überspringen dürfen.\nAus: Gesten überspringen die Verweildauer nie.\nAn: eine passende Geste kann vor dem Ende der Verweildauer handeln."
   ,"settings.pingforit.spatial_selector.root_distance": "Abstand des Hauptmenüs: %s"
-  ,"settings.pingforit.spatial_selector.root_distance.tooltip": "Wie weit die Optionen des Hauptmenüs von der Mitte entfernt sind.\nVerringern: Hauptoptionen nach innen rücken.\nErhöhen: Hauptoptionen weiter nach außen verteilen."
+  ,"settings.pingforit.spatial_selector.root_distance.tooltip": "Wie weit die Optionen des Hauptmenüs von der Mitte entfernt sind. Der Wert kann nicht unter die Länge der Eintrittsgeste sinken.\nVerringern: Hauptoptionen nach innen rücken.\nErhöhen: Hauptoptionen weiter nach außen verteilen."
   ,"settings.pingforit.spatial_selector.submenu_radius_scale": "Größe der Untermenüs: %s"
-  ,"settings.pingforit.spatial_selector.submenu_radius_scale.tooltip": "Größe radialer Untermenüs, einschließlich Gegenstandsmenüs.\nVerringern: kompaktere Untermenüs.\nErhöhen: mehr Abstand zwischen den Untermenüoptionen."
+  ,"settings.pingforit.spatial_selector.submenu_radius_scale.tooltip": "Größe radialer Untermenüs, einschließlich Gegenstandsmenüs. Nach der Skalierung bleiben die Optionen mindestens die Länge der Eintrittsgeste von der Mitte entfernt.\nVerringern: kompaktere Untermenüs.\nErhöhen: mehr Abstand zwischen den Untermenüoptionen."
   ,"settings.pingforit.spatial_selector.inventory_max_width_fraction": "Maximale Inventarbreite: %s"
   ,"settings.pingforit.spatial_selector.inventory_max_width_fraction.tooltip": "Maximale Breite des Inventarpanels als Anteil des Bildschirms.\nVerringern: weniger Bildschirmfläche belegen.\nErhöhen: breitere Inhalte aufnehmen."
   ,"settings.pingforit.spatial_selector.inventory_max_height_fraction": "Maximale Inventarhöhe: %s"
   ,"settings.pingforit.spatial_selector.inventory_max_height_fraction.tooltip": "Maximale Höhe des Inventarpanels als Anteil des Bildschirms.\nVerringern: weniger Bildschirmfläche belegen.\nErhöhen: mehr Zeilen anzeigen."
-  ,"settings.pingforit.spatial_selector.hover_enabled": "Zurück erfordert anhaltenden Hover"
-  ,"settings.pingforit.spatial_selector.hover_enabled.tooltip": "Durch Verweilen auf Zurück zum vorherigen Menü zurückkehren.\nAus: die normale Zurück-Aktion verwenden.\nAn: für die eingestellte Zeit auf Zurück verweilen, um zurückzukehren."
+  ,"settings.pingforit.spatial_selector.back_gesture_awareness_disabled": "Zurück ignoriert Gestenwahrnehmung"
+  ,"settings.pingforit.spatial_selector.back_gesture_awareness_disabled.tooltip": "Ob die Zurück-Option die Gestenwahrnehmung nutzt.\nAus: eine Geste kann vor dem Ende der Verweildauer zurückführen.\nAn: Zurück erfordert weiterhin die eingestellte Verweildauer."
   ,"settings.pingforit.spatial_selector.hover_millis": "Zurück-Hover-Verweildauer: %s"
-  ,"settings.pingforit.spatial_selector.hover_millis.tooltip": "Wie lange auf Zurück verweilt werden muss, bevor zurückgekehrt wird.\nVerringern: früher zurückkehren.\nErhöhen: längeres Verweilen erfordern."
+  ,"settings.pingforit.spatial_selector.hover_millis.tooltip": "Wie lange auf Zurück verweilt werden muss, bevor zurückgekehrt wird.\nVerringern: früher zurückkehren.\nErhöhen: längeres Verweilen erfordern.\nDer Wert „Einstellung der Pause zum Öffnen folgen“ nutzt die aktuelle Pause zum Öffnen."
   ,"settings.pingforit.spatial_selector.show_trail": "Gestenspur anzeigen"
   ,"settings.pingforit.spatial_selector.show_trail.tooltip": "Eine Spur anzeigen, die deinem Zeiger und der ausgewählten Option folgt.\nAus: die Spur ausblenden.\nAn: die Spur anzeigen."
   ,"settings.pingforit.spatial_selector.reduce_motion": "Auswahlbewegung reduzieren"
   ,"settings.pingforit.spatial_selector.reduce_motion.tooltip": "Radanimationen reduzieren.\nAus: volle Animationen verwenden.\nAn: ruhigere Animationen verwenden."
+  ,"settings.pingforit.spatial_selector.high_contrast_enabled": "Modus mit hohem Kontrast"
+  ,"settings.pingforit.spatial_selector.high_contrast_enabled.tooltip": "Sektortrenner und den Mittelkreis der toten Zone sowie den konzentrischen Ring, der die Länge der Eintrittsgeste markiert, mit hellem Kern und dunklem Rand zeichnen.\nAus: die üblichen Farben der Mittelführungen verwenden.\nAn: kontrastreiche Mittelführungen verwenden."
   ,"settings.pingforit.spatial_selector.content_intent_enabled": "Absichtsauswahl für Inhalte aktivieren"
   ,"settings.pingforit.spatial_selector.content_intent_enabled.tooltip": "Den Ping-Typ für einen Gegenstand oder eine Eigenschaft wählen.\nAus: direkt Achtung senden.\nAn: den Ping-Typ vor dem Senden wählen."
   ,"pingforit.spatial.inventory.updating": "Aktualisierung…"

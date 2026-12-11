@@ -48,6 +48,7 @@ public final class SettingsCategoryCatalog {
 		SPATIAL_TRAIL_LENGTH("spatial_selector.trail_length"),
 		SPATIAL_TRAIL_OPACITY("spatial_selector.trail_opacity"),
 		SPATIAL_REDUCE_MOTION("spatial_selector.reduce_motion"),
+		SPATIAL_HIGH_CONTRAST_ENABLED("spatial_selector.high_contrast_enabled"),
 		WHEEL_HOLD_MILLIS("wheel_hold_millis"),
 		SPATIAL_GESTURE_SKIP_HOLD_ENABLED("spatial_selector.gesture_skip_hold_enabled"),
 		SPATIAL_GESTURE_SKIP_HOLD_MILLIS("spatial_selector.gesture_skip_hold_millis"),
@@ -60,7 +61,8 @@ public final class SettingsCategoryCatalog {
 		SPATIAL_DEADZONE("spatial_selector.deadzone"),
 		SPATIAL_STROKE("spatial_selector.stroke"),
 		SPATIAL_DWELL_MILLIS("spatial_selector.dwell_millis"),
-		SPATIAL_HOVER_ENABLED("spatial_selector.hover_enabled"),
+		SPATIAL_GESTURE_AWARENESS_ENABLED("spatial_selector.gesture_awareness_enabled"),
+		SPATIAL_BACK_GESTURE_AWARENESS_DISABLED("spatial_selector.back_gesture_awareness_disabled"),
 		SPATIAL_HOVER_MILLIS("spatial_selector.hover_millis"),
 		SPATIAL_CONTENT_INTENT_ENABLED("spatial_selector.content_intent_enabled"),
 		SPATIAL_INVENTORY_SELECTION_STAY_OPEN_ENABLED("spatial_selector.inventory_selection_stay_open_enabled"),
@@ -240,7 +242,8 @@ public final class SettingsCategoryCatalog {
 			section("wheel_layout", Row.pair(Setting.SPATIAL_ROOT_DISTANCE, Setting.SPATIAL_SUBMENU_RADIUS_SCALE),
 				Row.pair(Setting.SPATIAL_INVENTORY_MAX_WIDTH_FRACTION, Setting.SPATIAL_INVENTORY_MAX_HEIGHT_FRACTION)),
 			section("wheel_readability", Row.pair(Setting.WHEEL_OPACITY, Setting.WHEEL_TARGET_OPACITY),
-				Row.pair(Setting.WHEEL_OPTION_FONT_SIZE, Setting.WHEEL_TARGET_FONT_SIZE)),
+				Row.pair(Setting.WHEEL_OPTION_FONT_SIZE, Setting.WHEEL_TARGET_FONT_SIZE),
+				Row.single(Setting.SPATIAL_HIGH_CONTRAST_ENABLED)),
 			section("gesture_trail", Row.single(Setting.SPATIAL_SHOW_TRAIL), Row.pair(Setting.SPATIAL_TRAIL_LENGTH, Setting.SPATIAL_TRAIL_OPACITY)),
 			section("selector_motion", Row.single(Setting.SPATIAL_REDUCE_MOTION))));
 		sections.put(Category.INPUT_INTERACTION, List.of(
@@ -251,7 +254,9 @@ public final class SettingsCategoryCatalog {
 			section("marker_cancellation", Row.single(Setting.CANCEL_HALF_CONE_ANGLE_DEGREES)),
 			section("spatial_selector", Row.single(Setting.SPATIAL_VIRTUAL_POINTER_SENSITIVITY),
 				Row.pair(Setting.SPATIAL_DEADZONE, Setting.SPATIAL_STROKE), Row.single(Setting.SPATIAL_DWELL_MILLIS),
-				Row.pair(Setting.SPATIAL_HOVER_ENABLED, Setting.SPATIAL_HOVER_MILLIS)),
+				Row.single(Setting.SPATIAL_GESTURE_AWARENESS_ENABLED),
+				Row.single(Setting.SPATIAL_BACK_GESTURE_AWARENESS_DISABLED),
+				Row.single(Setting.SPATIAL_HOVER_MILLIS)),
 			section("content_selection", Row.single(Setting.SPATIAL_CONTENT_INTENT_ENABLED), Row.single(Setting.SPATIAL_INVENTORY_SELECTION_STAY_OPEN_ENABLED))));
 		sections.put(Category.CHANNEL_NOTICES, List.of(section("channel", Row.single(Setting.CHANNEL)),
 			section("sound_notices", Row.single(Setting.PING_VOLUME), Row.single(Setting.CONFIGURATION_NOTICE_SIZE),

@@ -67,8 +67,8 @@ The client scope has eight categories:
 - **Wheel Appearance**:
   - Layout: paired Root Menu Distance and Submenu Size, then paired Inventory
     Max Width and Inventory Max Height.
-  - Readability: paired Wheel Opacity and Wheel Target Opacity, then paired
-    Wheel Option Font Size and Wheel Target Font Size.
+  - Opacity & text: paired Wheel Opacity and Wheel Target Opacity, then paired
+    Wheel Option Font Size and Wheel Target Font Size, then High Contrast Mode.
   - Gesture trail: Show Gesture Trail, then paired Trail Length and Trail
     Opacity.
   - Motion: Reduce Selector Motion.
@@ -80,8 +80,9 @@ The client scope has eight categories:
     Angle.
   - Marker cancellation: Cancel Cone Half-Angle.
   - Spatial selector gestures: Virtual Pointer Sensitivity, then paired Center
-    Deadzone and Entry Stroke Length, then Entry Dwell, then paired Require
-    Sustained Hover to Return and Back-Hover Dwell.
+    Deadzone and Entry Stroke Length, then Entry Dwell, then Gesture Awareness,
+    then Return Ignores Gesture Awareness (present only while Gesture Awareness
+    is on), then Back-Hover Dwell.
   - Content selection: Content Intent Selection, then Inventory Selection Stay
     Open.
 - **Channel, Sound & Notices**: Ping Channel as a full-width text input under
@@ -201,6 +202,13 @@ without input does not change its in-memory value. Disk persistence follows
 [Client configuration](../config/client.md) owns accepted ranges, clamping,
 and the stored format.
 
+Wheel Opacity, Wheel Target Opacity, and Trail Opacity use percentage sliders
+that accept and display values above full coverage. Wheel Opacity and Wheel
+Target Opacity have no Off stop and always display a percentage; Trail Opacity
+keeps its Off value at zero. [Wheel's presentation
+contract](../architecture/picking/wheel.md#native-selector-presentation) owns
+how those values render.
+
 This projection is for client-scope controls only. Server-settings draft
 sliders that retain an authoritative off-stop value as an additional exact
 stop keep their separate rule under
@@ -215,12 +223,43 @@ row uses the shared
 [client slider display and editing](#client-slider-display-and-editing) rule.
 These shared controls' value semantics and persisted form are owned
 by [client configuration](../config/client.md#spatial-selector-interaction).
+Center Deadzone and Entry Stroke Length form a linked pair: the deadzone
+slider's available maximum follows the current stroke, and moving either slider
+refreshes the pair on the same page without a rebuild. A lowered stroke
+therefore refreshes the deadzone slider's limit and any displayed value above
+that limit. Opening the Wheel Appearance category shows the Root Menu Distance
+slider's lower bound and displayed value for the current entry stroke. A lowered
+stroke leaves an already-legal root distance and its displayed value unchanged.
+The value relationship is owned by
+[client configuration](../config/client.md#spatial-selector-interaction).
 
-While compatibility mode is enabled, the gesture toggle displays OFF and both
-gesture controls are disabled; changing compatibility refreshes their displayed
-value and availability on the same page. Leaving compatibility mode makes them
-editable again without turning the toggle back on. The persisted
-preference-clearing relationship is owned by
+Entry Dwell displays milliseconds below 1000 ms and seconds from 1000 ms
+upward, keeping the exact seconds fraction
+(for example, 1500 ms displays as `1.5s`). Neither that display nor the handle's
+nearest-stop projection changes the stored integer milliseconds or a hand-written
+off-stop value; the shared
+[client slider display and editing](#client-slider-display-and-editing) rule
+covers the handle and edit behavior, and
+[client configuration](../config/client.md#spatial-selector-interaction) owns
+the accepted range and clamping.
+
+Gesture Awareness and Return Ignores Gesture Awareness are the two switches in
+this group. The exception row is present only while Gesture Awareness is on;
+turning Gesture Awareness off hides it without changing its stored choice.
+Back-Hover Dwell is always exposed. Its leftmost stop is the Follow Entry Dwell
+choice, and later stops reuse the Entry Dwell editing stops. A hand-written
+duration between stops stays the displayed and effective value with the handle
+at the nearest stop and is neither quantized nor re-saved. The keys, defaults,
+accepted values and gesture semantics are owned by
+[client configuration](../config/client.md#spatial-selector-interaction), and
+[wheel](../architecture/picking/wheel.md#headless-spatial-menu-model) owns the
+gestures and return behavior.
+
+While compatibility mode is enabled, Gesture Skips Long Press displays OFF;
+that toggle and Minimum Gesture Hold are disabled, and changing compatibility
+refreshes their displayed value and availability on the same page. Leaving
+compatibility mode makes them editable again without turning the shortcut back
+on. The persisted preference-clearing relationship is owned by
 [client configuration](../config/client.md#spatial-selector-interaction), and
 gesture timing is owned by
 [long-press timing](../architecture/input/long-press.md#optional-physical-hold-gesture).
@@ -318,7 +357,7 @@ Their display states, including local-row continuity on lost authority, are
 owned by [HUD projection and
 presentation](../architecture/presentation/inventory.md#hud-projection-and-presentation).
 
-Automated coverage and final combined-tree acceptance are recorded in
+Automated coverage is inventoried in
 [configuration verification](../testing/verification/configuration-ui.md#performance-monitor-coverage).
 
 ## Server performance category

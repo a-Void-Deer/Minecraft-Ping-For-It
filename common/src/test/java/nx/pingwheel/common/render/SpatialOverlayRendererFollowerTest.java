@@ -83,7 +83,11 @@ class SpatialOverlayRendererFollowerTest {
 		return snapshot(List.of(menu("root", point(0, 0), choice.id(), List.of(choice))), pointer);
 	}
 	private static SpatialController.Snapshot snapshot(List<SpatialController.MenuView> menus, SpatialController.Point pointer) {
-		return new SpatialController.Snapshot(true, pointer, List.of(point(0, 0), pointer), menus.getLast().focusId(), menus, 0, 12);
+		var menu = menus.getLast();
+		boolean strokeReached = !menu.choices().isEmpty()
+			&& Math.hypot(pointer.x() - menu.origin().x(), pointer.y() - menu.origin().y()) >= 20;
+		return new SpatialController.Snapshot(true, pointer, List.of(point(0, 0), pointer), menu.focusId(), menus,
+			12, strokeReached);
 	}
 	private static void frame(SpatialOverlayRenderer.Session session, SpatialController.Snapshot radial, Painter painter,
 		SpatialOverlayRenderer.Style style, long time, SpatialController.Viewport viewport) {
@@ -128,10 +132,10 @@ class SpatialOverlayRendererFollowerTest {
 
 		var itemChoices = List.of(choice("back", null, true, true, false, false), leaf("item-option"));
 		var itemBack = snapshot(List.of(ancestors.getFirst(), ancestors.getLast(),
-			menu("item-menu", point(90, 0), "back", itemChoices)), point(90, 0));
+			menu("item-menu", point(90, 0), "back", itemChoices)), point(90, -40));
 		painter.clear();
 		session.drawFrame(itemBack, list, c -> Component.literal(c.label()), null, REDUCED, 1, VIEW, 400, 300, painter);
-		assertFalse(painter.chrome().pointerHidden(), "the retained list panel does not hide the pointer at item-menu Back/deadzone");
+		assertFalse(painter.chrome().pointerHidden(), "the retained list panel does not hide the pointer at item-menu Back");
 		assertTrue(painter.draws.stream().anyMatch(draw -> draw.state().data() instanceof SpatialOverlayRenderer.RowPaint));
 
 		var itemOption = snapshot(List.of(ancestors.getFirst(), ancestors.getLast(),
@@ -145,7 +149,7 @@ class SpatialOverlayRendererFollowerTest {
 		session.drawFrame(listFrame, list, c -> Component.literal(c.label()), null, noFrames, 3, VIEW, 400, 300, painter);
 		assertFalse(painter.chrome().pointerHidden(), "returning to the active list restores its visible crosshair");
 
-		var parentCenter = snapshot(leaf("parent-option"), point(0, 0));
+		var parentCenter = snapshot(List.of(menu("root", point(0, 0), null, List.of(leaf("parent-option")))), point(0, 0));
 		var closedList = new SpatialInventoryView("list", false, list.rows(), 0, 0, 3, true,
 			SpatialInventoryView.Status.READY, 90, 0);
 		painter.clear();
@@ -292,7 +296,12 @@ class SpatialOverlayRendererFollowerTest {
 
 	@Test void overlapOmitsCoveredConnectorAndFractionalViewportConfinementReachesEveryEdge() {
 		var session = new SpatialOverlayRenderer.Session(); var painter = new Painter();
-		frame(session, snapshot(leaf("wide-title"), point(13, 0)), painter, REDUCED, 0, VIEW);
+		var close = new SpatialController(SpatialMenu.of("root",
+			SpatialMenu.Choice.leaf("wide-title", "wide-title", "send").withSector(90, 360)),
+			new SpatialController.Tuning(12, 13, 1000, false, 500));
+		close.start(0);
+		close.movePhysical(13, 0, 1);
+		frame(session, close.snapshot(), painter, REDUCED, 0, VIEW);
 		assertTrue(painter.chrome().pointerHidden()); assertTrue(painter.strokes.isEmpty(), "title overlaps circle, no reversed or covered stroke");
 		var view = new SpatialController.Viewport(401, 301, -13.375, 27.625);
 		for (var raw : List.of(point(-10000, 0), point(10000, 0), point(0, -10000), point(0, 10000))) {

@@ -156,7 +156,8 @@ class NativeSelectorInputTest {
 			List.of(new SpatialSelectorSession.InventoryRow<>("a", "a", 3L, "minecraft:stone", Status.READY, "opaque:a")),
 			List.of(attention), attention);
 		var preferences = navigationPreferences();
-		preferences.setHoverEnabled(false);
+		preferences.setGestureAwarenessEnabled(true);
+		preferences.setBackGestureAwarenessDisabled(false);
 		var session = new SpatialSelectorSession<String>(target, Map.of(), preferences.snapshot(), fence,
 			(ignored, requestedFence) -> new SpatialSelectorSession.ContentProjection<>(fence, 1, false, Status.READY,
 				List.of(), preview),
@@ -228,7 +229,7 @@ class NativeSelectorInputTest {
 		assertEquals(before.pointer(), session.snapshot().radial().pointer(), "balanced callbacks return to the starting pointer");
 		assertEquals(before.trail(), session.snapshot().radial().trail(), "list input appends no trail");
 		assertEquals("a", session.snapshot().inventory().selectedKey());
-		assertEquals(0.0, session.snapshot().radial().hoverProgress());
+		assertNull(session.snapshot().radial().dwellWindow());
 	}
 
 	@Test

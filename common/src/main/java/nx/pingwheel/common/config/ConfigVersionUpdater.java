@@ -1,6 +1,9 @@
 package nx.pingwheel.common.config;
 
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import org.jetbrains.annotations.Nullable;
+import org.jetbrains.annotations.Unmodifiable;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -30,8 +33,21 @@ final class ConfigVersionUpdater {
 		PingForItVersion.parse("0.5.1-pfi-beta2");
 	private static final PingForItVersion DOUBLE_CLICK_DANGER_WINDOW_LEGACY_MAX_VERSION =
 		PingForItVersion.parse("0.5.1-pfi-beta1");
+	private static final PingForItVersion SPATIAL_SELECTOR_REVISED_VERSION =
+		PingForItVersion.parse("0.5.2-pfi-beta1");
+	private static final String SPATIAL_SELECTOR_KEY = "spatialSelector";
+	private static final String SPATIAL_SELECTOR_STROKE_KEY = "stroke";
+	private static final int LEGACY_SPATIAL_SELECTOR_STROKE = 50;
+	/** Historical migration target; deliberately independent of the current model default. */
+	private static final int REVISED_SPATIAL_SELECTOR_STROKE = 42;
+	private static final String SPATIAL_SELECTOR_DWELL_MILLIS_KEY = "dwellMillis";
+	private static final int LEGACY_SPATIAL_SELECTOR_DWELL_MILLIS = 180;
+	/** Historical migration target; deliberately independent of the current model default. */
+	private static final int REVISED_SPATIAL_SELECTOR_DWELL_MILLIS = 450;
+	private static final String SPATIAL_SELECTOR_HOVER_MILLIS_KEY = "hoverMillis";
+	private static final int LEGACY_SPATIAL_SELECTOR_HOVER_MILLIS = 500;
 
-	private static final List<MigrationStep> MIGRATION_STEPS = orderedSteps(List.of(
+	private static final @Unmodifiable List<MigrationStep> MIGRATION_STEPS = orderedSteps(List.of(
 		new MigrationStep(
 			SYNC_DURATION_INTRODUCED_VERSION,
 			ServerConfig.class,
@@ -46,7 +62,13 @@ final class ConfigVersionUpdater {
 			DOUBLE_CLICK_DANGER_WINDOW_REVISED_VERSION,
 			ClientConfig.class,
 			ConfigVersionUpdater::migrateClientBeta2,
-			"client: doubleClickDangerWindowMs legacy default 100 -> 160")
+			"client: doubleClickDangerWindowMs legacy default 100 -> 160"),
+		new MigrationStep(
+			SPATIAL_SELECTOR_REVISED_VERSION,
+			ClientConfig.class,
+			ConfigVersionUpdater::migrateClientSpatialSelectorPreferences,
+			"client: spatialSelector legacy defaults stroke 50 -> 42, dwellMillis 180 -> 450, "
+				+ "hoverMillis 500 -> follow Entry Dwell")
 	));
 
 	private ConfigVersionUpdater() {}
@@ -186,6 +208,64 @@ final class ConfigVersionUpdater {
 				.compareTo(DOUBLE_CLICK_DANGER_WINDOW_LEGACY_MAX_VERSION) <= 0;
 		} catch (PingForItVersion.InvalidVersionException invalidVersion) {
 			return false;
+		}
+	}
+
+	/**
+	 * Revises the nested selector defaults that changed at this target. The
+	 * revisions run independently, so a retained or malformed value for one
+	 * preference cannot hide the other one; the ordered step condition already
+	 * scopes the rewrite to {@code stored < 0.5.2-pfi-beta1 <= running}.
+	 */
+	private static void migrateClientSpatialSelectorPreferences(JsonObject root) {
+		reviseSpatialSelectorInteger(
+			root,
+			SPATIAL_SELECTOR_STROKE_KEY,
+			LEGACY_SPATIAL_SELECTOR_STROKE,
+			REVISED_SPATIAL_SELECTOR_STROKE);
+		reviseSpatialSelectorInteger(
+			root,
+			SPATIAL_SELECTOR_DWELL_MILLIS_KEY,
+			LEGACY_SPATIAL_SELECTOR_DWELL_MILLIS,
+			REVISED_SPATIAL_SELECTOR_DWELL_MILLIS);
+		reviseSpatialSelectorInteger(
+			root,
+			SPATIAL_SELECTOR_HOVER_MILLIS_KEY,
+			LEGACY_SPATIAL_SELECTOR_HOVER_MILLIS,
+			SpatialSelectorSettings.FOLLOW_ENTRY_DWELL_MILLIS);
+	}
+
+	/**
+	 * Rewrites only an exact nested selector number equal to {@code legacyValue}.
+	 * Missing, null, non-number and malformed numeric input is left for model
+	 * initialization or typed recovery rather than coerced, any other number
+	 * keeps its raw representation, and a non-object selector is not replaced.
+	 */
+	private static void reviseSpatialSelectorInteger(
+		JsonObject root,
+		String key,
+		int legacyValue,
+		int revisedValue) {
+		@Nullable JsonElement selector = root.get(SPATIAL_SELECTOR_KEY);
+		if (selector == null || !selector.isJsonObject()) return;
+
+		JsonObject selectorObject = selector.getAsJsonObject();
+		@Nullable JsonElement value = selectorObject.get(key);
+		if (value == null
+			|| !value.isJsonPrimitive()
+			|| !value.getAsJsonPrimitive().isNumber()) {
+			return;
+		}
+
+		try {
+			// Compare the exact numeric value rather than truncating through
+			// getAsInt, so a value such as 500.5 is preserved.
+			if (value.getAsBigDecimal().compareTo(BigDecimal.valueOf(legacyValue)) == 0) {
+				selectorObject.addProperty(key, revisedValue);
+			}
+		} catch (RuntimeException ignored) {
+			// Leave a malformed numeric representation for typed deserialization
+			// and the existing invalid-file recovery path.
 		}
 	}
 

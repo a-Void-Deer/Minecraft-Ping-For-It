@@ -4,7 +4,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
-import nx.pingwheel.common.client.spatial.BackHoverController.Result;
+import org.jetbrains.annotations.Nullable;
+import org.jetbrains.annotations.Unmodifiable;
 
 /**
  * Pure radial spatial-menu session controller.
@@ -18,11 +19,12 @@ import nx.pingwheel.common.client.spatial.BackHoverController.Result;
  * deadzone means abandon, and release is the only operation that commits an
  * action.
  *
- * <p>A focused branch admits a stationary dwell or a qualified direction turn.
+ * <p>A focused branch admits a stationary dwell or, with gesture awareness,
+ * a qualified direction turn.
  * User returns align the retained pattern with the pointer and always arm
  * {@code freshStrokeRequired}; programmatic returns preserve the old placement.
- * Hover-enabled returns share one {@link BackHoverController} across menus and
- * external surfaces, so alignment cannot release a held Back block.
+ * Back dwell and gestures share one {@link BackHoverController} across menus
+ * and external surfaces, so alignment cannot release a held Back block.
  *
  * <p>Nothing here touches Minecraft, a renderer, configuration, or an input
  * callback; {@link Snapshot} is the read model a rectangular renderer consumes.
@@ -32,7 +34,7 @@ public final class SpatialController {
 	/** Prototype runtime policy constants, not player-facing settings. */
 	private static final double DWELL_MIN_TRAVEL = 8.0;
 	private static final int TRAIL_LIMIT = 65;
-	private static final long ENTRY_MIN_ELAPSED_MILLIS = 35L;
+	static final long ENTRY_MIN_ELAPSED_MILLIS = 35L;
 	private static final double ENTRY_MIN_TURN_SEGMENT = 8.0;
 	private static final double TURN_MIN_DEGREES = 40.0;
 	private static final double RETRACE_MIN_DISTANCE = 68.0;
@@ -74,11 +76,22 @@ public final class SpatialController {
 	}
 
 	/** Frozen session parameters supplied by the configuration owner. */
-	public record Tuning(double deadzone, double stroke, long dwellMillis, boolean hoverEnabled, long hoverMillis,
-		int trailLength) {
+	public record Tuning(double deadzone, double stroke, long dwellMillis, boolean backGestureAwarenessDisabled,
+		long backDwellMillis, int trailLength, boolean gestureAwarenessEnabled) {
 
-		public Tuning(double deadzone, double stroke, long dwellMillis, boolean hoverEnabled, long hoverMillis) {
-			this(deadzone, stroke, dwellMillis, hoverEnabled, hoverMillis, TRAIL_LIMIT);
+		public Tuning(double deadzone, double stroke, long dwellMillis, boolean backGestureAwarenessDisabled,
+			long backDwellMillis) {
+			this(deadzone, stroke, dwellMillis, backGestureAwarenessDisabled, backDwellMillis, TRAIL_LIMIT);
+		}
+
+		public Tuning(double deadzone, double stroke, long dwellMillis, boolean backGestureAwarenessDisabled, long backDwellMillis,
+			int trailLength) {
+			this(deadzone, stroke, dwellMillis, backGestureAwarenessDisabled, backDwellMillis, trailLength, false);
+		}
+
+		public Tuning(double deadzone, double stroke, long dwellMillis, boolean backGestureAwarenessDisabled, long backDwellMillis,
+			boolean gestureAwarenessEnabled) {
+			this(deadzone, stroke, dwellMillis, backGestureAwarenessDisabled, backDwellMillis, TRAIL_LIMIT, gestureAwarenessEnabled);
 		}
 
 		public Tuning {
@@ -95,9 +108,13 @@ public final class SpatialController {
 				throw new IllegalArgumentException("dwellMillis must be non-negative");
 			}
 
-			if (hoverMillis < 0L) {
-				throw new IllegalArgumentException("hoverMillis must be non-negative");
+			if (backDwellMillis < 0L) {
+				throw new IllegalArgumentException("backDwellMillis must be non-negative");
 			}
+		}
+
+		public boolean backGesturesEnabled() {
+			return gestureAwarenessEnabled && !backGestureAwarenessDisabled;
 		}
 	}
 
@@ -108,7 +125,7 @@ public final class SpatialController {
 		record Committed(String choiceId, String action) implements Release {}
 
 		/** The focused entry must not commit. */
-		record NoAction(String choiceId, Reason reason) implements Release {
+		record NoAction(@Nullable String choiceId, Reason reason) implements Release {
 
 			/** Why a focused (or out-of-deadzone) release committed nothing. */
 			public enum Reason {
@@ -135,7 +152,7 @@ public final class SpatialController {
 	public record ChoiceView(
 		String id,
 		String label,
-		String action,
+		@Nullable String action,
 		boolean back,
 		boolean disabled,
 		boolean reserved,
@@ -143,8 +160,17 @@ public final class SpatialController {
 		boolean selected,
 		double startDegrees,
 		double spanDegrees,
-		Integer outlineColor
-	) {}
+		@Nullable Integer outlineColor
+	) {
+		/**
+		 * Whether a qualified dwell or turn may open this entry's submenu. A
+		 * default release action never withholds entry; Back, leaves, disabled
+		 * and reserved entries do.
+		 */
+		public boolean canEnter() {
+			return branch && !back && !disabled && !reserved;
+		}
+	}
 
 	/**
 	 * One menu of the current ancestor path. {@code entryChoiceId} is the
@@ -156,13 +182,40 @@ public final class SpatialController {
 		String menuId,
 		Point origin,
 		Point parentOrigin,
-		String focusId,
-		List<ChoiceView> choices,
-		String entryChoiceId
+		@Nullable String focusId,
+		@Unmodifiable List<ChoiceView> choices,
+		@Nullable String entryChoiceId
 	) {
 		/** Compatibility form predating the ancestry edge; a caller-built view has no radial entry. */
-		public MenuView(String menuId, Point origin, Point parentOrigin, String focusId, List<ChoiceView> choices) {
+		public MenuView(String menuId, Point origin, Point parentOrigin, @Nullable String focusId,
+			@Unmodifiable List<ChoiceView> choices) {
 			this(menuId, origin, parentOrigin, focusId, choices, null);
+		}
+	}
+
+	/**
+	 * The active choice's read-only dwell interval, shared by radial branch
+	 * entry and Back presentation. Sampling it never advances navigation.
+	 */
+	public record DwellWindow(String choiceId, long startMillis, long durationMillis) {
+		public DwellWindow {
+			Objects.requireNonNull(choiceId, "choiceId");
+			if (durationMillis < 0L) throw new IllegalArgumentException("durationMillis must be non-negative");
+		}
+
+		/** Linear progress in {@code [0, 1]}; a zero duration reports completion from its start. */
+		public double linearProgress(long nowMillis) {
+			if (nowMillis < startMillis) return 0.0;
+			return durationMillis == 0L ? 1.0 : Math.min(1.0, (double) elapsedAt(nowMillis) / durationMillis);
+		}
+
+		boolean completeAt(long nowMillis) {
+			return nowMillis >= startMillis && elapsedAt(nowMillis) >= durationMillis;
+		}
+
+		private long elapsedAt(long nowMillis) {
+			long elapsed = nowMillis - startMillis;
+			return elapsed >= 0L ? elapsed : Long.MAX_VALUE;
 		}
 	}
 
@@ -171,45 +224,67 @@ public final class SpatialController {
 	 * session's centre radius in GUI pixels, exposed so the renderer can draw
 	 * the matching deadzone circle and its shared sector boundaries; {@code 0}
 	 * means the caller supplied no radius and no centre guides are drawn.
+	 * {@code entryStroke} is the frozen stroke in GUI pixels, exposed as the
+	 * minimum resting submenu radius and as the concentric centre-guide circle at
+	 * that distance; {@code 0} means no stroke was supplied and no such circle is
+	 * drawn.
+	 * {@code radialStrokeReached} reports whether the logical pointer is at
+	 * least the frozen stroke distance from the active radial menu's origin;
+	 * it is false on external surfaces and says nothing about gesture admission.
+	 * {@code dwellWindow} is the active choice's admitted dwell interval for
+	 * presentation, or {@code null} when no active choice is waiting on dwell.
 	 */
 	public record Snapshot(
 		boolean active,
-		Point pointer,
-		List<Point> trail,
-		String focusId,
-		List<MenuView> menus,
-		double hoverProgress,
+		@Nullable Point pointer,
+		@Unmodifiable List<Point> trail,
+		@Nullable String focusId,
+		@Unmodifiable List<MenuView> menus,
 		double deadzone,
+		double entryStroke,
+		boolean radialStrokeReached,
 		long trailSequence,
 		long trailEpoch,
 		long trailAlignment,
-		long trailAlignmentSequence
+		long trailAlignmentSequence,
+		@Nullable DwellWindow dwellWindow
 	) {
-		/** Old projections have no native sample identity; renderers may sample them once per frame. */
-		public Snapshot(boolean active, Point pointer, List<Point> trail, String focusId,
-			List<MenuView> menus, double hoverProgress, double deadzone) {
-			this(active, pointer, trail, focusId, menus, hoverProgress, deadzone, -1L, 0L, 0L, 0L);
+		/** Compatibility form for projections without a dwell window. */
+		public Snapshot(boolean active, @Nullable Point pointer, @Unmodifiable List<Point> trail, @Nullable String focusId,
+			@Unmodifiable List<MenuView> menus, double deadzone, double entryStroke,
+			boolean radialStrokeReached, long trailSequence, long trailEpoch, long trailAlignment,
+			long trailAlignmentSequence) {
+			this(active, pointer, trail, focusId, menus, deadzone, entryStroke, radialStrokeReached,
+				trailSequence, trailEpoch, trailAlignment, trailAlignmentSequence, null);
 		}
 
-		/** Compatibility form for callers that predate the exposed frozen deadzone. */
-		public Snapshot(boolean active, Point pointer, List<Point> trail, String focusId,
-			List<MenuView> menus, double hoverProgress) {
-			this(active, pointer, trail, focusId, menus, hoverProgress, 0.0);
+		/** Compatibility form for projections that do not supply a stroke distance. */
+		public Snapshot(boolean active, @Nullable Point pointer, @Unmodifiable List<Point> trail, @Nullable String focusId,
+			@Unmodifiable List<MenuView> menus, double deadzone, boolean radialStrokeReached,
+			long trailSequence, long trailEpoch, long trailAlignment, long trailAlignmentSequence) {
+			this(active, pointer, trail, focusId, menus, deadzone, 0.0, radialStrokeReached,
+				trailSequence, trailEpoch, trailAlignment, trailAlignmentSequence, null);
+		}
+
+		/** Caller-built projections without native sample identity may be sampled once per frame. */
+		public Snapshot(boolean active, @Nullable Point pointer, @Unmodifiable List<Point> trail, @Nullable String focusId,
+			@Unmodifiable List<MenuView> menus, double deadzone, boolean radialStrokeReached) {
+			this(active, pointer, trail, focusId, menus, deadzone, radialStrokeReached, -1L, 0L, 0L, 0L);
 		}
 	}
 
 	private SpatialMenu root;
 	private final Tuning tuning;
-	private final BackHoverController hover = new BackHoverController();
+	private final BackHoverController backHover = new BackHoverController();
 
 	private boolean active;
 	private Point pointer = new Point(0.0, 0.0);
+	/** Baseline of the active geometry's physical retrace, not the origin of its corridor. */
+	private Point retraceStart = pointer;
 	private final List<Point> trail = new ArrayList<>();
 	private final List<MenuState> stack = new ArrayList<>();
-	private double hoverProgress;
-	private Viewport viewport;
-	private Point pendingReturn;
-	private long hoverAlignment;
+	private @Nullable Viewport viewport;
+	private @Nullable Point pendingReturn;
 	private long trailSequence;
 	private long trailEpoch;
 	private long trailAlignment;
@@ -231,6 +306,7 @@ public final class SpatialController {
 	public void start(long nowMillis) {
 		active = true;
 		pointer = confined(new Point(0.0, 0.0));
+		retraceStart = pointer;
 		pendingReturn = null;
 		userReturnPlacement = new UserReturnPlacement(0L, new Point(0.0, 0.0));
 		freshTrail();
@@ -242,11 +318,9 @@ public final class SpatialController {
 		rootState.lastMovement = nowMillis;
 		stack.add(rootState);
 
-		hoverProgress = 0.0;
-		hover.start(tuning.hoverEnabled(), tuning.hoverMillis());
+		backHover.start(tuning.backDwellMillis());
 
 		setFocus(nowMillis);
-		updateHover(nowMillis);
 	}
 
 	public boolean isActive() {
@@ -269,6 +343,7 @@ public final class SpatialController {
 		Point next = confined(pointer);
 		if (next.equals(pointer)) return false;
 		pointer = next;
+		retraceStart = pointer;
 		trailAlignment++;
 		trailAlignmentSequence = trailSequence;
 		if (active) {
@@ -278,8 +353,7 @@ public final class SpatialController {
 			menu.traveled = 0.0;
 			menu.enteredAt = nowMillis;
 			menu.lastMovement = nowMillis;
-			hoverAlignment++; // re-arm the timer without releasing Back's held-focus block
-			hoverProgress = 0.0;
+			backHover.resetDwell();
 			setFocus(nowMillis);
 		}
 		return true;
@@ -311,18 +385,18 @@ public final class SpatialController {
 
 		menu.lastMovement = nowMillis;
 
-		// A thin reverse-stroke corridor can pop an ordinary radial; row-anchored
-		// (inventory) menus are excluded and hover mode owns Back instead.
-		if (retracing(menu, previous)) {
-			pop(nowMillis);
-			return;
-		}
+		// Retrace can return before a turn and uses the actual Back anchor,
+		// including the selected row of an item or fluid menu.
+		boolean retraceHit = !menu.surface && tuning.backGesturesEnabled() && stack.size() > 1
+			&& retraces(menu.origin, menu.parentOrigin, previous, pointer, retraceStart);
+		if (retraceHit && updateBack(nowMillis, true, true)) return;
 
-		Resolved before = menu.focus;
+		@Nullable Resolved before = menu.focus;
 		double radiusBefore = distance(menu.origin, previous);
-		boolean branchable = before != null && !before.disabled() && (before.branch() || before.back());
+		boolean backTurn = false;
 
-		if (branchable
+		if (before != null && !before.disabled() && !before.reserved()
+			&& (before.back() ? tuning.backGesturesEnabled() : tuning.gestureAwarenessEnabled() && before.branch())
 			&& radiusBefore >= tuning.stroke()
 			&& (!menu.freshStrokeRequired || menu.traveled >= tuning.stroke())
 			&& nowMillis - menu.enteredAt >= ENTRY_MIN_ELAPSED_MILLIS) {
@@ -333,21 +407,14 @@ public final class SpatialController {
 
 			Point corner = menu.candidate;
 
-			if (distance(corner, pointer) >= ENTRY_MIN_TURN_SEGMENT) {
-				double inbound = bearing(menu.origin, corner);
-				double outbound = bearing(corner, pointer);
-
-				if (turnDegrees(outbound, inbound) >= TURN_MIN_DEGREES
-					&& distance(menu.origin, corner) >= tuning.stroke()) {
+			if (hasTurnSegment(corner, pointer)) {
+				if (turns(menu.origin, corner, pointer) && distance(menu.origin, corner) >= tuning.stroke()) {
 					if (!before.back()) {
-						enterAt(before, corner, nowMillis, true);
+						enterAt(before, corner, nowMillis, !retraceHit);
 						return;
 					}
 
-					if (!tuning.hoverEnabled()) {
-						pop(nowMillis);
-						return;
-					}
+					backTurn = true;
 				}
 
 				// Progress the possible corner along a straight stroke without
@@ -361,18 +428,11 @@ public final class SpatialController {
 		}
 
 		setFocus(nowMillis);
-		Resolved after = menu.focus;
-
-		if (!Objects.equals(after == null ? null : after.id(), before == null ? null : before.id())) {
-			menu.candidate = null;
-			menu.candidateId = null;
-		}
-
-		updateHover(nowMillis, true);
+		if (!retraceHit) updateBack(nowMillis, true, backTurn);
 	}
 
 	/**
-	 * Advances stationary timers. Hover completion pops one level; otherwise a
+	 * Advances stationary timers. Back dwell completion pops one level; otherwise a
 	 * stationary focused branch is entered after the dwell threshold.
 	 */
 	public void tick(long nowMillis) {
@@ -380,7 +440,7 @@ public final class SpatialController {
 			return;
 		}
 
-		if (updateHover(nowMillis)) {
+		if (updateBack(nowMillis, false, false)) {
 			return;
 		}
 
@@ -397,7 +457,7 @@ public final class SpatialController {
 		}
 
 		MenuState menu = activeMenu();
-		Resolved choice = focusAt(menu);
+		@Nullable Resolved choice = focusAt(menu);
 		Release result;
 
 		if (choice == null) {
@@ -448,11 +508,11 @@ public final class SpatialController {
 		}
 
 		MenuState state = new MenuState(menu, origin, parentOrigin);
-		state.rowAnchored = true;
 		state.external = true;
 		state.enteredAt = nowMillis;
 		state.lastMovement = nowMillis;
 		stack.add(state);
+		backHover.resetDwell();
 		rebaseInternal(origin, nowMillis);
 	}
 
@@ -475,14 +535,14 @@ public final class SpatialController {
 		menu.candidate = null;
 		menu.candidateId = null;
 		if (placementChanged) {
+			retraceStart = pointer;
 			// setFocus alone only restarts the clock when the choice identity
 			// changes, so the same focused choice could otherwise pop on the
 			// stale deadline after its geometry moved.
 			menu.enteredAt = nowMillis;
 			menu.lastMovement = nowMillis;
+			backHover.resetDwell();
 		}
-		hoverAlignment++; // the next hover sample starts at the new geometry; the held block stays intact
-		hoverProgress = 0.0;
 		setFocus(nowMillis);
 	}
 
@@ -520,14 +580,16 @@ public final class SpatialController {
 		}
 	}
 
-	/** Keeps this controller as the sole pointer and hover owner for a list surface. */
+	/** Keeps this controller as the sole pointer and Back owner for a list surface. */
 	public void useExternalSurface() {
 		if (!active) return;
 		MenuState state = activeMenu();
+		if (state.surface) return;
 		state.surface = true;
 		state.focus = null;
 		state.candidate = null;
 		state.candidateId = null;
+		backHover.resetDwell();
 	}
 
 	/** GUI deltas on an external surface do not run radial dwell, turn or retrace. */
@@ -555,21 +617,29 @@ public final class SpatialController {
 		rebaseInternal(new Point(x, y), nowMillis);
 	}
 
-	/** Alignment-only list focus refresh; the ordinary tick/move owns hover advancement. */
+	/** Alignment-only list focus refresh; ordinary ticks and movement advance Back dwell. */
 	public void alignExternalBack(boolean focused) {
-		if (active && activeMenu().surface) activeMenu().externalBackFocus = focused;
+		if (!active || !activeMenu().surface) return;
+		MenuState menu = activeMenu();
+		menu.externalBackFocus = focused;
+		backHover.retainFocus(backChoiceId(menu));
 	}
 
-	/** Advances the same hover state across radial/list boundaries; pops at most once. */
+	/** Advances an external surface's Back dwell without a physical sample. */
 	public boolean updateExternalBack(boolean focused, long nowMillis) {
-		return updateExternalBack(focused, nowMillis, false);
+		return updateExternalBack(focused, nowMillis, false, false);
 	}
 
 	/** Only a caller-confirmed effective list movement may release the held Back block. */
 	public boolean updateExternalBack(boolean focused, long nowMillis, boolean physicalMovement) {
+		return updateExternalBack(focused, nowMillis, physicalMovement, false);
+	}
+
+	/** Shares radial Back arbitration; a legal gesture can use raw side travel but cannot release the lock. */
+	public boolean updateExternalBack(boolean focused, long nowMillis, boolean physicalMovement, boolean gestureHit) {
 		if (!active || !activeMenu().surface) return false;
 		activeMenu().externalBackFocus = focused;
-		return updateHover(nowMillis, physicalMovement);
+		return updateBack(nowMillis, physicalMovement, gestureHit);
 	}
 
 	/** User navigation aligns the returned parent with the unchanged pointer and arms a fresh stroke. */
@@ -604,11 +674,13 @@ public final class SpatialController {
 		if (!active) return;
 		for (int index = 0; index < stack.size(); index++) {
 			MenuState state = stack.get(index);
-			SpatialMenu next = findMenu(replacement, state.menu.id());
+			@Nullable SpatialMenu next = findMenu(replacement, state.menu.id());
 			if (next == null && !state.external) {
 				stack.subList(index, stack.size()).clear();
 				pendingReturn = null;
+				retraceStart = pointer;
 				freshTrail();
+				backHover.resetDwell();
 				break;
 			}
 			if (next != null) state.menu = next;
@@ -616,11 +688,11 @@ public final class SpatialController {
 		setFocus(nowMillis);
 	}
 
-	private static SpatialMenu findMenu(SpatialMenu menu, String id) {
+	private static @Nullable SpatialMenu findMenu(SpatialMenu menu, String id) {
 		if (menu.id().equals(id)) return menu;
 		for (SpatialMenu.Choice choice : menu.choices()) {
 			if (choice.children() == null || choice.disabled()) continue;
-			SpatialMenu found = findMenu(choice.children(), id);
+			@Nullable SpatialMenu found = findMenu(choice.children(), id);
 			if (found != null) return found;
 		}
 		return null;
@@ -629,19 +701,21 @@ public final class SpatialController {
 	/** The renderer read model for the current frame. */
 	public Snapshot snapshot() {
 		if (!active) {
-			return new Snapshot(false, pointer, List.of(), null, List.of(), 0.0, tuning.deadzone(),
-				trailSequence, trailEpoch, trailAlignment, trailAlignmentSequence);
+			return new Snapshot(false, pointer, List.of(), null, List.of(), tuning.deadzone(), tuning.stroke(), false,
+				trailSequence, trailEpoch, trailAlignment, trailAlignmentSequence, null);
 		}
 
 		List<MenuView> menus = new ArrayList<>();
+		MenuState currentMenu = activeMenu();
+		double radius = distance(currentMenu.origin, pointer);
 
 		for (MenuState state : stack) {
-			String focusId = state.surface && state.externalBackFocus ? state.menu.id() + ":back"
+			@Nullable String focusId = state.surface && state.externalBackFocus ? externalBackId(state)
 				: state.focus == null ? null : state.focus.id();
 			List<ChoiceView> choices = new ArrayList<>();
 
 			for (Resolved choice : displayedChoices(state)) {
-				choices.add(new ChoiceView(
+				ChoiceView view = new ChoiceView(
 					choice.id(),
 					choice.label(),
 					choice.action(),
@@ -652,20 +726,23 @@ public final class SpatialController {
 					choice.id().equals(focusId),
 					choice.startDegrees(),
 					choice.spanDegrees(),
-					choice.outlineColor()));
+					choice.outlineColor());
+				choices.add(view);
 			}
 
 			menus.add(new MenuView(state.menu.id(), state.origin, state.parentOrigin, focusId, List.copyOf(choices),
 				state.entryChoiceId));
 		}
 
-		String focusId = menus.get(menus.size() - 1).focusId();
-		return new Snapshot(true, pointer, List.copyOf(trail), focusId, List.copyOf(menus), hoverProgress,
-			tuning.deadzone(), trailSequence, trailEpoch, trailAlignment, trailAlignmentSequence);
+		@Nullable String focusId = menus.get(menus.size() - 1).focusId();
+		boolean radialStrokeReached = !currentMenu.surface && radius >= tuning.stroke();
+		return new Snapshot(true, pointer, List.copyOf(trail), focusId, List.copyOf(menus), tuning.deadzone(), tuning.stroke(),
+			radialStrokeReached, trailSequence, trailEpoch, trailAlignment, trailAlignmentSequence, dwellWindow(currentMenu, radius));
 	}
 
 	private void rebaseInternal(Point point, long nowMillis) {
 		pointer = confined(point);
+		retraceStart = pointer;
 		pendingReturn = null;
 		freshTrail();
 		MenuState menu = activeMenu();
@@ -673,7 +750,7 @@ public final class SpatialController {
 		menu.candidateId = null;
 		menu.lastMovement = nowMillis;
 		setFocus(nowMillis);
-		if (!menu.surface) updateHover(nowMillis);
+		if (!menu.surface) backHover.observeFocus(backChoiceId(menu), nowMillis);
 	}
 
 	/** Explicit discontinuity plus one seed; never inferred from coincident coordinates. */
@@ -725,6 +802,7 @@ public final class SpatialController {
 	/** Projection-only return placement: rebases trail and focus without travel or timers. */
 	private void applyReturn(Point point, long nowMillis) {
 		pointer = point;
+		retraceStart = pointer;
 		freshTrail();
 		MenuState menu = activeMenu();
 		menu.candidate = null;
@@ -733,7 +811,6 @@ public final class SpatialController {
 		menu.enteredAt = nowMillis;
 		menu.lastMovement = nowMillis;
 		setFocus(nowMillis);
-		updateHover(nowMillis);
 	}
 
 	private void endSession() {
@@ -742,8 +819,7 @@ public final class SpatialController {
 		trail.clear();
 		pendingReturn = null;
 		pointer = confined(new Point(0.0, 0.0));
-		hoverProgress = 0.0;
-		hover.end();
+		backHover.end();
 	}
 
 	private MenuState activeMenu() {
@@ -752,9 +828,9 @@ public final class SpatialController {
 
 	private void setFocus(long nowMillis) {
 		MenuState menu = activeMenu();
-		Resolved next = focusAt(menu);
-		String currentId = menu.focus == null ? null : menu.focus.id();
-		String nextId = next == null ? null : next.id();
+		@Nullable Resolved next = focusAt(menu);
+		@Nullable String currentId = menu.focus == null ? null : menu.focus.id();
+		@Nullable String nextId = next == null ? null : next.id();
 
 		if (!Objects.equals(currentId, nextId)) {
 			menu.enteredAt = nowMillis;
@@ -762,9 +838,10 @@ public final class SpatialController {
 			menu.candidateId = null;
 		}
 		menu.focus = next;
+		backHover.retainFocus(backChoiceId(menu));
 	}
 
-	private Resolved focusAt(MenuState menu) {
+	private @Nullable Resolved focusAt(MenuState menu) {
 		if (menu.surface) return null;
 		double dx = pointer.x() - menu.origin.x();
 		double dy = pointer.y() - menu.origin.y();
@@ -784,66 +861,54 @@ public final class SpatialController {
 		return null;
 	}
 
-	private boolean updateHover(long nowMillis) {
-		return updateHover(nowMillis, false);
+	private String externalBackId(MenuState menu) {
+		return menu.menu.id() + ":back";
 	}
 
-	private boolean updateHover(long nowMillis, boolean physicalMovement) {
-		MenuState menu = activeMenu();
-		boolean backFocused = menu.surface ? menu.externalBackFocus : menu.focus != null && menu.focus.back();
-		Result result = hover.update(menu.menu.id() + ":alignment:" + hoverAlignment, backFocused, nowMillis, physicalMovement);
+	private @Nullable String backChoiceId(MenuState menu) {
+		if (stack.size() < 2) return null;
+		if (menu.surface) return menu.externalBackFocus ? externalBackId(menu) : null;
+		@Nullable Resolved focus = menu.focus;
+		return focus != null && focus.back() && !focus.disabled() && !focus.reserved() ? focus.id() : null;
+	}
 
-		if (result.triggerPop()) {
-			hoverProgress = 0.0;
-			pop(nowMillis);
-			return true;
-		}
-
-		hoverProgress = result.progress();
-		return false;
+	private boolean updateBack(long nowMillis, boolean physicalMovement, boolean gestureHit) {
+		boolean admittedGesture = gestureHit && stack.size() > 1 && tuning.backGesturesEnabled();
+		return backHover.update(backChoiceId(activeMenu()), nowMillis, physicalMovement, admittedGesture) && pop(nowMillis);
 	}
 
 	private void maybeDwell(long nowMillis) {
 		MenuState menu = activeMenu();
-		Resolved choice = menu.focus;
-
-		if (choice == null || choice.disabled() || choice.reserved()) {
-			return;
-		}
-
-		if (choice.back()) {
-			if (tuning.hoverEnabled()) {
-				return;
-			}
-		} else if (!choice.branch()) {
-			return;
-		}
-
-		if (menu.freshStrokeRequired && menu.traveled < tuning.stroke()) {
-			return;
-		}
-
-		if (distance(menu.origin, pointer) < tuning.stroke()) {
-			return;
-		}
-
-		if (menu.traveled < DWELL_MIN_TRAVEL) {
-			return;
-		}
-
-		if (nowMillis - menu.lastMovement < tuning.dwellMillis()) {
-			return;
-		}
-
-		if (nowMillis - menu.enteredAt < tuning.dwellMillis()) {
-			return;
-		}
-
-		if (choice.back()) {
-			pop(nowMillis);
-		} else {
+		@Nullable Resolved choice = menu.focus;
+		if (choice != null && choice.canEnter() && dwellAdmitted(menu, distance(menu.origin, pointer))
+			&& nowMillis - dwellStart(menu) >= tuning.dwellMillis()) {
 			enter(choice, nowMillis);
 		}
+	}
+
+	/**
+	 * The shared, side-effect-free movement gates for a focused radial dwell:
+	 * a paid fresh stroke, the frozen stroke radius and the minimum effective
+	 * travel. {@code radius} is the caller's distance from the menu origin, so
+	 * the actual entry and the read-only window never derive it twice.
+	 */
+	private boolean dwellAdmitted(MenuState menu, double radius) {
+		return (!menu.freshStrokeRequired || menu.traveled >= tuning.stroke())
+			&& radius >= tuning.stroke()
+			&& menu.traveled >= DWELL_MIN_TRAVEL;
+	}
+
+	/** Latest of the last effective movement and the current focus's entry; the dwell deadline base. */
+	private long dwellStart(MenuState menu) {
+		return Math.max(menu.lastMovement, menu.enteredAt);
+	}
+
+	/** Both windows expose exactly the start and duration used by their navigation path. */
+	private @Nullable DwellWindow dwellWindow(MenuState menu, double radius) {
+		if (backChoiceId(menu) != null) return backHover.dwellWindow();
+		@Nullable Resolved choice = menu.focus;
+		return choice != null && choice.canEnter() && dwellAdmitted(menu, radius)
+			? new DwellWindow(choice.id(), dwellStart(menu), tuning.dwellMillis()) : null;
 	}
 
 	private void enter(Resolved choice, long nowMillis) {
@@ -854,17 +919,25 @@ public final class SpatialController {
 		enterAt(choice, origin, nowMillis, false);
 	}
 
-	private void enterAt(Resolved choice, Point origin, long nowMillis, boolean physicalMovement) {
+	private void enterAt(Resolved choice, Point origin, long nowMillis, boolean mayReleaseBack) {
 		MenuState parent = activeMenu();
 		pendingReturn = null;
-		MenuState child = new MenuState(choice.children(), origin, parent.origin);
+		MenuState child = new MenuState(Objects.requireNonNull(choice.children()), origin, parent.origin);
 		child.entryChoiceId = choice.id();
 		child.enteredAt = nowMillis;
 		child.lastMovement = nowMillis;
 		stack.add(child);
+		// A physical turn's segment from the corner to the pointer still belongs
+		// to this stroke. For dwell entry the two points already coincide.
+		retraceStart = origin;
+		backHover.resetDwell();
 		freshTrail();
 		setFocus(nowMillis);
-		updateHover(nowMillis, physicalMovement);
+		// A movement that opened a branch may leave Back, but does not spend a
+		// second navigation sample on the newly opened child.
+		@Nullable String backChoice = backChoiceId(child);
+		if (mayReleaseBack && backChoice == null) backHover.update(null, nowMillis, true, false);
+		else backHover.observeFocus(backChoice, nowMillis);
 	}
 
 	private boolean pop(long nowMillis) {
@@ -878,6 +951,7 @@ public final class SpatialController {
 
 		stack.remove(stack.size() - 1);
 		pendingReturn = null;
+		backHover.resetDwell();
 		MenuState parent = activeMenu();
 		if (userReturn) {
 			Point returnedOrigin = parent.origin;
@@ -892,9 +966,8 @@ public final class SpatialController {
 			userReturnPlacement = new UserReturnPlacement(userReturnPlacement.sequence() + 1L,
 				new Point(total.x() + delta.x(), total.y() + delta.y()));
 			parent.externalBackFocus = false;
-			hoverAlignment++;
-			hoverProgress = 0.0;
 		}
+		retraceStart = pointer;
 		freshTrail();
 		parent.focus = focusAt(parent);
 		parent.enteredAt = nowMillis;
@@ -956,7 +1029,7 @@ public final class SpatialController {
 		return resolved;
 	}
 
-	private static void preferBearing(List<SpatialMenu.Choice> choices, SpatialMenu.PreferredBearing preference,
+	private static void preferBearing(List<SpatialMenu.Choice> choices, @Nullable SpatialMenu.PreferredBearing preference,
 		double start, double span) {
 		if (preference == null) return;
 		int source = -1, target = -1;
@@ -1009,33 +1082,44 @@ public final class SpatialController {
 		return normalize(Math.toDegrees(Math.atan2(to.x() - from.x(), from.y() - to.y())));
 	}
 
-	private boolean retracing(MenuState menu, Point previous) {
-		if (tuning.hoverEnabled() || menu.rowAnchored || stack.size() < 2) {
-			return false;
-		}
+	static boolean retraces(Point origin, Point target, Point before, Point after) {
+		return retraces(origin, target, before, after, origin);
+	}
 
-		double length = distance(menu.origin, menu.parentOrigin);
+	private static boolean retraces(Point origin, Point target, Point before, Point after, Point physicalStart) {
+		double length = distance(origin, target);
 
 		if (length <= 0.0) {
 			return false;
 		}
 
-		double directionX = menu.parentOrigin.x() - menu.origin.x();
-		double directionY = menu.parentOrigin.y() - menu.origin.y();
-		double offsetX = pointer.x() - menu.origin.x();
-		double offsetY = pointer.y() - menu.origin.y();
-		double previousX = previous.x() - menu.origin.x();
-		double previousY = previous.y() - menu.origin.y();
+		double directionX = target.x() - origin.x();
+		double directionY = target.y() - origin.y();
+		double offsetX = after.x() - origin.x();
+		double offsetY = after.y() - origin.y();
+		double previousX = before.x() - origin.x();
+		double previousY = before.y() - origin.y();
 		double toward = (offsetX * directionX + offsetY * directionY) / length;
 		double previousToward = (previousX * directionX + previousY * directionY) / length;
 		double sideways = Math.abs(offsetX * directionY - offsetY * directionX) / length;
+		double requiredDistance = Math.min(RETRACE_MIN_DISTANCE, length * RETRACE_RATIO);
 
 		// Any strictly parent-directed progress qualifies, so incremental samples
-		// accumulate to the same net distance as one large reverse stroke; zero,
-		// tangential and outward samples add no progress.
-		return toward >= Math.min(RETRACE_MIN_DISTANCE, length * RETRACE_RATIO)
+		// match a single stroke. Geometry and physical evidence must independently
+		// reach the distance: a non-input relocation can move one but not both.
+		return toward >= requiredDistance
 			&& toward > previousToward
-			&& sideways <= RETRACE_LATERAL_LIMIT;
+			&& sideways <= RETRACE_LATERAL_LIMIT
+			&& ((after.x() - physicalStart.x()) * directionX + (after.y() - physicalStart.y()) * directionY) / length
+				>= requiredDistance;
+	}
+
+	static boolean hasTurnSegment(Point corner, Point tip) {
+		return distance(corner, tip) >= ENTRY_MIN_TURN_SEGMENT;
+	}
+
+	static boolean turns(Point origin, Point corner, Point tip) {
+		return turnDegrees(bearing(corner, tip), bearing(origin, corner)) >= TURN_MIN_DEGREES;
 	}
 
 	private static double turnDegrees(double outbound, double inbound) {
@@ -1056,19 +1140,18 @@ public final class SpatialController {
 		SpatialMenu menu;
 		Point origin;
 		Point parentOrigin;
-		Resolved focus;
+		@Nullable Resolved focus;
 		long enteredAt;
 		long lastMovement;
 		double traveled;
 		boolean freshStrokeRequired;
-		Point candidate;
-		String candidateId;
-		boolean rowAnchored;
+		@Nullable Point candidate;
+		@Nullable String candidateId;
 		boolean external;
 		boolean surface;
 		boolean externalBackFocus;
 		/** Parent-menu choice that opened this menu; null for the root and external pushes. */
-		String entryChoiceId;
+		@Nullable String entryChoiceId;
 
 		MenuState(SpatialMenu menu, Point origin, Point parentOrigin) {
 			this.menu = menu;
@@ -1081,17 +1164,21 @@ public final class SpatialController {
 	private record Resolved(
 		String id,
 		String label,
-		String action,
-		SpatialMenu children,
+		@Nullable String action,
+		@Nullable SpatialMenu children,
 		boolean back,
 		boolean disabled,
 		boolean reserved,
 		double startDegrees,
 		double spanDegrees,
-		Integer outlineColor
+		@Nullable Integer outlineColor
 	) {
 		boolean branch() {
 			return children != null && !children.choices().isEmpty();
+		}
+
+		boolean canEnter() {
+			return branch() && !back && !disabled && !reserved;
 		}
 	}
 }

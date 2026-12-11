@@ -256,8 +256,20 @@ public class ClientConfig implements IConfig {
 		spatialSelector.setGestureSkipHoldEnabled(enabled && !longPressCompatibilityMode);
 	}
 
+	public void setWheelOpacity(int wheelOpacity) {
+		this.wheelOpacity = ClientConfigBounds.clampWheelOpacity(wheelOpacity);
+	}
+
 	public void setWheelTargetOpacity(int wheelTargetOpacity) {
 		this.wheelTargetOpacity = ClientConfigBounds.clampWheelTargetOpacity(wheelTargetOpacity);
+	}
+
+	public void setWheelFontSize(int wheelFontSize) {
+		this.wheelFontSize = ClientConfigBounds.clampWheelFontSize(wheelFontSize);
+	}
+
+	public void setWheelTargetFontSize(int wheelTargetFontSize) {
+		this.wheelTargetFontSize = ClientConfigBounds.clampWheelTargetFontSize(wheelTargetFontSize);
 	}
 
 	public void setBlockDisplayWhitelist(@Nullable List<@Nullable String> entries) {

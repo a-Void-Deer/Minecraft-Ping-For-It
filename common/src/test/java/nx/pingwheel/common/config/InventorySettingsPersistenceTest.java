@@ -826,11 +826,12 @@ class InventorySettingsPersistenceTest {
 		assertEquals(37, handler.getConfig().getPingVolume());
 		SpatialSelectorSettings selector = handler.getConfig().getSpatialSelector();
 		assertNotNull(selector);
-		assertFalse(selector.isHoverEnabled());
+		assertFalse(selector.isBackGestureAwarenessDisabled());
 		assertEquals(0, SpatialSelectorSettings.DEFAULT_SUBMENU_RADIUS_SCALE
 			.compareTo(selector.getSubmenuRadiusScale()));
 		assertEquals(SpatialSelectorSettings.DEFAULT_TRAIL_LENGTH, selector.getTrailLength());
 		assertEquals(SpatialSelectorSettings.DEFAULT_TRAIL_OPACITY, selector.getTrailOpacity());
+		assertFalse(selector.isHighContrastEnabled());
 		assertArrayEquals(original, Files.readAllBytes(configPath));
 	}
 
@@ -850,7 +851,7 @@ class InventorySettingsPersistenceTest {
 		assertEquals(0, SpatialSelectorSettings.MAX_SUBMENU_RADIUS_SCALE
 			.compareTo(selector.getSubmenuRadiusScale()));
 		assertEquals(SpatialSelectorSettings.MIN_HOVER_MILLIS, selector.getHoverMillis());
-		assertTrue(selector.isHoverEnabled());
+		assertTrue(selector.isBackGestureAwarenessDisabled());
 		assertFalse(hasBrokenBackup(tempDir));
 	}
 
@@ -875,6 +876,8 @@ class InventorySettingsPersistenceTest {
 		assertEquals(SpatialSelectorSettings.DEFAULT_TRAIL_OPACITY, selector.get("trailOpacity").getAsInt());
 		assertTrue(selector.has("contentIntentEnabled"));
 		assertFalse(selector.get("contentIntentEnabled").getAsBoolean());
+		assertTrue(selector.has("highContrastEnabled"));
+		assertFalse(selector.get("highContrastEnabled").getAsBoolean());
 	}
 
 	@Test

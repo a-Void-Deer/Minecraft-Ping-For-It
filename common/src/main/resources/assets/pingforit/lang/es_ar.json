@@ -120,9 +120,9 @@
 	"settings.pingforit.ping_size": "Tamaño del ping: %s",
 	"settings.pingforit.ping_size.tooltip": "Tamaño de los marcadores y los indicadores de dirección.\nReducir: tapar menos la vista.\nAumentar: destacar más.",
 	"settings.pingforit.wheel_opacity": "Opacidad de la rueda: %s",
-	"settings.pingforit.wheel_opacity.tooltip": "Opacidad del fondo de la rueda.\nReducir: dejar ver más del mundo; 0 oculta el fondo.\nAumentar: hacer el fondo más opaco.",
+	"settings.pingforit.wheel_opacity.tooltip": "Opacidad del fondo de la rueda.\nReducir: dejar ver más del mundo.\nAumentar: hacer el fondo más opaco.",
 	"settings.pingforit.wheel_target_opacity": "Opacidad del objetivo de la rueda: %s",
-	"settings.pingforit.wheel_target_opacity.tooltip": "Opacidad de los marcos de opción y sus etiquetas.\nReducir: atenuar los marcos y el texto; 0 los oculta.\nAumentar: hacer más visibles los marcos y el texto.",
+	"settings.pingforit.wheel_target_opacity.tooltip": "Opacidad de los marcos de opción y sus etiquetas.\nReducir: atenuar los marcos y el texto.\nAumentar: hacer más visibles los marcos y el texto.",
 	"settings.pingforit.wheel_font_size": "Tamaño de fuente de opciones de la rueda: %s",
 	"settings.pingforit.wheel_font_size.tooltip": "Tamaño del texto de las opciones de la rueda.\nReducir: texto de opciones más chico.\nAumentar: texto de opciones más grande.",
 	"settings.pingforit.wheel_target_font_size": "Tamaño de fuente del objetivo de la rueda: %s",
@@ -232,6 +232,7 @@
   ,"settings.pingforit.marker_display_duration": "Duración de visualización del marcador: %s"
   ,"settings.pingforit.marker_display_duration.tooltip": "Cuánto tiempo permanecen visibles los marcadores nuevos; 0 usa la duración del servidor de cada marcador.\nReducir: desaparecer antes.\nAumentar: permanecer visibles más tiempo."
   ,"value.pingforit.follow_server": "Seguir al servidor"
+  ,"value.pingforit.follow_entry_dwell": "Seguir la configuración de la pausa de entrada"
   ,"unit.pingforit.seconds": "%ss"
   ,"notice.pingforit.mark_transparent_blocks": "Marcar bloques transparentes: "
   ,"notice.pingforit.mark_blacklisted_targets": "Marcar objetivos de la lista negra: "
@@ -411,22 +412,26 @@
   ,"settings.pingforit.spatial_selector.stroke.tooltip": "Cuánto hay que moverse para entrar en un submenú o moverte de lado por la lista del inventario.\nReducir: entrar o navegar antes.\nAumentar: exigir más movimiento."
   ,"settings.pingforit.spatial_selector.dwell_millis": "Pausa de entrada: %s"
   ,"settings.pingforit.spatial_selector.dwell_millis.tooltip": "Cuánto hay que quedarse en una opción antes de que se abra su submenú.\nReducir: abrir antes.\nAumentar: exigir una pausa más larga."
+  ,"settings.pingforit.spatial_selector.gesture_awareness_enabled": "Percepción de gestos"
+  ,"settings.pingforit.spatial_selector.gesture_awareness_enabled.tooltip": "Si los gestos pueden omitir el tiempo de espera.\nDesactivado: los gestos nunca omiten el tiempo de espera.\nActivado: un gesto válido puede actuar antes de que termine el tiempo de espera."
   ,"settings.pingforit.spatial_selector.root_distance": "Distancia del menú raíz: %s"
-  ,"settings.pingforit.spatial_selector.root_distance.tooltip": "Qué tan lejos del centro están las opciones del menú principal.\nReducir: acercar las opciones principales al centro.\nAumentar: alejar las opciones principales hacia afuera."
+  ,"settings.pingforit.spatial_selector.root_distance.tooltip": "Qué tan lejos del centro están las opciones del menú principal. El valor no puede bajar de la longitud del trazo de entrada.\nReducir: acercar las opciones principales al centro.\nAumentar: alejar las opciones principales hacia afuera."
   ,"settings.pingforit.spatial_selector.submenu_radius_scale": "Tamaño del submenú: %s"
-  ,"settings.pingforit.spatial_selector.submenu_radius_scale.tooltip": "Tamaño de los submenús radiales, incluidos los de objetos.\nReducir: submenús más compactos.\nAumentar: más separación entre las opciones del submenú."
+  ,"settings.pingforit.spatial_selector.submenu_radius_scale.tooltip": "Tamaño de los submenús radiales, incluidos los de objetos. Tras el escalado, las opciones quedan al menos tan lejos del centro como la longitud del trazo de entrada.\nReducir: submenús más compactos.\nAumentar: más separación entre las opciones del submenú."
   ,"settings.pingforit.spatial_selector.inventory_max_width_fraction": "Ancho máximo del inventario: %s"
   ,"settings.pingforit.spatial_selector.inventory_max_width_fraction.tooltip": "Ancho máximo del panel de inventario como proporción de la pantalla.\nReducir: ocupar menos espacio en pantalla.\nAumentar: admitir contenido más ancho."
   ,"settings.pingforit.spatial_selector.inventory_max_height_fraction": "Altura máxima del inventario: %s"
   ,"settings.pingforit.spatial_selector.inventory_max_height_fraction.tooltip": "Altura máxima del panel de inventario como proporción de la pantalla.\nReducir: ocupar menos espacio en pantalla.\nAumentar: mostrar más filas."
-  ,"settings.pingforit.spatial_selector.hover_enabled": "Exigir enfoque sostenido para volver"
-  ,"settings.pingforit.spatial_selector.hover_enabled.tooltip": "Volver al menú anterior manteniendo el cursor sobre Atrás.\nDesactivado: usar la acción normal de Atrás.\nActivado: mantener el cursor sobre Atrás durante el tiempo configurado para volver."
+  ,"settings.pingforit.spatial_selector.back_gesture_awareness_disabled": "Volver ignora la percepción de gestos"
+  ,"settings.pingforit.spatial_selector.back_gesture_awareness_disabled.tooltip": "Si la opción Volver usa la percepción de gestos.\nDesactivado: un gesto puede volver antes de que termine el tiempo de espera.\nActivado: volver sigue exigiendo el tiempo de espera configurado."
   ,"settings.pingforit.spatial_selector.hover_millis": "Espera del retorno por hover: %s"
-  ,"settings.pingforit.spatial_selector.hover_millis.tooltip": "Cuánto tiempo hay que mantener el cursor sobre Atrás antes de volver.\nReducir: volver antes.\nAumentar: exigir más tiempo de espera."
+  ,"settings.pingforit.spatial_selector.hover_millis.tooltip": "Cuánto tiempo hay que mantener el cursor sobre Atrás antes de volver.\nReducir: volver antes.\nAumentar: exigir más tiempo de espera.\nEl valor «Seguir la configuración de la pausa de entrada» usa la pausa de entrada actual."
   ,"settings.pingforit.spatial_selector.show_trail": "Mostrar rastro del gesto"
   ,"settings.pingforit.spatial_selector.show_trail.tooltip": "Mostrar un rastro que sigue tu puntero y la opción seleccionada.\nDesactivado: ocultar el rastro.\nActivado: mostrar el rastro."
   ,"settings.pingforit.spatial_selector.reduce_motion": "Reducir movimiento del selector"
   ,"settings.pingforit.spatial_selector.reduce_motion.tooltip": "Reducir las animaciones de la rueda.\nDesactivado: usar animaciones completas.\nActivado: usar animaciones más tranquilas."
+  ,"settings.pingforit.spatial_selector.high_contrast_enabled": "Modo de alto contraste"
+  ,"settings.pingforit.spatial_selector.high_contrast_enabled.tooltip": "Dibujar los separadores de sectores, el círculo central de zona muerta y el anillo concéntrico que marca la longitud del trazo de entrada, todos con núcleo claro y borde oscuro.\nDesactivado: usar los colores habituales de las guías centrales.\nActivado: usar guías centrales de alto contraste."
   ,"settings.pingforit.spatial_selector.content_intent_enabled": "Habilitar la selección de intención para el contenido"
   ,"settings.pingforit.spatial_selector.content_intent_enabled.tooltip": "Elegir el tipo de ping para un objeto o una propiedad.\nDesactivado: enviar Atención directamente.\nActivado: elegir el tipo de ping antes de enviar."
   ,"pingforit.spatial.inventory.updating": "Actualizando…"

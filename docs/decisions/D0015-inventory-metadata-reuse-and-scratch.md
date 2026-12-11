@@ -93,5 +93,4 @@ their own evidence. Explicit-patch identity and display semantics remain owned b
 Preview-seeded display remains independent under the
 [bootstrap contract](../architecture/presentation/inventory.md#selected-preview-bootstrap).
 
-[Inventory verification](../testing/verification/inventory.md#vault-tracking-performance-evidence)
-owns deterministic coverage, measurements and the remaining live-world gaps.
+See [Vault tracking performance tests](../testing/verification/inventory.md#vault-tracking-performance-tests).

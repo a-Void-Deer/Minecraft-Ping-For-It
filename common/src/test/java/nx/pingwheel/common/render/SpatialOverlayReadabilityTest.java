@@ -7,6 +7,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FormattedText;
 import nx.pingwheel.common.client.spatial.SpatialController;
 import nx.pingwheel.common.client.spatial.SpatialMenu;
+import org.jetbrains.annotations.Unmodifiable;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -31,6 +32,10 @@ class SpatialOverlayReadabilityTest {
 		public void connector(SpatialOverlayRenderer.GuideLine stroke, double alpha) {}
 		Draw node(String id) { return draws.stream().filter(d -> d.state().present() && d.layout() != null
 			&& d.state().key().entry().equals(id)).findFirst().orElseThrow(); }
+		@Unmodifiable List<String> titleOrder() {
+			return draws.stream().filter(d -> d.state().data() instanceof SpatialOverlayRenderer.NodePaint)
+				.map(d -> d.state().key().entry()).toList();
+		}
 	}
 
 	private static SpatialController controller() {
@@ -82,6 +87,45 @@ class SpatialOverlayReadabilityTest {
 		assertEquals("east", p.draws.stream().filter(d -> d.layout() != null).toList().getLast().state().key().entry());
 		assertTrue(p.draws.getLast().state().data() instanceof SpatialOverlayRenderer.ChromePaint,
 			"pointer feedback still resolves after successful node paints");
+	}
+
+	@Test void sectorPreviewKeepsCrowdedTitleAvoidanceAndPaintOrderUnchanged() {
+		var menu = SpatialMenu.of("crowded",
+			SpatialMenu.Choice.leaf("north", "Northern option", "north").withSector(0, 55),
+			SpatialMenu.Choice.leaf("northeast", "Northeastern option", "northeast").withSector(45, 35));
+		var controller = new SpatialController(menu, new SpatialController.Tuning(24, 50, 1000, false, 500));
+		controller.start(0);
+		var renderer = new SpatialOverlayRenderer.Session();
+		var painter = new Painter();
+		frame(renderer, controller, painter, SNAP, 0);
+		var north = painter.node("north");
+		var northeast = painter.node("northeast");
+		double northHomeY = VIEW.centerY() - SNAP.rootDistance();
+		double northeastHomeY = VIEW.centerY() - SNAP.rootDistance() / Math.sqrt(2);
+		double northRight = north.state().x() + north.layout().right() * (float) north.state().scale();
+		double northeastLeft = northeast.state().x() + northeast.layout().left() * (float) northeast.state().scale();
+		assertTrue(northRight > northeastLeft, "the wide frames overlap horizontally on their fixed anchors");
+		assertTrue(northHomeY + north.layout().bottom() * (float) north.state().scale()
+			> northeastHomeY + northeast.layout().top() * (float) northeast.state().scale(), "the resting orbit alone overlaps");
+		assertTrue(north.state().y() < northHomeY, "the entry about to receive the hint actually moves under avoidance");
+		assertTrue(bottom(north) <= top(northeast), "avoidance separates the painted frames");
+		@Unmodifiable List<String> restingOrder = painter.titleOrder();
+		assertNotEquals("north", restingOrder.getLast(), "the hinted title was not already painted last");
+
+		controller.movePhysical(0, -36, 1);
+		assertEquals("north", controller.snapshot().focusId());
+		assertFalse(controller.snapshot().radialStrokeReached());
+		frame(renderer, controller, painter, SNAP, 1);
+		assertAll("only the sector gains emphasis",
+			() -> assertEquals(restingOrder, painter.titleOrder(), "the hinted title must not gain paint priority"),
+			() -> {
+				for (var resting : List.of(north, northeast)) {
+					String id = resting.state().key().entry();
+					var preview = painter.node(id);
+					assertEquals(resting.state().x(), preview.state().x(), 1.0e-9, id + " horizontal anchor");
+					assertEquals(resting.state().y(), preview.state().y(), 1.0e-9, id + " resolved vertical placement");
+				}
+			});
 	}
 
 	@Test void floatingUsesFiniteTransitionsAndResetDropsItsLayoutMemory() {

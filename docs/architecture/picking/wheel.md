@@ -1,7 +1,7 @@
 # Wheel interaction and cancellation
 
 > **Coverage.** This topic states the native-selector interaction contract.
-> Coverage scope and pending runtime evidence are owned by [testing and verification](../../testing/verification/interaction.md#headless-spatial-radial-menu).
+> See [headless spatial radial menu tests](../../testing/verification/interaction.md#headless-spatial-radial-menu).
 
 ## Opening and selection
 
@@ -58,33 +58,54 @@ the shortcut again, without changing its persisted preference.
 ## Native selector presentation
 
 The selector keeps square nodes and straight interaction guides, with the
-radial underlays and the center circle as its only curved elements: options are
+radial underlays and the center circles as its only curved elements: options are
 framed by rectangular borders, the pointer is a straight crosshair, the trail
-is a series of small squares, menu guides are straight lines, and the
-Back-hover progress traces the focused Back title frame's actual boundary. A
-radial menu may place a semi-transparent circular sector under each entry to
-make its bearing and angular span legible and to support label contrast. This
-sector is a visual underlay; it does not round or replace the node, pointer,
-trail, guide, or Back-hover geometry, and it does not change focus or release
-selection.
+is a series of small squares, and menu guides are straight lines. A radial menu
+may place a semi-transparent circular sector under each entry to make its
+bearing and angular span legible and to support label contrast. This sector is
+a visual underlay; it does not round or replace the node, pointer, trail or
+guide geometry, and it does not change focus or release selection.
 
 Circular sector underlays and the inventory list's Back semicircle fade
 smoothly outward from their center coverage to transparency at their outer
 edge. The existing focus, transition and opacity layers still determine that
-center coverage. This radial fade affects only those underlay backgrounds and
-introduces no appearance preference.
+center coverage. This radial fade affects only those underlay backgrounds.
 
-Each radial menu also draws center guides at its own origin: one closed circle
-of the frozen center deadzone's radius — the deadzone's actual boundary,
-not a circle at half that radius — and one straight divider on every actual
-shared boundary between adjacent sectors, from that circle out to the outer
-radius of that menu's sector underlay. The dividers follow the real sector
-boundaries, including the root's unequal spans and the boundaries of any Back,
-disabled or reserved entry. An ancestor derives actual shared-boundary dividers
-only from the original sector geometry of its retained breadcrumb and Back
-choices; hidden choices contribute no divider, while the center circle remains.
-The center guides are interaction chrome, independent of the wheel-underlay and
-target opacity preferences.
+Each radial menu draws a closed guide circle at its own origin at the frozen
+center deadzone's radius — the deadzone's actual boundary, not a circle at half
+that radius. Only the active radial menu marks the frozen entry stroke: a
+separate outer circle exists when the entry-stroke radius differs from the
+deadzone radius, marking the minimum distance from the origin for a
+[turn into a submenu](#headless-spatial-menu-model); when the radii are equal,
+the deadzone circle also marks the entry stroke. When that menu becomes an
+ancestor, the outer circle disappears immediately while its deadzone circle and
+menu links remain; it returns when the menu is again the active radial menu.
+The active menu draws one straight divider on every actual shared boundary
+between adjacent sectors, from the deadzone circle out to the outer radius of
+that menu's sector underlay. The dividers follow the real sector boundaries,
+including the root's unequal spans and the boundaries of any Back, disabled or
+reserved entry. The center guides are interaction chrome.
+
+An opt-in local high-contrast preference changes only the visible center guides,
+giving the visible shared-boundary dividers, the deadzone circle and the active
+menu's entry-stroke circle a light core inside a dark outer edge. It follows the
+same retained-guide set as ordinary rendering; the existing selector layers,
+focus, release and gesture rules otherwise apply unchanged, and the preference
+key is owned by
+[client configuration](../../config/client.md#spatial-selector-interaction).
+
+Radial option distances are visual placement and do not change the gesture
+gates. The root menu keeps the held root distance, whose configuration minimum
+follows the same entry stroke
+([client configuration](../../config/client.md#spatial-selector-interaction)).
+Every non-root radial menu first derives its option distance from the current
+GUI-scaled viewport and the held submenu multiplier, then raises that distance to
+at least the held entry stroke; the multiplier value itself is not rewritten.
+This applies to every ordinary radial submenu and to an inventory item's or
+fluid row's radial menu.
+The inventory list's own Back affordance is not a radial menu and does not use
+that distance. The [inventory list](#inventory-list) owns the item menu's
+clearance, which follows the child menu's actual placed radial layout.
 
 The root presents the fixed eight-sector layout:
 
@@ -103,42 +124,74 @@ Bearings are degrees, zero is up and positive is clockwise; sectors are
 half-open, so an exact sector start belongs to the following sector. The danger
 sector is enabled only when the resolved Target Type's ordered Ping Types
 include `danger`: a release on it creates the frozen ordinary captured target
-with `danger`. When that Target Type does not allow `danger`, the sector is
-presented disabled and never commits. The center deadzone has no focus. A
-choice that can submit a Ping uses the actual submitted Ping Type's outline
-color for a complete solid border, including a branch with a default submission
-and a selectable inventory row. Property and item annotations use their own
-annotation type rather than the whole-marker type; the
-[fixed catalog](../identity/catalogs.md) owns those colors. Pure navigation and
-Back keep neutral borders, and disabled or reserved choices keep dashed borders.
+with `danger`. The center deadzone has no focus. A choice that can submit a Ping
+uses the actual submitted Ping Type's outline color for a complete solid border,
+including a branch with a default submission and a selectable inventory row.
+Property and item annotations use their own annotation type rather than the
+whole-marker type; the [fixed catalog](../identity/catalogs.md) owns those
+colors. Pure navigation and Back keep neutral borders, and disabled or reserved
+choices keep dashed borders.
 Unping and the three target-selection toggles use distinct, fixed local-action
 border colors: coral orange for Unping, cyan for fluids, violet for the entity
 blacklist, and mint green for transparent blocks. These are local action roles,
 not additional Ping Types, and their colors remain the same when focused or
 when a toggle changes state.
 
+Only an enabled radial branch entry carries a branch cue, whether or not its
+release also commits; a leaf, Back, and a disabled or reserved entry keep their
+ordinary frame, while inventory-list rows and the list's Forward affordance
+never carry the cue. The cue adds a rear frame and a two-ended progress line
+along the title frame's lower inside edge. The rear frame is
+displaced, from the title frame's painted position, away from the origin of
+the radial menu that owns that title, so a following title's offsets follow
+its painted pose; a title exactly right or left of that origin resolves its
+vertical offset upward, one exactly above or below resolves its horizontal
+offset to the right, and a parent breadcrumb at that origin offsets up and to
+the right. Every exposed segment of its four edges stays visible and
+never paints beneath the title frame, so a semi-transparent title frame is not
+tinted by it. The rear frame's face follows the title frame's background
+coverage, while its exposed edges and the line follow that frame's foreground
+alpha.
+
+At rest each end of the progress line covers 20% of the title frame's full
+width. A dwell admitted by [the existing gates](#headless-spatial-menu-model)
+grows the two ends equally toward the midpoint, quickly at first and more
+slowly near completion, and only that length expresses progress; a turn entry
+admitted by gesture awareness or the navigation it causes never waits for
+it. Withdrawing or reselecting the focus returns the painted length quickly to
+rest from where it stands, and a reselected entry needs a fresh dwell rather
+than resuming the earlier one.
+While a deeper layer is active, an ancestor title keeps the full line, so an
+opened branch stays full on its existing breadcrumb frame. The cue never
+acknowledges a choice on its own.
+
+An available Back affordance keeps its two-ended short line at rest even while
+unfocused; sustained focus grows that line, losing focus returns it to rest, and
+Back adds no branch rear frame. A Back turn shortcut does not wait for the line.
+
 Titles remain single-line at their configured text size and are painted
 complete; each title frame takes its natural width from its own complete label.
 The active menu's unfocused title frames may move vertically within a bounded
 neighborhood to reduce overlap, with their centers staying in their original
-sectors. This moves the complete frame and its text together, without changing
-its width, height, horizontal anchor, sector, hit test, dwell, turn or release
-result. The area considered for an unfocused frame's bounded avoidance is the
-union of that frame and (in [precise](#precise)) any external name preview painted below it. Placement retains a stable solution
+sectors. This moves the complete frame and its text together; hit test, dwell,
+turn and release results stay frozen. The area considered for an unfocused
+frame's bounded avoidance is the union of the title frame, the exposed parts of
+its rear frame, and (in [precise](#precise)) any external name preview painted
+below it. Placement retains a stable solution
 through small input changes and follows the existing finite transitions and
 reduced-motion preference. A changed text measurement or viewport is a visual
 relayout, never gesture input. Ancestor breadcrumbs, inventory rows and the
 inventory item menu's Back frame retain their own positioning rules.
 
-The focused frame keeps its established pointer-following geometry and is
-painted above other titles, inventory content, ancestors and detached exit
-frames as one group of background, border, text and attached feedback. Former
-focus in an exit tail has no active-focus priority. Menu links lie below text,
-and the follower connector leaves painted title frames uncovered. The final
-pointer feedback still follows successful node painting. Titles may retain
-overlap where space is limited or content exceptionally dense: bounded, stable
-placement and readable focus take precedence over wrapping, shrinking or
-unbounded spreading.
+A frame that follows the pointer keeps its established pointer-following
+geometry and is painted above other titles, inventory content, ancestors and
+detached exit frames as one group of background, border, text and attached
+feedback. Former focus in an exit tail has no active-focus priority. Menu
+links lie below text, and the follower connector leaves painted title frames
+uncovered. The final pointer feedback still follows successful node painting.
+Titles may retain overlap where space is limited or content exceptionally
+dense: bounded, stable placement and readable focus take precedence over
+wrapping, shrinking or unbounded spreading.
 
 Position, opacity and scale are smoothly interpolated for an unchanged entry,
 for appearance and disappearance, and across a radial/list mode switch. A
@@ -148,80 +201,97 @@ selection. A sector underlay's and a text-bearing frame's background coverage
 is an independent interpolated channel: it follows the same appearance, exit,
 rewind, retention, detached-exit and reduced-motion rules as the rest of the
 transition, so either the foreground or the background alone can keep an entry
-painted. In a radial menu, while an enabled action or branch entry holds focus,
-that entry's own sector and frame background are enhanced and the menu's other
-entries' backgrounds are dimmed; an idle menu, radial Back, disabled or reserved
-focus, and the deadzone keep the established base coverage, with the ancestor
-and disabled/reserved base treatments retained. Inventory-list surfaces and
-their Back affordance instead follow the coverage rules in
-[Inventory list](#inventory-list). Opacity is split by layer: the wheel opacity
-preference scales only the radial underlays' background coverage, while the
-target opacity preference scales only the text-bearing frames' background
-coverage; the foreground composition (node alpha, text, borders, icons, the
-acknowledgement and the focused/sibling scale emphasis) keeps its existing
-preferences and layering, and an entry stays painted while either its
-foreground or its background is visible. Neither preference dims the
-interaction chrome — the pointer and guides follow only the transition fade,
-while the trail also uses its independent trail-opacity preference. The trail
-is painted above the underlay and below every text-bearing frame, label, and
-name preview; its opacity preference does not dim the guides or follower
-connector. The font-size preferences remain the text inputs; the selector adds
-no separate appearance catalogue, and
+painted.
+
+The distance from the logical pointer to the active radial menu's origin
+determines the focused entry's emphasis. At or inside the session deadzone there
+is no emphasis. Beyond the deadzone and short of the stroke distance, a focused
+enabled action or branch entry, including a leaf whose release commits directly,
+enhances only its own sector underlay and dims the menu's sibling sector
+underlays. The hint uses the resting title layout. At or beyond the stroke
+distance, that focused entry takes the full selected appearance: its sector
+underlay and text-bearing frame background are both enhanced, its siblings'
+two background layers are dimmed, and the node
+takes the emphasis scale and following described below. Crossing either
+distance reuses the existing background, scale, follower and trail transitions
+and the reduced-motion collapse. Release in either range uses the same
+directional focus; a qualified dwell, or a turn admitted by gesture awareness,
+enters a focused branch.
+
+A focused radial Back receives the sector-underlay emphasis and sibling
+sector-underlay dimming in both ranges. Its frame background stays at base
+coverage and the other frames rest. Below the stroke distance its frame stays at
+the resting appearance; at or beyond it, the frame takes its established
+selected frame appearance. Its [Back dwell](#back-hover-return-state) progress
+and return timing continue across the distance without restarting.
+A focused Back never follows the pointer or owns the trail. Disabled or reserved
+focus and ancestor menus do not join the emphasis and keep their established
+base coverage and treatments; inventory-list surfaces and their Back affordance
+instead follow the coverage rules in [Inventory list](#inventory-list).
+
+Opacity is split by layer: the wheel opacity preference scales only the radial
+underlays' background coverage, while the target opacity preference scales the
+text-bearing frames' background and the composed alpha of their foreground
+(node alpha, text, borders, icons, the acknowledgement and the focused/sibling
+scale emphasis); an entry stays painted while either its foreground or its
+background is visible. The crosshair, guides and follower connector are not
+multiplied by the wheel, target or trail percentage and follow only the
+transition fade, while the trail uses its independent trail-opacity preference.
+The trail is painted above the underlay and below every text-bearing frame,
+label, and name preview. The font-size preferences remain the text inputs;
 [client configuration](../../config/client.md#press-wheel-and-cancellation-interaction)
-owns those keys and meanings. The trail and root distance are visual only and
-never change gesture thresholds or selection.
+owns those keys and meanings. The trail and root distance are presentation-only.
+Above full coverage, a wheel, target or trail percentage raises its layer's
+composed alpha up to the fully opaque ceiling; the final alpha saturates there,
+and the excess changes no RGB colors and does not additionally brighten texture
+icons.
 
-While the active menu's focused entry is an enabled action or branch that is
-neither Back nor reserved, the crosshair is hidden and that entry's node
-follows the pointer: the node stays on the ray from the menu origin through
-the hidden pointer, so the circle center, the pointer and the node stay
-collinear, and a connector line joins the center circle's boundary to the near
-edge of the node's actual scaled title frame only when the frame leaves an
-uncovered segment between it and the circle. The node's radial distance eases
-with the existing transition and reduced motion, and a return to rest uses
-that same transition. Focus alone qualifies the entry — whether it is a branch
-awaiting its dwell or turn entry, or an action a release would commit — with
-no fully elapsed timer needed. Only the active menu's own node, successfully
-painted with at least part of its actual scaled title frame visible in the
-viewport, can hide the crosshair or acknowledge its focused choice: a Precise
-leaf's candidate is acknowledged only from that painted frame, and an inventory
-row, an ancestor menu, or a node that failed to paint or is fully transparent
-never triggers this feedback. Hiding
-the crosshair leaves the trail and its preference unaffected, and the screen
-confinement guarantees only the pointer center on screen; a following frame or
-label is not guaranteed to stay wholly inside the screen.
+While the pointer is at or beyond the active menu's stroke distance and the
+focused entry is an enabled action or branch that is neither Back nor reserved,
+the crosshair is hidden and that entry's node follows the pointer: the node
+stays on the ray from the menu origin through the hidden pointer, so the circle
+center, the pointer and the node stay collinear, and a connector line joins the
+center deadzone circle's boundary to the near edge of the node's actual scaled
+title frame only when the frame leaves an uncovered segment between it and that
+circle.
+The node's radial distance eases with the existing transition and reduced motion,
+and a return to rest uses that same transition. Only the active menu's own
+node, successfully painted with at least part of its actual scaled title frame
+visible in the viewport, can hide the crosshair or acknowledge its focused
+choice; a Precise leaf's candidate is acknowledged only from that painted frame.
+Hiding the crosshair leaves the trail and its preference unaffected, and the
+screen confinement guarantees only the pointer center on screen; a following
+frame or label is not guaranteed to stay wholly inside the screen.
 
-While that same eligible focus is active, the selector emphasizes the focused
-entry and de-emphasizes that menu's sibling entries by visual scale. The
-emphasis engages on focus alone, with no dwell or turn required, and it changes
-only the painted scale: hit geometry, dwell and turn thresholds, and release
-resolution keep their frozen values. Back, disabled, or reserved focus, the
-deadzone, and an idle menu keep every entry at its resting scale, and
-inventory-list rows are never affected by this mode. The emphasis and its
-return to rest follow the existing scale interpolation and reduced motion.
+While that same eligible focus is active at or beyond the stroke distance, the
+selector emphasizes the focused entry and de-emphasizes that menu's sibling
+entries by visual scale; the emphasis changes only the painted scale. Back,
+disabled or reserved focus, and an eligible focus below the stroke distance keep
+the established resting scales, and inventory-list rows are never affected by
+this mode. The emphasis and its return to rest follow the existing scale
+interpolation and reduced motion.
 
-The trail is one bounded visual history shared by the pointer and the active
-followed option, not separate overlapping trails. When an eligible option
-gains focus, ownership transfers smoothly from the logical pointer; switching
-focus between eligible options transfers to the newly focused option, while
-leaving eligible focus transfers back to the logical pointer. These transfers
-use the existing finite selector transition and honor reduced motion. While an
-option owns the trail, its samples use the center of the node as actually
-painted after its animation, not the raw pointer target. The transfer keeps one
-common projected history and does not paint duplicate overlapping histories
-that amplify alpha. If a new owner has not yet been painted, the trail may show
-the last committed history until a painted position is available. Deadzone or
-Back focus, submenu changes, or other focus changes end the current option's
-ownership as appropriate; inventory rows are never trail owners. While the
-inventory list surface itself is active, no trail is painted at all, including
-a prior tail, and list movement records no trail samples. An item's radial
-menu returns to the ordinary crosshair, follower and trail rules. Mode
-handoffs start a fresh trail epoch without a joining stroke. Pointer rebases,
-user-return translations and corrections
-caused only by projection or viewport changes do not add a synthetic
-connecting stroke. On ordinary release the trail fades
-with its departing owner rather than snapping to the root; a hard abort or a
-new hold discards the prior history.
+The trail is one bounded projected history shared by the pointer and the active
+followed option, so duplicate overlapping histories cannot amplify alpha. When
+an eligible option holds focus and the pointer is at or beyond the stroke
+distance, ownership transfers smoothly from the logical pointer, including when
+the pointer crosses that distance while focus stays on the same option.
+Switching focus between eligible options in that range transfers the trail to
+the newly focused option. Leaving eligible focus or dropping back below the
+stroke distance returns it to the logical pointer. These transfers use the
+existing finite selector transition and honor reduced motion. While an option owns the trail, its samples use the center of the node
+as actually painted after its animation. If a new owner has not yet been
+painted, the trail may show the last committed history until a painted position
+is available. Deadzone or Back focus, submenu changes, or other focus changes
+end the current option's ownership as appropriate; inventory rows are never
+trail owners. While the inventory list surface itself is active, no trail is
+painted at all, including a prior tail, and list movement records no trail
+samples. An item's radial menu returns to the ordinary crosshair, follower
+and trail rules. Mode handoffs start a fresh trail epoch disconnected from the
+previous one. Pointer rebases, user-return translations and corrections caused
+only by projection or viewport changes add no joining stroke. On ordinary
+release the trail fades with its departing owner rather than snapping to the
+root; a hard abort or a new hold discards the prior history.
 
 ## Submenu centering and view translation
 
@@ -278,8 +348,7 @@ pointer's focus, which a later release resolves; list corrections preserve a
 legal selected key instead of selecting from the corrected position. The
 native virtual positions stay unbounded, incremental and continuously tracked
 — movement spent beyond the boundary is discarded rather than banked, so a
-reversal moves the pointer at
-once with no stored overshoot. The rest of the pattern keeps the rigid
+reversal moves the pointer at once. The rest of the pattern keeps the rigid
 translation while the clamp holds the pointer at the screen boundary.
 
 A non-input relayout of the active caller-pushed radial menu or of an item
@@ -293,24 +362,15 @@ The translation is smoothly interpolated like the other selector transitions,
 and reduced motion snaps it immediately. It does not change gesture thresholds
 or selection rules.
 
-While a radial child menu is active, each ancestor radial menu keeps only the
-entry through which the active path descends, together with its Back
-affordance (frame and sector) and its navigation guides and links; the
-ancestor's other option frames and the sector underlays that correspond to
-them, including disabled and reserved ones, are hidden. The retained
-breadcrumb entry is no longer a follower: its frame is placed at that
-ancestor's own origin, and its own sector underlay is hidden along with its
-siblings'. Each ancestor level applies this independently, and every retained
-frame targets its own level's origin. The Details menu keeps its
-inventory-display entry as the breadcrumb when the inventory list opens, and
-the list itself stays visible while an item's radial submenu is open. The
-hidden frames and sectors fade out and back in with the existing
-appearance/disappearance transition, and reduced motion snaps; returning
-restores the ancestor's full appearance. A hidden ancestor entry remains a
-logical menu choice with unchanged geometry, but it is never interactive: it
-can commit no action, and neither a hidden entry nor an ancestor or detached
-frame acknowledges a focused choice or a Precise candidate or owns the active
-follower.
+When a child opens, the title of the radial entry that opened it moves to the
+origin of the parent menu that contains that entry and becomes that menu's
+breadcrumb. This also applies to the Details entry that opens the inventory
+list. Ancestor dividers disappear when the guide geometry changes; the Back
+frame, other hidden titles and all ancestor sector backgrounds use the usual
+exit transition, or disappear immediately with reduced motion.
+Returning restores the newly active layer's choices and dividers. Hidden entries
+retain their logical sector geometry but cannot commit an action; ancestor and
+detached frames cannot acknowledge a choice or own the active follower.
 
 ## Radial release result
 
@@ -332,7 +392,10 @@ The down (180) cancel entry confirms the
 
 The model is headless: it owns no clock, renderer, configuration or Minecraft
 input, and the caller supplies monotonic timestamps, deltas and the frozen
-settings snapshot. The virtual pointer is the only logical pointer state.
+settings snapshot. The frozen center deadzone is inclusive, including when it
+coincides with the frozen stroke; at that shared boundary the deadzone still
+governs, so no stroke-gated emphasis or branch entry begins there. The virtual
+pointer is the only logical pointer state.
 Movement admitted as logical pointer displacement passes once through the held
 snapshot's virtual pointer sensitivity before it is added to the virtual
 pointer, subject to confinement and the
@@ -343,26 +406,40 @@ its raw displacement gates and the input that never becomes pointer movement.
 The renderer draws the bounded shared trail history according to the active
 pointer or followed-option ownership in
 [native selector presentation](#native-selector-presentation).
-A focused branch is entered by one of two admitted gestures. A stationary dwell
-enters it after the dwell threshold, requiring prior pointer travel beyond the
-stroke distance plus an additional minimum travel. A qualified direction turn
-enters it at the turn corner without waiting for the dwell: after the focused
-entry's minimum interval, with the pointer and the turn corner beyond the
-stroke distance from the menu origin, a turn whose outbound direction differs
-from the inbound radial direction by at least the turn threshold, over an
-outbound segment of at least the minimum turn segment, opens the child menu at
-that corner. Disabled and reserved entries never enter. Movement that satisfies
-neither admitted gesture enters no branch, and a rebase or focus change clears
-any pending turn corner. A focused Back uses the same dwell when hover is
-disabled and the [Back-hover](#back-hover-return-state) state when hover is
-enabled. With hover disabled, a reverse stroke back toward the parent origin
-pops one radial level; row-anchored external menus do not retrace. A user pop arms a
-fresh-stroke requirement so a stationary pointer cannot re-enter the same
-submenu immediately; a new full stroke plus dwell, or a qualified turn after
-that stroke, is required. Cancel ends the session without an action and is
-idempotent. An externally composed submenu is pushed at a caller-computed
-origin, which rebases the virtual pointer and starts a fresh trail; a rebase
-never draws a synthetic stroke between the old and new positions.
+A focused ordinary branch is entered by a stationary dwell after the dwell
+threshold, once two independent movement gates are met: the pointer's radius
+from the menu origin reaches the entry stroke, and the menu has accumulated the
+minimum effective travel. While
+[gesture awareness](../../config/client.md#spatial-selector-interaction)
+is enabled, a qualified direction turn also enters it at the turn corner
+without waiting for the dwell: once the option has remained focused for the
+minimum interval, with the pointer position before that movement and the turn
+corner at least the stroke distance from the menu origin, a turn whose outbound
+direction differs from the inbound radial direction by at least the turn
+threshold, over an outbound segment of at least the minimum turn segment, opens
+the child menu at that corner; the outbound endpoint may fall inside the stroke
+distance. Gesture awareness gates only the gesture shortcuts: the stationary
+dwell, sustained Back hover, the inventory list's Forward navigation, wheel
+selection and release do not depend on it. The frozen mode qualifies turns
+in [replayed pre-open movement](#pre-open-trajectory-and-resource-fallback)
+exactly as in live movement. Disabled and reserved entries never enter. A rebase
+or focus change clears any pending turn corner.
+
+A focused Back always returns through the
+[Back-hover](#back-hover-return-state) state. While gesture awareness is enabled
+and its Back exception is off, a reverse stroke within the Back retrace corridor
+also pops one radial level: an ordinary radial menu retraces toward its parent
+anchor, while a row-anchored inventory item or fluid menu retraces toward its
+selected row. A qualified direction turn is a separate Back admission under the
+same gesture-awareness and Back-exception gate. Only a Back retrace or Back turn
+consults that exception; an ordinary forward branch turn depends on gesture
+awareness alone. An ordinary side stroke outside the retrace corridor does not
+return; the [inventory list](#inventory-list) owns its own outward corridor. A
+user pop arms a fresh-stroke requirement: a new full stroke
+plus dwell, or a qualified turn after that stroke while the applicable gesture
+shortcut is enabled. Cancel ends the session without an action and is idempotent. An
+externally composed submenu is pushed at a caller-computed origin, which rebases
+the virtual pointer and starts a fresh trail.
 
 Root entries carry caller-fixed sector geometry, so a root menu never derives
 its own geometry. Every non-root menu instead computes equal sectors from its
@@ -441,7 +518,7 @@ there is no reordering, a disabled inventory choice retains its slot, and
 nested groups are unaffected.
 The root's upper-right Details entry followed by a rightward gesture can
 therefore reach inventory when the ordinary branch-entry gates admit it; this
-placement bypasses no stroke, dwell or turn requirement.
+placement bypasses none of those gates.
 
 Whether the Details hierarchy offers its additional property and item Ping
 Type menus is frozen per hold from the client's content-intent preference
@@ -516,11 +593,10 @@ capacity, panel-edge side intent and item-menu placement; they do not change
 the held deadzone or stroke distances.
 
 Navigation is parent-relative: the selected row remains the parent and return
-anchor for its item menu, and pointer rebase starts a fresh trail without a
-synthetic stroke. The child menu centre is offset forward from the inventory
-panel edge and downward from the selected row by the same measured clearance,
-placing it diagonally below and ahead of its row while Back remains directed
-toward that row.
+anchor for its item menu, and pointer rebase starts a fresh trail. The child
+menu centre is offset forward from the inventory panel edge and downward from
+the selected row by the same measured clearance, placing it diagonally below
+and ahead of its row while Back remains directed toward that row.
 The horizontal clearance keeps the child menu's outer sector and actual
 localized Back title frame disjoint from the panel: the edge-to-centre minimum
 is at least the child menu's outer sector radius and also covers the measured
@@ -537,11 +613,16 @@ bearing: Back is placed on the side that faces the parent, and a vertical parent
 keeps Back on the left. The localized rectangular Back title frame sits outside
 that side of the panel at its vertical midpoint, mirrored when the Back side
 changes. An outward-facing semicircular underlay sits behind it and is enhanced
-while Back is focused; the rectangular frame and its progress remain distinct
-from the underlay. A Forward stroke enters the selected row's
+while Back is focused; the rectangular frame and its [Back
+dwell](#back-hover-return-state) progress remain distinct from the underlay. A
+Forward stroke enters the selected row's
 item menu while content intent is enabled, and has no effect while it is
-disabled ([Details](#details)). Back uses the stroke when hover is disabled and
-the shared Back-hover timer when enabled; either returns one level.
+disabled ([Details](#details)). Back always uses the shared Back-hover timer to
+return one level. While gesture awareness is enabled and its Back exception is
+off, an admitted Back retrace through the narrow corridor at the midpoint of the
+list's Back-side panel edge, or a qualified Back turn under [the same Back
+gesture gate](#headless-spatial-menu-model), returns one level early; other
+Back-side strokes carry no return.
 Once the [inventory selection stay-open](#inventory-selection-stay-open)
 handling leaves it to the ordinary result, a release with a selected row commits
 through the inventory owner's single-resource create path under the frozen
@@ -567,17 +648,17 @@ submenu, or loss of direct annotation authorization removes the direct-send
 decoration; a retained row behind its item menu does not claim to be the current
 release target. Border painting changes neither row fills nor selection gates.
 
-While an item's submenu is active, the list paints only the entered row,
-identified by the item key frozen when that submenu opened rather than by the
-current selected index; the complete row model, selection, visible window,
-layout, panel, header and footer remain as they were, and returning restores
-the other window rows through the existing appearance transitions. That
-filtering is paint-only: it never shrinks or re-sorts the model, rewrites the
-selection or collapses the panel. While content intent is disabled there is no
-item submenu and every ordinary row paints.
+While an item or fluid row's radial submenu is active, the list keeps its panel,
+header and footer and paints only the entered row, identified by its frozen key
+rather than the current selected index. Its exterior Back frame and semicircle
+leave with the other rows. Returning restores the list Back and the other
+visible rows through the existing appearance transitions. This filtering does
+not change the row model or its order, the selection, the visible window or
+the panel layout. While content intent is disabled there is no row submenu and
+every ordinary row paints.
 
-A user Back from the list, by Back stroke or Back-hover, returns to the parent
-Details menu through the general user-return alignment
+A user Back from the list returns to the parent Details menu through the
+general user-return alignment
 ([submenu centering and view translation](#submenu-centering-and-view-translation)):
 the logical pointer stays fixed while the remaining radial pattern is rigidly
 translated so the returned Details origin lands on the pointer. Leaving the
@@ -625,10 +706,9 @@ the sum of absolute travel, so opposing movement cancels the pending unlock
 travel. After a wheel step, the threshold is paid with raw, unscaled signed GUI
 displacement; travel already spent paying it is never replayed, and only the
 signed excess beyond the threshold moves pointer Y, scaled by the held virtual
-pointer sensitivity. Only Back-hover focus suppresses wheel selection. With
-hover disabled, Back-side focus still permits wheel selection and its pointer-Y
-synchronization, while a release remains noncommitting. Vertical input
-suppressed by side intent cannot pay unlock travel.
+pointer sensitivity. Back-side focus suppresses wheel selection, while a
+release remains noncommitting. Vertical input suppressed by side intent cannot
+pay unlock travel.
 
 Initial list entry selects the first available row and places pointer Y at the
 screen top. New-row discovery, a resize, publication of a changed viewport or
@@ -656,30 +736,39 @@ or cone-filtered input cannot create side intent.
 The held snapshot's deadzone and stroke distances also govern list sides,
 measured in GUI pixels from the panel edge rather than from the list center.
 They are independent distances from that same origin, not distances added
-together. Progress at or below the deadzone carries no side intent. Beyond it,
-the side hint engages and pointer Y and mouse selection freeze; on the Back
-side it also establishes Back focus and prevents a release from committing the
-selected row. Reaching the stroke distance returns one level on the Back side
-only when Back-hover is disabled; with hover enabled, the shared
-[Back-hover state](#back-hover-return-state) exclusively controls that return
-and the stroke cannot preempt its timer or held-focus block. On the Forward
+together. Travel that stays within the deadzone carries no side intent. With a
+longer stroke, progress beyond the deadzone engages the side hint and freezes
+pointer Y and mouse selection; on the Back side it also establishes Back focus
+and prevents a release from committing the selected row. Reaching the stroke
+distance is not itself a return; [Back-hover](#back-hover-return-state) owns the
+sustained return, and [the Back gesture
+gate](#headless-spatial-menu-model) owns the gesture admissions. On the Forward
 side, reaching the stroke distance can enter the selected item's menu only
 under [the Details intent gate](#details). A disabled Forward path creates
 no new release-cancellation behavior: it does not turn that side into Back.
+When the deadzone and stroke coincide, arriving exactly on the shared boundary
+remains inside the deadzone, has no side intent, and leaves the ordinary list
+release unchanged; a further sample whose actual outward travel moves past that
+boundary establishes side intent, after which the saturated stroke distance can
+navigate.
 
-Screen confinement does not make a list side unreachable. After an actual
-panel-edge crossing, the unconsumed raw outward GUI input — the part of the
-sample not spent producing actual pointer travel — can continue bounded side
-progress while the pointer is clamped at the screen edge; the virtual pointer
-sensitivity does not consume or rescale that raw remainder. If the panel edge
-lies on or beyond that screen edge so a real crossing is impossible, outward
-input at the corresponding screen edge may instead start progress there.
-Progress saturates at the stroke distance and discards overshoot, so a reversal
-acts immediately without stored debt. This extrapolation is side travel only:
-it never moves the crosshair off screen and is not a physical leave of Back
-that could release the shared held-Back block. Projection, resize, and system
-pointer synchronization likewise cannot release that block or manufacture side
-navigation.
+Screen confinement does not make a list side unreachable. An actual panel-edge
+crossing takes priority: after it, the unconsumed raw outward GUI input — the
+part of the sample not spent producing actual pointer travel — can continue
+bounded side progress while the pointer is clamped at the screen edge; the
+virtual pointer sensitivity does not consume or rescale that raw remainder. If
+the panel edge lies on or beyond that screen edge so a real crossing is
+impossible, outward input at the corresponding screen edge may instead start
+progress there. When the deadzone and stroke coincide, raw physical outward
+input beyond that shared distance still establishes side intent or the
+corresponding navigation even though the pointer cannot move farther; input
+that ends exactly at that distance does not. Progress saturation and discarded
+overshoot describe the bounded side progress; they do not erase the raw
+outward input that crosses the shared distance. A reversal acts immediately.
+This extrapolation is side travel only: it never moves the crosshair off screen
+and does not replace the physical Back leave required to release the shared
+held-Back block. Projection, resize, and system pointer synchronization
+likewise cannot release that block or manufacture side navigation.
 
 ### Inventory selection stay-open
 
@@ -840,24 +929,29 @@ Removing a valid winner triggers
 ## Back-hover return state
 
 The return state machine is a standalone, headless client model. One held
-interaction shares its timer and held-Back block across radial and inventory-list
-Back affordances. A session freezes whether Back-hover is enabled and the
-required dwell at its start, so a later preference change cannot alter a running
-interaction. While a Back affordance is focused, sustained focus accumulates
-dwell and reports a progress value in `[0, 1]` that a renderer can paint along the
-focused frame's actual
-perimeter. At the dwell threshold the model reports one return trigger and then
-blocks the same held
-focus, so a single sustained focus never cascades through several levels — even
-when the menu changes to the parent and the focus stays in the Back direction.
-The block is released only when effective physical movement takes focus out of
-Back; projection-only or stationary focus loss and outward movement saturated
-at zero effective travel leave it blocked. A deliberate physical leave and
-re-entry arms exactly one new return. Switching the focused menu restarts the
-dwell clock. A rewound clock keeps its original baseline and reports the
-minimum instead of restarting. Ending the interaction clears the timer and the
-block, and a new session always starts unblocked. When the hover preference is
-disabled, the session stays inert and never triggers.
+interaction shares its timer and held-Back block across radial and
+inventory-list Back affordances, including an inventory item's or fluid row's
+Back. Sustained hover is always available. A session freezes the resolved dwell
+at its start, so a later preference change cannot alter a running interaction;
+the follow choice resolves to the same held snapshot's Entry Dwell. While a
+Back affordance is focused, sustained focus accumulates dwell in the shared
+read-only dwell window; rendering samples that window without advancing
+navigation, and [the native Back line](#native-selector-presentation) owns its
+paint. At the dwell threshold the model reports one return trigger and then
+blocks the same held focus, so a single sustained focus never cascades through
+several levels — even when the menu changes to the parent and the focus stays in
+the Back direction.
+The same block covers a gesture return: a gesture and a due dwell on one sample
+can issue only one return, and a return produced by an admitted Back retrace or
+qualified Back turn cannot cascade through the parent Back. The block is
+released only when effective physical movement takes focus out of Back;
+projection-only or stationary focus loss and outward movement saturated at zero
+effective travel leave it blocked. A deliberate physical leave and re-entry
+arms exactly one new return. Switching the focused menu restarts the dwell
+clock. A rewound clock keeps its original baseline and reports the minimum
+instead of restarting. Ending the interaction clears the timer and the block,
+and a new session always starts unblocked.
 
-The preference keys and their local authority are owned by
+The preference keys, including the follow sentinel, and their local authority
+are owned by
 [client configuration](../../config/client.md#spatial-selector-interaction).

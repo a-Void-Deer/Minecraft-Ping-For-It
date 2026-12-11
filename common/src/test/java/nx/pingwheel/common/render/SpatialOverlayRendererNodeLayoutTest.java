@@ -159,7 +159,7 @@ class SpatialOverlayRendererNodeLayoutTest {
 		var entity = (SpatialOverlayRenderer.NodePaint) nodes.get(1).data();
 		for (String name : new String[] {"猪", LONG_NAME.repeat(16), "自定义超长名字（钻石剑）".repeat(16)}) {
 			var node = new SpatialOverlayRenderer.NodePaint(entity.choice(), entity.label(), Component.literal(name),
-				entity.selected(), entity.hoverProgress(), entity.maxExtent());
+				entity.selected(), entity.maxExtent());
 			var layout = layout(node, style);
 			assertEquals(naturalWidth(node, style), layout.width(), 1.0e-9,
 				"the preview never resizes its title frame");
@@ -181,7 +181,7 @@ class SpatialOverlayRendererNodeLayoutTest {
 			.append(Component.literal("\uD83D").withStyle(secondStyle))
 			.append(Component.literal("\uDE00\uD840\uDC00XYZ").withStyle(secondStyle));
 		var node = new SpatialOverlayRenderer.NodePaint(entity.choice(), entity.label(), detail,
-			entity.selected(), entity.hoverProgress(), entity.maxExtent());
+			entity.selected(), entity.maxExtent());
 		var layout = layout(node, style);
 		assertEquals("a".repeat(29) + "\uD83D\uDE00\uD840\uDC00\u2026", layout.detail().text().getString());
 		assertEquals(32, codePoints(layout.detail().text().getString()));
@@ -205,7 +205,7 @@ class SpatialOverlayRendererNodeLayoutTest {
 		var longLayout = layout(longName, style);
 		var wideLayout = layout(wideName, style);
 		var plainLayout = layout(new SpatialOverlayRenderer.NodePaint(pig.choice(), pig.label(), null,
-			pig.selected(), pig.hoverProgress(), pig.maxExtent()), style);
+			pig.selected(), pig.maxExtent()), style);
 
 		assertEquals(202, width(longName.targetDetail()), "fixture uses vanilla Latin bitmap advances");
 		assertEquals(style.inventoryTextScale(), pigLayout.detailScale(), 1.0e-9);
@@ -253,7 +253,7 @@ class SpatialOverlayRendererNodeLayoutTest {
 		var source = Component.empty().append(Component.literal("Pig ").withStyle(red))
 			.append(Component.literal("\uD83D\uDE00").withStyle(blue));
 		var node = new SpatialOverlayRenderer.NodePaint(entity.choice(), entity.label(), source,
-			entity.selected(), entity.hoverProgress(), entity.maxExtent());
+			entity.selected(), entity.maxExtent());
 		var layout = layout(node, style);
 		assertEquals("Pig \uD83D\uDE00", layout.detail().text().getString());
 		assertEquals(layout.detail().text().getString(), paintedDetail(layout));
@@ -356,7 +356,7 @@ class SpatialOverlayRendererNodeLayoutTest {
 		Component source = Component.literal("\u00A7l" + "\uD83D\uDE00".repeat(33)).append(tail);
 		var entity = entityNode(preciseController(230.0, true), "Pig", style);
 		var node = new SpatialOverlayRenderer.NodePaint(entity.choice(), entity.label(), source,
-			entity.selected(), entity.hoverProgress(), entity.maxExtent());
+			entity.selected(), entity.maxExtent());
 		assertTrue(node.hasDetail(), "availability checks also stay within the visible cap");
 		var layout = layout(node, style);
 		assertEquals(32, paintedVisualPoints(layout).size());
@@ -369,9 +369,9 @@ class SpatialOverlayRendererNodeLayoutTest {
 		var style = style(100, 100, 1.5);
 		var entity = entityNode(preciseController(230.0, true), "Pig", style);
 		var missing = layout(new SpatialOverlayRenderer.NodePaint(entity.choice(), entity.label(), null,
-			entity.selected(), entity.hoverProgress(), entity.maxExtent()), style);
+			entity.selected(), entity.maxExtent()), style);
 		var blank = layout(new SpatialOverlayRenderer.NodePaint(entity.choice(), entity.label(), Component.literal("  "),
-			entity.selected(), entity.hoverProgress(), entity.maxExtent()), style);
+			entity.selected(), entity.maxExtent()), style);
 		assertEquals(missing, blank);
 		assertNull(blank.detail());
 	}
@@ -529,16 +529,18 @@ class SpatialOverlayRendererNodeLayoutTest {
 	}
 
 	@Test
-	void backProgressRemainsOnTheTitleFrameEvenIfADetailIsSupplied() {
+	void backKeepsItsTitleBoundsEvenIfAnExternalDetailIsSupplied() {
 		var style = style(100, 100, 1.5);
 		var controller = preciseController(230.0, true);
 		focus(controller, 5);
 		var back = (SpatialOverlayRenderer.NodePaint) nodes(controller.snapshot(), details(false), style, 400.0, 240.0).getLast().data();
 		var plain = layout(back, style);
 		var withDetail = layout(new SpatialOverlayRenderer.NodePaint(back.choice(), back.label(), Component.literal("Preview"),
-			back.selected(), 1.0, back.maxExtent()), style);
-		assertEquals(SpatialOverlayRenderer.backProgressSegments(plain.left(), plain.top(), plain.right(), plain.bottom(), 1.0),
-			SpatialOverlayRenderer.backProgressSegments(withDetail.left(), withDetail.top(), withDetail.right(), withDetail.bottom(), 1.0));
+			back.selected(), back.maxExtent()), style);
+		assertEquals(plain.left(), withDetail.left());
+		assertEquals(plain.right(), withDetail.right());
+		assertEquals(plain.top(), withDetail.top());
+		assertEquals(plain.bottom(), withDetail.bottom(), "the lower edge that anchors progress is unchanged");
 		assertPreviewOutside(withDetail);
 	}
 
@@ -548,7 +550,7 @@ class SpatialOverlayRendererNodeLayoutTest {
 		var entity = entityNode(preciseController(230.0, true), "Pig", style);
 		var source = Component.literal("\uD83D\uDE00".repeat(32));
 		var node = new SpatialOverlayRenderer.NodePaint(entity.choice(), entity.label(), source,
-			entity.selected(), entity.hoverProgress(), entity.maxExtent());
+			entity.selected(), entity.maxExtent());
 		var wideGlyphs = new StringSplitter((codePoint, textStyle) -> 100.0f);
 		var layout = SpatialOverlayRenderer.nodeLayout(node, text -> (int) Math.ceil(wideGlyphs.stringWidth(text)),
 			LINE_HEIGHT, style, wideGlyphs);
@@ -579,9 +581,9 @@ class SpatialOverlayRendererNodeLayoutTest {
 	void detailLineAddsNoOpacityOrAdmissionLayer() {
 		var choice = new SpatialController.ChoiceView("precise:block", "pingforit.spatial.target_type.block", "precise:block",
 			false, false, false, false, true, 0.0, 60.0, null);
-		var plain = new SpatialOverlayRenderer.NodePaint(choice, Component.literal("Block"), true, 0.0);
+		var plain = new SpatialOverlayRenderer.NodePaint(choice, Component.literal("Block"), true);
 		var detailed = new SpatialOverlayRenderer.NodePaint(choice, Component.literal("Block"),
-			Component.literal("Stone"), true, 0.0);
+			Component.literal("Stone"), true);
 		var style = new SpatialOverlayRenderer.Style(20, 80, 1.0, 1.0, true, false);
 
 		assertEquals(SpatialOverlayRenderer.layerAlpha(plain, 1.0, style),
@@ -782,7 +784,7 @@ class SpatialOverlayRendererNodeLayoutTest {
 	private static SpatialOverlayRenderer.NodeLayout preview(Component source, SpatialOverlayRenderer.Style style) {
 		var entity = entityNode(preciseController(230.0, true), "Pig", style);
 		return layout(new SpatialOverlayRenderer.NodePaint(entity.choice(), entity.label(), source,
-			entity.selected(), entity.hoverProgress(), entity.maxExtent()), style);
+			entity.selected(), entity.maxExtent()), style);
 	}
 
 	private static double naturalWidth(SpatialOverlayRenderer.NodePaint node, SpatialOverlayRenderer.Style style) {

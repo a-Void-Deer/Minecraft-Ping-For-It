@@ -89,7 +89,7 @@ class SpatialOverlayRendererBorderTest {
 	void exitTransitionRetainsTheDetachedTypedBorderColour() {
 		var danger = rootChoice("danger", 0);
 		var transitions = new SpatialOverlayTransitions<String, SpatialOverlayRenderer.Paint>(160_000_000L, 8, 0.92);
-		var paint = new SpatialOverlayRenderer.NodePaint(danger, Component.literal("danger"), true, 0.0);
+		var paint = new SpatialOverlayRenderer.NodePaint(danger, Component.literal("danger"), true);
 		var target = new SpatialOverlayTransitions.Target<String, SpatialOverlayRenderer.Paint>(
 			"danger", 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, paint);
 		transitions.update(List.of(target), 0L, false);

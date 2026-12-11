@@ -7,6 +7,9 @@ import java.util.stream.IntStream;
 import net.minecraft.client.StringSplitter;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FormattedText;
+import org.jetbrains.annotations.NotNullByDefault;
+import org.jetbrains.annotations.Nullable;
+import org.jetbrains.annotations.Unmodifiable;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.Test;
@@ -17,6 +20,7 @@ import nx.pingwheel.common.config.SpatialSelectorSettings;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** Recording production paint payloads: no graphics submission or native window is claimed. */
+@NotNullByDefault
 class SpatialInventoryBackTest {
 	private static final SpatialOverlayRenderer.Style STYLE = new SpatialOverlayRenderer.Style(100, 100, 1, 1, false, true);
 	private static final long DURATION = 160_000_000L;
@@ -26,36 +30,46 @@ class SpatialInventoryBackTest {
 		public int width(FormattedText text) { return text.getString().length() * 6; }
 		public StringSplitter splitter() { return new StringSplitter((point, style) -> 6f); }
 		public boolean paint(SpatialOverlayTransitions.State<SpatialOverlayRenderer.VisualKey, SpatialOverlayRenderer.Paint> state,
-			SpatialOverlayRenderer.NodeLayout layout, SpatialOverlayRenderer.Style style) { states.add(state); return true; }
+			SpatialOverlayRenderer.@Nullable NodeLayout layout, SpatialOverlayRenderer.Style style) { states.add(state); return true; }
 		public void connector(SpatialOverlayRenderer.GuideLine line, double alpha) {}
 		SpatialOverlayTransitions.State<SpatialOverlayRenderer.VisualKey, SpatialOverlayRenderer.Paint> state(Class<?> type) {
 			return states.stream().filter(value -> value.present() && type.isInstance(value.data())).findFirst().orElseThrow();
 		}
 	}
 
-	private static SpatialController.Snapshot radial() {
+	private static SpatialController.Snapshot radial(SpatialController.@Nullable DwellWindow dwell) {
+		return radial(dwell, 0);
+	}
+
+	private static SpatialController.Snapshot radial(SpatialController.@Nullable DwellWindow dwell, long trailEpoch) {
 		var origin = new SpatialController.Point(0, 0);
 		return new SpatialController.Snapshot(true, origin, List.of(origin), null,
-			List.of(new SpatialController.MenuView("surface", origin, origin, null, List.of())), 0, 12);
+			List.of(new SpatialController.MenuView("surface", origin, origin, null, List.of())),
+			12, 50, false, -1, trailEpoch, 0, 0, dwell);
 	}
 	private static SpatialInventoryView view(boolean backLeft) {
-		var rows = IntStream.range(0, 30).mapToObj(index -> new SpatialInventoryView.Row("k" + index,
+		@Unmodifiable List<SpatialInventoryView.Row> rows = IntStream.range(0, 30).mapToObj(index -> new SpatialInventoryView.Row("k" + index,
 			"item", 1L, null, SpatialInventoryView.Status.READY)).toList();
 		return new SpatialInventoryView("list", true, rows, 15, 7, 17, backLeft, SpatialInventoryView.Status.READY, 0, 0);
 	}
-	private static void frame(SpatialOverlayRenderer.Session session, Painter painter, SpatialInventoryView view,
+	private static void frame(SpatialOverlayRenderer.Session session, Painter painter, @Nullable SpatialInventoryView view,
 		SpatialOverlayRenderer.Style style, int width, int height, long now) {
+		frame(session, painter, view == null ? null : radial(null), view, style, width, height, now);
+	}
+
+	private static void frame(SpatialOverlayRenderer.Session session, Painter painter, SpatialController.@Nullable Snapshot radial,
+		@Nullable SpatialInventoryView view, SpatialOverlayRenderer.Style style, int width, int height, long now) {
 		painter.states.clear();
-		session.drawFrame(view == null ? null : radial(), view, choice -> Component.literal(choice.label()), null,
+		session.drawFrame(radial, view, choice -> Component.literal(choice.label()), null,
 			style, now, null, width, height, painter);
 	}
 
 	@ParameterizedTest
 	@ValueSource(booleans = {true, false})
-	void backMirrorsTheActualSideAndTracesItsMeasuredRectangularFrame(boolean backLeft) {
+	void backMirrorsItsExteriorTitleAndSemicircle(boolean backLeft) {
 		var painter = new Painter();
 		var session = new SpatialOverlayRenderer.Session();
-		frame(session, painter, view(backLeft).withBackAffordance(true, 1), STYLE, 640, 360, 0);
+		frame(session, painter, view(backLeft).withBackAffordance(true), STYLE, 640, 360, 0);
 		var panel = painter.state(SpatialOverlayRenderer.PanelPaint.class);
 		var panelPaint = (SpatialOverlayRenderer.PanelPaint) panel.data();
 		var back = painter.state(SpatialOverlayRenderer.InventoryBackPaint.class);
@@ -72,16 +86,7 @@ class SpatialInventoryBackTest {
 		assertTrue(sign * (back.x() - sector.x()) > 0, "the title is inside the outward half-disc");
 		assertEquals(1, back.scale(), "Back focus has no follower/selected scaling");
 		assertTrue(paint.back().focused());
-		assertEquals(1, paint.back().progress());
-		int left = (int) Math.round(-paint.width() / 2), right = (int) Math.round(paint.width() / 2);
-		int top = (int) Math.round(-paint.height() / 2), bottom = (int) Math.round(paint.height() / 2);
-		var progress = SpatialOverlayRenderer.backProgressSegments(left, top, right, bottom, paint.back().progress());
-		assertEquals(4, progress.size());
-		assertEquals(left, progress.getFirst().x1()); assertEquals(top, progress.getFirst().y1());
-		assertEquals(left, progress.getLast().x2()); assertEquals(top, progress.getLast().y2());
-		assertTrue(progress.stream().allMatch(line -> line.x1() >= left && line.x1() < right
-			&& line.x2() >= left && line.x2() < right && line.y1() >= top && line.y1() < bottom
-			&& line.y2() >= top && line.y2() < bottom));
+		assertEquals(.40, paint.progressCoverage(), "focus alone does not invent a timer");
 		var footer = (SpatialOverlayRenderer.FooterPaint) painter.state(SpatialOverlayRenderer.FooterPaint.class).data();
 		assertEquals(backLeft, footer.backLeft(), "Forward remains on the opposite side");
 		assertTrue(session.paintedChoiceIds().isEmpty(), "navigation paint cannot acknowledge a fabricated choice");
@@ -94,7 +99,7 @@ class SpatialInventoryBackTest {
 		frame(session, painter, view(true), STYLE, 640, 360, 0);
 		var idleBack = painter.state(SpatialOverlayRenderer.InventoryBackPaint.class);
 		var idleSector = painter.state(SpatialOverlayRenderer.InventoryBackSectorPaint.class);
-		frame(session, painter, view(true).withBackAffordance(true, .5), STYLE, 640, 360, 1);
+		frame(session, painter, view(true).withBackAffordance(true), STYLE, 640, 360, 1);
 		var focusBack = painter.state(SpatialOverlayRenderer.InventoryBackPaint.class);
 		var focusSector = painter.state(SpatialOverlayRenderer.InventoryBackSectorPaint.class);
 		assertEquals(idleBack.alpha(), focusBack.alpha());
@@ -112,6 +117,66 @@ class SpatialInventoryBackTest {
 		assertEquals(focusBack.backgroundAlpha(), SpatialOverlayRenderer.backgroundLayerAlpha(
 			focusBack.data(), focusBack.backgroundAlpha(), wheelOff));
 		assertEquals(1, SpatialOverlayRenderer.layerAlpha(focusBack.data(), focusBack.alpha(), wheelOff));
+	}
+
+	@Test
+	void viewFocusIsImmutableAndKeepsTheSelectedRowAnchor() {
+		var view = view(false).withSelectedRowCenterY(25);
+		var focused = view.withBackAffordance(true);
+		assertFalse(view.backAffordance().focused());
+		assertTrue(focused.backAffordance().focused());
+		assertFalse(focused.withBackAffordance(false).backAffordance().focused());
+		assertEquals(25, focused.selectedRowCenterY());
+		assertFalse(focused.backLeft());
+	}
+
+	@Test
+	void resizedOrReplacedPanelDoesNotInheritOldPaintedDwell() {
+		var session = new SpatialOverlayRenderer.Session();
+		var painter = new Painter();
+		var animated = new SpatialOverlayRenderer.Style(100, 100, 1, 1, false, false);
+		var resting = view(true);
+		var focused = resting.withBackAffordance(true);
+		var dwell = new SpatialController.DwellWindow("surface:back", 200, 400);
+		frame(session, painter, resting, animated, 950, 600, 0);
+		frame(session, painter, radial(dwell), focused, animated, 950, 600, 400_000_000L);
+		assertEquals(.90, back(painter).progressCoverage(), 1.0e-12);
+		frame(session, painter, resting, animated, 700, 480, 400_000_000L);
+		assertEquals(.40, back(painter).progressCoverage(), "resizing and withdrawing does not seed a retreat from the old paint rectangle");
+
+		frame(session, painter, radial(new SpatialController.DwellWindow("surface:back", 401, 400)), focused,
+			animated, 700, 480, 601_000_000L);
+		assertEquals(.90, back(painter).progressCoverage(), 1.0e-12);
+		var replacement = new SpatialInventoryView("replacement", true, resting.rows(), 15, 7, 17, true,
+			resting.status(), 0, 0);
+		frame(session, painter, replacement, animated, 700, 480, 602_000_000L);
+		frame(session, painter, replacement, animated, 700, 480, 662_000_000L);
+		assertEquals(.40, back(painter).progressCoverage(), "another list key cannot inherit visual progress");
+		assertTrue(painter.states.stream().anyMatch(state -> !state.present()
+			&& state.data() instanceof SpatialOverlayRenderer.InventoryBackPaint));
+		assertTrue(painter.states.stream().filter(state -> !state.present())
+			.allMatch(state -> !(state.data() instanceof SpatialOverlayRenderer.InventoryBackPaint back)
+				|| back.progressCoverage() == .40), "an outgoing list retains only resting marks");
+	}
+
+	private static SpatialOverlayRenderer.InventoryBackPaint back(Painter painter) {
+		return (SpatialOverlayRenderer.InventoryBackPaint) painter.state(SpatialOverlayRenderer.InventoryBackPaint.class).data();
+	}
+
+	@Test
+	void listReturnBetweenPaintsDoesNotRetreatThePreviouslyDrawnDwell() {
+		var painter = new Painter();
+		var session = new SpatialOverlayRenderer.Session();
+		var view = view(true);
+		var style = new SpatialOverlayRenderer.Style(100, 100, 1, 1, false, false);
+		frame(session, painter, radial(null, 3), view, style, 950, 600, 0);
+		frame(session, painter, radial(new SpatialController.DwellWindow("surface:back", 200, 400), 3),
+			view.withBackAffordance(true), style, 950, 600, 400_000_000L);
+		assertEquals(.90, back(painter).progressCoverage(), 1.0e-12);
+		// The controller advanced its epoch by entering a row and returning to the
+		// same list, but the renderer never received a frame containing that row menu.
+		frame(session, painter, radial(null, 5), view, style, 950, 600, 401_000_000L);
+		assertEquals(.40, back(painter).progressCoverage(), "the same list ID is now a different visit");
 	}
 
 	@Test

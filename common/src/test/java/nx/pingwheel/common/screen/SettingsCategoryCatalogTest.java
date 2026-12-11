@@ -75,13 +75,13 @@ class SettingsCategoryCatalogTest {
 		Set.of(Setting.WHEEL_OPTION_FONT_SIZE, Setting.WHEEL_TARGET_FONT_SIZE),
 		Set.of(Setting.SPATIAL_TRAIL_LENGTH, Setting.SPATIAL_TRAIL_OPACITY),
 		Set.of(Setting.SPATIAL_GESTURE_SKIP_HOLD_ENABLED, Setting.SPATIAL_GESTURE_SKIP_HOLD_MILLIS),
-		Set.of(Setting.SPATIAL_DEADZONE, Setting.SPATIAL_STROKE),
-		Set.of(Setting.SPATIAL_HOVER_ENABLED, Setting.SPATIAL_HOVER_MILLIS));
+		Set.of(Setting.SPATIAL_DEADZONE, Setting.SPATIAL_STROKE));
 
 	private static final @Unmodifiable List<Set<Setting>> FORBIDDEN_PAIRS = List.of(
 		Set.of(Setting.SPATIAL_TRAIL_OPACITY, Setting.SPATIAL_REDUCE_MOTION),
 		Set.of(Setting.SPATIAL_DWELL_MILLIS, Setting.SPATIAL_CONTENT_INTENT_ENABLED),
-		Set.of(Setting.SPATIAL_HOVER_ENABLED, Setting.SPATIAL_CONTENT_INTENT_ENABLED),
+		Set.of(Setting.SPATIAL_BACK_GESTURE_AWARENESS_DISABLED, Setting.SPATIAL_HOVER_MILLIS),
+		Set.of(Setting.SPATIAL_BACK_GESTURE_AWARENESS_DISABLED, Setting.SPATIAL_CONTENT_INTENT_ENABLED),
 		Set.of(Setting.SPATIAL_HOVER_MILLIS, Setting.SPATIAL_CONTENT_INTENT_ENABLED),
 		Set.of(Setting.SPATIAL_DWELL_MILLIS, Setting.SPATIAL_HOVER_MILLIS),
 		Set.of(Setting.SPATIAL_VIRTUAL_POINTER_SENSITIVITY, Setting.SPATIAL_DEADZONE),
@@ -95,7 +95,7 @@ class SettingsCategoryCatalogTest {
 
 	@Test
 	void everySettingAppearsExactlyOnceInItsApprovedCategory() {
-		assertEquals(80, Setting.values().length, "the approved catalog has 80 entries");
+		assertEquals(82, Setting.values().length, "the approved catalog has 82 entries");
 		assertEquals(EnumSet.allOf(Category.class), EnumSet.copyOf(EXPECTED_SECTIONS.keySet()),
 			"the approved section map must cover every settings category");
 
@@ -116,9 +116,9 @@ class SettingsCategoryCatalogTest {
 		}
 
 		assertEquals(EnumSet.allOf(Setting.class), all);
-		assertEquals(78L, all.stream()
+		assertEquals(80L, all.stream()
 			.filter(setting -> setting != Setting.OPEN_CLIENT_CONFIG && setting != Setting.PRESENTATION_SERVER_POLICY)
-			.count(), "only the file action and presentation editor are outside the 78 value controls");
+			.count(), "only the file action and presentation editor are outside the 80 value controls");
 	}
 
 	@Test
@@ -414,7 +414,8 @@ class SettingsCategoryCatalogTest {
 				row(Setting.SPATIAL_INVENTORY_MAX_WIDTH_FRACTION, Setting.SPATIAL_INVENTORY_MAX_HEIGHT_FRACTION)),
 			section(WHEEL_READABILITY_HEADING,
 				row(Setting.WHEEL_OPACITY, Setting.WHEEL_TARGET_OPACITY),
-				row(Setting.WHEEL_OPTION_FONT_SIZE, Setting.WHEEL_TARGET_FONT_SIZE)),
+				row(Setting.WHEEL_OPTION_FONT_SIZE, Setting.WHEEL_TARGET_FONT_SIZE),
+				row(Setting.SPATIAL_HIGH_CONTRAST_ENABLED)),
 			section(GESTURE_TRAIL_HEADING,
 				row(Setting.SPATIAL_SHOW_TRAIL),
 				row(Setting.SPATIAL_TRAIL_LENGTH, Setting.SPATIAL_TRAIL_OPACITY)),
@@ -436,7 +437,9 @@ class SettingsCategoryCatalogTest {
 				row(Setting.SPATIAL_VIRTUAL_POINTER_SENSITIVITY),
 				row(Setting.SPATIAL_DEADZONE, Setting.SPATIAL_STROKE),
 				row(Setting.SPATIAL_DWELL_MILLIS),
-				row(Setting.SPATIAL_HOVER_ENABLED, Setting.SPATIAL_HOVER_MILLIS)),
+				row(Setting.SPATIAL_GESTURE_AWARENESS_ENABLED),
+				row(Setting.SPATIAL_BACK_GESTURE_AWARENESS_DISABLED),
+				row(Setting.SPATIAL_HOVER_MILLIS)),
 			section(CONTENT_SELECTION_HEADING,
 				row(Setting.SPATIAL_CONTENT_INTENT_ENABLED),
 				row(Setting.SPATIAL_INVENTORY_SELECTION_STAY_OPEN_ENABLED))));

@@ -11,9 +11,13 @@ import static org.junit.jupiter.api.Assertions.*;
 class SpatialPreferredBearingTest {
 
 	private static SpatialController controller(SpatialMenu child, double entryBearing) {
+		return controller(child, entryBearing, false);
+	}
+
+	private static SpatialController controller(SpatialMenu child, double entryBearing, boolean gestureAwareness) {
 		var controller = new SpatialController(SpatialMenu.of("root",
 			SpatialMenu.Choice.branch("open", "open", child).withSector(45, 35)),
-			new SpatialController.Tuning(10, 40, 100, false, 500));
+			new SpatialController.Tuning(10, 40, 100, false, 500, gestureAwareness));
 		controller.start(0);
 		double radians = Math.toRadians(entryBearing);
 		controller.movePhysical(Math.sin(radians) * 200, -Math.cos(radians) * 200, 10);
@@ -115,7 +119,7 @@ class SpatialPreferredBearingTest {
 
 	@Test
 	void preferenceDoesNotChangeTheActualParentDirectedReverseStroke() {
-		var controller = controller(new SpatialMenu("child", entries(2)).withPreferredBearing("opaque-choice", 90), 45);
+		var controller = controller(new SpatialMenu("child", entries(2)).withPreferredBearing("opaque-choice", 90), 45, true);
 		var origin = controller.snapshot().menus().getLast().origin();
 		controller.movePhysical(-Math.sqrt(0.5) * 67, Math.sqrt(0.5) * 67, 120);
 		assertEquals(2, controller.snapshot().menus().size());

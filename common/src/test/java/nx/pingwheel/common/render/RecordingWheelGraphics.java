@@ -39,6 +39,7 @@ final class RecordingWheelGraphics extends GuiGraphics {
 	@NotNullByDefault record ClipChange(@Nullable Clip clip) implements Event {}
 
 	private final RecordingBuffers buffers;
+	private int flushCalls;
 
 	static void bootstrap() {
 		SharedConstants.tryDetectVersion();
@@ -81,7 +82,12 @@ final class RecordingWheelGraphics extends GuiGraphics {
 
 	void failWhenSubmitting(int argb) { buffers.failingColor = argb; }
 
-	@Override public void flush() { buffers.endBatch(); }
+	int flushCalls() { return flushCalls; }
+
+	@Override public void flush() {
+		flushCalls++;
+		buffers.endBatch();
+	}
 
 	// These terminal clip events are used in unmanaged scenes; real GL clip state belongs to the GPU check.
 	@Override public void enableScissor(int left, int top, int right, int bottom) {

@@ -2,8 +2,7 @@
 
 ## Status
 
-Confirmed product decision represented by the linked topic contracts. Evidence
-status remains owned by [build checks](../testing/verification/build-checks.md).
+Confirmed product decision represented by the linked topic contracts.
 
 ## Decision
 

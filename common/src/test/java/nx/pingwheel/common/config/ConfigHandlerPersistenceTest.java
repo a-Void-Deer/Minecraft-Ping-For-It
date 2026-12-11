@@ -106,6 +106,85 @@ class ConfigHandlerPersistenceTest {
 	}
 
 	@Test
+	void clientStrokeDeadzoneCouplingAndExtendedOpacitiesSurviveLoadAndReload(@TempDir Path directory)
+		throws IOException {
+		Path path = directory.resolve("client-spatial-ranges.json");
+		Files.writeString(path, """
+			{"pingforit-version":"1.0.0-pfi-beta1","wheelOpacity":127,"wheelTargetOpacity":150,
+			 "spatialSelector":{"deadzone":60,"stroke":30,"trailOpacity":149}}
+			""", StandardCharsets.UTF_8);
+		var handler = new ConfigHandler<>(ClientConfig.class, path, VERSION);
+		handler.load();
+		var selector = Objects.requireNonNull(handler.getConfig().getSpatialSelector());
+
+		assertEquals(SpatialSelectorSettings.MIN_STROKE, selector.getStroke());
+		assertEquals(SpatialSelectorSettings.MIN_STROKE, selector.getDeadzone(),
+			"load validation must normalize the stroke before applying the deadzone cap");
+		assertEquals(127, handler.getConfig().getWheelOpacity());
+		assertEquals(150, handler.getConfig().getWheelTargetOpacity());
+		assertEquals(149, selector.getTrailOpacity());
+
+		selector.setStroke(SpatialSelectorSettings.MAX_STROKE);
+		selector.setDeadzone(SpatialSelectorSettings.MAX_DEADZONE);
+		assertTrue(handler.saveSafely());
+
+		var reloaded = new ConfigHandler<>(ClientConfig.class, path, VERSION);
+		reloaded.load();
+		var restored = Objects.requireNonNull(reloaded.getConfig().getSpatialSelector());
+		assertEquals(SpatialSelectorSettings.MAX_STROKE, restored.getStroke());
+		assertEquals(SpatialSelectorSettings.MAX_DEADZONE, restored.getDeadzone());
+		assertEquals(127, reloaded.getConfig().getWheelOpacity());
+		assertEquals(150, reloaded.getConfig().getWheelTargetOpacity());
+		assertEquals(149, restored.getTrailOpacity());
+	}
+
+	@Test
+	void clientHighContrastChoiceSurvivesLoadAndSave(@TempDir Path directory) throws IOException {
+		Path path = directory.resolve("client-high-contrast.json");
+		byte @Unmodifiable [] original = """
+			{"pingforit-version":"%s","spatialSelector":{}}
+			""".formatted(VERSION).getBytes(StandardCharsets.UTF_8);
+		Files.write(path, original);
+		var handler = new ConfigHandler<>(ClientConfig.class, path, VERSION);
+		handler.load();
+		var selector = Objects.requireNonNull(handler.getConfig().getSpatialSelector());
+
+		assertFalse(selector.isHighContrastEnabled(),
+			"a same-version document written before the preference existed keeps it disabled");
+		assertArrayEquals(original, Files.readAllBytes(path),
+			"a same-version load must not rewrite an absent additive member");
+
+		selector.setHighContrastEnabled(true);
+		assertTrue(handler.saveSafely());
+
+		var persistedSelector = JsonParser.parseString(Files.readString(path, StandardCharsets.UTF_8))
+			.getAsJsonObject().getAsJsonObject("spatialSelector");
+		assertTrue(persistedSelector.get("highContrastEnabled").getAsBoolean(),
+			"the enabled choice must be written to the saved JSON document");
+
+		var reloaded = new ConfigHandler<>(ClientConfig.class, path, VERSION);
+		reloaded.load();
+		assertTrue(Objects.requireNonNull(reloaded.getConfig().getSpatialSelector()).isHighContrastEnabled(),
+			"the enabled choice must survive a reload");
+	}
+
+	@Test
+	void legacyFontSizesClampToTheFourHundredPercentCeilingWithoutRewritingTheSource(@TempDir Path directory)
+		throws IOException {
+		Path path = directory.resolve("client-font-size.json");
+		byte @Unmodifiable [] original = """
+			{"pingforit-version":"1.0.0-pfi-beta1","wheelFontSize":1000,"wheelTargetFontSize":1000}
+			""".getBytes(StandardCharsets.UTF_8);
+		Files.write(path, original);
+		var handler = new ConfigHandler<>(ClientConfig.class, path, VERSION);
+		handler.load();
+
+		assertEquals(400, handler.getConfig().getWheelFontSize());
+		assertEquals(400, handler.getConfig().getWheelTargetFontSize());
+		assertArrayEquals(original, Files.readAllBytes(path), "same-version clamping must not rewrite the source");
+	}
+
+	@Test
 	void successfulWriteUsesTheModelAfterOnUpdateAsItsNoopBaseline(@TempDir Path directory) throws IOException {
 		Path path = directory.resolve("callback-edit.json");
 		Files.writeString(path, "{\"pingforit-version\":\"" + VERSION + "\",\"rateLimit\":11}");

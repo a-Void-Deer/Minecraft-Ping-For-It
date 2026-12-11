@@ -110,9 +110,9 @@
 	"settings.pingforit.wheel_inner_radius": "轮盘内半径: %s",
 	"settings.pingforit.wheel_outer_radius": "轮盘外半径: %s",
 	"settings.pingforit.wheel_opacity": "轮盘不透明度: %s",
-	"settings.pingforit.wheel_opacity.tooltip": "轮盘背景不透明度。\n减少值：露出更多世界；0 隐藏背景。\n增加值：背景更不透明。",
+	"settings.pingforit.wheel_opacity.tooltip": "轮盘背景不透明度。\n减少值：露出更多世界。\n增加值：背景更不透明。",
 	"settings.pingforit.wheel_target_opacity": "轮盘目标不透明度: %s",
-	"settings.pingforit.wheel_target_opacity.tooltip": "选择器选项框与标签的不透明度。\n减少值：选项框与文字更淡；0 隐藏。\n增加值：选项框与文字更清晰。",
+	"settings.pingforit.wheel_target_opacity.tooltip": "选择器选项框与标签的不透明度。\n减少值：选项框与文字更淡。\n增加值：选项框与文字更清晰。",
 	"settings.pingforit.wheel_font_size": "轮盘选项字体大小: %s",
 	"settings.pingforit.wheel_font_size.tooltip": "轮盘选项文字大小。\n减少值：选项文字更小。\n增加值：选项文字更大。",
 	"settings.pingforit.wheel_target_font_size": "轮盘目标字体大小: %s",
@@ -231,6 +231,7 @@
   ,"settings.pingforit.marker_display_duration": "标记显示时长: %s"
   ,"settings.pingforit.marker_display_duration.tooltip": "新收到的标记显示多久；0 按服务器为每个标记设定的时长显示。\n减少值：更快消失。\n增加值：显示更久。"
   ,"value.pingforit.follow_server": "跟随服务器"
+  ,"value.pingforit.follow_entry_dwell": "跟随进入子菜单时长设置"
   ,"unit.pingforit.seconds": "%ss"
   ,"notice.pingforit.mark_transparent_blocks": "标记透明方块: "
   ,"notice.pingforit.mark_blacklisted_targets": "标记黑名单目标: "
@@ -410,22 +411,26 @@
   ,"settings.pingforit.spatial_selector.stroke.tooltip": "进入子菜单或浏览物品栏列表侧面所需的移动距离。\n减少值：更快进入或移动。\n增加值：需要更多移动。"
   ,"settings.pingforit.spatial_selector.dwell_millis": "进入停顿时长：%s"
   ,"settings.pingforit.spatial_selector.dwell_millis.tooltip": "在选项上停留多久才打开子菜单。\n减少值：更快打开。\n增加值：需要停留更久。"
+  ,"settings.pingforit.spatial_selector.gesture_awareness_enabled": "手势感知"
+  ,"settings.pingforit.spatial_selector.gesture_awareness_enabled.tooltip": "是否允许通过手势跳过悬停时间"
+  ,"settings.pingforit.spatial_selector.back_gesture_awareness_disabled": "返回选项不使用手势感知"
+  ,"settings.pingforit.spatial_selector.back_gesture_awareness_disabled.tooltip": "返回选项是否使用手势感知。\n关闭：手势可以跳过悬停时间触发返回。\n开启：返回仍需悬停达到设定时长。"
   ,"settings.pingforit.spatial_selector.root_distance": "根菜单距离：%s"
-  ,"settings.pingforit.spatial_selector.root_distance.tooltip": "根菜单选项与中心的距离。\n减少值：根菜单更靠近中心。\n增加值：根菜单更向外展开。"
+  ,"settings.pingforit.spatial_selector.root_distance.tooltip": "根菜单选项与中心的距离。数值不能低于进入笔画长度。\n减少值：根菜单更靠近中心。\n增加值：根菜单更向外展开。"
   ,"settings.pingforit.spatial_selector.submenu_radius_scale": "子圆盘大小：%s"
-  ,"settings.pingforit.spatial_selector.submenu_radius_scale.tooltip": "径向子菜单的大小，包括物品菜单。\n减少值：子菜单更紧凑。\n增加值：子菜单选项更分散。"
+  ,"settings.pingforit.spatial_selector.submenu_radius_scale.tooltip": "径向子菜单的大小，包括物品菜单。缩放后，选项到中心的距离至少为进入笔画长度。\n减少值：子菜单更紧凑。\n增加值：子菜单选项更分散。"
   ,"settings.pingforit.spatial_selector.inventory_max_width_fraction": "物品栏最大宽度：%s"
   ,"settings.pingforit.spatial_selector.inventory_max_width_fraction.tooltip": "物品栏面板最多占屏幕宽度的多少。\n减少值：占用更少屏幕空间。\n增加值：可容纳更宽的内容。"
   ,"settings.pingforit.spatial_selector.inventory_max_height_fraction": "物品栏最大高度：%s"
   ,"settings.pingforit.spatial_selector.inventory_max_height_fraction.tooltip": "物品栏面板最多占屏幕高度的多少。\n减少值：占用更少屏幕空间。\n增加值：可显示更多行。"
-  ,"settings.pingforit.spatial_selector.hover_enabled": "返回需持续悬停确认"
-  ,"settings.pingforit.spatial_selector.hover_enabled.tooltip": "悬停返回项来回到上一层。\n关闭：使用普通返回操作。\n开启：悬停返回项达到设定时间后返回。"
   ,"settings.pingforit.spatial_selector.hover_millis": "返回悬停时长：%s"
-  ,"settings.pingforit.spatial_selector.hover_millis.tooltip": "悬停返回项多久后返回。\n减少值：返回更快。\n增加值：需要悬停更久。"
+  ,"settings.pingforit.spatial_selector.hover_millis.tooltip": "悬停返回项多久后返回。\n减少值：返回更快。\n增加值：需要悬停更久。\n选择“跟随进入子菜单时长设置”时，使用进入停顿时长的当前值。"
   ,"settings.pingforit.spatial_selector.show_trail": "显示手势轨迹"
   ,"settings.pingforit.spatial_selector.show_trail.tooltip": "显示跟随指针和当前选项的轨迹。\n关闭：隐藏轨迹。\n开启：显示轨迹。"
   ,"settings.pingforit.spatial_selector.reduce_motion": "减少选择器动效"
   ,"settings.pingforit.spatial_selector.reduce_motion.tooltip": "减弱轮盘动画。\n关闭：使用完整动画。\n开启：使用更平缓的动画。"
+  ,"settings.pingforit.spatial_selector.high_contrast_enabled": "高对比度模式"
+  ,"settings.pingforit.spatial_selector.high_contrast_enabled.tooltip": "以亮色内芯和深色外缘绘制扇区分割线、中心死区圆，以及以进入笔画长度为半径的同心圆。\n关闭：使用常规中心参考线颜色。\n开启：使用高对比度中心参考线。"
   ,"settings.pingforit.spatial_selector.content_intent_enabled": "为内容启用意图目标指示"
   ,"settings.pingforit.spatial_selector.content_intent_enabled.tooltip": "为物品或属性选择标记类型。\n关闭：直接发送注意标记。\n开启：发送前选择标记类型。"
   ,"pingforit.spatial.inventory.updating": "更新中…"
