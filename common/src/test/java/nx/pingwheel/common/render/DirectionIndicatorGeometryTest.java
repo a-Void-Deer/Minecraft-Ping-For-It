@@ -183,8 +183,9 @@ class DirectionIndicatorGeometryTest {
 
 	@Test
 	void closeLargeCrosshairIconsMoveOutsideWithoutMovingTheArrow() {
-		// At one block the icon scales are 3 and 4 for these settings. The old
-		// icon centers on the target axis were 20 - 36 and 20 - 48.
+		// A body-tip anchor at radius 20 is unchanged, but the painted arrow
+		// reaches 0.25 * pingSize ahead of it, and the diamond's painted half
+		// side is 3.5 local units (5 body + 1 exterior stroke on each side).
 		for (int side : List.of(-1, 1)) {
 			var cardinal = new ScreenPos(SCREEN_CENTER_X + side * 500f, SCREEN_CENTER_Y, 1f);
 			for (float scale : List.of(3f, 4f)) {
@@ -193,7 +194,8 @@ class DirectionIndicatorGeometryTest {
 				assertEquals(SCREEN_CENTER_X + side * 20f, placement.anchor().x, 1e-4f);
 				assertEquals(SCREEN_CENTER_Y, placement.anchor().y, 1e-4f);
 				assertEquals(side < 0 ? (float)Math.PI : 0f, placement.angle(), 1e-5f);
-				assertEquals(scale == 3f ? 10.6066f : 14.1421f, placement.iconOffset(), 1e-4f);
+				// Beyond the painted tip: 0.25 * scale + 3.5 * sqrt(2) * scale.
+				assertEquals(scale == 3f ? 15.599242f : 20.798990f, placement.iconOffset(), 1e-4f);
 			}
 
 			var diagonal = Objects.requireNonNull(layout(DirectionIndicatorPosition.CROSSHAIR,
@@ -201,57 +203,109 @@ class DirectionIndicatorGeometryTest {
 				fixtureViewport(), 20f, 4f, 4f, PingIcon.DEFAULT));
 			assertEquals(SCREEN_CENTER_X + side * 14.1421f, diagonal.anchor().x, 1e-4f);
 			assertEquals(SCREEN_CENTER_Y + side * 14.1421f, diagonal.anchor().y, 1e-4f);
-			// On the diagonal the default icon projects one edge length (5 * 4),
-			// and the whole 20-GUI-pixel width must start at the arrow tip.
-			assertEquals(10f, diagonal.iconOffset(), 1e-4f);
+			// On the diagonal the painted diamond presents one painted edge of
+			// 7 local units, so its center is 1 + 3.5 * 4 = 15 beyond the anchor.
+			assertEquals(15f, diagonal.iconOffset(), 1e-4f);
 		}
 	}
 
 	@Test
 	void exactInsideFitMovesTheIconWithoutCrossingTheCrosshairOrCoveringTheArrow() {
-		// The 15-pixel texture fits exactly before the 5-pixel arrow. Its old
-		// center was 5; the only non-overlapping center inside the ring is 7.5.
-		assertEquals(-12.5f, crosshairIconOffset(20f, 0f, 1.25f, 2f, PingIcon.TEXTURE), 1e-4f);
-		assertEquals(7.56f, crosshairIconOffset(20f, 0f, 1.26f, 2f, PingIcon.TEXTURE), 1e-4f);
+		// The painted arrow back is 11 local units at 200% (5.5 GUI pixels), and
+		// the custom texture keeps its 12-unit body (7.5 half-width at 125%).
+		// 5.5 + 2 * 7.5 = 20.5 is the exact inside radius; 1% more scale leaves
+		// no room and the icon starts 0.5 + 7.56 beyond the painted tip.
+		assertEquals(-13f, crosshairIconOffset(20.5f, 0f, 1.25f, 2f, PingIcon.TEXTURE), 1e-4f);
+		assertEquals(8.06f, crosshairIconOffset(20.5f, 0f, 1.26f, 2f, PingIcon.TEXTURE), 1e-4f);
 
-		// At 400% and far scale 2, the 32-pixel item and 10-pixel arrow fit
-		// exactly at radius 42 on every cardinal bearing, even with float angles.
+		// At 400% and far scale 2, the nominal 16-unit item reserves 18 half
+		// units and the painted arrow back is 11: 11 + 2 * 18 = 47 fits exactly
+		// on every cardinal bearing, even with float angles, and 46 moves the
+		// icon 1 + 18 beyond the painted tip.
 		for (float angle : List.of(0f, (float)Math.PI, (float)(Math.PI / 2.0), (float)(-Math.PI / 2.0))) {
-			assertEquals(-26f, crosshairIconOffset(42f, angle, 2f, 4f, PingIcon.ITEM), 1e-4f);
-			assertEquals(16f, crosshairIconOffset(41f, angle, 2f, 4f, PingIcon.ITEM), 1e-4f);
+			assertEquals(-29f, crosshairIconOffset(47f, angle, 2f, 4f, PingIcon.ITEM), 1e-4f);
+			assertEquals(19f, crosshairIconOffset(46f, angle, 2f, 4f, PingIcon.ITEM), 1e-4f);
 		}
 
-		// A smaller footprint can still fit when even the old center crossed.
-		assertEquals(-13.8128f, crosshairIconOffset(20f, 0f, 1.75f, 2f, PingIcon.DEFAULT), 1e-4f);
+		// The painted 7-unit diamond is wider than the room left behind the
+		// painted arrow back at radius 20 (0.5 + 4.9497 * 1.75 outside).
+		assertEquals(9.162058f, crosshairIconOffset(20f, 0f, 1.75f, 2f, PingIcon.DEFAULT), 1e-4f);
 
-		// When the old icon is too close to the arrow instead, shift it inward
-		// just enough for its outer edge to touch the back of the arrow.
-		assertEquals(-19.5f, crosshairIconOffset(50f, 0f, 1.5f, 3f, PingIcon.ITEM), 1e-4f);
+		// When the icon is too close to the arrow instead, shift it inward just
+		// enough for its painted edge to touch the painted arrow back:
+		// -(8.25 + 13.5) = -21.75.
+		assertEquals(-21.75f, crosshairIconOffset(50f, 0f, 1.5f, 3f, PingIcon.ITEM), 1e-4f);
 	}
 
 	@Test
 	void actualIconFootprintAndBearingDetermineInsideFit() {
-		// 18.5 pixels are available behind the arrow. A flat 18-pixel texture
-		// fits, while the 24-pixel item or a diagonal through the texture does not.
+		// 17.75 pixels remain behind the painted 8.25-unit arrow back at radius
+		// 26. The painted diamond's 4.9497 * 1.5 = 7.4246 projected half-width
+		// still fits inside at the preferred 18-pixel inset, while the
+		// unoutlined 9-pixel texture and the 13.5-pixel painted item do not.
 		assertEquals(-18f, crosshairIconOffset(26f, 0f, 1.5f, 3f, PingIcon.DEFAULT), 1e-4f);
-		assertEquals(-17f, crosshairIconOffset(26f, 0f, 1.5f, 3f, PingIcon.TEXTURE), 1e-4f);
-		assertEquals(12f, crosshairIconOffset(26f, 0f, 1.5f, 3f, PingIcon.ITEM), 1e-4f);
-		assertEquals(12.7279f, crosshairIconOffset(26f, (float)(Math.PI / 4.0), 1.5f, 3f, PingIcon.TEXTURE), 1e-4f);
+		assertEquals(9.75f, crosshairIconOffset(26f, 0f, 1.5f, 3f, PingIcon.TEXTURE), 1e-4f);
+		assertEquals(14.25f, crosshairIconOffset(26f, 0f, 1.5f, 3f, PingIcon.ITEM), 1e-4f);
+		// The diagonal projects the texture's 6-unit half side as 6 * sqrt(2),
+		// and the outside center starts at the painted tip: 0.75 + 12.7279.
+		assertEquals(13.4779f, crosshairIconOffset(26f, (float)(Math.PI / 4.0), 1.5f, 3f, PingIcon.TEXTURE), 1e-4f);
 	}
 
 	@Test
 	void distanceScaleKeepsTheFarIconAtItsOldGapButMovesTheVeryNearIconOutside() {
-		// At 200% the far marker has scale 1, while a very near marker can
-		// exceed the configured size multiplier without changing the arrow.
+		// At 200% the far marker has scale 1 and keeps the 12-unit inset, while
+		// a very near marker's painted diamond half-width (6 * 3.5 * sqrt(2) =
+		// 29.698) no longer fits behind the 5.5-unit painted arrow back.
 		assertEquals(-12f, crosshairIconOffset(30f, 0f, 1f, 2f, PingIcon.DEFAULT), 1e-4f);
-		assertEquals(21.2132f, crosshairIconOffset(30f, 0f, 6f, 2f, PingIcon.DEFAULT), 1e-4f);
+		assertEquals(30.198484f, crosshairIconOffset(30f, 0f, 6f, 2f, PingIcon.DEFAULT), 1e-4f);
 	}
 
 	@Test
-	void screenEdgeKeepsTheLegacyScaledInwardOffset() {
+	void screenEdgeKeepsItsBaselineInwardOffsetWhenThePaintedClearanceFits() {
 		var placement = Objects.requireNonNull(layout(DirectionIndicatorPosition.SCREEN_EDGE,
-			project(1f, 1f, 10f), fixtureViewport(), 20f, 4f, 4f, PingIcon.ITEM));
+			project(1f, 0f, 10f), fixtureViewport(), 20f, 4f, 4f, PingIcon.ITEM, 1f));
+
+		// The body tip still anchors on the fixture's right safe-area boundary.
+		assertEquals(422f, placement.anchor().x, 1e-3f);
+		assertEquals(92.5f, placement.anchor().y, 1e-3f);
+		// Painted clearance: 11 (painted arrow rear) + 36 (painted item half
+		// width) = 47 GUI pixels, which still fits inside the 48-pixel
+		// baseline inset, so the existing offset is retained.
 		assertEquals(-48f, placement.iconOffset(), 1e-4f);
+		// The painted item's leading edge stays behind the painted arrow rear.
+		assertTrue(placement.anchor().x + placement.iconOffset() + 36f
+			<= placement.anchor().x - 11f + 1e-4f);
+	}
+
+	@Test
+	void screenEdgeWidensTheInwardIconOffsetWhenASubpixelArrowRimWouldCoverItsItem() {
+		// At framebuffer scale 1 the 0.5 ping size gives the arrow a 0.125
+		// GUI-pixel local unit, so its one-unit exterior rim is floored to the
+		// 8 local units that fill one physical pixel. The far item at scale
+		// 0.25 keeps a 4-unit floored rim of its own.
+		var viewport = DirectionIndicatorGeometry.viewport(800f, 600f, 5f, 5f, 5f, 5f);
+		var placement = Objects.requireNonNull(layout(DirectionIndicatorPosition.SCREEN_EDGE,
+			new ScreenPos(1200f, 300f, 1f), viewport, 0f, 0.25f, 0.5f, PingIcon.ITEM, 1f));
+
+		assertEquals(0f, placement.angle(), 1e-5f);
+		// The existing screen-edge policy keeps the body tip on the boundary.
+		assertEquals(795f, placement.anchor().x, 1e-4f);
+		assertEquals(300f, placement.anchor().y, 1e-4f);
+
+		// Painted rear: (5 body half-side + 8 floored rim) * 0.125 = 2.25.
+		// Painted item half-width: (8 nominal + 4 floored rim) * 0.25 = 3.
+		// The collision needs 2.25 + 3 = 5.25 inward, above the 3-pixel baseline.
+		assertEquals(-(2.25f + 3f), placement.iconOffset(), 1e-4f);
+		assertEquals(-5.25f, placement.iconOffset(), 1e-4f);
+		assertEquals(789.75f, placement.anchor().x + placement.iconOffset(), 1e-4f);
+
+		// The painted item's leading edge meets, but does not cover, the painted
+		// arrow rear at 792.75.
+		assertEquals(792.75f, placement.anchor().x + placement.iconOffset() + 3f, 1e-3f);
+		// The old fixed 12-local-unit inset (3 GUI pixels) put the item's
+		// painted edge at 795, covering the arrow rim.
+		final var baselineCenterX = placement.anchor().x - 12f * 0.25f;
+		assertTrue(baselineCenterX + 3f > placement.anchor().x - 2.25f);
 	}
 
 	@Test
@@ -442,6 +496,13 @@ class DirectionIndicatorGeometryTest {
 		float radius, float iconScale, float pingSize, PingIcon icon) {
 		var clip = DirectionIndicatorGeometry.crosshairClip(viewport.screenSize().x, viewport.screenSize().y);
 		return DirectionIndicatorGeometry.layoutIfRequired(position, screenPos, viewport, clip, radius, iconScale, pingSize, icon);
+	}
+
+	private static @Nullable Layout layout(DirectionIndicatorPosition position, ScreenPos screenPos, Viewport viewport,
+		float radius, float iconScale, float pingSize, PingIcon icon, double framebufferScale) {
+		var clip = DirectionIndicatorGeometry.crosshairClip(viewport.screenSize().x, viewport.screenSize().y);
+		return DirectionIndicatorGeometry.layoutIfRequired(
+			position, screenPos, viewport, clip, radius, iconScale, pingSize, icon, framebufferScale);
 	}
 
 	private static ScreenPos project(float x, float y, float z) {

@@ -12,7 +12,8 @@ import org.jetbrains.annotations.Nullable;
 
 import static nx.pingwheel.common.CommonClient.Game;
 import static nx.pingwheel.common.render.DirectionIndicatorGeometry.ARROW_ICON_SCALE;
-import static nx.pingwheel.common.render.DrawContext.ARROW_ICON_SIZE;
+import static nx.pingwheel.common.render.DrawContext.ARROW_BODY_HALF_SIDE;
+import static nx.pingwheel.common.render.DrawContext.LOCAL_STROKE_ONLY;
 
 @NotNullByDefault
 public class DirectionIndicatorRenderer {
@@ -32,12 +33,12 @@ public class DirectionIndicatorRenderer {
 		}
 
 		var clip = NO_CLIP;
+		final var window = Game.getWindow();
+		final var framebufferScale = window.getGuiScale();
 		if (position == DirectionIndicatorPosition.CROSSHAIR) {
 			// GuiGraphics.guiWidth/Height are rounded up, but the HUD projection and
 			// scissor conversion use the actual framebuffer dimensions and scale.
-			final var window = Game.getWindow();
-			final var guiScale = window.getGuiScale();
-			clip = DirectionIndicatorGeometry.crosshairClip(window.getWidth() / guiScale, window.getHeight() / guiScale);
+			clip = DirectionIndicatorGeometry.crosshairClip(window.getWidth() / framebufferScale, window.getHeight() / framebufferScale);
 		}
 
 		return new Frame(
@@ -52,7 +53,7 @@ public class DirectionIndicatorRenderer {
 				(float)config.getSafeZoneRight(),
 				(float)config.getSafeZoneTop(),
 				(float)config.getSafeZoneBottom()),
-			clip);
+			clip, framebufferScale);
 	}
 
 	static void draw(DrawContext ctx, MarkerView ping, ScreenPos screenPos, Frame frame,
@@ -61,7 +62,8 @@ public class DirectionIndicatorRenderer {
 		final @Nullable ItemStack itemStack = ping.getItemStack();
 		final var icon = DrawContext.selectPingIcon(itemStack, frame.drawItemIcon());
 		final @Nullable DirectionIndicatorGeometry.Layout layout = DirectionIndicatorGeometry.layoutIfRequired(
-			frame.position(), screenPos, frame.viewport(), frame.clip(), frame.radius(), pingScale, frame.pingSize(), icon);
+			frame.position(), screenPos, frame.viewport(), frame.clip(), frame.radius(), pingScale, frame.pingSize(), icon,
+			frame.framebufferScale());
 		if (layout == null) {
 			return;
 		}
@@ -95,8 +97,9 @@ public class DirectionIndicatorRenderer {
 				m.scale(frame.pingSize(), frame.pingSize(), 1f);
 
 				m.scale(ARROW_ICON_SCALE, ARROW_ICON_SCALE, 1f);
-				m.translate(-ARROW_ICON_SIZE / 2f, 0f, 0f);
-				ctx.renderArrowIcon(pingColor, batch);
+				m.translate(-ARROW_BODY_HALF_SIDE, 0f, 0f);
+				final var halfSide = DirectionIndicatorGeometry.arrowPaintHalfSide(frame.pingSize(), frame.framebufferScale());
+				ctx.renderArrowIcon(pingColor, batch, halfSide);
 			}
 			m.popPose();
 		}
@@ -110,5 +113,11 @@ public class DirectionIndicatorRenderer {
 		float pingSize,
 		boolean drawItemIcon,
 		DirectionIndicatorGeometry.Viewport viewport,
-		DirectionIndicatorGeometry.CrosshairClip clip) {}
+		DirectionIndicatorGeometry.CrosshairClip clip,
+		double framebufferScale) {
+		Frame(DirectionIndicatorPosition position, float radius, float pingSize, boolean drawItemIcon,
+			DirectionIndicatorGeometry.Viewport viewport, DirectionIndicatorGeometry.CrosshairClip clip) {
+			this(position, radius, pingSize, drawItemIcon, viewport, clip, LOCAL_STROKE_ONLY);
+		}
+	}
 }

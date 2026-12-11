@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.function.BiConsumer;
 
 import static nx.pingwheel.common.CommonClient.Game;
+import static nx.pingwheel.common.render.DrawContext.LOCAL_STROKE_ONLY;
 
 @NotNullByDefault
 public class OverlayRenderer {
@@ -27,9 +28,10 @@ public class OverlayRenderer {
 			return;
 		}
 
-		draw(guiGraphics, renderViews, Game.level.dimension().location().toString(),
-			DirectionIndicatorRenderer.prepare(guiGraphics, config), PingLocationRenderer::draw,
-			CrosshairIndicatorBatch::submitMesh);
+		final var frame = DirectionIndicatorRenderer.prepare(guiGraphics, config);
+		final var framebufferScale = frame != null ? frame.framebufferScale() : Game.getWindow().getGuiScale();
+		draw(guiGraphics, renderViews, Game.level.dimension().location().toString(), frame, PingLocationRenderer::draw,
+			CrosshairIndicatorBatch::submitMesh, CrosshairIndicatorBatch.NATIVE_DEPTH, MarkerItemStrokeRenderer::draw, framebufferScale);
 	}
 
 	static void draw(GuiGraphics graphics, @Unmodifiable List<MarkerView> views, String dimension,
@@ -41,7 +43,22 @@ public class OverlayRenderer {
 	static void draw(GuiGraphics graphics, @Unmodifiable List<MarkerView> views, String dimension,
 		@Nullable DirectionIndicatorRenderer.Frame frame, BiConsumer<DrawContext, MarkerView> drawMarker,
 		CrosshairIndicatorBatch.MeshSubmitter submitMesh, CrosshairIndicatorBatch.DepthAccess depth) {
-		final var ctx = new DrawContext(graphics);
+		draw(graphics, views, dimension, frame, drawMarker, submitMesh, depth, MarkerItemStrokeRenderer::draw);
+	}
+
+	static void draw(GuiGraphics graphics, @Unmodifiable List<MarkerView> views, String dimension,
+		@Nullable DirectionIndicatorRenderer.Frame frame, BiConsumer<DrawContext, MarkerView> drawMarker,
+		CrosshairIndicatorBatch.MeshSubmitter submitMesh, CrosshairIndicatorBatch.DepthAccess depth,
+		DrawContext.MarkerItemPainter markerItemPainter) {
+		draw(graphics, views, dimension, frame, drawMarker, submitMesh, depth, markerItemPainter,
+			frame != null ? frame.framebufferScale() : LOCAL_STROKE_ONLY);
+	}
+
+	private static void draw(GuiGraphics graphics, @Unmodifiable List<MarkerView> views, String dimension,
+		@Nullable DirectionIndicatorRenderer.Frame frame, BiConsumer<DrawContext, MarkerView> drawMarker,
+		CrosshairIndicatorBatch.MeshSubmitter submitMesh, CrosshairIndicatorBatch.DepthAccess depth,
+		DrawContext.MarkerItemPainter markerItemPainter, double framebufferScale) {
+		final var ctx = new DrawContext(graphics, markerItemPainter, framebufferScale);
 		if (frame != null && frame.position() == DirectionIndicatorPosition.CROSSHAIR && !frame.clip().isEmpty()) {
 			try (var batch = new CrosshairIndicatorBatch(graphics, frame.clip(), submitMesh, depth)) {
 				drawPass(ctx, views, dimension, frame, batch, drawMarker);

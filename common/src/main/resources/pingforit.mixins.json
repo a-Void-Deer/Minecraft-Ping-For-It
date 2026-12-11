@@ -45,6 +45,9 @@
 		"MinecraftMixin",
 		"GameRendererMixin",
 		"GuiMixin",
+		"MarkerItemFixedBuffersAccessor",
+		"MarkerItemLightsAccessor",
+		"MarkerItemResourcesMixin",
 		"LevelRendererMixin",
 		"DisplayBlockDisplayAccessor",
 		"ModelBlockRendererMixin"

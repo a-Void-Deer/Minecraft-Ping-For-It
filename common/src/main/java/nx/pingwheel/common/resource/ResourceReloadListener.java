@@ -3,6 +3,7 @@ package nx.pingwheel.common.resource;
 import net.minecraft.server.packs.resources.PreparableReloadListener;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.util.profiling.ProfilerFiller;
+import nx.pingwheel.common.render.DirectionArrowTexture;
 
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
@@ -25,11 +26,14 @@ public class ResourceReloadListener implements PreparableReloadListener {
 	public static CompletableFuture<Void> reloadTextures(PreparationBarrier helper, ResourceManager resourceManager, Executor loadExecutor, Executor applyExecutor) {
 		return CompletableFuture
 			.supplyAsync(() -> {
-				numCustomTextures = resourceManager.getResourceStack(PING_TEXTURE_ID).size();
-
-				return true;
+				final var customTextures = resourceManager.getResourceStack(PING_TEXTURE_ID).size();
+				final var publishArrow = DirectionArrowTexture.prepareReload(resourceManager);
+				return (Runnable)() -> {
+					publishArrow.run();
+					numCustomTextures = customTextures;
+				};
 			}, loadExecutor)
 			.thenCompose(helper::wait)
-			.thenAcceptAsync((ignored) -> {}, applyExecutor);
+			.thenAcceptAsync(Runnable::run, applyExecutor);
 	}
 }

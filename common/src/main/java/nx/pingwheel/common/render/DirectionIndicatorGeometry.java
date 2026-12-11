@@ -7,7 +7,9 @@ import nx.pingwheel.common.math.ScreenPos;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
-import org.joml.Vector3f;
+
+import static nx.pingwheel.common.render.DrawContext.ARROW_BODY_HALF_SIDE;
+import static nx.pingwheel.common.render.DrawContext.LOCAL_STROKE_ONLY;
 
 /**
  * Headless gating and placement geometry for the off-screen direction indicator.
@@ -74,19 +76,33 @@ final class DirectionIndicatorGeometry {
 		float iconScale,
 		float pingSize,
 		DrawContext.PingIcon icon) {
+		return layoutIfRequired(position, screenPos, viewport, clip, radius, iconScale, pingSize, icon, LOCAL_STROKE_ONLY);
+	}
+
+	static @Nullable Layout layoutIfRequired(
+		DirectionIndicatorPosition position,
+		ScreenPos screenPos,
+		Viewport viewport,
+		CrosshairClip clip,
+		float radius,
+		float iconScale,
+		float pingSize,
+		DrawContext.PingIcon icon,
+		double framebufferScale) {
 		if (position == DirectionIndicatorPosition.OFF || !isOutsideViewport(screenPos, viewport.screenSize())) {
 			return null;
 		}
 		if (position == DirectionIndicatorPosition.SCREEN_EDGE) {
-			return placeAtViewportEdge(screenPos, viewport, iconScale);
+			return placeAtViewportEdge(screenPos, viewport, iconScale, pingSize, icon, framebufferScale);
 		}
 		if (clip.isEmpty()) {
 			return null;
 		}
 
 		final var ray = crosshairRay(screenPos, viewport.screenSize());
-		final var length = arrowLength(pingSize);
-		final var arrowRadii = ray.arrowRadii(clip, length, false);
+		final var arrowHalfSide = arrowPaintHalfSide(pingSize, framebufferScale);
+		final var arrow = ArrowFootprint.of(pingSize, arrowHalfSide);
+		final var arrowRadii = ray.arrowRadii(clip, pingSize, arrowHalfSide);
 		final var arrowOnly = arrowRadii.lastBetween(0, radius);
 		// If clipping is unavoidable even for the arrow, keep its tip in the clip if possible.
 		var resolvedRadius = arrowOnly >= 0f ? arrowOnly
@@ -95,63 +111,69 @@ final class DirectionIndicatorGeometry {
 			return new Layout(ray.angle(), ray.anchor(resolvedRadius), Float.NaN);
 		}
 
-		final var halfWidth = icon.projectedHalfWidth(ray.angle()) * iconScale;
-		final var inset = ICON_INSET * iconScale;
+		final var scale = Math.abs(iconScale);
+		final var halfSide = icon.paintedHalfSide(scale, framebufferScale);
+		final var halfWidth = projectedIconHalfWidth(icon, scale, halfSide, ray.angle());
+		final var inset = ICON_INSET * scale;
 		// All current footprints are squares (the default is rotated). X and Y
 		// therefore have the same extent, independent of the ray's bearing.
-		final var unitExtent = icon.projectedHalfWidth(0f);
+		final var unitExtent = icon.projectedHalfWidth(0f, halfSide);
 		var fitted = -1f;
 		if (arrowOnly >= 0f) {
-			final var extent = unitExtent * Math.abs(iconScale);
+			final var paintedCenters = PaintCenters.icon(clip, icon, iconScale, halfSide);
+			final var extent = unitExtent * scale;
 			final var iconCenters = ray.centersIn(clip, -extent, extent, -extent, extent);
-			fitted = fitGroup(arrowRadii, iconCenters, arrowOnly, length, halfWidth, inset);
-		}
-		if (fitted < radius) {
-			fitted = recoverRoundedFit(ray, clip, radius, fitted, arrowOnly, pingSize, length,
-				icon, iconScale, unitExtent, halfWidth, inset);
+			fitted = fitGroup(arrowRadii, iconCenters, arrowOnly, arrow, halfWidth, inset);
+			if (fitted >= 0f && !ray.posedIconFitsAtRadius(paintedCenters, fitted, arrow, halfWidth, inset)) {
+				fitted = -1f;
+			}
+			if (fitted < radius) {
+				fitted = recoverRoundedFit(ray, paintedCenters, fitted, arrowOnly, arrowRadii, arrow, halfWidth, inset);
+			}
 		}
 		if (fitted >= 0f) {
 			resolvedRadius = fitted;
 		}
 		return new Layout(ray.angle(), ray.anchor(resolvedRadius),
-			(float)crosshairIconOffset(resolvedRadius, halfWidth, length, inset));
+			(float)crosshairIconOffset(resolvedRadius, halfWidth, arrow, inset));
+	}
+
+	static float arrowPaintHalfSide(float pingSize, double framebufferScale) {
+		return ARROW_BODY_HALF_SIDE + DrawContext.visibleStrokeWidth(ARROW_ICON_SCALE * pingSize, framebufferScale);
 	}
 
 	private static float recoverRoundedFit(
-		CrosshairRay ray, CrosshairClip clip, float requested, float fitted, float arrowOnly, float pingSize, float length,
-		DrawContext.PingIcon icon, float iconScale, double unitExtent, double halfWidth, double inset) {
-		// A single GUI coordinate can represent several different float radii.
-		// Find candidate endpoints in screen-coordinate rounding cells, not by
-		// nudging the analytical radius by a fixed number of radius ULPs.
-		final var roundedArrow = ray.arrowRadii(clip, length, true);
-		final var roundedLimit = roundedArrow.lastBetween(0, requested);
-		var best = fitted;
-		if (roundedLimit > best && ray.posedGroupFits(clip, roundedLimit, pingSize, iconScale,
-			icon, unitExtent, halfWidth, inset)) {
-			best = roundedLimit;
-		} else if (roundedLimit > best) {
-			final var extent = unitExtent * Math.abs(iconScale);
-			final var roundedIcon = ray.roundedCentersIn(clip, -extent, extent, -extent, extent);
-			final var candidate = fitGroup(roundedArrow, roundedIcon, roundedLimit, length, halfWidth, inset);
-			if (candidate > best && candidate != roundedLimit && ray.posedGroupFits(clip, candidate, pingSize, iconScale,
-				icon, unitExtent, halfWidth, inset)) {
-				best = candidate;
-			}
+		CrosshairRay ray, PaintCenters paintedCenters, float fitted, float arrowOnly, Interval arrowRadii,
+		ArrowFootprint arrow, double halfWidth, double inset) {
+		if (arrowOnly <= fitted || ray.posedIconFitsAtRadius(paintedCenters, arrowOnly, arrow, halfWidth, inset)) {
+			return arrowOnly;
 		}
 
-		// The inside/outside jump is special: even when the rounded endpoint
-		// fails a posed corner, the first inward radius may still fit. Keep the
-		// exact legacy tangency boundary for that candidate, never a screen epsilon.
-		final var inward = firstInwardRadius(firstInsideRadius(length, halfWidth), length, halfWidth);
-		if (inward > best && inward <= requested && inward != roundedLimit
-			&& ray.posedGroupFits(clip, inward, pingSize, iconScale, icon, unitExtent, halfWidth, inset)) {
-			best = inward;
+		// In the two fixed-offset branches the icon moves monotonically along
+		// the ray. Invert its actual float transforms to find their exact endpoints.
+		final var inward = firstInwardRadius(firstInsideRadius(arrow.back(), halfWidth), arrow.back(), halfWidth);
+		final var setback = Math.max(inset, inwardClearance(arrow, halfWidth));
+		final var inside = ray.posedRadii(paintedCenters, (float)-setback).intersect(arrowRadii)
+			.lastBetween(halfWidth + setback, arrowOnly);
+		if (inside > fitted && ray.posedIconFitsAtRadius(paintedCenters, inside, arrow, halfWidth, inset)) {
+			return inside;
 		}
-		if (arrowOnly > best && arrowOnly != roundedLimit && arrowOnly != inward
-			&& ray.posedGroupFits(clip, arrowOnly, pingSize, iconScale, icon, unitExtent, halfWidth, inset)) {
-			best = arrowOnly;
+
+		// Where the inward icon is held at the crosshair-side boundary, its
+		// center is constant except for the two rounded pose translations.
+		// Check both ends of that branch, including the original tangency cells.
+		final var held = arrowRadii.lastBetween(inward, Math.min(arrowOnly, halfWidth + setback));
+		if (held > fitted && ray.posedIconFitsAtRadius(paintedCenters, held, arrow, halfWidth, inset)) {
+			return held;
 		}
-		return best;
+		if (inward > fitted && inward <= arrowOnly && arrowRadii.contains(inward)
+			&& ray.posedIconFitsAtRadius(paintedCenters, inward, arrow, halfWidth, inset)) {
+			return inward;
+		}
+
+		final var outside = ray.posedRadii(paintedCenters, (float)(arrow.front() + halfWidth)).intersect(arrowRadii)
+			.lastBetween(0, Math.min(arrowOnly, Math.nextDown(inward)));
+		return outside > fitted && ray.posedIconFitsAtRadius(paintedCenters, outside, arrow, halfWidth, inset) ? outside : fitted;
 	}
 
 	/** Finds the largest radius in the union of the inside and outside placement ranges. */
@@ -159,21 +181,22 @@ final class DirectionIndicatorGeometry {
 		Interval arrowRadii,
 		Interval iconCenters,
 		float arrowOnly,
-		float length,
+		ArrowFootprint arrow,
 		double halfWidth,
 		double inset) {
 		if (iconCenters.isEmpty()) {
 			return -1f;
 		}
-		if (iconCenters.contains(arrowOnly + crosshairIconOffset(arrowOnly, halfWidth, length, inset))) {
+		if (iconCenters.contains(arrowOnly + crosshairIconOffset(arrowOnly, halfWidth, arrow, inset))) {
 			return arrowOnly;
 		}
 
 		// With room inside the ring, the icon center on the ray is
 		// max(halfWidth, radius - setback). This is the larger-radius branch.
-		final var firstInside = firstInsideRadius(length, halfWidth);
+		final var back = arrow.back();
+		final var firstInside = firstInsideRadius(back, halfWidth);
 		if (iconCenters.max() >= halfWidth) {
-			final var setback = Math.max(inset, length + halfWidth);
+			final var setback = Math.max(inset, inwardClearance(arrow, halfWidth));
 			final var min = iconCenters.min() <= halfWidth ? 0.0 : iconCenters.min() + setback;
 			final var inside = arrowRadii.lastBetween(Math.max(firstInside, min),
 				Math.min(arrowOnly, iconCenters.max() + setback));
@@ -184,18 +207,19 @@ final class DirectionIndicatorGeometry {
 
 		// The legacy tangency rule may still place an icon inside at up to two
 		// representable radii below the cutoff. Test those before the outer branch.
-		final var firstInward = firstInwardRadius(firstInside, length, halfWidth);
+		final var firstInward = firstInwardRadius(firstInside, back, halfWidth);
 		for (var tangent = Math.nextDown(firstInside); tangent >= firstInward; tangent = Math.nextDown(tangent)) {
 			if (tangent <= arrowOnly && arrowRadii.contains(tangent)
-				&& iconCenters.contains(tangent + crosshairIconOffset(tangent, halfWidth, length, inset))) {
+				&& iconCenters.contains(tangent + crosshairIconOffset(tangent, halfWidth, arrow, inset))) {
 				return tangent;
 			}
 		}
 
-		// With no room inside, the center is radius + halfWidth. The interval
+		// With no room inside, the icon starts ahead of the painted tip. The interval
 		// may be disjoint from the inside solution, so do not search across the jump.
-		return arrowRadii.lastBetween(Math.max(0, iconCenters.min() - halfWidth),
-			Math.min(Math.min(arrowOnly, Math.nextDown(firstInward)), iconCenters.max() - halfWidth));
+		final var outsideOffset = arrow.front() + halfWidth;
+		return arrowRadii.lastBetween(Math.max(0, iconCenters.min() - outsideOffset),
+			Math.min(Math.min(arrowOnly, Math.nextDown(firstInward)), iconCenters.max() - outsideOffset));
 	}
 
 	private static float firstInsideRadius(float length, double halfWidth) {
@@ -216,14 +240,10 @@ final class DirectionIndicatorGeometry {
 		return first;
 	}
 
-	private static float arrowLength(float pingSize) {
-		return DrawContext.ARROW_ICON_SIZE * ARROW_ICON_SCALE * pingSize;
-	}
-
-	private static double crosshairIconOffset(float radius, double halfWidth, float arrowLength, double inset) {
+	private static double crosshairIconOffset(float radius, double halfWidth, ArrowFootprint arrow, double inset) {
 		// Keep the whole icon between the crosshair and the back of the arrow if it fits.
 		final var minOffset = halfWidth - radius;
-		final var maxOffset = -arrowLength - halfWidth;
+		final var maxOffset = -inwardClearance(arrow, halfWidth);
 		if (minOffset <= maxOffset) {
 			return Math.clamp(-inset, minOffset, maxOffset);
 		}
@@ -232,7 +252,7 @@ final class DirectionIndicatorGeometry {
 		if (isTangent(minOffset, maxOffset, radius)) {
 			return (minOffset + maxOffset) * 0.5;
 		}
-		return halfWidth;
+		return arrow.front() + halfWidth;
 	}
 
 	private static boolean isTangent(double minOffset, double maxOffset, float radius) {
@@ -249,7 +269,8 @@ final class DirectionIndicatorGeometry {
 		return new CrosshairRay(center, angle, Math.cos(angle), Math.sin(angle));
 	}
 
-	private static Layout placeAtViewportEdge(ScreenPos screenPos, Viewport viewport, float iconScale) {
+	private static Layout placeAtViewportEdge(ScreenPos screenPos, Viewport viewport, float iconScale, float pingSize,
+		DrawContext.PingIcon icon, double framebufferScale) {
 		final var screenCenter = screenCenter(viewport.screenSize());
 		final var safeCenter = new Vec2(
 			(viewport.safeZoneTopLeft().x + viewport.safeZoneBottomRight().x) * 0.5f,
@@ -264,8 +285,34 @@ final class DirectionIndicatorGeometry {
 			viewport.safeZoneTopLeft(),
 			viewport.safeZoneBottomRight());
 
-		final var iconOffset = Float.isFinite(iconScale) ? (float)(-ICON_INSET * iconScale) : Float.NaN;
+		final var iconOffset = edgeIconOffset(angle, iconScale, pingSize, icon, framebufferScale);
 		return new Layout(angle, edgePosition, iconOffset);
+	}
+
+	private static float edgeIconOffset(float angle, float iconScale, float pingSize, DrawContext.PingIcon icon,
+		double framebufferScale) {
+		if (!Float.isFinite(iconScale)) return Float.NaN;
+		final var legacyOffset = (float)(-ICON_INSET * iconScale);
+		if (iconScale <= 0f || pingSize <= 0f || !Float.isFinite(pingSize)) return legacyOffset;
+
+		final var arrow = ArrowFootprint.of(pingSize, arrowPaintHalfSide(pingSize, framebufferScale));
+		final var halfSide = icon.paintedHalfSide(iconScale, framebufferScale);
+		final var halfWidth = projectedIconHalfWidth(icon, iconScale, halfSide, angle);
+		final var clearance = inwardClearance(arrow, halfWidth);
+		if (Double.isFinite(clearance) && clearance > -legacyOffset) {
+			// Round toward the inside only when the nearest float would overlap.
+			final var inward = (float)clearance;
+			return -(inward < clearance ? Math.nextUp(inward) : inward);
+		}
+		return legacyOffset;
+	}
+
+	private static double projectedIconHalfWidth(DrawContext.PingIcon icon, float scale, float halfSide, float bearing) {
+		return icon.projectedHalfWidth(bearing, halfSide) * scale;
+	}
+
+	private static double inwardClearance(ArrowFootprint arrow, double iconHalfWidth) {
+		return arrow.back() + iconHalfWidth;
 	}
 
 	private static Vec2 screenCenter(Vec2 screenSize) {
@@ -299,14 +346,19 @@ final class DirectionIndicatorGeometry {
 		boolean isEmpty() {
 			return right <= left || bottom <= top;
 		}
-
-		private boolean contains(float x, float y) {
-			return x >= left && x <= right && y >= top && y <= bottom;
-		}
 	}
 
 	@NotNullByDefault
 	record Layout(float angle, Vec2 anchor, float iconOffset) {}
+
+	@NotNullByDefault
+	private record ArrowFootprint(float front, float back) {
+		static ArrowFootprint of(float pingSize, float halfSide) {
+			final var scale = ARROW_ICON_SCALE * pingSize;
+			return new ArrowFootprint((halfSide - ARROW_BODY_HALF_SIDE) * scale,
+				(ARROW_BODY_HALF_SIDE + halfSide) * scale);
+		}
+	}
 
 	@NotNullByDefault
 	private record CrosshairRay(Vec2 center, float angle, double dx, double dy) {
@@ -314,18 +366,11 @@ final class DirectionIndicatorGeometry {
 			return new Vec2((float)(center.x + dx * radius), (float)(center.y + dy * radius));
 		}
 
-		Interval arrowRadii(CrosshairClip clip, float length, boolean rounded) {
-			// The tip and tail edges each extend by half the arrow width along
-			// the bearing's perpendicular. Take extrema of all four corners.
-			final var tailX = -length * dx;
-			final var tailY = -length * dy;
-			final var sideX = Math.abs(length * 0.5 * dy);
-			final var sideY = Math.abs(length * 0.5 * dx);
-			final var minX = Math.min(0, tailX) - sideX;
-			final var maxX = Math.max(0, tailX) + sideX;
-			final var minY = Math.min(0, tailY) - sideY;
-			final var maxY = Math.max(0, tailY) + sideY;
-			return rounded ? roundedCentersIn(clip, minX, maxX, minY, maxY) : centersIn(clip, minX, maxX, minY, maxY);
+		Interval arrowRadii(CrosshairClip clip, float pingSize, float halfSide) {
+			final var basis = new Matrix4f().rotateZ(angle)
+				.scale(pingSize, pingSize, 1f).scale(ARROW_ICON_SCALE, ARROW_ICON_SCALE, 1f);
+			return posedRadii(PaintCenters.quad(clip, basis, -halfSide, halfSide,
+				-ARROW_BODY_HALF_SIDE, 0f), 0f);
 		}
 
 		Interval centersIn(CrosshairClip clip, double minX, double maxX, double minY, double maxY) {
@@ -334,12 +379,18 @@ final class DirectionIndicatorGeometry {
 				.alongAxis(dy, (double)clip.top() - center.y - minY, (double)clip.bottom() - center.y - maxY);
 		}
 
-		Interval roundedCentersIn(CrosshairClip clip, double minX, double maxX, double minY, double maxY) {
+		Interval posedRadii(PaintCenters centers, float offset) {
+			if (centers.minX() > centers.maxX() || centers.minY() > centers.maxY()) return Interval.EMPTY;
+			final var shiftX = (float)(dx * offset);
+			final var shiftY = (float)(dy * offset);
+			final var minX = inverseAdd(centers.minX(), 1, shiftX, false);
+			final var maxX = inverseAdd(centers.maxX(), 1, shiftX, true);
+			final var minY = inverseAdd(centers.minY(), 1, shiftY, false);
+			final var maxY = inverseAdd(centers.maxY(), 1, shiftY, true);
+			if (minX > maxX || minY > maxY) return Interval.EMPTY;
 			return Interval.UNBOUNDED
-				.alongAxis(dx, roundingBoundary(clip.left() - minX, false) - center.x,
-					roundingBoundary(clip.right() - maxX, true) - center.x)
-				.alongAxis(dy, roundingBoundary(clip.top() - minY, false) - center.y,
-					roundingBoundary(clip.bottom() - maxY, true) - center.y);
+				.alongAxis(dx, roundingBoundary(minX, false) - center.x, roundingBoundary(maxX, true) - center.x)
+				.alongAxis(dy, roundingBoundary(minY, false) - center.y, roundingBoundary(maxY, true) - center.y);
 		}
 
 		private static double roundingBoundary(double limit, boolean upper) {
@@ -357,59 +408,62 @@ final class DirectionIndicatorGeometry {
 			return upper ? Math.nextDown(midpoint) : Math.nextUp(midpoint);
 		}
 
-		boolean posedGroupFits(CrosshairClip clip, float radius, float pingSize, float iconScale, DrawContext.PingIcon icon,
-			double unitExtent, double halfWidth, double inset) {
-			final var offset = (float)crosshairIconOffset(radius, halfWidth, arrowLength(pingSize), inset);
+		boolean posedIconFitsAtRadius(PaintCenters centers, float radius, ArrowFootprint arrow, double halfWidth, double inset) {
+			final var offset = (float)crosshairIconOffset(radius, halfWidth, arrow, inset);
 			if (!Float.isFinite(offset)) {
 				return false;
 			}
 			final var anchor = anchor(radius);
 			final var iconX = anchor.x + (float)(dx * offset);
 			final var iconY = anchor.y + (float)(dy * offset);
-			if (!posedIconFits(clip, icon, iconScale, unitExtent, iconX, iconY)) {
-				return false;
-			}
-
-			// Same float transform order as the HUD arrow. No raster allowance is
-			// added: each of the four submitted vertices must be in the clip.
-			final var halfArrow = DrawContext.ARROW_ICON_SIZE * 0.5f;
-			final var arrowPose = new Matrix4f().translation(anchor.x, anchor.y, 0f).rotateZ(angle)
-				.scale(pingSize, pingSize, 1f).scale(ARROW_ICON_SCALE, ARROW_ICON_SCALE, 1f)
-				.translate(-halfArrow, 0f, 0f);
-			final var corner = new Vector3f();
-			for (float x = -halfArrow; x <= halfArrow; x += 2 * halfArrow) {
-				for (float y = -halfArrow; y <= halfArrow; y += 2 * halfArrow) {
-					arrowPose.transformPosition(x, y, 0f, corner);
-					if (!clip.contains(corner.x, corner.y)) {
-						return false;
-					}
-				}
-			}
-			return true;
+			return iconX >= centers.minX() && iconX <= centers.maxX() && iconY >= centers.minY() && iconY <= centers.maxY();
 		}
+	}
 
-		private static boolean posedIconFits(CrosshairClip clip, DrawContext.PingIcon icon, float iconScale,
-			double unitExtent, float x, float y) {
+	@NotNullByDefault
+	private record PaintCenters(float minX, float maxX, float minY, float maxY) {
+		static PaintCenters icon(CrosshairClip clip, DrawContext.PingIcon icon, float scale, float halfSide) {
 			if (icon != DrawContext.PingIcon.DEFAULT) {
-				// Axis-aligned icon: the two extreme corners suffice. Match JOML's
-				// float multiply-add rather than compare the unrounded projection.
-				final var halfSide = (float)unitExtent;
-				final var scale = Math.abs(iconScale);
-				return clip.contains(org.joml.Math.fma(-halfSide, scale, x), org.joml.Math.fma(-halfSide, scale, y))
-					&& clip.contains(org.joml.Math.fma(halfSide, scale, x), org.joml.Math.fma(halfSide, scale, y));
+				final var absScale = Math.abs(scale);
+				return new PaintCenters(inverseAdd(clip.left(), absScale, -halfSide, false),
+					inverseAdd(clip.right(), absScale, halfSide, true), inverseAdd(clip.top(), absScale, -halfSide, false),
+					inverseAdd(clip.bottom(), absScale, halfSide, true));
 			}
-			// Use a conservative bound for the default's extra float rotation and
-			// centering operations. Measure their roundoff before cancellation at
-			// the clip edge; do not promote an uncertain default-icon edge fit.
-			final var extent = unitExtent * Math.abs(iconScale);
-			return fitsRotatedAxis(x, extent, clip.left(), clip.right())
-				&& fitsRotatedAxis(y, extent, clip.top(), clip.bottom());
+			final var centerOffset = -icon.bodyHalfSide();
+			final var basis = new Matrix4f().scaling(scale, scale, 1f).mul(new Matrix4f().rotateZ(icon.rotation()));
+			return quad(clip, basis, -halfSide - centerOffset, halfSide - centerOffset, centerOffset, centerOffset);
 		}
 
-		private static boolean fitsRotatedAxis(float center, double extent, int min, int max) {
-			final var roundoff = 4.0 * Math.ulp((float)(Math.abs(center) + extent));
-			return center - extent - roundoff >= min && center + extent + roundoff <= max;
+		static PaintCenters quad(CrosshairClip clip, Matrix4f basis, float min, float max, float tx, float ty) {
+			return new PaintCenters(
+				limit(clip.left(), basis.m00(), basis.m10(), min, max, tx, ty, false),
+				limit(clip.right(), basis.m00(), basis.m10(), min, max, tx, ty, true),
+				limit(clip.top(), basis.m01(), basis.m11(), min, max, tx, ty, false),
+				limit(clip.bottom(), basis.m01(), basis.m11(), min, max, tx, ty, true));
 		}
+
+		private static float limit(int edge, float along, float side, float min, float max, float tx, float ty, boolean upper) {
+			// Select the extreme padded vertex, then invert the rounding of the
+			// exact translate/transform sequence used to submit that vertex.
+			final var x = (along >= 0f) == upper ? max : min;
+			final var y = (side >= 0f) == upper ? max : min;
+			final var afterX = inverseAdd(edge, along, x, upper);
+			final var afterY = inverseAdd(afterX, side, y, upper);
+			final var beforeX = inverseAdd(afterY, along, tx, upper);
+			return inverseAdd(beforeX, side, ty, upper);
+		}
+	}
+
+	/** The greatest (or least) float c such that JOML's a*b+c rounds inside edge. */
+	private static float inverseAdd(float edge, float a, float b, boolean upper) {
+		if (a == 0f || b == 0f) return edge;
+		final double product = org.joml.Options.USE_MATH_FMA ? (double)a * b : a * b;
+		final var limit = CrosshairRay.roundingBoundary(edge, upper) - product;
+		final var rounded = (float)limit;
+		final var painted = org.joml.Math.fma(a, b, rounded);
+		if (upper && painted > edge) return Math.nextDown(rounded);
+		if (!upper && painted < edge) return Math.nextUp(rounded);
+		return rounded;
 	}
 
 	@NotNullByDefault
@@ -423,6 +477,10 @@ final class DirectionIndicatorGeometry {
 
 		boolean contains(double value) {
 			return min <= value && value <= max;
+		}
+
+		Interval intersect(Interval other) {
+			return new Interval(Math.max(min, other.min), Math.min(max, other.max));
 		}
 
 		Interval alongAxis(double direction, double near, double far) {

@@ -19,14 +19,13 @@ import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 import org.lwjgl.opengl.GL11;
 
-import static nx.pingwheel.common.resource.ResourceConstants.ARROW_TEXTURE_ID;
 import static nx.pingwheel.common.resource.ResourceConstants.PING_TEXTURE_ID;
 
 /** One native clip and one submission per nonempty flat material/tint, not per pointer. */
 @NotNullByDefault
 final class CrosshairIndicatorBatch implements AutoCloseable {
 
-	private static final RenderType ARROWS = new TexturedType("pingforit_crosshair_arrows", ARROW_TEXTURE_ID);
+	private static final RenderType ARROWS = new ArrowType();
 	private static final RenderType ICONS = new TexturedType("pingforit_crosshair_icons", PING_TEXTURE_ID);
 	static final DepthAccess NATIVE_DEPTH = new DepthAccess() {
 		@Override public boolean enabled() { return GL11.glIsEnabled(GL11.GL_DEPTH_TEST); }
@@ -74,39 +73,41 @@ final class CrosshairIndicatorBatch implements AutoCloseable {
 		graphics.enableScissor(clip.left(), clip.top(), clip.right(), clip.bottom());
 	}
 
-	void fill(Matrix4f pose, int size, int color) {
+	void fill(Matrix4f pose, float left, float top, float right, float bottom, int color) {
 		if (solid == null) solid = new Lane(RenderType.gui(), 0);
 		var vertices = solid.vertices;
-		vertices.addVertex(pose, size, size, 0).setColor(color);
-		vertices.addVertex(pose, size, 0, 0).setColor(color);
-		vertices.addVertex(pose, 0, 0, 0).setColor(color);
-		vertices.addVertex(pose, 0, size, 0).setColor(color);
+		vertices.addVertex(pose, left, top, 0).setColor(color);
+		vertices.addVertex(pose, left, bottom, 0).setColor(color);
+		vertices.addVertex(pose, right, bottom, 0).setColor(color);
+		vertices.addVertex(pose, right, top, 0).setColor(color);
 	}
 
-	void texture(Matrix4f pose, boolean arrow, int size, int color) {
-		final Int2ObjectLinkedOpenHashMap<Lane> palette;
-		if (arrow) {
-			if (arrows == null) arrows = new Int2ObjectLinkedOpenHashMap<>(4);
-			palette = arrows;
-		} else {
-			if (icons == null) icons = new Int2ObjectLinkedOpenHashMap<>(4);
-			palette = icons;
-		}
+	void texture(Matrix4f pose, int size, int color) {
+		if (icons == null) icons = new Int2ObjectLinkedOpenHashMap<>(4);
+		final var vertices = tintedLane(icons, ICONS, color).vertices;
+		final int min = size / -2, max = min + size;
+		texturedQuad(vertices, pose, min, max, 0f, 1f);
+	}
+
+	void arrow(Matrix4f pose, int color, float halfSide) {
+		if (arrows == null) arrows = new Int2ObjectLinkedOpenHashMap<>(4);
+		DirectionArrowTexture.addQuad(tintedLane(arrows, ARROWS, color).vertices, pose, halfSide);
+	}
+
+	private static Lane tintedLane(Int2ObjectLinkedOpenHashMap<Lane> palette, RenderType type, int color) {
 		@Nullable Lane lane = palette.get(color);
 		if (lane == null) {
-			lane = new Lane(arrow ? ARROWS : ICONS, color);
+			lane = new Lane(type, color);
 			palette.put(color, lane);
 		}
-
-		final int min = size / -2, max = min + size;
-		textureVertex(lane.vertices, pose, min, min, 0, 0);
-		textureVertex(lane.vertices, pose, min, max, 0, 1);
-		textureVertex(lane.vertices, pose, max, max, 1, 1);
-		textureVertex(lane.vertices, pose, max, min, 1, 0);
+		return lane;
 	}
 
-	private static void textureVertex(VertexConsumer vertices, Matrix4f pose, int x, int y, int u, int v) {
-		vertices.addVertex(pose, x, y, 0).setUv(u, v);
+	static void texturedQuad(VertexConsumer vertices, Matrix4f pose, float min, float max, float uvMin, float uvMax) {
+		vertices.addVertex(pose, min, min, 0).setUv(uvMin, uvMin);
+		vertices.addVertex(pose, min, max, 0).setUv(uvMin, uvMax);
+		vertices.addVertex(pose, max, max, 0).setUv(uvMax, uvMax);
+		vertices.addVertex(pose, max, min, 0).setUv(uvMax, uvMin);
 	}
 
 	void submit() {
@@ -139,7 +140,16 @@ final class CrosshairIndicatorBatch implements AutoCloseable {
 	}
 
 	static void submitMesh(RenderType type, MeshData mesh, int tint) {
-		final var textured = type == ARROWS || type == ICONS;
+		if (type == ARROWS) {
+			try {
+				type.setupRenderState();
+				DirectionArrowTexture.submit(mesh, tint);
+			} finally {
+				type.clearRenderState();
+			}
+			return;
+		}
+		final var textured = type == ICONS;
 		final var color = RenderSystem.getShaderColor();
 		final float red = color[0], green = color[1], blue = color[2], alpha = color[3];
 		try {
@@ -153,6 +163,14 @@ final class CrosshairIndicatorBatch implements AutoCloseable {
 			} finally {
 				if (textured) RenderSystem.setShaderColor(red, green, blue, alpha);
 			}
+		}
+	}
+
+	@NotNullByDefault
+	private static final class ArrowType extends RenderType {
+		ArrowType() {
+			super("pingforit_crosshair_arrows", DefaultVertexFormat.POSITION_TEX, VertexFormat.Mode.QUADS, 512,
+				false, false, LEQUAL_DEPTH_TEST::setupRenderState, LEQUAL_DEPTH_TEST::clearRenderState);
 		}
 	}
 

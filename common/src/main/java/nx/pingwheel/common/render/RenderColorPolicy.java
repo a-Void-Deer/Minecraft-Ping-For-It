@@ -34,6 +34,11 @@ public final class RenderColorPolicy {
 		return pingColor;
 	}
 
+	/** Complements only the marker's RGB channels, leaving its alpha intact. */
+	public static int inverseMarkerColor(int pingColor) {
+		return pingColor ^ 0x00FFFFFF;
+	}
+
 	/**
 	 * The color for the distance text: always opaque white, never the team
 	 * color.
