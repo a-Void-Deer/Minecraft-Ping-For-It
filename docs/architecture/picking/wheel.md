@@ -140,8 +140,8 @@ when a toggle changes state.
 Only an enabled radial branch entry carries a branch cue, whether or not its
 release also commits; a leaf, Back, and a disabled or reserved entry keep their
 ordinary frame, while inventory-list rows and the list's Forward affordance
-never carry the cue. The cue adds a rear frame with a shadow, and a two-ended
-progress line along the title frame's lower inside edge. The rear frame is
+never carry the cue. The cue adds a rear frame and a two-ended progress line
+along the title frame's lower inside edge. The rear frame is
 displaced, from the title frame's painted position, away from the origin of
 the radial menu that owns that title, so a following title's offsets follow
 its painted pose; a title exactly right or left of that origin resolves its
@@ -149,9 +149,9 @@ vertical offset upward, one exactly above or below resolves its horizontal
 offset to the right, and a parent breadcrumb at that origin offsets up and to
 the right. Every exposed segment of its four edges stays visible and
 never paints beneath the title frame, so a semi-transparent title frame is not
-tinted by it. The shadow falls outside both frames. The rear frame's face and
-shadow follow the title frame's background coverage, while its exposed edges
-and the line follow that frame's foreground alpha.
+tinted by it. The rear frame's face follows the title frame's background
+coverage, while its exposed edges and the line follow that frame's foreground
+alpha.
 
 At rest each end of the progress line covers 20% of the title frame's full
 width. A dwell admitted by [the existing gates](#headless-spatial-menu-model)
@@ -167,8 +167,7 @@ acknowledges a choice on its own.
 
 An available Back affordance keeps its two-ended short line at rest even while
 unfocused; sustained focus grows that line, losing focus returns it to rest, and
-Back adds no branch rear frame or shadow. A Back turn shortcut does not wait for
-the line.
+Back adds no branch rear frame. A Back turn shortcut does not wait for the line.
 
 Titles remain single-line at their configured text size and are painted
 complete; each title frame takes its natural width from its own complete label.
@@ -177,8 +176,8 @@ neighborhood to reduce overlap, with their centers staying in their original
 sectors. This moves the complete frame and its text together; hit test, dwell,
 turn and release results stay frozen. The area considered for an unfocused
 frame's bounded avoidance is the union of the title frame, the exposed parts of
-its rear frame, the shadow outside both, and (in [precise](#precise)) any
-external name preview painted below it. Placement retains a stable solution
+its rear frame, and (in [precise](#precise)) any external name preview painted
+below it. Placement retains a stable solution
 through small input changes and follows the existing finite transitions and
 reduced-motion preference. A changed text measurement or viewport is a visual
 relayout, never gesture input. Ancestor breadcrumbs, inventory rows and the

@@ -126,11 +126,11 @@ a boosted falloff.
 
 `SpatialOverlayRendererBranchCueTest` drives the production native painter and
 inspects CPU-recorded GUI vertices. The four quadrant and four exact-axis cases
-expect the rear frame and shadow to sit away from its owning menu origin and
-check the exposed segments on all four edges against the painted title position;
+expect the rear frame to sit away from its owning menu origin and check the
+exposed segments on all four edges against the painted title position;
 they compare the submitted translucent front-frame colour with the undecorated
-control, confirm that exposed rear geometry never intrudes into the front frame
-and that the shadow falls outside both frames, and composite those submissions
+control, confirm that exposed rear geometry stays within the rear frame's
+bounds and never intrudes into the front frame, and composite those submissions
 with a CPU oracle. The dwell case checks the two-ended progress line's growth
 along the easing curve, the return from the drawn length and a rearmed dwell that
 does not reuse the old deadline; a cue band clipped entirely outside the viewport
@@ -142,7 +142,7 @@ the zero-cue baseline in managed and unmanaged modes, while the recorded cue
 geometry grows. The centred breadcrumb checks both axis ties together. A radial
 Back and the list's exterior Back both use that same title line: their
 lower-edge progress grows with the ordinary easing and full-width basis, paints
-no rear frame, shadow or perimeter ink, tracks the list's snapshot dwell, and
+no rear frame or perimeter ink, tracks the list's snapshot dwell, and
 returns to rest after release without seeding a retreat from offscreen ink.
 
 `SpatialOverlayRendererHighContrastTest` records native GUI submissions for child
