@@ -425,8 +425,12 @@ class SpatialOverlayRendererBranchCueTest {
 	}
 
 	private static void assertRear(Scene decorated, Scene plain, Rect front, double unit, int sx, int sy) {
-		var extra = new ArrayList<>(decorated.quads());
-		plain.quads().forEach(extra::remove);
+		// The rear footprint may legitimately shorten the separate follower connector.
+		// Exclude that chrome lane so only title-cue ink remains in the comparison.
+		var decoratedTitle = decorated.withoutGuideInk();
+		var plainTitle = plain.withoutGuideInk();
+		var extra = new ArrayList<>(decoratedTitle.quads());
+		plainTitle.quads().forEach(extra::remove);
 		// Find the two long exposed rails, then reconstruct the displaced rear
 		// rectangle. The short rails must not disappear just because they intersect
 		// the front for most of their length. No cue paint colour is an oracle.
@@ -469,17 +473,24 @@ class SpatialOverlayRendererBranchCueTest {
 				assertTrue(exposed > 0, "fixture exposes a segment on every rear edge");
 			}
 		}
+		// The cue owns only the rear frame's face and exposed rim plus the line
+		// inside the title frame. Any paint beyond both is the removed shadow band.
+		var titleArea = front.expand(EPS);
+		var rearArea = rear.expand(EPS);
+		for (Rect rect : extra) {
+			assertTrue(rect.within(titleArea) || rect.within(rearArea),
+				"cue ink stays inside the title or rear frame, without a shadow band: " + rect);
+		}
+		// A shadow would darken the exposed ring around the rear frame; the
+		// control's colour must survive there unchanged.
 		var surround = rear.expand(3 * unit);
-		boolean shadow = false;
-		for (double y = surround.top() + .125; y < surround.bottom() && !shadow; y += .25) {
+		for (double y = surround.top() + .125; y < surround.bottom(); y += .25) {
 			for (double x = surround.left() + .125; x < surround.right(); x += .25) {
-				if (!rear.contains(x, y) && !front.contains(x, y) && decorated.lightAt(x, y) < plain.lightAt(x, y)) {
-					shadow = true;
-					break;
-				}
+				if (rear.contains(x, y) || front.contains(x, y)) continue;
+				assertEquals(plainTitle.lightAt(x, y), decoratedTitle.lightAt(x, y),
+					"no shadow may darken the exposed area outside both frames at " + x + "," + y);
 			}
 		}
-		assertTrue(shadow, "the shadow actually darkens an exposed area outside both faces");
 	}
 
 	private static boolean offset(double value, double unit) {

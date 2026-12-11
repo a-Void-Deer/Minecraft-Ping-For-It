@@ -109,7 +109,6 @@ public final class SpatialOverlayRenderer {
 	static final int NODE_SELECTED_BACKGROUND = 0xCC1A1A1A;
 	private static final int BRANCH_FACE_COLOR = 0x263445;
 	private static final int BRANCH_EDGE_COLOR = 0xFF687B90;
-	private static final double BRANCH_SHADOW_FACTOR = 0.62;
 	static final int PANEL_BACKGROUND = 0xB0101010;
 	static final int PANEL_HEADER_BACKGROUND = 0xD0181818;
 	static final int ROW_SELECTED_BACKGROUND = 0xD0303030;
@@ -1138,12 +1137,12 @@ public final class SpatialOverlayRenderer {
 				double bottom = (box.bottom() + edge) * scale;
 				@Nullable WheelBranchTitle stack = node.branchTitle();
 				if (stack != null) {
-					left += Math.min(0, stack.shadowX()) * scale;
-					right += Math.max(0, stack.shadowX()) * scale;
+					left += Math.min(0, stack.rearX()) * scale;
+					right += Math.max(0, stack.rearX()) * scale;
 					// Avoidance moves only Y. An unfocused title can cross the menu's
-					// horizontal axis, so reserve both possible vertical shadow sides.
-					top += (node.selected() ? Math.min(0, stack.shadowY()) : -WheelBranchTitle.SHADOW_OFFSET) * scale;
-					bottom += (node.selected() ? Math.max(0, stack.shadowY()) : WheelBranchTitle.SHADOW_OFFSET) * scale;
+					// horizontal axis, so reserve both possible vertical rear sides.
+					top += (node.selected() ? Math.min(0, stack.rearY()) : -WheelBranchTitle.REAR_OFFSET) * scale;
+					bottom += (node.selected() ? Math.max(0, stack.rearY()) : WheelBranchTitle.REAR_OFFSET) * scale;
 				}
 				if (box.detail() != null) {
 					DetailLayout detail = box.detail();
@@ -1456,11 +1455,11 @@ public final class SpatialOverlayRenderer {
 		NodePaint node = (NodePaint) state.data();
 		int edge = node.choice().disabled() || node.choice().reserved() ? BORDER_THICKNESS : 0;
 		@Nullable WheelBranchTitle stack = node.branchTitle();
-		int sx = stack == null ? 0 : stack.shadowX(), sy = stack == null ? 0 : stack.shadowY();
-		return new TitleBounds((float) state.x() + (layout.left() + Math.min(0, sx)) * scale - 1,
-			(float) state.y() + (layout.top() + Math.min(0, sy)) * scale - 1,
-			(float) state.x() + (layout.right() + edge + Math.max(0, sx)) * scale + 1,
-			(float) state.y() + (layout.bottom() + edge + Math.max(0, sy)) * scale + 1);
+		int rx = stack == null ? 0 : stack.rearX(), ry = stack == null ? 0 : stack.rearY();
+		return new TitleBounds((float) state.x() + (layout.left() + Math.min(0, rx)) * scale - 1,
+			(float) state.y() + (layout.top() + Math.min(0, ry)) * scale - 1,
+			(float) state.x() + (layout.right() + edge + Math.max(0, rx)) * scale + 1,
+			(float) state.y() + (layout.bottom() + edge + Math.max(0, ry)) * scale + 1);
 	}
 
 	/** Segment subtraction against actual painted boxes; the final connector never paints over a title. */
@@ -2235,7 +2234,6 @@ public final class SpatialOverlayRenderer {
 			@Nullable WheelBranchTitle stack = node.branchTitle();
 			if (stack != null) {
 				stack.paintRear(batch, left, top, right, bottom,
-					withBackgroundAlpha(0, state.backgroundAlpha() * BRANCH_SHADOW_FACTOR, style.targetOpacityPercent()),
 					withBackgroundAlpha(BRANCH_FACE_COLOR, state.backgroundAlpha(), style.targetOpacityPercent()),
 					withAlpha(BRANCH_EDGE_COLOR, alpha));
 			}

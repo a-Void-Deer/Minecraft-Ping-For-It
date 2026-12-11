@@ -31,11 +31,8 @@ enum WheelBranchTitle {
 	/** Rear layer displaced down and right of the title frame. */
 	DOWN_RIGHT(1, 1);
 
-	/** Shadow displacement magnitude, in local GUI units; {@link #shadowX()} and {@link #shadowY()} carry its sign. */
-	static final int SHADOW_OFFSET = 3;
-
-	/** Rear frame displacement, one unit less than the shadow so the shadow stays outside both frames. */
-	private static final int REAR_OFFSET = 2;
+	/** Rear frame displacement magnitude, in local GUI units; {@link #rearX()} and {@link #rearY()} carry its sign. */
+	static final int REAR_OFFSET = 2;
 	/** Positions narrower than this are the same axis: the title centre is a float-transformed pose. */
 	private static final double AXIS_TOLERANCE = 1.0e-6;
 
@@ -47,14 +44,14 @@ enum WheelBranchTitle {
 		this.axisY = axisY;
 	}
 
-	/** Signed horizontal offset of the rear frame's shadow, in local GUI units. */
-	int shadowX() {
-		return axisX * SHADOW_OFFSET;
+	/** Signed horizontal offset of the rear frame from the front frame, in local GUI units. */
+	int rearX() {
+		return axisX * REAR_OFFSET;
 	}
 
-	/** Signed vertical offset of the rear frame's shadow, in local GUI units. */
-	int shadowY() {
-		return axisY * SHADOW_OFFSET;
+	/** Signed vertical offset of the rear frame from the front frame, in local GUI units. */
+	int rearY() {
+		return axisY * REAR_OFFSET;
 	}
 
 	/**
@@ -121,22 +118,16 @@ enum WheelBranchTitle {
 	}
 
 	/**
-	 * Paints the shadow and rear frame around the front frame's half-open local
-	 * bounds, before the caller strokes the front border and draws the text.
+	 * Paints the rear frame around the front frame's half-open local bounds,
+	 * before the caller strokes the front border and draws the text.
 	 */
 	void paintRear(WheelQuadBatch batch, int left, int top, int right, int bottom,
-		int shadowArgb, int faceArgb, int edgeArgb) {
+		int faceArgb, int edgeArgb) {
 		if (right <= left || bottom <= top) {
 			return;
 		}
 		int edge = SpatialOverlayRenderer.BORDER_THICKNESS;
 		int width = right - left, height = bottom - top;
-		// The shadow is the outermost offset rect minus both frames: one band
-		// beyond the rear frame and one beyond the front frame on the other axis.
-		rearRect(batch, left, top, right, bottom,
-			width + REAR_OFFSET, SHADOW_OFFSET, width + SHADOW_OFFSET, height + SHADOW_OFFSET, shadowArgb);
-		rearRect(batch, left, top, right, bottom,
-			SHADOW_OFFSET, height + REAR_OFFSET, width + REAR_OFFSET, height + SHADOW_OFFSET, shadowArgb);
 		// The rear face is the rear frame's inner area outside the front frame, so
 		// a translucent front keeps its own colour.
 		rearRect(batch, left, top, right, bottom,
@@ -175,9 +166,8 @@ enum WheelBranchTitle {
 
 	/**
 	 * One rear-layer rect authored in the down-right direction, then mirrored into
-	 * this title's side: the shadow is the outermost offset rect minus both
-	 * frames, the face is the rear frame's inner area outside the front frame,
-	 * and the stroke is the exposed part of the rear frame's one-unit rim.
+	 * this title's side: the face is the rear frame's inner area outside the front
+	 * frame, and the stroke is the exposed part of the rear frame's one-unit rim.
 	 */
 	private void rearRect(WheelQuadBatch batch, int left, int top, int right, int bottom,
 		int u1, int v1, int u2, int v2, int argb) {
