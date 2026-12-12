@@ -37,32 +37,48 @@ viewports so a resize uses the new rectangle rather than a previous one. At
 small crosshair radii, the icon cases check inside placement, exact fits and
 outside placement for item, custom-texture and default icons. They include
 opposite and diagonal bearings, near and far distance scales, and symmetric
-results for cardinal directions at the fit threshold. Separate cases check the
-`SCREEN_EDGE` inward offset and reject non-finite icon scales.
+results for cardinal directions at the fit threshold. Separate cases check
+sufficient `SCREEN_EDGE` baseline spacing and its minimum expansion when a
+subpixel arrow rim would otherwise cover a small item. Non-finite icon scales
+are rejected.
 
 `DirectionIndicatorLayoutTest` checks the furthest fitting position for each
 bearing against the four-sided GUI clip. Cases include disjoint inside and
 outside fit ranges, rotated arrow corners, each icon footprint, and groups
-that fit exactly at the float coordinates submitted by `PoseStack`. Other
-cases exercise clips too small for the group or arrow, an empty clip, and
+that fit exactly at the float coordinates submitted by `PoseStack`. It also
+uses supplied framebuffer scales to check the outlined-form physical-pixel floor
+and poses actual item, diamond and replacement-texture extents against the clip.
+Other cases exercise clips too small for the group or arrow, an empty clip, and
 resizing back to a viewport where the requested radius fits. The
 [direction-indicator safe area](../../config/client.md#direction-indicator-safe-area)
 owns the behavior.
 
 `CrosshairIndicatorBatchTest` records the production overlay's scissor calls,
-two explicit boundary flushes, and submitted CPU meshes. It checks grouping
-across repeated and different tints, a separate solid mesh for default icons,
-per-target Z slots, and exclusion of ordinary, unprojected and wrong-dimension
-markers from the pointer batch. It also exercises restoration of the parent
-clip and caller pose after an item-render failure, and restoration of the
-caller's depth-test state and comparison function across batch failures. A
-native `GuiGraphics` transform case checks that flat and GUI-3D item origins
-use the far marker's depth slot and remain behind the near marker, and a direct
-item-draw case checks that a native failure restores the caller pose without
-outer overlay cleanup. The geometry, layout and batch fixtures are CPU checks;
-they submit no GPU work, render no in-game HUD frame, dispatch no window
-interaction and exercise no GUI-scale behavior, and they do not measure
-framebuffer pixels, GL submissions, translucent blending or frame time.
+two explicit boundary flushes, and submitted CPU meshes. Its painter-seam slot
+assertions cover tint grouping, a separate solid mesh for default icons,
+per-target Z slots, exclusion of ordinary, unprojected and wrong-dimension
+markers, and the item painter taking the ping ARGB on its pointer's slot behind
+the near marker without a slot-shaped rim.
+
+Its native-helper origin and cleanup cases cancel the native item depth offset
+for flat and GUI-3D reference origins, restore the caller pose after a native
+item failure, and restore the parent clip and depth-test state after item or
+submission failures.
+
+Its ring and full-ARGB cases check the default diamond's body and complemented
+rim, a translucent rim that never paints under its body, arrow body grouping by
+full tint, and the direct path's matching rim around the body;
+`RenderColorPolicyTest` covers RGB-only inversion with alpha retention.
+`DirectionArrowTextureDilateTest` covers non-square alpha dilation, low and
+partial alpha, and horizontal reach that must not wrap into the next row.
+`MarkerItemStrokeNativeCpuTest` covers the real CPU native item transform and
+cleanup plus subpixel neighbor admission and the inverse stroke basis.
+
+The geometry, layout, painter-seam, dilation and native-helper fixtures are CPU
+checks; they submit no GPU work, render no in-game HUD frame and dispatch no
+window interaction. They consume supplied viewport and framebuffer scales but do
+not create or resize a game window, and they do not measure framebuffer pixels,
+GL submissions, translucent blending or frame time.
 
 For a GPU check of the pointer renderer, draw a quad across a nested scissor
 in a hidden OpenGL window. Check that the last pixel inside is colored and the
@@ -81,8 +97,13 @@ color and depth. As a negative control, an extra -150 Z translation should
 change the depth of every foreground pixel. The probe does not exercise the
 in-game HUD, loader hooks or world projection.
 
-Actual HUD display, retraction and clipping across window sizes and GUI Scales
-still require the [direction-indicator scenario](manual-integration.md#direction-indicator).
+For the extended marker-outline fixture and oracle set, use the
+[marker outline GPU scenario](manual-integration.md#marker-outline-gpu-scenario).
+
+Actual marker HUD display, retraction, marker body and outline appearance,
+item-silhouette stroke and clipping across window sizes and GUI Scales still
+require the
+[direction-indicator scenario](manual-integration.md#direction-indicator).
 
 ## Container presentation subjects
 

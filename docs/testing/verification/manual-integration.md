@@ -97,7 +97,37 @@ behind the camera. Open **Markers & Range** and:
     Reopen: one right arrow should select 35, then one left arrow should select
     30. Check the 20 and 500 endpoints and uneven increments, such as 23 to 25
     and 400 to 450. On reset, 100 should occupy the center stop.
+11. With item icons enabled and no custom marker texture active, ping a block
+    that shows the default diamond and a dropped diamond sword. Check that the
+    diamond keeps its Ping Type fill and gains an RGB-inverse outline on screen
+    and beside an off-screen arrow, and that the sword keeps its native colors
+    and gains a Ping Type-colored stroke around its visible blade and hilt
+    rather than a square icon-slot border. In both off-screen modes, check that
+    every arrow, including an arrow next to the item icon, keeps a Ping
+    Type-colored body and an RGB-inverse outline.
+12. Repeat the diamond, sword and arrow checks at GUI scales 1, 2 and 3. Use
+    the impossible-fit setup from step 9 to exercise actual clipping of the
+    pointer's icon and stroke. Separately, check that an ordinary on-screen near
+    diamond marker overlapping a far item marker stays in front.
 
-Visible placement, scale, clipping and value retention are the manual
-acceptance surface. Buffer batching and flush counts are quantitative and
-belong to automated or performance measurement, not visual inspection.
+Visible placement, scale, clipping, marker body and outline colors,
+item-stroke appearance, and value retention are the manual acceptance surface.
+Buffer batching and flush counts are quantitative and belong to automated or
+performance measurement, not visual inspection.
+
+### Marker outline GPU scenario
+
+Use a hidden OpenGL window with Minecraft's `GuiGraphics` and `ItemRenderer`.
+Compare stock sword and stone item rendering against vanilla, check the native
+enchanted-sword glint, compare a locally authored vanilla-baked partial-alpha
+paper item with an interior hole and a disconnected out-of-slot piece against
+native body RGB/depth under clip and over nonuniform backgrounds, and
+substitute a low-alpha replacement arrow through the resource manager. Exercise
+the direct item-draw and batch paths at GUI scales 1, 2 and 3, including the
+clip, depth and draw-order checks. At an 800x600 viewport with GUI Scale 1 and
+`pingSize` 50, the due-right edge arrow should keep its single body pixel and
+inverse cardinal neighbors.
+
+This developer GPU scenario is not a permanent repository test and does not
+launch a loader or the game. It does not cover real client resource-pack
+discovery, loader UI or arbitrary custom renderers.

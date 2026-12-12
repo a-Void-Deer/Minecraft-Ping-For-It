@@ -369,26 +369,30 @@ sent. A successful local save is not a server acknowledgement; see
 
 `directionIndicatorPosition` selects the off-screen pointer mode. `OFF` draws
 none. `CROSSHAIR` places each arrow on its target's bearing at the requested
-radius, without drawing a ring. If the arrow or the icon's layout bounds would
-enter the fixed margin measured in logical GUI pixels from any viewport edge,
-that pointer retracts along its own bearing just enough to fit. This margin
-is independent of the `SCREEN_EDGE` settings. Window resizing and GUI Scale
-changes do not edit the configured radius.
+radius, without drawing a ring. If the arrow's outline-inclusive bounds or the
+icon's outline-inclusive layout bounds would enter the fixed margin measured in
+logical GUI pixels from any viewport edge, that pointer retracts along its own
+bearing just enough to fit. This margin is independent of the `SCREEN_EDGE`
+settings. Window resizing and GUI Scale changes do not edit the configured
+radius.
 
-At the resolved radius, the icon stays between the crosshair and arrow if the
-arrow and icon layout boundaries fit; otherwise it sits beyond the tip on the
-same bearing. For an item, the icon boundary is the nominal icon box scaled
-with the marker; a resource-pack model drawn outside that box can still overlap
-the arrow or be clipped. If even retraction cannot fit the group, the arrow and
-icon keep their scale and any excess is clipped. Crosshair pointers share a
-clipped draw pass. Flat textures are grouped by texture and full ARGB tint;
-item icons use the native item renderer separately and cancel its fixed forward
-depth offset before drawing, retaining the model's own depth. Overlapping
-translucent colors can blend in batch order rather than strictly by marker
-distance. Ordinary on-screen markers are drawn outside this clip.
+At the resolved radius, the icon stays between the crosshair and arrow if their
+outline-inclusive layout bounds fit; otherwise it sits beyond the tip on the
+same bearing. For an item, the fit boundary is the nominal scaled icon box
+expanded by the stroke allowance; actual resource-pack geometry can exceed that
+boundary and still overlap the arrow or be clipped. If even retraction cannot
+fit the group, the arrow and icon keep their scale and any excess is clipped.
+Crosshair pointers share a clipped draw pass. Flat textures are grouped by
+texture and full ARGB tint; item icons use the native item renderer separately
+and cancel its fixed forward depth offset before drawing, retaining the model's
+own depth. Overlapping translucent colors can blend in batch order rather than
+strictly by marker distance. Ordinary on-screen markers are drawn outside this
+clip.
 
-`SCREEN_EDGE`, the default mode, anchors the arrow on its own safe-area
-boundary and keeps the icon's inward offset.
+`SCREEN_EDGE`, the default mode, anchors the arrow at its own safe-area boundary
+on the original bearing. Its companion icon uses the usual inward offset when
+that leaves enough space; otherwise it moves farther inward just enough to keep
+the painted boundaries separate, so the arrow outline does not cover the icon.
 
 In `CROSSHAIR` and `SCREEN_EDGE`, a target in front of the camera is indicated
 only while its projected position lies outside the complete viewport; a target

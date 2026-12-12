@@ -16,7 +16,7 @@ wrapper commands and JDK requirements.
 | Verification lifecycle | `check` | Run the project's configured verification tasks. |
 | API docs | `javadoc` | Generate Javadoc. |
 | Loader packaging | `:fabric:build`, `:forge:build`, `:neoforge:build` | Build each loader and its artifacts. |
-| Shippable jar identity | `verifyModIdentity` | Build all three loader packages and inspect their expected main jars in `build/libs` for fork metadata, resource and Mixin packaging, and selected legacy references. |
+| Shippable jar identity | `verifyModIdentity` | Build all three loader packages and inspect their expected main jars in `build/libs` for fork metadata, resource and Mixin packaging, and selected legacy references. The effective loader `pingforit.mixins.json` must register `MarkerItemFixedBuffersAccessor`, `MarkerItemLightsAccessor` and the `MarkerItemResourcesMixin` shutdown hook exactly once in its client list and not in its common or server lists. |
 
 Each loader compiles Common Java and packages shared resources. Fabric uses the
 common Mixin config and Loom's intermediary refmap; Forge and NeoForge use
