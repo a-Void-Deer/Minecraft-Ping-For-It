@@ -20,6 +20,7 @@ import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 import org.joml.Matrix4f;
+import org.joml.Vector3f;
 import org.lwjgl.opengl.GL11;
 
 import java.io.IOException;
@@ -27,6 +28,7 @@ import java.io.UncheckedIOException;
 import java.util.Objects;
 
 import static nx.pingwheel.common.Global.MOD_ID;
+import static nx.pingwheel.common.render.DrawContext.ARROW_BODY_HALF_SIDE;
 import static nx.pingwheel.common.render.DrawContext.ARROW_ICON_SIZE;
 import static nx.pingwheel.common.render.DrawContext.ARROW_PAINT_HALF_SIDE;
 import static nx.pingwheel.common.render.DrawContext.MARKER_STROKE_WIDTH;
@@ -40,6 +42,12 @@ public final class DirectionArrowTexture {
 	private static final String SHADER_PATH = "shaders/core/" + SHADER_NAME;
 	private static final ResourceLocation MASK_ID = ResourceLocation.fromNamespaceAndPath(MOD_ID, "dynamic/direction_arrow_stroke");
 	private static final float UV_PAD = MARKER_STROKE_WIDTH / (float)ARROW_ICON_SIZE;
+	// At 3.45 physical pixels the stock opaque core already covers the nearest
+	// pixel center. With a one-pixel rim the UV padding is 1 / body side.
+	private static final float GRID_HALF_SIDE = ARROW_BODY_HALF_SIDE + ARROW_ICON_SIZE / 3.45f;
+	// A power of two round-trips HUD coordinates exactly, even across zero.
+	// Any signed int-sized viewport maps to |UV| <= 1/32, clear of native UVs.
+	static final float GRID_CORNER_UNIT = 0x1p36f;
 	private static final int MIN_MASK_BODY_SIDE = 64;
 	private static @Nullable Pass pass;
 
@@ -123,6 +131,7 @@ public final class DirectionArrowTexture {
 			try {
 				Objects.requireNonNull(shader.getUniform("MaskPadding")).set(mask.padU(), mask.padV());
 				Objects.requireNonNull(shader.getUniform("LocalStrokeUv")).set(UV_PAD);
+				Objects.requireNonNull(shader.getUniform("GridCornerUnit")).set(GRID_CORNER_UNIT);
 				final var rimColor = Objects.requireNonNull(shader.getUniform("RimColor"));
 				mask.upload();
 				pass = new Pass(shader, rimColor);
@@ -140,8 +149,22 @@ public final class DirectionArrowTexture {
 	}
 
 	static void addQuad(VertexConsumer vertices, Matrix4f pose, float halfSide) {
-		final var uvPad = (halfSide - DrawContext.ARROW_BODY_HALF_SIDE) / ARROW_ICON_SIZE;
-		CrosshairIndicatorBatch.texturedQuad(vertices, pose, -halfSide, halfSide, -uvPad, 1f + uvPad);
+		if (halfSide <= GRID_HALF_SIDE) {
+			final var uvPad = (halfSide - ARROW_BODY_HALF_SIDE) / ARROW_ICON_SIZE;
+			CrosshairIndicatorBatch.texturedQuad(vertices, pose, -halfSide, halfSide, -uvPad, 1f + uvPad);
+			return;
+		}
+
+		// Preserve the submitted corners. The arrow shader uses UV0 for the opposite
+		// corner so both triangles can sample on the very same framebuffer grid.
+		final var a = pose.transformPosition(-halfSide, -halfSide, 0f, new Vector3f());
+		final var b = pose.transformPosition(-halfSide, halfSide, 0f, new Vector3f());
+		final var c = pose.transformPosition(halfSide, halfSide, 0f, new Vector3f());
+		final var d = pose.transformPosition(halfSide, -halfSide, 0f, new Vector3f());
+		vertices.addVertex(a).setUv(c.x / GRID_CORNER_UNIT, c.y / GRID_CORNER_UNIT);
+		vertices.addVertex(b).setUv(d.x / GRID_CORNER_UNIT, d.y / GRID_CORNER_UNIT);
+		vertices.addVertex(c).setUv(a.x / GRID_CORNER_UNIT, a.y / GRID_CORNER_UNIT);
+		vertices.addVertex(d).setUv(b.x / GRID_CORNER_UNIT, b.y / GRID_CORNER_UNIT);
 	}
 
 	static void draw(Matrix4f pose, int tint, float halfSide) {
