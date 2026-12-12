@@ -88,10 +88,7 @@ public final class MarkerItemStrokeRenderer {
 		for (var batch : capture.batches) coverage = submit(host, game, batch, sample, coverage);
 		if (plane != null && !coverage.empty()) {
 			Rect output = coverage.expand(plane.radiusX(), plane.radiusY()).intersect(clip);
-			if (!output.empty()) {
-				host.prepareComposite();
-				MASK.composite(coverage, output, plane, host.x(), host.y(), pingArgb);
-			}
+			if (!output.empty()) MASK.composite(coverage, output, plane, host, pingArgb);
 		}
 	}
 

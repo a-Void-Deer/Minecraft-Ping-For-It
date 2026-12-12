@@ -1,5 +1,6 @@
 package nx.pingwheel.common.render;
 
+import java.util.List;
 import java.util.Objects;
 
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -117,6 +118,35 @@ class MarkerItemStrokeNativeCpuTest {
 		assertEquals(0f, plane.b(), 1e-5f);
 		assertEquals(0f, plane.c(), 1e-5f);
 		assertEquals(1f / 1.5f, plane.d(), 1e-5f);
+	}
+
+	@Test
+	void projectCoversTheSameBoundaryPixelsAtEveryGuiTranslation() {
+		// A 3840x2160 window at GUI Scale 4 leaves 960x540 GUI units, and a 150%
+		// ping at the reference distance is scaled 0.75, so its one-unit stroke is
+		// a circle with a three-physical-pixel radius: an offset is admitted exactly
+		// when x*x + y*y <= 9, including the boundary, at either GUI X position.
+		int width = 3840, height = 2160;
+		float guiScale = 4f;
+		for (float guiX : List.of(120f, 480f)) {
+			// GameRenderer's HUD projection, its GUI depth lift, and the marker pose.
+			var projection = new Matrix4f().setOrtho(0f, width / guiScale, height / guiScale, 0f, 1000f, 21000f);
+			var pose = new PoseStack();
+			pose.translate(guiX, height / guiScale * .5f, 0f);
+			pose.scale(0.75f, 0.75f, 1f);
+			var anchor = new Matrix4f(projection).translate(0f, 0f, 10000f - 21000f).mul(pose.last().pose());
+			var plane = Objects.requireNonNull(Plane.project(anchor, width, height, 1f),
+				"the HUD marker plane must be representable");
+
+			for (int y = -3; y <= 3; y++) {
+				for (int x = -3; x <= 3; x++) {
+					boolean inside = x * x + y * y <= 9;
+					// 1.00001 is the mask's own inclusive boundary allowance.
+					assertEquals(inside, localDistanceSquared(plane, x, y) <= 1.00001f,
+						"GUI X=" + guiX + " pixel offset (" + x + ", " + y + ") must keep the same stroke");
+				}
+			}
+		}
 	}
 
 	private static Plane project(Matrix4f transform) {
