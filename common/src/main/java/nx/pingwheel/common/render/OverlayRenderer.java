@@ -58,26 +58,30 @@ public class OverlayRenderer {
 		@Nullable DirectionIndicatorRenderer.Frame frame, BiConsumer<DrawContext, MarkerView> drawMarker,
 		CrosshairIndicatorBatch.MeshSubmitter submitMesh, CrosshairIndicatorBatch.DepthAccess depth,
 		DrawContext.MarkerItemPainter markerItemPainter, double framebufferScale) {
-		final var ctx = new DrawContext(graphics, markerItemPainter, framebufferScale);
 		if (frame != null && frame.position() == DirectionIndicatorPosition.CROSSHAIR && !frame.clip().isEmpty()) {
+			final var ctx = new DrawContext(graphics, markerItemPainter, framebufferScale);
 			try (var batch = new CrosshairIndicatorBatch(graphics, frame.clip(), submitMesh, depth)) {
-				drawPass(ctx, views, dimension, frame, batch, drawMarker);
+				drawPass(ctx, views, dimension, frame, batch, null, drawMarker);
 				batch.submit();
 			}
 		}
 
 		// Draw ordinary geometry after the clipped pass so an equal-Z marker
 		// still wins its tie with its own pointer. Both passes use the same Z slots.
-		drawPass(ctx, views, dimension, frame, null, drawMarker);
+		try (var batch = new MarkerHudBatch(graphics, submitMesh, depth)) {
+			final var ctx = new DrawContext(graphics, markerItemPainter, framebufferScale, batch);
+			drawPass(ctx, views, dimension, frame, null, batch, drawMarker);
+			batch.submit();
+		}
 	}
 
 	private static void drawPass(DrawContext ctx, @Unmodifiable List<MarkerView> views, String dimension,
-		@Nullable DirectionIndicatorRenderer.Frame frame, @Nullable CrosshairIndicatorBatch batch,
-		BiConsumer<DrawContext, MarkerView> drawMarker) {
+		@Nullable DirectionIndicatorRenderer.Frame frame, @Nullable CrosshairIndicatorBatch crosshairBatch,
+		@Nullable MarkerHudBatch hudBatch, BiConsumer<DrawContext, MarkerView> drawMarker) {
 		final var matrices = ctx.getMatrices();
 		final var parentPose = matrices.last();
 		final var drawIndicators = frame != null
-			&& (batch != null || frame.position() == DirectionIndicatorPosition.SCREEN_EDGE);
+			&& (crosshairBatch != null || frame.position() == DirectionIndicatorPosition.SCREEN_EDGE);
 
 		matrices.pushPose();
 		try {
@@ -95,11 +99,15 @@ public class OverlayRenderer {
 
 				matrices.translate(0f, 0f, 16f);
 
-				if (frame != null && drawIndicators) {
-					DirectionIndicatorRenderer.draw(ctx, view, screenPos, frame, batch);
+				if (hudBatch != null && (drawIndicators || !behindCamera)) {
+					hudBatch.beginSlot();
 				}
 
-				if (batch == null && !behindCamera) {
+				if (frame != null && drawIndicators) {
+					DirectionIndicatorRenderer.draw(ctx, view, screenPos, frame, crosshairBatch);
+				}
+
+				if (crosshairBatch == null && !behindCamera) {
 					drawMarker.accept(ctx, view);
 				}
 			}

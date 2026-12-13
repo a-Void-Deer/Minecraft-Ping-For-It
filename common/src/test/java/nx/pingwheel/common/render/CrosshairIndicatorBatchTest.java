@@ -41,9 +41,12 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
+import java.util.function.ToIntFunction;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -125,7 +128,7 @@ class CrosshairIndicatorBatchTest {
 		assertTrue(graphics.submissions.stream().allMatch(submission -> submission.format() == DefaultVertexFormat.POSITION_TEX));
 		assertEquals(2, graphics.lanes("icon").size());
 		assertEquals(2, graphics.lanes("arrow").size());
-		assertTrue(graphics.fills.isEmpty(), "a replacement ping texture keeps its prior immediate behavior");
+		assertTrue(graphics.fills.isEmpty(), "a replacement ping texture does not paint a diamond");
 		graphics.assertDepth(true);
 	}
 
@@ -240,32 +243,167 @@ class CrosshairIndicatorBatchTest {
 	}
 
 	@Test
-	void onscreenMarkersPaintTheRimOnTheDirectPathAndShareThePingArgbWithTheItemPainter() throws Exception {
-		var graphics = new RecordingGraphics();
-		var defaultMarker = marker(1, DIMENSION, new ScreenPos(200, 120, 1));
-		var itemMarker = marker(2, DIMENSION, new ScreenPos(210, 120, 1), "danger");
-		setViewField(itemMarker, "itemStack", new ItemStack(Items.STICK));
-		graphics.drawThroughMarkers(List.of(defaultMarker, itemMarker), frame(400, 240));
+	void separatedOrdinaryDiamondsAddGeometryButNoMeshesOrGuiFlushes() throws Exception {
+		@Unmodifiable List<MarkerView> views = List.of(marker(1, DIMENSION, new ScreenPos(60, 80, 1)),
+			marker(2, DIMENSION, new ScreenPos(200, 160, 1)), marker(3, DIMENSION, new ScreenPos(340, 80, 1)));
+		var graphics = assertFlatGrowth(views, null);
+		assertEquals(1, graphics.submissions.size());
+		@Unmodifiable List<Quad> bodies = graphics.only("solid").quadsWithColor(views.getFirst().getPingColor());
+		for (var view : views) {
+			var pos = Objects.requireNonNull(view.getScreenPos());
+			assertEquals(1, bodies.stream().filter(quad -> quad.containsPoint(pos.x, pos.y)).count(),
+				"submission must retain each marker's projected pose");
+		}
+	}
 
-		assertEquals(List.of("fill:parent", "fill:parent", "fill:parent", "fill:parent", "fill:parent", "item:parent"),
-			graphics.events);
-		var body = graphics.fillsWithColor(defaultMarker.getPingColor());
-		assertEquals(1, body.size());
-		var bodyFill = body.getFirst();
-		assertEquals(0, bodyFill.left());
-		assertEquals(0, bodyFill.top());
-		assertTrue(bodyFill.right() > 0 && bodyFill.right() == bodyFill.bottom());
-		assertEquals(-16f, bodyFill.z(), "the direct path uses the marker's own depth slot");
-		var rims = graphics.fillsWithColor(RenderColorPolicy.inverseMarkerColor(defaultMarker.getPingColor()));
-		assertEquals(4, rims.size());
-		assertTrue(rims.stream().noneMatch(fill -> fill.overlaps(body.getFirst())),
-			"the direct path paints the same ring around the body");
-		assertEquals(1, graphics.painterCalls.size());
-		assertEquals(itemMarker.getPingColor(), graphics.painterCalls.getFirst().argb());
-		assertEquals(0f, graphics.painterCalls.getFirst().z());
-		assertTrue(graphics.submissions.isEmpty(), "on-screen markers do not open the pointer batch");
-		graphics.assertDepth(false);
+	@Test
+	void separatedScreenEdgePointersShareMeshesAndFlushesWithEachOtherAndOrdinaryDiamonds() throws Exception {
+		// Behind-camera targets have no ordinary icon. The last, on-screen target has no pointer.
+		@Unmodifiable List<MarkerView> views = List.of(marker(1, DIMENSION, new ScreenPos(100, 120, -1)),
+			marker(2, DIMENSION, new ScreenPos(300, 120, -1)), marker(3, DIMENSION, new ScreenPos(200, 60, -1)),
+			marker(4, DIMENSION, new ScreenPos(200, 180, -1)), marker(5, DIMENSION, new ScreenPos(200, 120, 1)));
+		var graphics = assertFlatGrowth(views, edgeFrame());
+		assertEquals(2, graphics.submissions.size());
+		var arrows = graphics.onlyLane("arrow", views.getFirst().getPingColor());
+		assertEquals(List.of(-64f, -48f, -32f, -16f), arrows.quadDepths().stream().sorted().toList());
+		@Unmodifiable List<Quad> bodies = graphics.only("solid").quadsWithColor(views.getFirst().getPingColor());
+		assertEquals(List.of(-64f, -48f, -32f, -16f, 0f), bodies.stream().map(Quad::z).sorted().toList());
+	}
+
+	private static RecordingGraphics assertFlatGrowth(@Unmodifiable List<MarkerView> views,
+		@Nullable DirectionIndicatorRenderer.Frame frame) throws Exception {
+		var one = new RecordingGraphics();
+		var many = new RecordingGraphics();
+		one.drawThroughMarkers(List.of(views.getFirst()), frame);
+		many.drawThroughMarkers(views, frame);
+		assertEquals(5, one.only("solid").quads().size());
+		assertEquals(5 * views.size(), many.only("solid").quads().size(), "one body and four rim strips per icon");
+		assertEquals(one.submissions.size(), many.submissions.size());
+		assertEquals(one.flushCount(), many.flushCount());
+		one.assertOrdinaryState(false);
+		many.assertOrdinaryState(false);
+		return many;
+	}
+
+	@Test
+	void edgeTexturesKeepTheirTintsAndTheOrdinaryIconWinsItsEqualDepthArrowOverlap() throws Exception {
+		var graphics = new RecordingGraphics(true);
+		var right = marker(1, DIMENSION, new ScreenPos(401, 120, 1), "danger");
+		var left = marker(2, DIMENSION, new ScreenPos(300, 120, -1));
+		withCustomTextures(2, () -> graphics.drawThroughMarkers(List.of(right, left), edgeFrame()));
+
+		assertEquals(List.of(-16f), graphics.onlyLane("arrow", right.getPingColor()).quadDepths());
+		assertEquals(List.of(0f), graphics.onlyLane("arrow", left.getPingColor()).quadDepths());
+		assertEquals(List.of(0f), graphics.onlyLane("icon", left.getPingColor()).quadDepths());
+		assertEquals(List.of(-16f, -16f), graphics.lanes("icon").stream().filter(s -> s.tint() == right.getPingColor())
+			.flatMap(s -> s.quadDepths().stream()).toList(), "both the companion and the ordinary icon keep the marker slot");
+		// Just inside the right edge, the ordinary texture overlaps the arrow but not the inset companion.
+		assertEquals(List.of("arrow", "icon"), graphics.submissions.stream()
+			.filter(s -> s.quads().stream().anyMatch(q -> q.containsPoint(399, 120))).map(Submission::role).toList());
+		assertTrue(graphics.submissions.stream().allMatch(s -> s.format() == DefaultVertexFormat.POSITION_TEX));
+		graphics.assertOrdinaryState(true);
+	}
+
+	@Test
+	void overlappingReplacementIconsKeepFullTintAndPainterOrderAcrossRepeatedColors() throws Exception {
+		var graphics = new RecordingGraphics();
+		var pos = new ScreenPos(160, 100, 1);
+		@Unmodifiable List<MarkerView> views = List.of(marker(1, DIMENSION, pos), marker(2, DIMENSION, pos),
+			marker(3, DIMENSION, pos), marker(4, DIMENSION, pos));
+		// Catalog colors are opaque. Inject translucent ARGB at the ordinary painter boundary.
+		@Unmodifiable List<Integer> tints = List.of(0x03112233, 0x80112233, 0x80CC8844, 0x03112233);
+		withCustomTextures(2, () -> graphics.drawThroughMarkers(views, null, view -> tints.get(views.indexOf(view))));
+
+		@Unmodifiable List<Submission> icons = graphics.lanes("icon");
+		assertEquals(tints, icons.stream().map(Submission::tint).toList(), "regrouping by tint changes overlapping layers");
+		assertEquals(List.of(-48f, -32f, -16f, 0f), icons.stream().flatMap(s -> s.quadDepths().stream()).toList());
+		assertTrue(icons.stream().allMatch(s -> s.format() == DefaultVertexFormat.POSITION_TEX),
+			"keep the native blit format for low-alpha resource-pack texels");
+		graphics.assertOrdinaryState(false);
+	}
+
+	@Test
+	void onscreenDiamondsDrainAroundTheNativeItemWithoutChangingTheirPaintOrDepth() throws Exception {
+		var graphics = new RecordingGraphics();
+		var far = marker(1, DIMENSION, new ScreenPos(200, 120, 1));
+		var itemMarker = marker(2, DIMENSION, new ScreenPos(210, 120, 1), "danger");
+		var near = marker(3, DIMENSION, new ScreenPos(220, 120, 1));
+		var stack = new ItemStack(Items.STICK);
+		setViewField(itemMarker, "itemStack", stack);
+		graphics.drawThroughMarkers(List.of(far, itemMarker, near), frame(400, 240));
+
+		assertEquals(List.of("solid:parent", "item:parent", "solid:parent"), graphics.events.stream()
+			.filter(event -> event.startsWith("solid:") || event.startsWith("item:")).toList());
+		assertEquals(2, graphics.submissions.size());
+		assertDiamond(graphics.submissions.getFirst(), far, -32f);
+		assertEquals(List.of(new PainterCall(stack, itemMarker.getPingColor(), 210f, 120f, -16f)), graphics.painterCalls);
+		assertDiamond(graphics.submissions.getLast(), near, 0f);
+		graphics.assertOrdinaryState(false);
 		assertTrue(graphics.pose().clear());
+	}
+
+	private static void assertDiamond(Submission solid, MarkerView view, float depth) {
+		var pos = Objects.requireNonNull(view.getScreenPos());
+		assertSame(RenderType.gui(), solid.type());
+		assertEquals(5, solid.quads().size());
+		assertTrue(solid.vertices().stream().allMatch(vertex -> vertex.z() == depth));
+		@Unmodifiable List<Quad> bodies = solid.quadsWithColor(view.getPingColor());
+		assertEquals(1, bodies.size());
+		var body = bodies.getFirst();
+		assertEquals(pos.x, body.centerX(), 0.001f);
+		assertEquals(pos.y, body.centerY(), 0.001f);
+		@Unmodifiable List<Quad> rims = solid.quadsWithColor(view.getPingColor() ^ 0x00FFFFFF);
+		assertEquals(4, rims.size());
+		// Project onto each diagonal normal: the nearest edge of a strip must touch, not cover, the body.
+		for (int dx : List.of(-1, 1)) {
+			for (int dy : List.of(-1, 1)) {
+				var edge = body.extent(dx, dy);
+				assertEquals(1, rims.stream().filter(rim -> Math.abs(edge + rim.extent(-dx, -dy)) < 0.001).count());
+			}
+		}
+	}
+
+	@Test
+	void emptyAndEntirelyFilteredEdgeFramesDoNoGuiWork() throws Exception {
+		var graphics = new RecordingGraphics();
+		graphics.drawThroughMarkers(List.of(), edgeFrame());
+		graphics.drawThroughMarkers(List.of(marker(1, DIMENSION, null),
+			marker(2, "minecraft:the_nether", new ScreenPos(450, 120, 1))), edgeFrame());
+		assertTrue(graphics.events.isEmpty(), "no meshes, depth changes, clips, or flushes without drawable views");
+	}
+
+	@Test
+	void failedEdgeDrainOrNativeItemRestoresTheCallerAndNeverReplaysPendingMeshes() throws Exception {
+		var pointer = marker(1, DIMENSION, new ScreenPos(100, 120, -1));
+		var item = marker(2, DIMENSION, new ScreenPos(200, 120, 1));
+		setViewField(item, "itemStack", new ItemStack(Items.STICK));
+		var next = marker(3, DIMENSION, new ScreenPos(90, 60, 1), "danger");
+		for (boolean failItem : List.of(false, true)) {
+			var graphics = new RecordingGraphics(true);
+			graphics.pose().pushPose();
+			graphics.pose().translate(5, 10, 11);
+			var caller = graphics.pose().last();
+			var transform = new Matrix4f(caller.pose());
+			graphics.failure = failItem ? Failure.NONE : Failure.MESH;
+			graphics.failItemDraw = failItem;
+			var error = assertThrows(IllegalStateException.class,
+				() -> graphics.drawThroughMarkers(List.of(pointer, item, next), edgeFrame()));
+			assertEquals(failItem ? "native item failure" : Failure.MESH.name(), error.getMessage());
+			assertEquals(failItem ? 1 : 0, graphics.painterCalls.size(), "a failed drain must stop before native painting");
+			assertEquals(failItem ? 2 : 1, graphics.events.stream()
+				.filter(event -> event.startsWith("solid:") || event.startsWith("texture:")).count(), "no retry on close");
+			graphics.assertOrdinaryState(true);
+			assertSame(caller, graphics.pose().last());
+			assertEquals(transform, caller.pose());
+			graphics.pose().popPose();
+
+			graphics.failure = Failure.NONE;
+			graphics.failItemDraw = false;
+			graphics.submissions.clear();
+			graphics.drawThroughMarkers(List.of(next), edgeFrame());
+			assertEquals(1, graphics.submissions.size());
+			assertDiamond(graphics.only("solid"), next, 0f);
+		}
 	}
 
 	@Test
@@ -359,6 +497,11 @@ class CrosshairIndicatorBatchTest {
 			DirectionIndicatorGeometry.viewport(width, height, 0, 0, 0, 0), DirectionIndicatorGeometry.crosshairClip(width, height));
 	}
 
+	private static DirectionIndicatorRenderer.Frame edgeFrame() {
+		return new DirectionIndicatorRenderer.Frame(DirectionIndicatorPosition.SCREEN_EDGE, 30, 1, true,
+			DirectionIndicatorGeometry.viewport(400, 240, 0, 0, 0, 0), new DirectionIndicatorGeometry.CrosshairClip(0, 0, 0, 0));
+	}
+
 	private static MarkerView marker(long id, String dimension, @Nullable ScreenPos screenPos) throws ReflectiveOperationException {
 		return marker(id, dimension, screenPos, "attention");
 	}
@@ -405,7 +548,7 @@ class CrosshairIndicatorBatchTest {
 	private record Corner(float x, float y, float z, @Nullable Integer argb) {}
 
 	@NotNullByDefault
-	private record Fill(int left, int top, int right, int bottom, int color, float z) {
+	private record Fill(int left, int top, int right, int bottom, int color) {
 		boolean overlaps(Fill other) {
 			return left < other.right && other.left < right && top < other.bottom && other.top < bottom;
 		}
@@ -423,6 +566,10 @@ class CrosshairIndicatorBatchTest {
 
 		float centerY() {
 			return (corners.get(0).y() + corners.get(1).y() + corners.get(2).y() + corners.get(3).y()) / 4f;
+		}
+
+		double extent(int dx, int dy) {
+			return corners.stream().mapToDouble(c -> dx * c.x() + dy * c.y()).max().orElseThrow();
 		}
 
 		boolean containsPoint(float x, float y) {
@@ -464,13 +611,13 @@ class CrosshairIndicatorBatchTest {
 		}
 
 		@Unmodifiable List<Quad> quadsWithColor(int color) {
-			return quads().stream().filter(quad -> quad.corners().getFirst().argb() != null
-				&& quad.corners().getFirst().argb() == color).toList();
+			return quads().stream().filter(quad -> quad.corners().stream()
+				.allMatch(c -> c.argb() != null && c.argb() == color)).toList();
 		}
 	}
 
 	@NotNullByDefault
-	private record PainterCall(ItemStack stack, int argb, float z) {}
+	private record PainterCall(ItemStack stack, int argb, float x, float y, float z) {}
 
 	@NotNullByDefault
 	private static final class RecordingGraphics extends GuiGraphics implements CrosshairIndicatorBatch.DepthAccess {
@@ -511,11 +658,36 @@ class CrosshairIndicatorBatchTest {
 			OverlayRenderer.draw(this, views, DIMENSION, frame, this::marker, this::mesh, this, this::paintItem);
 		}
 
-		/** Drive the ordinary pass with the production ping primitives, as PingLocationRenderer does. */
-		void drawThroughMarkers(@Unmodifiable List<MarkerView> views, DirectionIndicatorRenderer.Frame frame) {
-			OverlayRenderer.draw(this, views, DIMENSION, frame,
-				(ctx, view) -> ctx.renderPing(view.getItemStack(), true, RenderColorPolicy.markerColor(view.getPingColor())),
-				this::mesh, this, this::paintItem);
+		@Override public int guiWidth() { return 400; }
+		@Override public int guiHeight() { return 240; }
+
+		void drawThroughMarkers(@Unmodifiable List<MarkerView> views, @Nullable DirectionIndicatorRenderer.Frame frame) {
+			drawThroughMarkers(views, frame, MarkerView::getPingColor);
+		}
+
+		/** Apply the same projected pose as PingLocationRenderer, without text or game configuration. */
+		void drawThroughMarkers(@Unmodifiable List<MarkerView> views, @Nullable DirectionIndicatorRenderer.Frame frame,
+			ToIntFunction<MarkerView> tint) {
+			OverlayRenderer.draw(this, views, DIMENSION, frame, (ctx, view) -> {
+				var pos = Objects.requireNonNull(view.getScreenPos());
+				var matrices = ctx.getMatrices();
+				matrices.pushPose();
+				matrices.translate(pos.x, pos.y, 0f);
+				matrices.scale(view.getScale(), view.getScale(), 1f);
+				ctx.renderPing(view.getItemStack(), true, RenderColorPolicy.markerColor(tint.applyAsInt(view)));
+				matrices.popPose();
+			}, this::mesh, this, this::paintItem);
+		}
+
+		long flushCount() {
+			return events.stream().filter(event -> event.startsWith("flush:")).count();
+		}
+
+		void assertOrdinaryState(boolean enabled) {
+			assertFalse(events.contains("push"), "ordinary and screen-edge painting must use the caller's clip");
+			assertEquals("parent", clips.getFirst());
+			assertTrue(fills.isEmpty(), "no immediate GUI fills outside the standalone helper");
+			assertDepth(enabled);
 		}
 
 		@Unmodifiable List<Submission> lanes(String role) {
@@ -580,7 +752,7 @@ class CrosshairIndicatorBatchTest {
 
 		@Override public void fill(int left, int top, int right, int bottom, int color) {
 			events.add("fill:" + clips.getFirst());
-			fills.add(new Fill(left, top, right, bottom, color, pose().last().pose().m32()));
+			fills.add(new Fill(left, top, right, bottom, color));
 		}
 
 		@Override public void renderItem(ItemStack stack, int x, int y, int seed, int z) {
@@ -603,7 +775,8 @@ class CrosshairIndicatorBatchTest {
 
 		private void paintItem(GuiGraphics graphics, ItemStack stack, int argb) {
 			events.add("item:" + clips.getFirst());
-			painterCalls.add(new PainterCall(stack, argb, graphics.pose().last().pose().m32()));
+			var pose = graphics.pose().last().pose();
+			painterCalls.add(new PainterCall(stack, argb, pose.m30(), pose.m31(), pose.m32()));
 			if (failItemDraw) {
 				graphics.pose().pushPose();
 				graphics.pose().translate(9, 8, 7);

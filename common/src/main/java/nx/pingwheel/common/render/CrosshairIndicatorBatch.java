@@ -23,10 +23,10 @@ import static nx.pingwheel.common.resource.ResourceConstants.PING_TEXTURE_ID;
 
 /** One native clip and one submission per nonempty flat material/tint, not per pointer. */
 @NotNullByDefault
-final class CrosshairIndicatorBatch implements AutoCloseable {
+final class CrosshairIndicatorBatch implements MarkerPrimitives, AutoCloseable {
 
-	private static final RenderType ARROWS = new ArrowType();
-	private static final RenderType ICONS = new TexturedType("pingforit_crosshair_icons", PING_TEXTURE_ID);
+	static final RenderType ARROWS = new ArrowType();
+	static final RenderType ICONS = new TexturedType("pingforit_crosshair_icons", PING_TEXTURE_ID);
 	static final DepthAccess NATIVE_DEPTH = new DepthAccess() {
 		@Override public boolean enabled() { return GL11.glIsEnabled(GL11.GL_DEPTH_TEST); }
 		@Override public int function() { return GL11.glGetInteger(GL11.GL_DEPTH_FUNC); }
@@ -73,23 +73,32 @@ final class CrosshairIndicatorBatch implements AutoCloseable {
 		graphics.enableScissor(clip.left(), clip.top(), clip.right(), clip.bottom());
 	}
 
-	void fill(Matrix4f pose, float left, float top, float right, float bottom, int color) {
+	@Override
+	public void fill(Matrix4f pose, float left, float top, float right, float bottom, int color) {
 		if (solid == null) solid = new Lane(RenderType.gui(), 0);
-		var vertices = solid.vertices;
+		fillQuad(solid.vertices, pose, left, top, right, bottom, color);
+	}
+
+	static void fillQuad(VertexConsumer vertices, Matrix4f pose, float left, float top, float right, float bottom, int color) {
 		vertices.addVertex(pose, left, top, 0).setColor(color);
 		vertices.addVertex(pose, left, bottom, 0).setColor(color);
 		vertices.addVertex(pose, right, bottom, 0).setColor(color);
 		vertices.addVertex(pose, right, top, 0).setColor(color);
 	}
 
-	void texture(Matrix4f pose, int size, int color) {
+	@Override
+	public void texture(Matrix4f pose, int size, int color) {
 		if (icons == null) icons = new Int2ObjectLinkedOpenHashMap<>(4);
-		final var vertices = tintedLane(icons, ICONS, color).vertices;
+		iconQuad(tintedLane(icons, ICONS, color).vertices, pose, size);
+	}
+
+	static void iconQuad(VertexConsumer vertices, Matrix4f pose, int size) {
 		final int min = size / -2, max = min + size;
 		texturedQuad(vertices, pose, min, max, 0f, 1f);
 	}
 
-	void arrow(Matrix4f pose, int color, float halfSide) {
+	@Override
+	public void arrow(Matrix4f pose, int color, float halfSide) {
 		if (arrows == null) arrows = new Int2ObjectLinkedOpenHashMap<>(4);
 		DirectionArrowTexture.addQuad(tintedLane(arrows, ARROWS, color).vertices, pose, halfSide);
 	}
@@ -104,10 +113,15 @@ final class CrosshairIndicatorBatch implements AutoCloseable {
 	}
 
 	static void texturedQuad(VertexConsumer vertices, Matrix4f pose, float min, float max, float uvMin, float uvMax) {
-		vertices.addVertex(pose, min, min, 0).setUv(uvMin, uvMin);
-		vertices.addVertex(pose, min, max, 0).setUv(uvMin, uvMax);
-		vertices.addVertex(pose, max, max, 0).setUv(uvMax, uvMax);
-		vertices.addVertex(pose, max, min, 0).setUv(uvMax, uvMin);
+		texturedQuad(vertices, pose, min, max, uvMin, uvMax, uvMin, uvMax);
+	}
+
+	static void texturedQuad(VertexConsumer vertices, Matrix4f pose, float min, float max,
+		float minU, float maxU, float minV, float maxV) {
+		vertices.addVertex(pose, min, min, 0).setUv(minU, minV);
+		vertices.addVertex(pose, min, max, 0).setUv(minU, maxV);
+		vertices.addVertex(pose, max, max, 0).setUv(maxU, maxV);
+		vertices.addVertex(pose, max, min, 0).setUv(maxU, minV);
 	}
 
 	void submit() {
@@ -208,13 +222,15 @@ final class CrosshairIndicatorBatch implements AutoCloseable {
 	}
 
 	@NotNullByDefault
-	private static final class TexturedType extends RenderType {
+	static final class TexturedType extends RenderType {
 		TexturedType(String name, ResourceLocation texture) {
 			// Use the blit shader, not position_tex_color: low-alpha resource-pack
 			// texels survive the original shader's exact transparent-texel discard.
 			super(name, DefaultVertexFormat.POSITION_TEX, VertexFormat.Mode.QUADS, 512, false, false, () -> {
 				RenderSystem.setShaderTexture(0, texture);
 				RenderSystem.setShader(GameRenderer::getPositionTexShader);
+				// Like the native blit, inherit HUD blend factors (default destination alpha ZERO),
+				// not the GUI/text translucent shard's ONE_MINUS_SRC_ALPHA.
 				RenderSystem.enableBlend();
 				LEQUAL_DEPTH_TEST.setupRenderState();
 			}, () -> {

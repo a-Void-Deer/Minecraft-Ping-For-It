@@ -12,6 +12,8 @@ import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 import org.jetbrains.annotations.NotNullByDefault;
 
+import static nx.pingwheel.common.render.DrawContext.LOCAL_STROKE_ONLY;
+
 /** Paint-only dedicated inventory annotations, alongside—not in—the SECTION provider. */
 @NotNullByDefault
 public final class InventoryTrackingRenderer {
@@ -98,20 +100,26 @@ public final class InventoryTrackingRenderer {
 		return text.length() <= limit ? text : limit <= 0 ? "" : text.substring(0, limit - 1) + "…";
 	}
 	public static void draw(GuiGraphics graphics, List<MarkerLines> markers) {
-		DrawContext context = new DrawContext(graphics);
-		for (var marker : markers) {
-			var pose = graphics.pose(); pose.pushPose();
-			try {
-				pose.translate(marker.x(), marker.y(), 0);
-				pose.scale(marker.scale(), marker.scale(), 1);
-				int index = 0;
-				for (var line : marker.lines()) {
-					Component text = text(line);
-					int color = line.grey() ? 0xFF7A7A7A : PingTypeCatalog.builtIn().findById(line.pingType() == null ? "" : line.pingType())
-						.map(type -> 0xFF000000 | type.outlineColor()).orElse(RenderColorPolicy.targetTextColor());
-					context.renderLabel(text, -7.75f - index++ * 1.25f, null, color);
-				}
-			} finally { pose.popPose(); }
+		if (markers.isEmpty()) return;
+		try (var batch = new MarkerHudBatch(graphics, CrosshairIndicatorBatch::submitMesh,
+			CrosshairIndicatorBatch.NATIVE_DEPTH)) {
+			DrawContext context = new DrawContext(graphics, MarkerItemStrokeRenderer::draw, LOCAL_STROKE_ONLY, batch);
+			for (var marker : markers) {
+				var pose = graphics.pose(); pose.pushPose();
+				try {
+					pose.translate(marker.x(), marker.y(), 0);
+					pose.scale(marker.scale(), marker.scale(), 1);
+					batch.beginSlot();
+					int index = 0;
+					for (var line : marker.lines()) {
+						Component text = text(line);
+						int color = line.grey() ? 0xFF7A7A7A : PingTypeCatalog.builtIn().findById(line.pingType() == null ? "" : line.pingType())
+							.map(type -> 0xFF000000 | type.outlineColor()).orElse(RenderColorPolicy.targetTextColor());
+						context.renderLabel(text, -7.75f - index++ * 1.25f, null, color);
+					}
+				} finally { pose.popPose(); }
+			}
+			batch.submit();
 		}
 	}
 }

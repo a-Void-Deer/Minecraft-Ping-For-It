@@ -33,6 +33,7 @@ public class DrawContext {
 	private final GuiGraphics guiGraphics;
 	private final MarkerItemPainter markerItemPainter;
 	private final double framebufferScale;
+	private final @Nullable MarkerHudBatch hudBatch;
 	@Getter
 	private final PoseStack matrices;
 
@@ -45,9 +46,15 @@ public class DrawContext {
 	}
 
 	DrawContext(GuiGraphics guiGraphics, MarkerItemPainter markerItemPainter, double framebufferScale) {
+		this(guiGraphics, markerItemPainter, framebufferScale, null);
+	}
+
+	DrawContext(GuiGraphics guiGraphics, MarkerItemPainter markerItemPainter, double framebufferScale,
+		@Nullable MarkerHudBatch hudBatch) {
 		this.guiGraphics = guiGraphics;
 		this.markerItemPainter = markerItemPainter;
 		this.framebufferScale = framebufferScale;
+		this.hudBatch = hudBatch;
 		this.matrices = guiGraphics.pose();
 	}
 
@@ -65,20 +72,31 @@ public class DrawContext {
 		var textOffset = textMetrics.scale(-0.5f).add(new Vec2(0f, textMetrics.y * yOffset));
 
 		matrices.pushPose();
-		matrices.translate(textOffset.x, textOffset.y, 0);
-		guiGraphics.fill(-2, -2, (int)textMetrics.x + 1, (int)textMetrics.y, SHADOW_BLACK);
-		guiGraphics.drawString(Game.font, text, extraWidth, 0, color, false);
+		try {
+			matrices.translate(textOffset.x, textOffset.y, 0);
+			if (hudBatch == null) {
+				guiGraphics.fill(-2, -2, (int)textMetrics.x + 1, (int)textMetrics.y, SHADOW_BLACK);
+				guiGraphics.drawString(Game.font, text, extraWidth, 0, color, false);
+			} else {
+				hudBatch.fill(matrices.last().pose(), -2f, -2f, (int)textMetrics.x + 1f, (int)textMetrics.y, SHADOW_BLACK);
+				hudBatch.text(matrices.last().pose(), Game.font, text.getVisualOrderText(), extraWidth, color);
+			}
 
-		if (player != null) {
-			matrices.translate(-0.5, -0.5, 0);
-			renderPlayerHead(player);
+			if (player != null) {
+				matrices.translate(-0.5, -0.5, 0);
+				renderPlayerHead(player);
+			}
+		} finally {
+			matrices.popPose();
 		}
-
-		matrices.popPose();
 	}
 
 	public void renderPlayerHead(PlayerInfo player) {
 		var texture = player.getSkin().texture();
+		if (hudBatch != null) {
+			hudBatch.portrait(matrices.last().pose(), texture);
+			return;
+		}
 		RenderSystem.enableBlend();
 		guiGraphics.blit(texture, 0, 0, 0, 8, 8, 8, 8, 64, 64);
 		guiGraphics.blit(texture, 0, 0, 0, 40, 8, 8, 8, 64, 64); // Overlay (hat)
@@ -100,17 +118,21 @@ public class DrawContext {
 		renderPing(itemStack, icon, color, null);
 	}
 
-	void renderPing(@Nullable ItemStack itemStack, PingIcon icon, int color, @Nullable CrosshairIndicatorBatch batch) {
+	void renderPing(@Nullable ItemStack itemStack, PingIcon icon, int color, @Nullable MarkerPrimitives batch) {
+		final @Nullable MarkerPrimitives sink = batch != null ? batch : hudBatch;
 		switch (icon) {
-			case ITEM -> markerItemPainter.draw(guiGraphics, Objects.requireNonNull(itemStack), color);
+			case ITEM -> {
+				final var stack = Objects.requireNonNull(itemStack);
+				// The native item is an immediate boundary; only the ordinary and
+				// screen-edge context owns a private queue to drain here.
+				if (batch == null && hudBatch != null) hudBatch.submit();
+				markerItemPainter.draw(guiGraphics, stack, color);
+			}
 			case TEXTURE -> {
-				if (batch == null) renderTexture(PING_TEXTURE_ID, icon.size, color);
-				else batch.texture(matrices.last().pose(), icon.size, color);
+				if (sink == null) renderTexture(PING_TEXTURE_ID, icon.size, color);
+				else sink.texture(matrices.last().pose(), icon.size, color);
 			}
-			case DEFAULT -> {
-				if (batch == null) renderDefaultPingIcon(color);
-				else renderDefaultPingIcon(color, batch);
-			}
+			case DEFAULT -> renderDefaultPingIcon(color, sink);
 		}
 	}
 
@@ -131,10 +153,10 @@ public class DrawContext {
 	}
 
 	public void renderDefaultPingIcon(int color) {
-		renderDefaultPingIcon(color, null);
+		renderDefaultPingIcon(color, hudBatch);
 	}
 
-	private void renderDefaultPingIcon(int color, @Nullable CrosshairIndicatorBatch batch) {
+	private void renderDefaultPingIcon(int color, @Nullable MarkerPrimitives batch) {
 		final var icon = PingIcon.DEFAULT;
 		final var size = icon.size;
 		final var stroke = visibleStrokeWidth(localScale(), framebufferScale);
@@ -163,7 +185,7 @@ public class DrawContext {
 		}
 	}
 
-	private void fill(@Nullable CrosshairIndicatorBatch batch, float left, float top, float right, float bottom, int color) {
+	private void fill(@Nullable MarkerPrimitives batch, float left, float top, float right, float bottom, int color) {
 		if (batch != null) {
 			batch.fill(matrices.last().pose(), left, top, right, bottom, color);
 		} else if (left == (int)left && top == (int)top && right == (int)right && bottom == (int)bottom) {
@@ -215,13 +237,14 @@ public class DrawContext {
 		renderArrowIcon(color, null);
 	}
 
-	void renderArrowIcon(int color, @Nullable CrosshairIndicatorBatch batch) {
+	void renderArrowIcon(int color, @Nullable MarkerPrimitives batch) {
 		renderArrowIcon(color, batch, ARROW_BODY_HALF_SIDE + visibleStrokeWidth(localScale(), framebufferScale));
 	}
 
-	void renderArrowIcon(int color, @Nullable CrosshairIndicatorBatch batch, float halfSide) {
-		if (batch == null) DirectionArrowTexture.draw(matrices.last().pose(), color, halfSide);
-		else batch.arrow(matrices.last().pose(), color, halfSide);
+	void renderArrowIcon(int color, @Nullable MarkerPrimitives batch, float halfSide) {
+		final @Nullable MarkerPrimitives sink = batch != null ? batch : hudBatch;
+		if (sink == null) DirectionArrowTexture.draw(matrices.last().pose(), color, halfSide);
+		else sink.arrow(matrices.last().pose(), color, halfSide);
 	}
 
 	private double localScale() {
