@@ -40,7 +40,6 @@ final class MarkerHudBatch implements MarkerPrimitives, AutoCloseable {
 	private @Nullable ByteBufferBuilder storage;
 	private @Nullable Run run;
 	private @Nullable Tiles tiles;
-	private @Nullable Lane slotTail;
 	private int queuedVertices;
 	private boolean depthCaptured;
 	private boolean previousDepthEnabled;
@@ -54,8 +53,8 @@ final class MarkerHudBatch implements MarkerPrimitives, AutoCloseable {
 	}
 
 	void beginSlot() {
+		// Keep each run's bounds local to one marker without serializing disjoint pieces of it.
 		finishRun();
-		slotTail = null;
 	}
 
 	@Override
@@ -168,7 +167,6 @@ final class MarkerHudBatch implements MarkerPrimitives, AutoCloseable {
 	private void dropQueue() {
 		layers.clear();
 		portraits.clear();
-		slotTail = null;
 		queuedVertices = 0;
 	}
 
@@ -235,10 +233,12 @@ final class MarkerHudBatch implements MarkerPrimitives, AutoCloseable {
 	/** Each cell remembers only its last writer: every successor in that cell is ordered after it. */
 	@NotNullByDefault
 	private final class Tiles {
-		private final int size, columns, rows;
+		private final int width, height, size, columns, rows;
 		private final @Nullable Lane[] last;
 
 		Tiles(int width, int height) {
+			this.width = width;
+			this.height = height;
 			size = Math.max(8, Math.ceilDiv(Math.max(width, height), 192));
 			columns = Math.max(1, Math.ceilDiv(width, size));
 			rows = Math.max(1, Math.ceilDiv(height, size));
@@ -262,16 +262,27 @@ final class MarkerHudBatch implements MarkerPrimitives, AutoCloseable {
 				maxX = Math.max(maxX, x);
 				maxY = Math.max(maxY, y);
 			}
-			// Allow for raster rounding. Clip only the dependency lookup, never the geometry.
+			// Offscreen runs still submit, but must not claim a partially visible edge tile.
+			if (maxX <= 0 || maxY <= 0 || minX >= width || minY >= height) {
+				addToLayer(material, mesh, 0);
+				return;
+			}
+			// Allow for raster rounding. Shared tiles enforce painter order even at equal Z.
 			int left = Math.max(0, (int)Math.floor((minX - 1) / size));
 			int top = Math.max(0, (int)Math.floor((minY - 1) / size));
 			int right = Math.min(columns - 1, (int)Math.floor((maxX + 1) / size));
 			int bottom = Math.min(rows - 1, (int)Math.floor((maxY + 1) / size));
-			// The slot also orders disjoint pieces (e.g. companion, arrow, ordinary icon).
-			int layer = material.after(slotTail);
+			int layer = 0;
 			for (int y = top; y <= bottom; y++) {
 				for (int x = left; x <= right; x++) layer = Math.max(layer, material.after(last[y * columns + x]));
 			}
+			var lane = addToLayer(material, mesh, layer);
+			for (int y = top; y <= bottom; y++) {
+				for (int x = left; x <= right; x++) last[y * columns + x] = lane;
+			}
+		}
+
+		private Lane addToLayer(Material material, MeshData mesh, int layer) {
 			if (layer == layers.size()) layers.add(new LinkedHashMap<>(4));
 			var lanes = layers.get(layer);
 			@Nullable Lane lane = lanes.get(material);
@@ -281,10 +292,7 @@ final class MarkerHudBatch implements MarkerPrimitives, AutoCloseable {
 			}
 			lane.parts.add(mesh);
 			lane.vertices += mesh.drawState().vertexCount();
-			slotTail = lane;
-			for (int y = top; y <= bottom; y++) {
-				for (int x = left; x <= right; x++) last[y * columns + x] = lane;
-			}
+			return lane;
 		}
 	}
 }
