@@ -118,9 +118,12 @@ public final class DirectionArrowTexture {
 	}
 
 	private static void applyReload(ResourceManager resources, Mask mask) {
-		if (pass != null) {
-			pass.shader().close();
+		final @Nullable Pass retired = pass;
+		if (retired != null) {
+			// Unpublish before closing: a cleanup failure must not leave a disposed
+			// pass visible to the HUD.
 			pass = null;
+			retired.shader().close();
 		}
 		// 1.21.1 vanilla (including Fabric) prefixes unqualified shader names with
 		// minecraft. Keep our actual assets namespaced on every loader.
@@ -176,7 +179,13 @@ public final class DirectionArrowTexture {
 	}
 
 	static void submit(MeshData mesh, int tint) {
-		final var active = Objects.requireNonNull(pass, "Direction-arrow shader not yet loaded");
+		final @Nullable Pass active = pass;
+		if (active == null) {
+			// The HUD can draw before vanilla rolls back a failed shader reload that
+			// this listener reported. Drop the mesh without GPU access; callers own
+			// the mesh lifetime.
+			return;
+		}
 		final @Nullable ShaderInstance previousShader = RenderSystem.getShader();
 		final var previousTexture = RenderSystem.getShaderTexture(0);
 		final var previousMask = RenderSystem.getShaderTexture(1);
