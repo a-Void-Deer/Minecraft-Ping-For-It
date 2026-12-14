@@ -280,6 +280,7 @@ class SettingsScreenInputLayoutTest {
 			assertGestureCancelled(screen);
 			assertIndicatorSliders(screen, List.of(RADIUS_ID));
 			var radius = assertPixelCaption(screen, RADIUS_ID, 31);
+			scrollToVisibleListWidget(list, radius, 25);
 			clickSliderEndpoint(screen, radius, false);
 			assertEquals(20, config.getDirectionIndicatorRadius());
 			clickSliderEndpoint(screen, radius, true);
@@ -296,6 +297,7 @@ class SettingsScreenInputLayoutTest {
 			assertPixelCaption(screen, "safe_zone_bottom", 62);
 			assertPixelCaption(screen, "safe_zone_left", 17);
 			assertPixelCaption(screen, "safe_zone_right", 45);
+			scrollToVisibleListWidget(list, top, 25);
 			clickSliderEndpoint(screen, top, false);
 			assertEquals(5, config.getSafeZoneTop());
 
