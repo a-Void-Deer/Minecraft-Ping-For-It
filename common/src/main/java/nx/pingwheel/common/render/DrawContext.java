@@ -140,13 +140,19 @@ public class DrawContext {
 
 	private void renderMarkerItem(ItemStack stack, int backplateArgb, @Nullable MarkerPrimitives sink) {
 		if (stack.isEmpty()) return;
-		// The overlay already owns its pass. Only a standalone backplate needs a temporary one.
-		try (@Nullable MarkerHudBatch standalone = sink == null && backplateArgb != 0
-			? new MarkerHudBatch(guiGraphics, CrosshairIndicatorBatch::submitMesh, CrosshairIndicatorBatch.NATIVE_DEPTH) : null) {
-			final @Nullable MarkerPrimitives pass = sink != null ? sink : standalone;
-			if (pass != null) pass.beforeItem(matrices.last().pose(), backplateArgb);
-			markerItemPainter.draw(this, stack);
+		if (sink != null) {
+			paintMarkerItem(sink, stack, backplateArgb);
+			return;
 		}
+		// A standalone native item still needs a guarded pass when no backplate is shown.
+		try (var pass = new MarkerHudBatch(guiGraphics, CrosshairIndicatorBatch::submitMesh, CrosshairIndicatorBatch.NATIVE_DEPTH)) {
+			paintMarkerItem(pass, stack, backplateArgb);
+		}
+	}
+
+	private void paintMarkerItem(MarkerPrimitives pass, ItemStack stack, int backplateArgb) {
+		pass.beforeItem(matrices.last().pose(), backplateArgb);
+		markerItemPainter.draw(this, stack);
 	}
 
 	public void renderGuiItemModel(ItemStack itemStack) {

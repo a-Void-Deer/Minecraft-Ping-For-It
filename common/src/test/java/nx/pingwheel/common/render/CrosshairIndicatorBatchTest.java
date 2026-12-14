@@ -264,6 +264,76 @@ class CrosshairIndicatorBatchTest {
 	}
 
 	@Test
+	void manyFlatQuadsAndBareItemsStayGroupedUntilAVisiblePlateWithOneClip() throws Exception {
+		// Far more geometry than bounded overlap tracking retains without pinning its limit.
+		final int flatQuads = 512, bareItems = 128, trailingQuads = 5;
+		final int flatColor = 0x80112233, markerColor = 0xFF64B5F6;
+		final float plateX = 320f, plateY = 180f;
+		var graphics = new RecordingGraphics();
+		var clip = frame(DirectionIndicatorPosition.CROSSHAIR, true, true).clip();
+		var stack = new ItemStack(Items.STICK);
+		try (var batch = new CrosshairIndicatorBatch(graphics, clip, graphics::mesh, graphics)) {
+			batch.begin();
+			var ctx = new DrawContext(graphics, graphics::paintItem);
+			// Keep the geometry disjoint from the plate so only tracking exhaustion requires a drain.
+			for (int i = 0; i < flatQuads; i++) {
+				batch.fill(new Matrix4f().translation(40f + i % 50, 40f + i / 50, 0f), 0f, 0f, 1f, 1f, flatColor);
+			}
+			graphics.pose().pushPose();
+			graphics.pose().translate(120f, 40f, 0f);
+			for (int i = 0; i < bareItems; i++) ctx.renderPing(stack, DrawContext.PingIcon.ITEM, markerColor, batch);
+			graphics.pose().popPose();
+			assertEquals(bareItems, graphics.painterCalls.size());
+			assertTrue(graphics.submissions.isEmpty(), "bare items must not drain the flat lane");
+			assertEquals(List.of("read-depth-enable", "read-depth-function", "flush:parent", "push"),
+				graphics.events.subList(0, 4));
+			assertTrue(graphics.events.stream().noneMatch(event -> event.startsWith("solid:") || event.startsWith("texture:")));
+
+			graphics.pose().pushPose();
+			graphics.pose().translate(plateX, plateY, 0f);
+			ctx.renderPing(stack, DrawContext.PingIcon.ITEM_WITH_BACKPLATE, markerColor, batch);
+			graphics.pose().popPose();
+
+			assertEquals(2, graphics.submissions.size(), "a visible plate drains the earlier lane first");
+			var earlier = graphics.submissions.getFirst();
+			var plate = graphics.submissions.getLast();
+			assertEquals(flatQuads, earlier.quads().size());
+			assertTrue(earlier.depthWrite());
+			assertEquals(0xFFFFFFFF, plate.tint());
+			assertFalse(plate.depthWrite());
+			assertEquals(4, plate.vertexCount());
+			int plateColor = RenderColorPolicy.itemBackplateColor(markerColor);
+			for (float dx : List.of(-9f, 9f)) for (float dy : List.of(-9f, 9f)) {
+				assertTrue(plate.vertices().contains(new Corner(plateX + dx, plateY + dy, 0f, plateColor)));
+			}
+			assertEquals(1, graphics.flushCount(), "a plate must not flush the host");
+
+			for (int i = 0; i < trailingQuads; i++) {
+				batch.fill(new Matrix4f().translation(100f + i, plateY, 0f), 0f, 0f, 1f, 1f, flatColor);
+			}
+			graphics.pose().pushPose();
+			graphics.pose().translate(120f, 180f, 0f);
+			ctx.renderPing(stack, DrawContext.PingIcon.ITEM, markerColor, batch);
+			graphics.pose().popPose();
+			assertEquals(2, graphics.submissions.size(), "trailing geometry waits for the pass boundary");
+			batch.submit();
+		}
+		assertEquals(3, graphics.submissions.size());
+		assertEquals(flatQuads, graphics.submissions.get(0).quads().size());
+		assertEquals(1, graphics.submissions.get(1).quads().size());
+		assertEquals(trailingQuads, graphics.submissions.get(2).quads().size());
+		assertEquals(bareItems + 2, graphics.painterCalls.size());
+		assertEquals(List.of("solid:child", "solid:child", "solid:child"), graphics.events.stream()
+			.filter(event -> event.startsWith("solid:") || event.startsWith("texture:")).toList());
+		assertEquals(1L, graphics.events.stream().filter("push"::equals).count());
+		assertEquals(1L, graphics.events.stream().filter("pop"::equals).count());
+		assertEquals(2, graphics.flushCount());
+		assertEquals("parent", graphics.clips.getFirst());
+		graphics.assertDepth(false);
+		assertTrue(graphics.pose().clear());
+	}
+
+	@Test
 	void hiddenOrMissingItemsLeaveOnlyTheFallbackIconsAndArrowEvenWithBackplatesEnabled() throws Exception {
 		var view = marker(1, DIMENSION, new ScreenPos(401, 120, 1));
 		for (boolean visible : List.of(false, true)) {
@@ -536,7 +606,7 @@ class CrosshairIndicatorBatchTest {
 			var callerPose = graphics.pose().last();
 			var transform = new Matrix4f(callerPose.pose());
 
-			new DrawContext(graphics).renderPing(stack, true, false, 0x80FF4D4D);
+			new DrawContext(graphics).renderGuiItemModel(stack);
 
 			assertEquals(1, nativeItem.poses.size(), "gui3d=" + gui3d);
 			// Vanilla's centered GUI model has a 16-unit basis, flipped Y and its own depth, but no net +150 lift.
