@@ -98,7 +98,7 @@ class SettingsCategoryCatalogTest {
 
 	@Test
 	void everySettingAppearsExactlyOnceInItsApprovedCategory() {
-		assertEquals(87, Setting.values().length, "the approved catalog has 87 entries");
+		assertEquals(88, Setting.values().length, "the approved catalog has 88 entries");
 		assertEquals(EnumSet.allOf(Category.class), EnumSet.copyOf(EXPECTED_SECTIONS.keySet()),
 			"the approved section map must cover every settings category");
 
@@ -119,9 +119,9 @@ class SettingsCategoryCatalogTest {
 		}
 
 		assertEquals(EnumSet.allOf(Setting.class), all);
-		assertEquals(85L, all.stream()
+		assertEquals(86L, all.stream()
 			.filter(setting -> setting != Setting.OPEN_CLIENT_CONFIG && setting != Setting.PRESENTATION_SERVER_POLICY)
-			.count(), "only the file action and presentation editor are outside the 85 value controls");
+			.count(), "only the file action and presentation editor are outside the 86 value controls");
 	}
 
 	@Test
@@ -213,7 +213,11 @@ class SettingsCategoryCatalogTest {
 		for (DirectionIndicatorPosition position : DirectionIndicatorPosition.values()) {
 			var actual = section.rows().stream().filter(row -> row.visibleFor(position))
 				.flatMap(row -> row.settings().stream()).toList();
-			var expected = new ArrayList<>(List.of(Setting.PING_SIZE, Setting.ITEM_ICON_VISIBLE, Setting.DIRECTION_INDICATOR_POSITION));
+			var expected = new ArrayList<>(List.of(
+				Setting.PING_SIZE,
+				Setting.ITEM_ICON_VISIBLE,
+				Setting.DIRECTION_INDICATOR_POSITION,
+				Setting.ITEM_ICON_BACKPLATE_VISIBLE));
 			switch (position) {
 				case OFF -> { }
 				case CROSSHAIR -> expected.add(Setting.DIRECTION_INDICATOR_RADIUS);
@@ -422,6 +426,7 @@ class SettingsCategoryCatalogTest {
 			section(MARKER_DISPLAY_HEADING,
 				row(Setting.PING_SIZE),
 				row(Setting.ITEM_ICON_VISIBLE, Setting.DIRECTION_INDICATOR_POSITION),
+				row(Setting.ITEM_ICON_BACKPLATE_VISIBLE),
 				row(Setting.DIRECTION_INDICATOR_RADIUS),
 				row(Setting.SAFE_ZONE_TOP, Setting.SAFE_ZONE_BOTTOM),
 				row(Setting.SAFE_ZONE_LEFT, Setting.SAFE_ZONE_RIGHT)),

@@ -89,6 +89,8 @@ import static org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT;
 class SettingsScreenInputLayoutTest {
 	private static final String SETTINGS_KEY_PREFIX = "settings.pingforit.";
 	private static final String RADIUS_ID = "direction_indicator_radius";
+	private static final String ITEM_ICON_VISIBLE_ID = "item_icon_visible";
+	private static final String ITEM_ICON_BACKPLATE_VISIBLE_ID = "item_icon_backplate_visible";
 	private static final String OFF_STOP_RADIUS_CONFIG = """
 		{"pingforit-version":"0.5.0-pfi-beta1","directionIndicatorPosition":"CROSSHAIR","directionIndicatorRadius":31}
 		""";
@@ -321,6 +323,99 @@ class SettingsScreenInputLayoutTest {
 			assertEquals(500, saved.getDirectionIndicatorRadius(), "Done saves the edited radius even while it is hidden");
 			assertEquals(List.of(5, 62, 17, 45), List.of(saved.getSafeZoneTop(), saved.getSafeZoneBottom(),
 				saved.getSafeZoneLeft(), saved.getSafeZoneRight()));
+		});
+	}
+
+	@Test
+	void itemIconBackplateFollowsItemIconMasterAndSavesHiddenDraftThroughBackAndDone(@TempDir Path directory)
+		throws Exception {
+		Path path = directory.resolve("client.json");
+		String source = """
+			{"pingforit-version":"0.5.0-pfi-beta1","directionIndicatorPosition":"OFF","itemIconVisible":true}
+			""";
+		var handler = loadedClientHandler(path, new AtomicBoolean(false), source);
+		withScreen(handler, null, fixture -> {
+			var screen = fixture.screen();
+			var client = Minecraft.getInstance();
+			var config = handler.getConfig();
+			openMarkers(screen);
+			var list = optionsList(screen);
+			assertTrue(config.isItemIconBackplateVisible(),
+				"a legacy document without the additive key uses the enabled default");
+			var master = keyedWidget(screen, ITEM_ICON_VISIBLE_ID, CycleButton.class);
+			var backplate = keyedWidget(screen, ITEM_ICON_BACKPLATE_VISIBLE_ID, CycleButton.class);
+			assertEquals(Boolean.TRUE, master.getValue());
+			assertEquals(Boolean.TRUE, backplate.getValue());
+			assertEquals(List.of(backplate), entryFor(screen, backplate).children(),
+				"Item Icon Background is a full-width singleton row");
+
+			keyboardFocus(screen, backplate);
+			pressEnter(screen);
+			assertFalse(config.isItemIconBackplateVisible());
+			assertEquals(Boolean.FALSE,
+				keyedWidget(screen, ITEM_ICON_BACKPLATE_VISIBLE_ID, CycleButton.class).getValue());
+			assertEquals(1, fixture.options().saves, "the native toggle saves once");
+
+			list.setClampedScrollAmount(25);
+			fixture.options().onSave = () -> {
+				assertTrue(widgets(screen).stream().anyMatch(widget -> widget == master),
+					"the native callback must finish before replacing the focused tree");
+				assertTrue(widgets(screen).stream().anyMatch(widget -> widget == backplate),
+					"the dependent row must not disappear before dispatch unwinds");
+			};
+			click(screen, master);
+			fixture.options().onSave = null;
+			var disabledMaster = keyedWidget(screen, ITEM_ICON_VISIBLE_ID, CycleButton.class);
+			assertNotSame(master, disabledMaster, "toggling Item Icons rebuilds the page after dispatch");
+			assertEquals(Boolean.FALSE, disabledMaster.getValue());
+			assertFocused(screen, disabledMaster);
+			assertSame(list, optionsList(screen));
+			assertEquals(25.0, list.getScrollAmount());
+			assertFalse(config.isItemIconVisible());
+			assertFalse(config.isItemIconBackplateVisible(), "hiding the row retains the disabled draft");
+			assertFalse(hasKeyedWidget(screen, ITEM_ICON_BACKPLATE_VISIBLE_ID),
+				"Item Icon Background is absent rather than inert while Item Icons is off");
+			assertEquals(2, fixture.options().saves);
+
+			click(screen, disabledMaster);
+			assertEquals(Boolean.TRUE,
+				keyedWidget(screen, ITEM_ICON_VISIBLE_ID, CycleButton.class).getValue());
+			assertEquals(Boolean.FALSE,
+				keyedWidget(screen, ITEM_ICON_BACKPLATE_VISIBLE_ID, CycleButton.class).getValue(),
+				"the re-shown row displays the retained draft");
+			assertEquals(3, fixture.options().saves);
+
+			DirectionIndicatorPosition position = DirectionIndicatorPosition.OFF;
+			for (DirectionIndicatorPosition next : List.of(
+				DirectionIndicatorPosition.CROSSHAIR,
+				DirectionIndicatorPosition.SCREEN_EDGE,
+				DirectionIndicatorPosition.OFF)) {
+				click(screen, cycleButton(screen, position));
+				position = next;
+				assertEquals(position, config.getDirectionIndicatorPosition());
+				assertEquals(Boolean.FALSE,
+					keyedWidget(screen, ITEM_ICON_BACKPLATE_VISIBLE_ID, CycleButton.class).getValue(),
+					"backplate visibility must not depend on " + position + " pointer mode");
+			}
+			assertEquals(6, fixture.options().saves, "pointer-mode rebuilds must not replay the backplate edit");
+
+			click(screen, keyedWidget(screen, ITEM_ICON_VISIBLE_ID, CycleButton.class));
+			assertFalse(config.isItemIconVisible());
+			assertFalse(hasKeyedWidget(screen, ITEM_ICON_BACKPLATE_VISIBLE_ID));
+			assertEquals(7, fixture.options().saves);
+
+			click(screen, primaryButton(screen, CommonComponents.GUI_BACK));
+			assertEquals(0, screen.saveAttempts, "returning to the overview is not final close persistence");
+			assertEquals(source, Files.readString(path), "Back alone must not rewrite the configuration");
+			click(screen, primaryButton(screen, CommonComponents.GUI_DONE));
+			assertEquals(1, screen.saveAttempts);
+			assertNull(client.screen);
+			handler.load();
+			var reloaded = handler.getConfig();
+			assertFalse(reloaded.isItemIconVisible());
+			assertFalse(reloaded.isItemIconBackplateVisible(),
+				"Done saves the hidden-row draft and reload restores it");
+			assertEquals(DirectionIndicatorPosition.OFF, reloaded.getDirectionIndicatorPosition());
 		});
 	}
 
@@ -1515,9 +1610,10 @@ class SettingsScreenInputLayoutTest {
 	void resetConfirmationRetriesOnlyNavigationWhenResetAlreadyApplied(@TempDir Path directory) throws Exception {
 		Path path = directory.resolve("client.json");
 		var handler = loadedClientHandler(path, new AtomicBoolean(false), """
-			{"pingforit-version":"0.5.0-pfi-beta1","pingSize":150}
+			{"pingforit-version":"0.5.0-pfi-beta1","pingSize":150,"itemIconBackplateVisible":false}
 			""");
 		ClientConfig original = handler.getConfig();
+		assertFalse(original.isItemIconBackplateVisible());
 		withScreen(handler, null, fixture -> {
 			var screen = fixture.screen();
 			var client = (HeadlessMinecraft) Minecraft.getInstance();
@@ -1531,6 +1627,8 @@ class SettingsScreenInputLayoutTest {
 			ClientConfig resetConfig = handler.getConfig();
 			assertNotSame(original, resetConfig);
 			assertEquals(new ClientConfig().getPingSize(), resetConfig.getPingSize());
+			assertTrue(resetConfig.isItemIconBackplateVisible(),
+				"reset restores the enabled item-icon backplate default");
 			String resetFile = Files.readString(path);
 			resetConfig.setPingSize(160);
 
@@ -1908,10 +2006,17 @@ class SettingsScreenInputLayoutTest {
 	/** Exact id lookup from the screen's keyed page layout; boolean cycle captions hide the setting key. */
 	private static <T extends AbstractWidget> T keyedWidget(SettingsScreen screen, String id, Class<T> widgetType)
 		throws ReflectiveOperationException {
-		@SuppressWarnings("unchecked")
-		Map<String, AbstractWidget> keyedWidgets = (Map<String, AbstractWidget>)
+		return widgetType.cast(Objects.requireNonNull(keyedWidgets(screen).get(id), id));
+	}
+
+	private static boolean hasKeyedWidget(SettingsScreen screen, String id) throws ReflectiveOperationException {
+		return keyedWidgets(screen).containsKey(id);
+	}
+
+	@SuppressWarnings("unchecked")
+	private static Map<String, AbstractWidget> keyedWidgets(SettingsScreen screen) throws ReflectiveOperationException {
+		return (Map<String, AbstractWidget>)
 			assertInstanceOf(Map.class, getField(SettingsScreen.class, screen, "keyedWidgets"));
-		return widgetType.cast(Objects.requireNonNull(keyedWidgets.get(id), id));
 	}
 
 	private static InventorySizeOption.InventorySizeSlider sizeSlider(SettingsScreen screen, Field field) {

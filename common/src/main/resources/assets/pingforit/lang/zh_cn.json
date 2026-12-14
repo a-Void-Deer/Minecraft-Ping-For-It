@@ -97,6 +97,8 @@
 	"settings.pingforit.ping_distance.tooltip": "能标记的目标的最远距离。\n减少值：选择更近的目标。\n增加值：能标记更远的目标。",
 	"settings.pingforit.item_icon_visible": "物品图标",
 	"settings.pingforit.item_icon_visible.tooltip": "标记上的物品图标。\n关闭：使用普通标记图标。\n开启：有物品图标时显示该物品的图标。",
+	"settings.pingforit.item_icon_backplate_visible": "物品图标底板",
+	"settings.pingforit.item_icon_backplate_visible.tooltip": "标记上物品图标后的底板。\n关闭：只显示物品图标。\n开启：在图标后添加半透明底板以提高可见度。",
 	"settings.pingforit.direction_indicator_position": "屏幕外目标指针位置",
 	"settings.pingforit.direction_indicator_position.tooltip": "关闭：隐藏屏外指针。\n十字指针：围绕准星指向各个目标，空间允许时至多到设定半径。\n屏幕边缘：在四侧安全区围成的边界上指向目标。",
 	"settings.pingforit.direction_indicator_radius": "屏外目标指针位置半径: %s",

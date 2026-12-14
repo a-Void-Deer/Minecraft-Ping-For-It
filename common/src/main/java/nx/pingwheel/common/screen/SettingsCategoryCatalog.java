@@ -32,6 +32,7 @@ public final class SettingsCategoryCatalog {
 		PING_SIZE("ping_size"),
 		ITEM_ICON_VISIBLE("item_icon_visible"),
 		DIRECTION_INDICATOR_POSITION("direction_indicator_position"),
+		ITEM_ICON_BACKPLATE_VISIBLE("item_icon_backplate_visible"),
 		DIRECTION_INDICATOR_RADIUS("direction_indicator_radius"),
 		SAFE_ZONE_TOP("safe_zone_top"),
 		SAFE_ZONE_BOTTOM("safe_zone_bottom"),
@@ -249,6 +250,7 @@ public final class SettingsCategoryCatalog {
 		sections.put(Category.MARKER_DISPLAY, List.of(
 			section("marker_range_lifetime", Row.single(Setting.PING_DISTANCE), Row.single(Setting.MARKER_DISPLAY_DURATION)),
 			section("marker_display", Row.single(Setting.PING_SIZE), Row.pair(Setting.ITEM_ICON_VISIBLE, Setting.DIRECTION_INDICATOR_POSITION),
+				Row.single(Setting.ITEM_ICON_BACKPLATE_VISIBLE),
 				new Row(List.of(Setting.DIRECTION_INDICATOR_RADIUS), DirectionIndicatorPosition.CROSSHAIR),
 				new Row(List.of(Setting.SAFE_ZONE_TOP, Setting.SAFE_ZONE_BOTTOM), DirectionIndicatorPosition.SCREEN_EDGE),
 				new Row(List.of(Setting.SAFE_ZONE_LEFT, Setting.SAFE_ZONE_RIGHT), DirectionIndicatorPosition.SCREEN_EDGE)),

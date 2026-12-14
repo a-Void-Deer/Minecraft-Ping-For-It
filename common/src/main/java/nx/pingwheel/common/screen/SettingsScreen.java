@@ -753,6 +753,10 @@ public class SettingsScreen extends OptionsSubScreen {
 
 	/** A client control gated by another live preference is omitted, not disabled. */
 	private boolean settingVisible(Setting setting) {
+		if (setting == Setting.ITEM_ICON_BACKPLATE_VISIBLE) {
+			// Hiding the backplate switch keeps its stored choice for a later re-enable.
+			return this.config.isItemIconVisible();
+		}
 		if (setting == Setting.SPATIAL_BACK_GESTURE_AWARENESS_DISABLED) {
 			// Hiding the return switch keeps its stored choice for a later re-enable.
 			return this.config.getSpatialSelector().isGestureAwarenessEnabled();
@@ -875,6 +879,7 @@ public class SettingsScreen extends OptionsSubScreen {
 			case PING_SIZE -> this.getPingSizeOption();
 			case ITEM_ICON_VISIBLE -> this.getItemIconsVisibleOption();
 			case DIRECTION_INDICATOR_POSITION -> this.getDirectionIndicatorPositionOption();
+			case ITEM_ICON_BACKPLATE_VISIBLE -> this.getItemIconBackplateVisibleOption();
 			case PLAYER_INFO_MODE -> this.getPlayerInfoModeOption();
 			case TEAM_COLOR_MODE -> this.getTeamColorModeOption();
 			case MARK_TRANSPARENT_BLOCKS -> this.getMarkTransparentBlocksOption();
@@ -2733,9 +2738,22 @@ public class SettingsScreen extends OptionsSubScreen {
 	}
 
 	private OptionInstance<Boolean> getItemIconsVisibleOption() {
-		return OptionUtils.ofBool(LanguageUtils.settings("item_icon_visible").getKey(),
-			config::isItemIconVisible, config::setItemIconVisible,
-			() -> LanguageUtils.settings("item_icon_visible.tooltip").get());
+		final var text = LanguageUtils.settings("item_icon_visible");
+		final ClientConfig pageConfig = this.config;
+		return OptionUtils.ofBool(text.getKey(),
+			pageConfig::isItemIconVisible,
+			enabled -> {
+				pageConfig.setItemIconVisible(enabled);
+				this.inputActions.runAfterDispatch(() -> this.rebuildPage(true));
+			},
+			() -> text.path("tooltip").get());
+	}
+
+	private OptionInstance<Boolean> getItemIconBackplateVisibleOption() {
+		final var text = LanguageUtils.settings("item_icon_backplate_visible");
+		return OptionUtils.ofBool(text.getKey(),
+			config::isItemIconBackplateVisible, config::setItemIconBackplateVisible,
+			() -> text.path("tooltip").get());
 	}
 
 	private OptionInstance<Boolean> getMarkTransparentBlocksOption() {

@@ -27,6 +27,8 @@ public final class ConfigDefaults {
 		public static final int PING_DISTANCE = 2048;
 		public static final int PING_SIZE = 150;
 		public static final boolean ITEM_ICON_VISIBLE = true;
+		/** Translucent item background used as a visibility aid; retained while item icons are hidden. */
+		public static final boolean ITEM_ICON_BACKPLATE_VISIBLE = true;
 		/** Default direction-indicator placement; the indicator stays visible. */
 		public static final DirectionIndicatorPosition DIRECTION_INDICATOR_POSITION =
 			DirectionIndicatorPosition.SCREEN_EDGE;

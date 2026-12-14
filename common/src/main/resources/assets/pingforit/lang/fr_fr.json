@@ -97,6 +97,8 @@
 	"settings.pingforit.ping_distance.tooltip": "Distance maximale à laquelle une cible peut être marquée.\nDiminuer : choisir des cibles plus proches.\nAugmenter : marquer des cibles plus éloignées.",
 	"settings.pingforit.item_icon_visible": "Icônes d'Objets",
 	"settings.pingforit.item_icon_visible.tooltip": "Icônes d'objets sur les marqueurs.\nDésactivé : utiliser l'icône de ping ordinaire.\nActivé : afficher l'icône de l'objet quand elle est disponible.",
+	"settings.pingforit.item_icon_backplate_visible": "Fond des icônes d'objets",
+	"settings.pingforit.item_icon_backplate_visible.tooltip": "Fond derrière les icônes d'objets sur les marqueurs.\nDésactivé : afficher uniquement l'icône de l'objet.\nActivé : ajouter un fond semi-transparent pour améliorer la visibilité.",
 	"settings.pingforit.direction_indicator_position": "Position du pointeur de cible hors écran",
 	"settings.pingforit.direction_indicator_position.tooltip": "Où apparaissent les pointeurs de cible hors écran.\nDésactivé : les masquer.\nRéticule : les afficher autour du réticule, jusqu'au rayon défini si l'espace le permet.\nBord de l'écran : les afficher vers l'intérieur depuis le bord, dans les marges.",
 	"settings.pingforit.direction_indicator_radius": "Rayon du pointeur de cible hors écran : %s",

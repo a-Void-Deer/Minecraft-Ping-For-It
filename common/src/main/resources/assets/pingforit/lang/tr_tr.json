@@ -94,6 +94,7 @@
 	"settings.pingforit.ping_volume": "Ping Sesi: %s",
 	"settings.pingforit.ping_distance": "Ping Mesafesi: %s",
 	"settings.pingforit.item_icon_visible": "Eşya Simgeleri",
+	"settings.pingforit.item_icon_backplate_visible": "Eşya Simgesi Arka Planı",
 	"settings.pingforit.direction_indicator_position": "Ekran Dışı Hedef İşaretçisi Konumu",
 	"settings.pingforit.direction_indicator_position.tooltip": "Ekran dışı hedef işaretçilerinin nerede görüneceğini seçer.\nKapalı: onları gizler.\nNişangah: yer olduğunda, nişangahın çevresinde ayarlanan yarıçapa kadar gösterir.\nEkran Kenarı: kenar boşluklarının içinden ekran kenarına doğru gösterir.",
 	"settings.pingforit.direction_indicator_radius": "Ekran Dışı Hedef İşaretçisi Yarıçapı: %s",
@@ -535,6 +536,7 @@
   ,"settings.pingforit.ping_volume.tooltip": "Ping ses düzeyi.\nAzalt: daha sessiz; 0 sesi kapatır.\nArtır: daha yüksek ses."
   ,"settings.pingforit.ping_distance.tooltip": "Bir hedefin işaretlenebileceği en uzak mesafe.\nAzalt: daha yakın hedefleri seçer.\nArtır: daha uzak hedefleri işaretler."
   ,"settings.pingforit.item_icon_visible.tooltip": "İşaretçilerde eşya simgeleri.\nKapalı: normal ping simgesini kullanır.\nAçık: eşya simgesi varsa o eşyanın simgesini gösterir."
+  ,"settings.pingforit.item_icon_backplate_visible.tooltip": "İşaretçilerde eşya simgelerinin arka planı.\nKapalı: yalnızca eşya simgesini gösterir.\nAçık: görünürlük için yarı saydam bir arka plan ekler."
   ,"settings.pingforit.mark_transparent_blocks.tooltip": "Blokları dış çizgi şekillerine göre seçer.\nKapalı: Minecraft'ta görünen şekli kullanır.\nAçık: dış çizgi şeklini kullanır; süslemeler seçilebilir."
   ,"settings.pingforit.mark_blacklisted_targets.tooltip": "Kara listedeki varlıkların seçilip seçilemeyeceği.\nKapalı: kara listedeki varlıkları atlar.\nAçık: seçilmelerine izin verir."
   ,"settings.pingforit.mark_fluids.tooltip": "Sıvıların seçilip seçilemeyeceği.\nKapalı: sıvıları yok sayar.\nAçık: sıvıların seçilmesine izin verir."

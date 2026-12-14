@@ -97,6 +97,8 @@
 	"settings.pingforit.ping_distance.tooltip": "La distancia máxima a la que se puede marcar un objetivo.\nReducir: elegir objetivos más cercanos.\nAumentar: marcar objetivos más lejanos.",
 	"settings.pingforit.item_icon_visible": "Íconos de objetos",
 	"settings.pingforit.item_icon_visible.tooltip": "Íconos de objetos en los marcadores.\nDesactivado: usar el ícono de ping común.\nActivado: mostrar el ícono del objeto cuando haya uno disponible.",
+	"settings.pingforit.item_icon_backplate_visible": "Fondo de íconos de objetos",
+	"settings.pingforit.item_icon_backplate_visible.tooltip": "Fondo detrás de los íconos de objetos en los marcadores.\nDesactivado: mostrar solo el ícono del objeto.\nActivado: añadir un fondo semitransparente para mejorar la visibilidad.",
 	"settings.pingforit.direction_indicator_position": "Posición del puntero de objetivo fuera de pantalla",
 	"settings.pingforit.direction_indicator_position.tooltip": "Dónde aparecen los punteros de objetivo fuera de pantalla.\nDesactivado: ocultarlos.\nPunto de mira: mostrarlos alrededor del punto de mira, hasta el radio configurado cuando haya espacio.\nBorde de la pantalla: mostrarlos hacia dentro desde el borde, dentro de los márgenes.",
 	"settings.pingforit.direction_indicator_radius": "Radio del puntero de objetivo fuera de pantalla: %s",

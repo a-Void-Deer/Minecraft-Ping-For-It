@@ -94,6 +94,7 @@
 	"settings.pingforit.ping_volume": "Głośność pingu: %s",
 	"settings.pingforit.ping_distance": "Zasięg pingu: %s",
 	"settings.pingforit.item_icon_visible": "Ikony przedmiotów",
+	"settings.pingforit.item_icon_backplate_visible": "Tło ikon przedmiotów",
 	"settings.pingforit.direction_indicator_position": "Pozycja wskaźnika celu poza ekranem",
 	"settings.pingforit.direction_indicator_position.tooltip": "Gdzie pojawiają się wskaźniki celów poza ekranem.\nWyłączone: ukryj je.\nCelownik: pokazuj je wokół celownika, do ustawionego promienia, jeśli jest miejsce.\nKrawędź ekranu: pokazuj je do wewnątrz od krawędzi, w obrębie marginesów.",
 	"settings.pingforit.direction_indicator_radius": "Promień wskaźnika celu poza ekranem: %s",
@@ -535,6 +536,7 @@
   ,"settings.pingforit.ping_volume.tooltip": "Głośność dźwięku pingu.\nZmniejsz: ciszej; 0 wycisza.\nZwiększ: głośniej."
   ,"settings.pingforit.ping_distance.tooltip": "Największa odległość, na jaką można oznaczyć cel.\nZmniejsz: wybieraj bliższe cele.\nZwiększ: oznaczaj dalsze cele."
   ,"settings.pingforit.item_icon_visible.tooltip": "Ikony przedmiotów na znacznikach.\nWyłączone: używaj zwykłej ikony pingu.\nWłączone: pokazuj ikonę przedmiotu, gdy jest dostępna."
+  ,"settings.pingforit.item_icon_backplate_visible.tooltip": "Tło za ikonami przedmiotów na znacznikach.\nWyłączone: pokazuj tylko ikonę przedmiotu.\nWłączone: dodawaj półprzezroczyste tło dla lepszej widoczności."
   ,"settings.pingforit.mark_transparent_blocks.tooltip": "Wybieraj bloki według kształtu obrysu.\nWyłączone: używaj kształtu widocznego w Minecrafcie.\nWłączone: używaj kształtu obrysu, dzięki czemu można wybierać dekoracje."
   ,"settings.pingforit.mark_blacklisted_targets.tooltip": "Czy encje z czarnej listy mogą być wybierane?\nWyłączone: pomijaj encje z czarnej listy.\nWłączone: można je wybierać."
   ,"settings.pingforit.mark_fluids.tooltip": "Czy płyny mogą być wybierane?\nWyłączone: ignoruj płyny.\nWłączone: można wybierać płyny."

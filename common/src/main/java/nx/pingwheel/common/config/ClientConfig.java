@@ -34,6 +34,7 @@ public class ClientConfig implements IConfig {
 	int pingVolume = ConfigDefaults.Client.PING_VOLUME;
 	int pingDistance = ConfigDefaults.Client.PING_DISTANCE;
 	boolean itemIconVisible = ConfigDefaults.Client.ITEM_ICON_VISIBLE;
+	boolean itemIconBackplateVisible = ConfigDefaults.Client.ITEM_ICON_BACKPLATE_VISIBLE;
 	/** Direction-indicator placement; the model stores the preference only. */
 	@Nullable DirectionIndicatorPosition directionIndicatorPosition = ConfigDefaults.Client.DIRECTION_INDICATOR_POSITION;
 	/** Direction-indicator radius in GUI-scaled pixels. */

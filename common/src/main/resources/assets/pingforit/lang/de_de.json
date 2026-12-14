@@ -97,6 +97,8 @@
 	"settings.pingforit.ping_distance.tooltip": "Die größte Entfernung, in der ein Ziel markiert werden kann.\nVerringern: nähere Ziele wählen.\nErhöhen: weiter entfernte Ziele markieren.",
 	"settings.pingforit.item_icon_visible": "Gegenstands-Symbole",
 	"settings.pingforit.item_icon_visible.tooltip": "Gegenstandssymbole auf Markern.\nAus: das gewöhnliche Ping-Symbol verwenden.\nAn: das Symbol des Gegenstands anzeigen, wenn eines verfügbar ist.",
+	"settings.pingforit.item_icon_backplate_visible": "Hintergrund für Gegenstandssymbole",
+	"settings.pingforit.item_icon_backplate_visible.tooltip": "Hintergrund für Gegenstandssymbole auf Markern.\nAus: nur das Gegenstandssymbol anzeigen.\nAn: einen halbtransparenten Hintergrund für bessere Sichtbarkeit hinzufügen.",
 	"settings.pingforit.direction_indicator_position": "Position des Offscreen-Zielzeigers",
 	"settings.pingforit.direction_indicator_position.tooltip": "Wo Offscreen-Zielzeiger erscheinen.\nAus: ausblenden.\nFadenkreuz: um das Fadenkreuz anzeigen, bis zum eingestellten Radius, wenn Platz ist.\nBildschirmrand: vom Bildschirmrand aus nach innen anzeigen, innerhalb der Randabstände.",
 	"settings.pingforit.direction_indicator_radius": "Radius des Offscreen-Zielzeigers: %s",

@@ -94,6 +94,7 @@
 	"settings.pingforit.ping_volume": "標記音量：%s",
 	"settings.pingforit.ping_distance": "標記距離：%s",
 	"settings.pingforit.item_icon_visible": "物品圖示",
+	"settings.pingforit.item_icon_backplate_visible": "物品圖示底板",
 	"settings.pingforit.direction_indicator_position": "螢幕外目標指標位置",
 	"settings.pingforit.direction_indicator_position.tooltip": "關閉：隱藏螢幕外指標。\n十字準星：以準星為圓心指向各個目標，空間允許時至多到設定半徑。\n螢幕邊緣：在四側安全區圍成的邊界上指向目標。",
 	"settings.pingforit.direction_indicator_radius": "螢幕外目標指標位置半徑：%s",
@@ -537,6 +538,7 @@
   ,"settings.pingforit.ping_volume.tooltip": "標記提示音音量。\n減少值：音量較低；0 為靜音。\n增加值：音量較高。"
   ,"settings.pingforit.ping_distance.tooltip": "能標記的目標最遠距離。\n減少值：選擇較近的目標。\n增加值：能標記更遠的目標。"
   ,"settings.pingforit.item_icon_visible.tooltip": "標記上的物品圖示。\n關閉：使用一般標記圖示。\n開啟：有物品圖示時顯示該物品的圖示。"
+  ,"settings.pingforit.item_icon_backplate_visible.tooltip": "標記上物品圖示後的底板。\n關閉：只顯示物品圖示。\n開啟：在圖示後加上半透明底板以提升可見度。"
   ,"settings.pingforit.mark_transparent_blocks.tooltip": "依外框形狀選擇方塊。\n關閉：使用 Minecraft 中看到的形狀。\n開啟：使用外框形狀，可選中裝飾物。"
   ,"settings.pingforit.mark_blacklisted_targets.tooltip": "黑名單實體是否可被選擇。\n關閉：略過黑名單實體。\n開啟：可選擇它們。"
   ,"settings.pingforit.mark_fluids.tooltip": "流體是否可被選擇。\n關閉：忽略流體。\n開啟：可選擇流體。"

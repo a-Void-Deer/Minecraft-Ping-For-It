@@ -49,6 +49,7 @@ class ConfigHandlerResetTest {
 		assertNotSame(staleSelector, independent.getSpatialSelector());
 		assertNotSame(staleChannels, independent.getServerChannels());
 		changed.setPingVolume(1);
+		changed.setItemIconBackplateVisible(false);
 		changed.setDirectionIndicatorPosition(DirectionIndicatorPosition.OFF);
 		changed.setDirectionIndicatorRadius(50);
 		changed.setWheelFontSize(450);
@@ -62,6 +63,8 @@ class ConfigHandlerResetTest {
 
 		ClientConfig reset = handler.getConfig();
 		assertNotSame(changed, reset);
+		assertTrue(reset.isItemIconBackplateVisible(),
+			"reset restores the enabled item-icon backplate default");
 		assertEquals(100, reset.getDirectionIndicatorRadius());
 		assertEquals(5, reset.getSafeZoneTop());
 		assertEquals(5, reset.getSafeZoneLeft());
