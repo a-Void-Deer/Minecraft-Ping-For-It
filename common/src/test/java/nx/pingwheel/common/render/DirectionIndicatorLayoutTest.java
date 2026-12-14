@@ -34,10 +34,10 @@ class DirectionIndicatorLayoutTest {
 		// The rounded-up projection center is (120.5, 80.5), not the clip center (120, 80).
 		var viewport = viewport(241, 161);
 
-		var right = crosshair(viewport, clip, 1f, 0f, 500f, 2f, 4f, PingIcon.ITEM);
-		var left = crosshair(viewport, clip, -1f, 0f, 500f, 2f, 4f, PingIcon.ITEM);
-		var down = crosshair(viewport, clip, 0f, 1f, 500f, 2f, 4f, PingIcon.ITEM);
-		var up = crosshair(viewport, clip, 0f, -1f, 500f, 2f, 4f, PingIcon.ITEM);
+		var right = crosshair(viewport, clip, 1f, 0f, 500f, 2f, 4f, PingIcon.ITEM_WITH_BACKPLATE);
+		var left = crosshair(viewport, clip, -1f, 0f, 500f, 2f, 4f, PingIcon.ITEM_WITH_BACKPLATE);
+		var down = crosshair(viewport, clip, 0f, 1f, 500f, 2f, 4f, PingIcon.ITEM_WITH_BACKPLATE);
+		var up = crosshair(viewport, clip, 0f, -1f, 500f, 2f, 4f, PingIcon.ITEM_WITH_BACKPLATE);
 
 		// At unit arrow scale the rim is one GUI pixel ahead of each cardinal tip.
 		assertAnchor(right, 219f, 80.5f);
@@ -50,8 +50,8 @@ class DirectionIndicatorLayoutTest {
 	void shrinkingTheOuterBranchAccountsForEachIconsActualFootprint() {
 		var viewport = viewport(190, 240);
 		var clip = DirectionIndicatorGeometry.crosshairClip(190, 240);
-		// All three start on the outside branch at radius 38. The right-side
-		// space is 75: one pixel of front rim plus each icon's full painted width.
+		// All icons start on the outside branch at radius 38. The right-side
+		// space is 75: one pixel of front rim plus each icon's full footprint.
 		var diamondHalfWidth = 3.5 * 4 * Math.sqrt(2);
 		var diamond = crosshair(viewport, clip, 1f, 0f, 38f, 4f, 4f, PingIcon.DEFAULT);
 		assertAnchor(diamond, (float)(170 - 1 - 2 * diamondHalfWidth), 120f);
@@ -61,9 +61,13 @@ class DirectionIndicatorLayoutTest {
 		assertAnchor(texture, 170 - 1 - 48, 120f);
 		assertEquals(1 + 24, texture.iconOffset(), TOLERANCE);
 
-		var item = crosshair(viewport, clip, 1f, 0f, 38f, 4f, 4f, PingIcon.ITEM);
+		var item = crosshair(viewport, clip, 1f, 0f, 38f, 4f, 4f, PingIcon.ITEM_WITH_BACKPLATE);
 		assertAnchor(item, 170 - 1 - 72, 120f);
 		assertEquals(1 + 36, item.iconOffset(), TOLERANCE);
+
+		var unbackedItem = crosshair(viewport, clip, 1f, 0f, 38f, 4f, 4f, PingIcon.ITEM);
+		assertAnchor(unbackedItem, 170 - 1 - 64, 120f);
+		assertEquals(1 + 32, unbackedItem.iconOffset(), TOLERANCE);
 	}
 
 	@Test
@@ -98,8 +102,8 @@ class DirectionIndicatorLayoutTest {
 	void theLargerOfTwoDisjointFittingRangesIsUsedOnlyIfItIsWithinTheRequest() {
 		var viewport = viewport(216, 240);
 		var clip = DirectionIndicatorGeometry.crosshairClip(216, 240);
-		var betweenRanges = crosshair(viewport, clip, 1f, 0f, 70f, 4f, 4f, PingIcon.ITEM);
-		var beyondBoth = crosshair(viewport, clip, 1f, 0f, 100f, 4f, 4f, PingIcon.ITEM);
+		var betweenRanges = crosshair(viewport, clip, 1f, 0f, 70f, 4f, 4f, PingIcon.ITEM_WITH_BACKPLATE);
+		var beyondBoth = crosshair(viewport, clip, 1f, 0f, 100f, 4f, 4f, PingIcon.ITEM_WITH_BACKPLATE);
 
 		// Right-side space is 88. Outside needs 1 + 72 beyond r; inside needs
 		// at least 11 + 72 behind r and 1 ahead, giving separated [0, 15] and [83, 87] ranges.
@@ -114,8 +118,8 @@ class DirectionIndicatorLayoutTest {
 		var viewport = viewport(216, 240);
 		var clip = DirectionIndicatorGeometry.crosshairClip(216, 240);
 		var twoUlpsBelow = Math.nextDown(Math.nextDown(83f)); // 72px item plus 11px arrow setback.
-		var tangent = crosshair(viewport, clip, 1f, 0f, twoUlpsBelow, 4f, 4f, PingIcon.ITEM);
-		var outside = crosshair(viewport, clip, 1f, 0f, Math.nextDown(twoUlpsBelow), 4f, 4f, PingIcon.ITEM);
+		var tangent = crosshair(viewport, clip, 1f, 0f, twoUlpsBelow, 4f, 4f, PingIcon.ITEM_WITH_BACKPLATE);
+		var outside = crosshair(viewport, clip, 1f, 0f, Math.nextDown(twoUlpsBelow), 4f, 4f, PingIcon.ITEM_WITH_BACKPLATE);
 
 		assertEquals(108f + twoUlpsBelow, tangent.anchor().x);
 		assertEquals(120f, tangent.anchor().y);
@@ -128,7 +132,7 @@ class DirectionIndicatorLayoutTest {
 		// the single pixel ahead of the tip uses the remaining space up to the clip.
 		// The float cardinal bearing should not cause a jump to the smaller outer branch.
 		var reduced = crosshair(viewport(136, 136), DirectionIndicatorGeometry.crosshairClip(136, 136),
-			0f, -1f, 50f, 2f, 4f, PingIcon.ITEM);
+			0f, -1f, 50f, 2f, 4f, PingIcon.ITEM_WITH_BACKPLATE);
 		assertAnchor(reduced, 68f, 21f);
 		assertEquals(-29f, reduced.iconOffset(), TOLERANCE);
 	}
@@ -207,7 +211,7 @@ class DirectionIndicatorLayoutTest {
 	@Test
 	void impossibleIconFitKeepsTheFullArrowAndUnchangedOuterIconScaleForClipping() {
 		var clip = DirectionIndicatorGeometry.crosshairClip(120, 100);
-		var layout = crosshair(viewport(120, 100), clip, 1f, 0f, 500f, 100f, 4f, PingIcon.ITEM);
+		var layout = crosshair(viewport(120, 100), clip, 1f, 0f, 500f, 100f, 4f, PingIcon.ITEM_WITH_BACKPLATE);
 
 		assertArrowVerticesFit(layout, clip, 4f, 6f);
 		assertAnchor(layout, 99f, 50f);
@@ -230,10 +234,11 @@ class DirectionIndicatorLayoutTest {
 	@Test
 	void impossibleFullArrowFitKeepsOnlyTheTipInTheClipWithoutFittingAFalseHeadOnlyRange() {
 		var layout = crosshair(viewport(52, 240), DirectionIndicatorGeometry.crosshairClip(52, 240),
-			3f, 4f, 20f, 2f, 4f, PingIcon.ITEM);
+			3f, 4f, 20f, 2f, 4f, PingIcon.ITEM_WITH_BACKPLATE);
 
 		// The right corner requires r <= 1; the left corner requires r >= 9.
-		// The 16.8px painted width cannot fit a 12px clip. The tip fits at r = 10.
+		// The backed item's projected 25.2px half-width cannot fit a 12px clip.
+		// The tip fits at r = 10.
 		assertAnchor(layout, 32f, 128f);
 		assertEquals(1 + 18 * (0.6 + 0.8), layout.iconOffset(), TOLERANCE);
 	}
@@ -242,8 +247,8 @@ class DirectionIndicatorLayoutTest {
 	void unrepresentableDistanceScaleStillFitsTheArrowAndSkipsTheIcon() {
 		var viewport = viewport(120, 100);
 		var clip = DirectionIndicatorGeometry.crosshairClip(120, 100);
-		var atCamera = crosshair(viewport, clip, 0f, -1f, 500f, Float.POSITIVE_INFINITY, 4f, PingIcon.ITEM);
-		var tooLarge = crosshair(viewport, clip, 0f, -1f, 500f, Float.MAX_VALUE, 4f, PingIcon.ITEM);
+		var atCamera = crosshair(viewport, clip, 0f, -1f, 500f, Float.POSITIVE_INFINITY, 4f, PingIcon.ITEM_WITH_BACKPLATE);
+		var tooLarge = crosshair(viewport, clip, 0f, -1f, 500f, Float.MAX_VALUE, 4f, PingIcon.ITEM_WITH_BACKPLATE);
 
 		assertAnchor(atCamera, 60f, 21f);
 		assertTrue(Float.isNaN(atCamera.iconOffset()));
@@ -259,20 +264,20 @@ class DirectionIndicatorLayoutTest {
 		var empty = DirectionIndicatorGeometry.crosshairClip(40.75, 100);
 
 		assertFalse(onePixel.isEmpty());
-		assertAnchor(crosshair(viewport, onePixel, 1f, 0f, 30f, 4f, 4f, PingIcon.ITEM), 21f, 50f);
+		assertAnchor(crosshair(viewport, onePixel, 1f, 0f, 30f, 4f, 4f, PingIcon.ITEM_WITH_BACKPLATE), 21f, 50f);
 		assertTrue(empty.isEmpty());
 		assertTrue(DirectionIndicatorGeometry.crosshairClip(100, 40.75).isEmpty());
 		assertNull(DirectionIndicatorGeometry.layoutIfRequired(CROSSHAIR,
-			target, viewport, empty, 30f, 4f, 4f, PingIcon.ITEM));
+			target, viewport, empty, 30f, 4f, 4f, PingIcon.ITEM_WITH_BACKPLATE));
 	}
 
 	@Test
 	void recomputingTheLogicalViewportAtAnotherGuiScaleCanShrinkAndThenRestoreTheSameRadius() {
 		var wideClip = DirectionIndicatorGeometry.crosshairClip(2161 / 2.0, 1601 / 2.0);
 		var narrowClip = DirectionIndicatorGeometry.crosshairClip(2161 / 4.0, 1601 / 4.0);
-		var first = crosshair(viewport(1081, 801), wideClip, 1f, 0f, 500f, 2f, 4f, PingIcon.ITEM);
-		var shrunk = crosshair(viewport(541, 401), narrowClip, 1f, 0f, 500f, 2f, 4f, PingIcon.ITEM);
-		var restored = crosshair(viewport(1081, 801), wideClip, 1f, 0f, 500f, 2f, 4f, PingIcon.ITEM);
+		var first = crosshair(viewport(1081, 801), wideClip, 1f, 0f, 500f, 2f, 4f, PingIcon.ITEM_WITH_BACKPLATE);
+		var shrunk = crosshair(viewport(541, 401), narrowClip, 1f, 0f, 500f, 2f, 4f, PingIcon.ITEM_WITH_BACKPLATE);
+		var restored = crosshair(viewport(1081, 801), wideClip, 1f, 0f, 500f, 2f, 4f, PingIcon.ITEM_WITH_BACKPLATE);
 
 		assertAnchor(first, 1040.5f, 400.5f);
 		assertAnchor(shrunk, 519f, 200.5f);
@@ -280,18 +285,30 @@ class DirectionIndicatorLayoutTest {
 	}
 
 	@Test
-	void theFramebufferPixelFloorExpandsOutlinedFormsButNotTheReplacementTexture() {
+	void theFramebufferPixelFloorExpandsArrowAndDiamondButNotItemsOrTheReplacementTexture() {
 		var viewport = viewport(48, 100);
 		var clip = DirectionIndicatorGeometry.crosshairClip(48, 100);
 		var target = new ScreenPos(1024f, 50f, 1f);
-		// The arrow is at quarter scale, the icons at eighth scale. At GUI scale 2
-		// the outlined forms use a .5 GUI-pixel rim instead of their nominal local unit.
+		// The arrow is at quarter scale, the icons at eighth scale. At GUI
+		// scale 2 the arrow and diamond rims use a .5 GUI-pixel floor instead
+		// of their nominal scaled stroke. Both item footprints and the
+		// replacement texture keep their exact scaled GUI extents.
 		var nominalItem = crosshair(viewport, clip, 1f, 0f, 10f, 0.125f, 1f, PingIcon.ITEM);
-		assertAnchor(nominalItem, 28f - 0.25f - 2.25f, 50f);
+		assertAnchor(nominalItem, 28f - 0.25f - 2f, 50f);
+		assertEquals(0.25f + 1f, nominalItem.iconOffset(), TOLERANCE);
+		var nominalBacked = crosshair(viewport, clip, 1f, 0f, 10f, 0.125f, 1f, PingIcon.ITEM_WITH_BACKPLATE);
+		assertAnchor(nominalBacked, 28f - 0.25f - 2.25f, 50f);
+		assertEquals(0.25f + 1.125f, nominalBacked.iconOffset(), TOLERANCE);
+
 		var item = Objects.requireNonNull(DirectionIndicatorGeometry.layoutIfRequired(CROSSHAIR,
 			target, viewport, clip, 10f, 0.125f, 1f, PingIcon.ITEM, 2.0));
-		assertAnchor(item, 28f - 0.5f - 3f, 50f);
-		assertEquals(0.5f + 1.5f, item.iconOffset(), TOLERANCE);
+		assertAnchor(item, 28f - 0.5f - 2f, 50f);
+		assertEquals(0.5f + 1f, item.iconOffset(), TOLERANCE);
+
+		var backed = Objects.requireNonNull(DirectionIndicatorGeometry.layoutIfRequired(CROSSHAIR,
+			target, viewport, clip, 10f, 0.125f, 1f, PingIcon.ITEM_WITH_BACKPLATE, 2.0));
+		assertAnchor(backed, 28f - 0.5f - 2.25f, 50f);
+		assertEquals(0.5f + 1.125f, backed.iconOffset(), TOLERANCE);
 
 		var diamond = Objects.requireNonNull(DirectionIndicatorGeometry.layoutIfRequired(CROSSHAIR,
 			target, viewport, clip, 10f, 0.125f, 1f, PingIcon.DEFAULT, 2.0));
@@ -326,9 +343,9 @@ class DirectionIndicatorLayoutTest {
 		var zeroDepth = new ScreenPos(100f, 80f, 0f);
 
 		assertNull(DirectionIndicatorGeometry.layoutIfRequired(OFF,
-			zeroDepth, viewport, emptyCrosshair, 500f, 4f, 4f, PingIcon.ITEM));
+			zeroDepth, viewport, emptyCrosshair, 500f, 4f, 4f, PingIcon.ITEM_WITH_BACKPLATE));
 		var edge = Objects.requireNonNull(DirectionIndicatorGeometry.layoutIfRequired(SCREEN_EDGE,
-			zeroDepth, viewport, emptyCrosshair, 500f, 4f, 4f, PingIcon.ITEM));
+			zeroDepth, viewport, emptyCrosshair, 500f, 4f, 4f, PingIcon.ITEM_WITH_BACKPLATE));
 		assertAnchor(edge, 100f, 60f);
 		assertEquals(-48f, edge.iconOffset(), TOLERANCE);
 	}

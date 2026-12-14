@@ -31,7 +31,7 @@ public class OverlayRenderer {
 		final var frame = DirectionIndicatorRenderer.prepare(guiGraphics, config);
 		final var framebufferScale = frame != null ? frame.framebufferScale() : Game.getWindow().getGuiScale();
 		draw(guiGraphics, renderViews, Game.level.dimension().location().toString(), frame, PingLocationRenderer::draw,
-			CrosshairIndicatorBatch::submitMesh, CrosshairIndicatorBatch.NATIVE_DEPTH, MarkerItemStrokeRenderer::draw, framebufferScale);
+			CrosshairIndicatorBatch::submitMesh, CrosshairIndicatorBatch.NATIVE_DEPTH, DrawContext::renderGuiItemModel, framebufferScale);
 	}
 
 	static void draw(GuiGraphics graphics, @Unmodifiable List<MarkerView> views, String dimension,
@@ -43,7 +43,7 @@ public class OverlayRenderer {
 	static void draw(GuiGraphics graphics, @Unmodifiable List<MarkerView> views, String dimension,
 		@Nullable DirectionIndicatorRenderer.Frame frame, BiConsumer<DrawContext, MarkerView> drawMarker,
 		CrosshairIndicatorBatch.MeshSubmitter submitMesh, CrosshairIndicatorBatch.DepthAccess depth) {
-		draw(graphics, views, dimension, frame, drawMarker, submitMesh, depth, MarkerItemStrokeRenderer::draw);
+		draw(graphics, views, dimension, frame, drawMarker, submitMesh, depth, DrawContext::renderGuiItemModel);
 	}
 
 	static void draw(GuiGraphics graphics, @Unmodifiable List<MarkerView> views, String dimension,

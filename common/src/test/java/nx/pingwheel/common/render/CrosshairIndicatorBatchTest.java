@@ -182,41 +182,108 @@ class CrosshairIndicatorBatchTest {
 				"a translucent body must not reveal the complemented RGB underneath it");
 
 			var routed = new RecordingGraphics();
-			new DrawContext(routed).renderPing(null, false, color);
+			new DrawContext(routed).renderPing(null, false, true, color);
 			assertEquals(5, routed.fills.size(), "the ping selector routes a plain marker through the diamond");
 		}
 	}
 
 	@Test
-	void itemPointerRoutesThePingArgbToTheItemPainterAndKeepsTheArrowOnTheMarkerSlot() throws Exception {
-		var graphics = new RecordingGraphics();
-		var stack = new ItemStack(Items.STICK);
-		var far = marker(1, DIMENSION, new ScreenPos(450, 120, 1), "danger");
-		setViewField(far, "itemStack", stack);
-		var near = marker(2, DIMENSION, new ScreenPos(218, 120, 1));
-		// An available replacement texture proves the authorized item model wins over a textured slot.
-		withCustomTextures(2, () -> graphics.draw(List.of(far, near), frame(400, 240)));
+	void itemPointersKeepTheirArrowAndPaintTheOptionalPlateAfterAnOverlappingTexture() throws Exception {
+		for (var mode : List.of(DirectionIndicatorPosition.CROSSHAIR, DirectionIndicatorPosition.SCREEN_EDGE)) {
+			for (boolean plate : List.of(false, true)) {
+				assertItemPointer(mode, plate, false);
+				assertItemPointer(mode, plate, true);
+			}
+		}
+	}
 
-		assertEquals(1, graphics.painterCalls.size(), "only the item marker paints through the native item seam");
+	private static void assertItemPointer(DirectionIndicatorPosition mode, boolean plate, boolean overlap) throws Exception {
+		boolean clipped = mode == DirectionIndicatorPosition.CROSSHAIR;
+		var bearing = new ScreenPos(100, 120, -1);
+		var flat = marker(1, DIMENSION, bearing);
+		var item = marker(2, DIMENSION, bearing, "danger");
+		var stack = new ItemStack(Items.STICK);
+		setViewField(item, "itemStack", stack);
+		// The plate covers the far texture but stops short of its arrow.
+		setViewField(item, "scale", 1.25f);
+		var near = marker(3, DIMENSION, new ScreenPos(218, 120, 1));
+		var graphics = new RecordingGraphics();
+		graphics.depthWrite = !overlap;
+		@Unmodifiable List<MarkerView> views = overlap ? List.of(flat, item, near) : List.of(item, near);
+		withCustomTextures(2, () -> graphics.draw(views, frame(mode, true, plate)));
+
+		assertEquals(1, graphics.painterCalls.size());
 		var call = graphics.painterCalls.getFirst();
 		assertSame(stack, call.stack());
-		assertEquals(far.getPingColor(), call.argb(), "the native item painter receives the original ping ARGB");
-		assertEquals(graphics.onlyLane("arrow", far.getPingColor()).quadDepths().getFirst(), call.z(),
-			"the item icon shares its pointer's depth slot");
-		assertTrue(call.z() < graphics.markerDepths.getLast(), "the far item stays behind the near marker");
-		assertTrue(graphics.lanes("icon").isEmpty(), "the item marker must not paint the 12-pixel texture slot");
-		assertTrue(graphics.lanes("solid").isEmpty(), "the item marker must not paint a slot-shaped rim");
-		assertEquals(far.getPingColor(), graphics.onlyLane("arrow", far.getPingColor()).tint(),
-			"the arrow body keeps the original ping ARGB even for an item");
+		assertTrue(graphics.events.contains(clipped ? "item:child" : "item:parent"));
+		assertEquals(List.of(call.z()), graphics.onlyLane("arrow", item.getPingColor()).quadDepths());
+		assertTrue(call.z() < graphics.markerDepths.getLast());
+		assertEquals(plate ? 1 : 0, graphics.lanes("solid").size());
+		if (plate) {
+			graphics.assertPlate(call, item);
+			assertTrue(graphics.events.contains(clipped ? "solid:child" : "solid:parent"));
+		}
+		assertEquals(overlap ? 1 : 0, graphics.lanes("icon").size(), "only the non-item uses the texture");
+		if (overlap) {
+			var icon = graphics.onlyLane("icon", flat.getPingColor());
+			assertTrue(icon.quads().getFirst().containsPoint(call.x(), call.y()));
+			assertEquals(icon.quadDepths(), graphics.onlyLane("arrow", flat.getPingColor()).quadDepths());
+			if (plate || !clipped) assertTrue(graphics.submissions.indexOf(icon) < call.priorMeshes(),
+				"a deferred texture would paint through the translucent plate");
+		}
+		assertEquals(clipped ? 2 : 1, graphics.flushCount());
 		assertTrue(graphics.fills.isEmpty());
+		graphics.assertDepth(false, !overlap);
+	}
 
-		// The same seam keeps the exact ARGB, including a non-opaque value, on the direct path.
-		var direct = new RecordingGraphics();
-		new DrawContext(direct, direct::paintItem).renderPing(stack, true, 0x80112233);
-		assertEquals(1, direct.painterCalls.size());
-		assertEquals(0x80112233, direct.painterCalls.getFirst().argb());
-		direct.assertDepth(false);
-		assertTrue(direct.fills.isEmpty());
+	@Test
+	void clippedLanesSpanADisjointPlateButDrainBeforeAnOverlappingOneAndAcceptMoreGeometry() throws Exception {
+		var graphics = new RecordingGraphics();
+		var right = new ScreenPos(100, 120, -1);
+		var far = marker(1, DIMENSION, right);
+		var opposite = marker(2, DIMENSION, new ScreenPos(300, 120, -1));
+		var overlapping = marker(3, DIMENSION, right, "danger");
+		var near = marker(4, DIMENSION, right, "danger");
+		for (var item : List.of(opposite, overlapping)) setViewField(item, "itemStack", new ItemStack(Items.STICK));
+		graphics.draw(List.of(far, opposite, overlapping, near), frame(DirectionIndicatorPosition.CROSSHAIR, true, true));
+
+		assertEquals(2, graphics.painterCalls.size());
+		var first = graphics.painterCalls.getFirst();
+		var second = graphics.painterCalls.getLast();
+		graphics.assertPlate(first, opposite);
+		graphics.assertPlate(second, overlapping);
+		@Unmodifiable List<Submission> solids = graphics.lanes("solid");
+		assertEquals(4, solids.size(), "two diamonds and two individual plates");
+		var farDiamond = solids.stream().filter(s -> !s.quadsWithColor(far.getPingColor()).isEmpty()).findFirst().orElseThrow();
+		assertTrue(farDiamond.quadsWithColor(far.getPingColor()).getFirst().containsPoint(second.x(), second.y()));
+		assertTrue(graphics.submissions.indexOf(farDiamond) < second.priorMeshes());
+		assertEquals(1, solids.getLast().quadsWithColor(near.getPingColor()).size());
+		assertEquals(List.of(-48f, first.z()), graphics.onlyLane("arrow", far.getPingColor()).quadDepths());
+		assertEquals(List.of(second.z(), 0f), graphics.onlyLane("arrow", near.getPingColor()).quadDepths());
+		assertEquals(2, graphics.flushCount(), "only the clip boundaries may flush the host");
+	}
+
+	@Test
+	void hiddenOrMissingItemsLeaveOnlyTheFallbackIconsAndArrowEvenWithBackplatesEnabled() throws Exception {
+		var view = marker(1, DIMENSION, new ScreenPos(401, 120, 1));
+		for (boolean visible : List.of(false, true)) {
+			setViewField(view, "itemStack", visible ? null : new ItemStack(Items.STICK));
+			for (int textures : List.of(0, 2)) {
+				var graphics = new RecordingGraphics();
+				var frame = frame(DirectionIndicatorPosition.CROSSHAIR, visible, true);
+				withCustomTextures(textures, () -> graphics.drawThroughMarkers(List.of(view), frame));
+				assertTrue(graphics.painterCalls.isEmpty());
+				assertEquals(1, graphics.only("arrow").quads().size());
+				assertEquals(textures == 0 ? 10 : 0, graphics.lanes("solid").stream().mapToInt(s -> s.quads().size()).sum(),
+					"one five-quad diamond in each pass or no solids for replacement textures");
+				assertEquals(textures == 0 ? 0 : 2, graphics.lanes("icon").size());
+			}
+		}
+		var empty = new RecordingGraphics();
+		setViewField(view, "itemStack", ItemStack.EMPTY);
+		withCustomTextures(2, () -> empty.drawThroughMarkers(List.of(view), frame(DirectionIndicatorPosition.CROSSHAIR, true, true)));
+		assertTrue(empty.painterCalls.isEmpty());
+		assertTrue(empty.lanes("solid").isEmpty(), "an empty stack has no body to back");
 	}
 
 	@Test
@@ -234,11 +301,10 @@ class CrosshairIndicatorBatchTest {
 		assertEquals(List.of(2, 1), arrows.stream().map(submission -> submission.quads().size()).toList(),
 			"each sharing marker adds one genuine arrow quad to the lane");
 		assertEquals(List.of(-32f, -16f), arrows.getFirst().quadDepths(), "each marker keeps its own Z slot inside the lane");
-		assertTrue(graphics.lanes("solid").isEmpty(), "no pointer without a default diamond may paint a rim");
+		assertTrue(graphics.lanes("solid").isEmpty(), "bare items have neither a rim nor a backplate");
 		assertTrue(graphics.lanes("icon").isEmpty());
 		assertEquals(3, graphics.painterCalls.size());
-		assertTrue(graphics.painterCalls.stream().allMatch(call -> call.argb() == first.getPingColor()
-			|| call.argb() == third.getPingColor()));
+		assertEquals(List.of(-32f, -16f, 0f), graphics.painterCalls.stream().map(PainterCall::z).toList());
 		graphics.assertDepth(false);
 	}
 
@@ -324,27 +390,30 @@ class CrosshairIndicatorBatchTest {
 
 	@Test
 	void onscreenDiamondsDrainAroundTheNativeItemWithoutChangingTheirPaintOrDepth() throws Exception {
-		var graphics = new RecordingGraphics();
-		var far = marker(1, DIMENSION, new ScreenPos(200, 120, 1));
+		var far = marker(1, DIMENSION, new ScreenPos(204, 120, 1));
 		var itemMarker = marker(2, DIMENSION, new ScreenPos(210, 120, 1), "danger");
-		var near = marker(3, DIMENSION, new ScreenPos(220, 120, 1));
+		var near = marker(3, DIMENSION, new ScreenPos(216, 120, 1));
 		var stack = new ItemStack(Items.STICK);
 		setViewField(itemMarker, "itemStack", stack);
-		graphics.drawThroughMarkers(List.of(far, itemMarker, near), frame(400, 240));
+		for (boolean plate : List.of(false, true)) {
+			var graphics = new RecordingGraphics();
+			graphics.drawThroughMarkers(List.of(far, itemMarker, near), frame(DirectionIndicatorPosition.CROSSHAIR, true, plate));
 
-		assertEquals(List.of("solid:parent", "item:parent", "solid:parent"), graphics.events.stream()
-			.filter(event -> event.startsWith("solid:") || event.startsWith("item:")).toList());
-		assertEquals(2, graphics.submissions.size());
-		assertDiamond(graphics.submissions.getFirst(), far, -32f);
-		assertEquals(List.of(new PainterCall(stack, itemMarker.getPingColor(), 210f, 120f, -16f)), graphics.painterCalls);
-		assertDiamond(graphics.submissions.getLast(), near, 0f);
-		graphics.assertOrdinaryState(false);
-		assertTrue(graphics.pose().clear());
+			assertEquals(plate ? 3 : 2, graphics.submissions.size());
+			assertDiamond(graphics.submissions.getFirst(), far, -32f);
+			assertEquals(List.of(new PainterCall(stack, 210f, 120f, -16f, plate ? 2 : 1)), graphics.painterCalls);
+			if (plate) graphics.assertPlate(graphics.painterCalls.getFirst(), itemMarker);
+			assertDiamond(graphics.submissions.getLast(), near, 0f);
+			assertEquals(1, graphics.flushCount());
+			graphics.assertOrdinaryState(false);
+			assertTrue(graphics.pose().clear());
+		}
 	}
 
 	private static void assertDiamond(Submission solid, MarkerView view, float depth) {
 		var pos = Objects.requireNonNull(view.getScreenPos());
 		assertSame(RenderType.gui(), solid.type());
+		assertTrue(solid.depthWrite(), "a plate's no-write state must not leak to a diamond");
 		assertEquals(5, solid.quads().size());
 		assertTrue(solid.vertices().stream().allMatch(vertex -> vertex.z() == depth));
 		@Unmodifiable List<Quad> bodies = solid.quadsWithColor(view.getPingColor());
@@ -432,21 +501,46 @@ class CrosshairIndicatorBatchTest {
 	}
 
 	@Test
+	void failedBackplateOrNativeBodyRestoresTheIncomingWriteMaskClipAndPose() throws Exception {
+		var item = marker(1, DIMENSION, new ScreenPos(100, 120, -1));
+		setViewField(item, "itemStack", new ItemStack(Items.STICK));
+		for (var mode : List.of(DirectionIndicatorPosition.CROSSHAIR, DirectionIndicatorPosition.SCREEN_EDGE)) {
+			for (boolean failPlate : List.of(false, true)) {
+				var graphics = new RecordingGraphics();
+				// Enter with the opposite mask to the one required by the failing operation.
+				graphics.depthWrite = failPlate;
+				graphics.failure = failPlate ? Failure.PLATE : Failure.NONE;
+				graphics.failItemDraw = !failPlate;
+				var root = graphics.pose().last();
+				var error = assertThrows(IllegalStateException.class,
+					() -> graphics.draw(List.of(item), frame(mode, true, true)));
+				assertEquals(failPlate ? Failure.PLATE.name() : "native item failure", error.getMessage());
+				assertEquals(failPlate ? 0 : 1, graphics.painterCalls.size());
+				assertEquals(1, graphics.events.stream().filter(event -> event.startsWith("solid:")).count(), "no retry on close");
+				assertEquals("parent", graphics.clips.getFirst());
+				assertSame(root, graphics.pose().last());
+				graphics.assertDepth(false, failPlate);
+			}
+		}
+	}
+
+	@Test
 	void guiItemModelCancelsTheNativeDepthOffsetForFlatAndGui3dModels() throws Exception {
 		for (boolean gui3d : List.of(false, true)) {
 			var nativeItem = new ItemPoseProbe(gui3d);
 			var graphics = new RecordingGraphics(nativeItem);
 			var stack = new ItemStack(Items.STICK);
 			graphics.pose().pushPose();
-			graphics.pose().translate(0f, 0f, 13f);
+			graphics.pose().translate(12f, -4f, 0.25f);
+			graphics.pose().scale(2f, 3f, 5f);
 			var callerPose = graphics.pose().last();
 			var transform = new Matrix4f(callerPose.pose());
 
-			new DrawContext(graphics).renderGuiItemModel(stack);
+			new DrawContext(graphics).renderPing(stack, true, false, 0x80FF4D4D);
 
 			assertEquals(1, nativeItem.poses.size(), "gui3d=" + gui3d);
-			assertEquals(transform.m32(), nativeItem.poses.getFirst().m32(),
-				"The marker's -150 lift must cancel the native +150 so the icon keeps the caller's depth; gui3d=" + gui3d);
+			// Vanilla's centered GUI model has a 16-unit basis, flipped Y and its own depth, but no net +150 lift.
+			assertEquals(new Matrix4f(transform).scale(16f, -16f, 16f), nativeItem.poses.getFirst(), "gui3d=" + gui3d);
 			assertSame(callerPose, graphics.pose().last());
 			assertEquals(transform, graphics.pose().last().pose());
 			graphics.pose().popPose();
@@ -456,20 +550,22 @@ class CrosshairIndicatorBatchTest {
 
 	@Test
 	void failedGuiItemModelRestoresItsCallerPoseWithoutOuterOverlayCleanup() throws Exception {
-		var graphics = new RecordingGraphics();
-		graphics.pose().pushPose();
-		graphics.pose().translate(5f, 10f, 11f);
-		var callerPose = graphics.pose().last();
-		var transform = new Matrix4f(callerPose.pose());
+		for (boolean nested : List.of(false, true)) {
+			var graphics = new RecordingGraphics();
+			if (nested) graphics.pose().pushPose();
+			graphics.pose().translate(5f, 10f, 11f);
+			var callerPose = graphics.pose().last();
+			var transform = new Matrix4f(callerPose.pose());
 
-		var error = assertThrows(IllegalStateException.class,
-			() -> new DrawContext(graphics).renderGuiItemModel(new ItemStack(Items.STICK)));
+			var error = assertThrows(IllegalStateException.class,
+				() -> new DrawContext(graphics).renderGuiItemModel(new ItemStack(Items.STICK)));
 
-		assertEquals("native item failure", error.getMessage());
-		assertSame(callerPose, graphics.pose().last());
-		assertEquals(transform, graphics.pose().last().pose());
-		graphics.pose().popPose();
-		assertTrue(graphics.pose().clear());
+			assertEquals("native item failure", error.getMessage());
+			assertSame(callerPose, graphics.pose().last());
+			assertEquals(transform, graphics.pose().last().pose());
+			if (nested) graphics.pose().popPose();
+			assertTrue(graphics.pose().clear());
+		}
 	}
 
 	@Test
@@ -493,13 +589,19 @@ class CrosshairIndicatorBatchTest {
 	}
 
 	private static DirectionIndicatorRenderer.Frame frame(int width, int height) {
-		return new DirectionIndicatorRenderer.Frame(DirectionIndicatorPosition.CROSSHAIR, 30, 1, true,
+		return new DirectionIndicatorRenderer.Frame(DirectionIndicatorPosition.CROSSHAIR, 30, 1, true, false,
 			DirectionIndicatorGeometry.viewport(width, height, 0, 0, 0, 0), DirectionIndicatorGeometry.crosshairClip(width, height));
 	}
 
 	private static DirectionIndicatorRenderer.Frame edgeFrame() {
-		return new DirectionIndicatorRenderer.Frame(DirectionIndicatorPosition.SCREEN_EDGE, 30, 1, true,
-			DirectionIndicatorGeometry.viewport(400, 240, 0, 0, 0, 0), new DirectionIndicatorGeometry.CrosshairClip(0, 0, 0, 0));
+		return frame(DirectionIndicatorPosition.SCREEN_EDGE, true, false);
+	}
+
+	private static DirectionIndicatorRenderer.Frame frame(DirectionIndicatorPosition position, boolean icons, boolean plate) {
+		var clip = position == DirectionIndicatorPosition.CROSSHAIR ? DirectionIndicatorGeometry.crosshairClip(400, 240)
+			: new DirectionIndicatorGeometry.CrosshairClip(0, 0, 0, 0);
+		return new DirectionIndicatorRenderer.Frame(position, 30, 1, icons, plate,
+			DirectionIndicatorGeometry.viewport(400, 240, 0, 0, 0, 0), clip);
 	}
 
 	private static MarkerView marker(long id, String dimension, @Nullable ScreenPos screenPos) throws ReflectiveOperationException {
@@ -542,7 +644,7 @@ class CrosshairIndicatorBatchTest {
 	}
 
 	@NotNullByDefault
-	private enum Failure { NONE, ENTRY_FLUSH, MESH, EXIT_FLUSH, MANAGED_POP }
+	private enum Failure { NONE, ENTRY_FLUSH, MESH, PLATE, EXIT_FLUSH, MANAGED_POP }
 
 	@NotNullByDefault
 	private record Corner(float x, float y, float z, @Nullable Integer argb) {}
@@ -588,7 +690,7 @@ class CrosshairIndicatorBatchTest {
 	}
 
 	@NotNullByDefault
-	private record Submission(RenderType type, int tint, VertexFormat format, @Unmodifiable List<Corner> vertices) {
+	private record Submission(RenderType type, int tint, VertexFormat format, @Unmodifiable List<Corner> vertices, boolean depthWrite) {
 		String role() {
 			if (type == RenderType.gui()) return "solid";
 			if (type.toString().equals(ICON_MATERIAL)) return "icon";
@@ -617,7 +719,7 @@ class CrosshairIndicatorBatchTest {
 	}
 
 	@NotNullByDefault
-	private record PainterCall(ItemStack stack, int argb, float x, float y, float z) {}
+	private record PainterCall(ItemStack stack, float x, float y, float z, int priorMeshes) {}
 
 	@NotNullByDefault
 	private static final class RecordingGraphics extends GuiGraphics implements CrosshairIndicatorBatch.DepthAccess {
@@ -632,6 +734,7 @@ class CrosshairIndicatorBatchTest {
 		private Failure failure = Failure.NONE;
 		private boolean failItemDraw;
 		private boolean depthEnabled;
+		private boolean depthWrite = true;
 		private int depthFunction = CALLER_DEPTH_FUNCTION;
 
 		RecordingGraphics() throws ReflectiveOperationException {
@@ -674,13 +777,32 @@ class CrosshairIndicatorBatchTest {
 				matrices.pushPose();
 				matrices.translate(pos.x, pos.y, 0f);
 				matrices.scale(view.getScale(), view.getScale(), 1f);
-				ctx.renderPing(view.getItemStack(), true, RenderColorPolicy.markerColor(tint.applyAsInt(view)));
+				ctx.renderPing(view.getItemStack(), frame == null || frame.drawItemIcon(), frame != null && frame.drawItemBackplate(),
+					RenderColorPolicy.markerColor(tint.applyAsInt(view)));
 				matrices.popPose();
 			}, this::mesh, this, this::paintItem);
 		}
 
 		long flushCount() {
 			return events.stream().filter(event -> event.startsWith("flush:")).count();
+		}
+
+		void assertPlate(PainterCall call, MarkerView item) {
+			assertTrue(call.priorMeshes() > 0, "the plate must already be submitted when the native model starts");
+			var plate = submissions.get(call.priorMeshes() - 1);
+			assertSame(RenderType.gui(), plate.type());
+			assertEquals(0xFFFFFFFF, plate.tint(), "the vertex tint must not be modulated a second time");
+			assertFalse(plate.depthWrite(), "a depth-writing plate cuts off the rear half of a 3D model");
+			assertEquals(4, plate.vertexCount(), "one flat quad, not a rim");
+			int color = RenderColorPolicy.itemBackplateColor(item.getPingColor());
+			float half = 9f * item.getScale(); // The 18-unit inventory slot surrounds the centered 16-unit native icon.
+			for (float dx : List.of(-half, half)) {
+				for (float dy : List.of(-half, half)) {
+					assertTrue(plate.vertices().contains(new Corner(call.x() + dx, call.y() + dy, call.z(), color)),
+						() -> "missing centered, tinted slot corner in " + plate);
+				}
+			}
+			assertTrue(plate.quads().getFirst().containsPoint(call.x(), call.y()));
 		}
 
 		void assertOrdinaryState(boolean enabled) {
@@ -712,6 +834,8 @@ class CrosshairIndicatorBatchTest {
 
 		@Override public boolean enabled() { events.add("read-depth-enable"); return depthEnabled; }
 		@Override public int function() { events.add("read-depth-function"); return depthFunction; }
+		@Override public boolean writeEnabled() { return depthWrite; }
+		@Override public void write(boolean enabled) { depthWrite = enabled; }
 		@Override public void restore(boolean enabled, int function) {
 			events.add("restore-depth:" + clips.getFirst());
 			depthEnabled = enabled;
@@ -719,7 +843,12 @@ class CrosshairIndicatorBatchTest {
 		}
 
 		void assertDepth(boolean enabled) {
+			assertDepth(enabled, true);
+		}
+
+		void assertDepth(boolean enabled, boolean writeEnabled) {
 			assertEquals(enabled, depthEnabled);
+			assertEquals(writeEnabled, depthWrite);
 			assertEquals(CALLER_DEPTH_FUNCTION, depthFunction);
 		}
 
@@ -746,6 +875,7 @@ class CrosshairIndicatorBatchTest {
 			depthEnabled = true; // Even vanilla's empty flush enables depth testing.
 			if (failure == (parent ? Failure.ENTRY_FLUSH : Failure.EXIT_FLUSH)) {
 				depthFunction = GL11.GL_LEQUAL;
+				depthWrite = false;
 				throw new IllegalStateException(failure.name());
 			}
 		}
@@ -764,6 +894,8 @@ class CrosshairIndicatorBatchTest {
 			depthFunction = GL11.GL_LEQUAL;
 			pose().pushPose();
 			pose().translate(9, 8, 7);
+			pose().pushPose();
+			pose().scale(7, 8, 9);
 			throw new IllegalStateException("native item failure");
 		}
 
@@ -773,13 +905,15 @@ class CrosshairIndicatorBatchTest {
 			markerDepths.add(ctx.getMatrices().last().pose().m32());
 		}
 
-		private void paintItem(GuiGraphics graphics, ItemStack stack, int argb) {
+		private void paintItem(DrawContext context, ItemStack stack) {
 			events.add("item:" + clips.getFirst());
-			var pose = graphics.pose().last().pose();
-			painterCalls.add(new PainterCall(stack, argb, pose.m30(), pose.m31(), pose.m32()));
+			assertTrue(depthWrite, "the native body needs writable depth");
+			var matrices = context.getMatrices();
+			var pose = matrices.last().pose();
+			painterCalls.add(new PainterCall(stack, pose.m30(), pose.m31(), pose.m32(), submissions.size()));
 			if (failItemDraw) {
-				graphics.pose().pushPose();
-				graphics.pose().translate(9, 8, 7);
+				matrices.pushPose();
+				matrices.translate(9, 8, 7);
 				throw new IllegalStateException("native item failure");
 			}
 		}
@@ -788,7 +922,7 @@ class CrosshairIndicatorBatchTest {
 			events.add((type == RenderType.gui() ? "solid:" : "texture:") + clips.getFirst());
 			depthEnabled = false;
 			depthFunction = GL11.GL_LEQUAL;
-			if (failure == Failure.MESH) throw new IllegalStateException(failure.name());
+			if (failure == Failure.MESH || failure == Failure.PLATE && !depthWrite) throw new IllegalStateException(failure.name());
 			var state = mesh.drawState();
 			var format = state.format();
 			var stride = format.getVertexSize();
@@ -807,7 +941,7 @@ class CrosshairIndicatorBatchTest {
 						| ((bytes.get(base + color + 1) & 0xFF) << 8)
 						| (bytes.get(base + color + 2) & 0xFF)));
 			}
-			submissions.add(new Submission(type, tint, format, List.copyOf(vertices)));
+			submissions.add(new Submission(type, tint, format, List.copyOf(vertices), depthWrite));
 		}
 
 		private static Minecraft headlessMinecraft(@Nullable ItemPoseProbe nativeItem) throws ReflectiveOperationException {

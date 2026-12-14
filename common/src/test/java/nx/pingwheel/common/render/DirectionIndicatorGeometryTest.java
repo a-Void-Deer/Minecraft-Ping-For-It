@@ -218,23 +218,24 @@ class DirectionIndicatorGeometryTest {
 		assertEquals(-13f, crosshairIconOffset(20.5f, 0f, 1.25f, 2f, PingIcon.TEXTURE), 1e-4f);
 		assertEquals(8.06f, crosshairIconOffset(20.5f, 0f, 1.26f, 2f, PingIcon.TEXTURE), 1e-4f);
 
-		// At 400% and far scale 2, the nominal 16-unit item reserves 18 half
-		// units and the painted arrow back is 11: 11 + 2 * 18 = 47 fits exactly
-		// on every cardinal bearing, even with float angles, and 46 moves the
-		// icon 1 + 18 beyond the painted tip.
+		// At 400% and far scale 2, the 18-unit backplate has a 9-local-unit
+		// half-side, which is 18 GUI pixels at that scale, and the painted
+		// arrow back is 11: 11 + 2 * 18 = 47 fits exactly on every cardinal
+		// bearing, even with float angles, and 46 moves the icon 1 + 18
+		// beyond the painted tip.
 		for (float angle : List.of(0f, (float)Math.PI, (float)(Math.PI / 2.0), (float)(-Math.PI / 2.0))) {
-			assertEquals(-29f, crosshairIconOffset(47f, angle, 2f, 4f, PingIcon.ITEM), 1e-4f);
-			assertEquals(19f, crosshairIconOffset(46f, angle, 2f, 4f, PingIcon.ITEM), 1e-4f);
+			assertEquals(-29f, crosshairIconOffset(47f, angle, 2f, 4f, PingIcon.ITEM_WITH_BACKPLATE), 1e-4f);
+			assertEquals(19f, crosshairIconOffset(46f, angle, 2f, 4f, PingIcon.ITEM_WITH_BACKPLATE), 1e-4f);
 		}
 
 		// The painted 7-unit diamond is wider than the room left behind the
 		// painted arrow back at radius 20 (0.5 + 4.9497 * 1.75 outside).
 		assertEquals(9.162058f, crosshairIconOffset(20f, 0f, 1.75f, 2f, PingIcon.DEFAULT), 1e-4f);
 
-		// When the icon is too close to the arrow instead, shift it inward just
-		// enough for its painted edge to touch the painted arrow back:
-		// -(8.25 + 13.5) = -21.75.
-		assertEquals(-21.75f, crosshairIconOffset(50f, 0f, 1.5f, 3f, PingIcon.ITEM), 1e-4f);
+		// When the icon is too close to the arrow instead, shift the backed item
+		// inward just enough for its backplate edge to touch the painted arrow
+		// back: -(8.25 + 13.5) = -21.75.
+		assertEquals(-21.75f, crosshairIconOffset(50f, 0f, 1.5f, 3f, PingIcon.ITEM_WITH_BACKPLATE), 1e-4f);
 	}
 
 	@Test
@@ -242,13 +243,26 @@ class DirectionIndicatorGeometryTest {
 		// 17.75 pixels remain behind the painted 8.25-unit arrow back at radius
 		// 26. The painted diamond's 4.9497 * 1.5 = 7.4246 projected half-width
 		// still fits inside at the preferred 18-pixel inset, while the
-		// unoutlined 9-pixel texture and the 13.5-pixel painted item do not.
+		// unoutlined 9-pixel texture and both item footprints do not.
 		assertEquals(-18f, crosshairIconOffset(26f, 0f, 1.5f, 3f, PingIcon.DEFAULT), 1e-4f);
 		assertEquals(9.75f, crosshairIconOffset(26f, 0f, 1.5f, 3f, PingIcon.TEXTURE), 1e-4f);
-		assertEquals(14.25f, crosshairIconOffset(26f, 0f, 1.5f, 3f, PingIcon.ITEM), 1e-4f);
+		// The unbacked 16-unit item has an 8-local-unit half-side, 12 GUI
+		// pixels at 150%, so its outside offset is 0.75 + 12.
+		assertEquals(12.75f, crosshairIconOffset(26f, 0f, 1.5f, 3f, PingIcon.ITEM), 1e-4f);
+		// The 18-unit backplate adds one local unit per side, making the
+		// 150%-scaled half-width 13.5 and the outside offset 0.75 + 13.5.
+		assertEquals(14.25f, crosshairIconOffset(26f, 0f, 1.5f, 3f, PingIcon.ITEM_WITH_BACKPLATE), 1e-4f);
 		// The diagonal projects the texture's 6-unit half side as 6 * sqrt(2),
 		// and the outside center starts at the painted tip: 0.75 + 12.7279.
 		assertEquals(13.4779f, crosshairIconOffset(26f, (float)(Math.PI / 4.0), 1.5f, 3f, PingIcon.TEXTURE), 1e-4f);
+	}
+
+	@Test
+	void backplateCanTurnAnInsideFitIntoOutsidePlacementWithoutChangingTheRadius() {
+		// Behind the 8.25px arrow rear, the bare item needs 24px and the plate
+		// needs 27px. Radius 33 falls between the two fit thresholds.
+		assertEquals(-20.25f, crosshairIconOffset(33f, 0f, 1.5f, 3f, PingIcon.ITEM), 1e-4f);
+		assertEquals(14.25f, crosshairIconOffset(33f, 0f, 1.5f, 3f, PingIcon.ITEM_WITH_BACKPLATE), 1e-4f);
 	}
 
 	@Test
@@ -263,16 +277,16 @@ class DirectionIndicatorGeometryTest {
 	@Test
 	void screenEdgeKeepsItsBaselineInwardOffsetWhenThePaintedClearanceFits() {
 		var placement = Objects.requireNonNull(layout(DirectionIndicatorPosition.SCREEN_EDGE,
-			project(1f, 0f, 10f), fixtureViewport(), 20f, 4f, 4f, PingIcon.ITEM, 1f));
+			project(1f, 0f, 10f), fixtureViewport(), 20f, 4f, 4f, PingIcon.ITEM_WITH_BACKPLATE, 1f));
 
 		// The body tip still anchors on the fixture's right safe-area boundary.
 		assertEquals(422f, placement.anchor().x, 1e-3f);
 		assertEquals(92.5f, placement.anchor().y, 1e-3f);
-		// Painted clearance: 11 (painted arrow rear) + 36 (painted item half
+		// Painted clearance: 11 (painted arrow rear) + 36 (backplate half
 		// width) = 47 GUI pixels, which still fits inside the 48-pixel
 		// baseline inset, so the existing offset is retained.
 		assertEquals(-48f, placement.iconOffset(), 1e-4f);
-		// The painted item's leading edge stays behind the painted arrow rear.
+		// The backplate's leading edge stays behind the painted arrow rear.
 		assertTrue(placement.anchor().x + placement.iconOffset() + 36f
 			<= placement.anchor().x - 11f + 1e-4f);
 	}
@@ -281,31 +295,49 @@ class DirectionIndicatorGeometryTest {
 	void screenEdgeWidensTheInwardIconOffsetWhenASubpixelArrowRimWouldCoverItsItem() {
 		// At framebuffer scale 1 the 0.5 ping size gives the arrow a 0.125
 		// GUI-pixel local unit, so its one-unit exterior rim is floored to the
-		// 8 local units that fill one physical pixel. The far item at scale
-		// 0.25 keeps a 4-unit floored rim of its own.
+		// 8 local units that fill one physical pixel. Neither item footprint
+		// has a physical-pixel floor: the unbacked item is 8 * 0.25 = 2 GUI
+		// pixels per half-side and the 18-unit backplate is 9 * 0.25 = 2.25.
 		var viewport = DirectionIndicatorGeometry.viewport(800f, 600f, 5f, 5f, 5f, 5f);
-		var placement = Objects.requireNonNull(layout(DirectionIndicatorPosition.SCREEN_EDGE,
-			new ScreenPos(1200f, 300f, 1f), viewport, 0f, 0.25f, 0.5f, PingIcon.ITEM, 1f));
+		var target = new ScreenPos(1200f, 300f, 1f);
+		var unbacked = Objects.requireNonNull(layout(DirectionIndicatorPosition.SCREEN_EDGE,
+			target, viewport, 0f, 0.25f, 0.5f, PingIcon.ITEM, 1f));
+		var backed = Objects.requireNonNull(layout(DirectionIndicatorPosition.SCREEN_EDGE,
+			target, viewport, 0f, 0.25f, 0.5f, PingIcon.ITEM_WITH_BACKPLATE, 1f));
 
-		assertEquals(0f, placement.angle(), 1e-5f);
 		// The existing screen-edge policy keeps the body tip on the boundary.
-		assertEquals(795f, placement.anchor().x, 1e-4f);
-		assertEquals(300f, placement.anchor().y, 1e-4f);
+		assertEquals(0f, unbacked.angle(), 1e-5f);
+		assertEquals(0f, backed.angle(), 1e-5f);
+		assertEquals(795f, unbacked.anchor().x, 1e-4f);
+		assertEquals(795f, backed.anchor().x, 1e-4f);
+		assertEquals(300f, unbacked.anchor().y, 1e-4f);
+		assertEquals(300f, backed.anchor().y, 1e-4f);
 
-		// Painted rear: (5 body half-side + 8 floored rim) * 0.125 = 2.25.
-		// Painted item half-width: (8 nominal + 4 floored rim) * 0.25 = 3.
-		// The collision needs 2.25 + 3 = 5.25 inward, above the 3-pixel baseline.
-		assertEquals(-(2.25f + 3f), placement.iconOffset(), 1e-4f);
-		assertEquals(-5.25f, placement.iconOffset(), 1e-4f);
-		assertEquals(789.75f, placement.anchor().x + placement.iconOffset(), 1e-4f);
+		// Painted rear: (2 * 5 body half-side + 8 floored rim) * 0.125 = 2.25.
+		// The unbacked 2.25 + 2 = 4.25 and backed 2.25 + 2.25 = 4.5 clearances
+		// both exceed the 3-pixel baseline, so each widens inward just enough.
+		assertEquals(-4.25f, unbacked.iconOffset(), 1e-4f);
+		assertEquals(-4.5f, backed.iconOffset(), 1e-4f);
 
-		// The painted item's leading edge meets, but does not cover, the painted
-		// arrow rear at 792.75.
-		assertEquals(792.75f, placement.anchor().x + placement.iconOffset() + 3f, 1e-3f);
-		// The old fixed 12-local-unit inset (3 GUI pixels) put the item's
-		// painted edge at 795, covering the arrow rim.
-		final var baselineCenterX = placement.anchor().x - 12f * 0.25f;
-		assertTrue(baselineCenterX + 3f > placement.anchor().x - 2.25f);
+		// Both leading edges meet, but do not cover, the painted arrow rear at
+		// 792.75. The backplate moved the icon inward by its 0.25-pixel width.
+		assertEquals(792.75f, unbacked.anchor().x + unbacked.iconOffset() + 2f, 1e-3f);
+		assertEquals(792.75f, backed.anchor().x + backed.iconOffset() + 2.25f, 1e-3f);
+	}
+
+	@Test
+	void screenEdgeBackplateWidensWhileTheUnbackedItemKeepsTheBaselineInset() {
+		var viewport = DirectionIndicatorGeometry.viewport(800f, 600f, 5f, 5f, 5f, 5f);
+		var target = new ScreenPos(1200f, 300f, 1f);
+		// The 3.5px arrow rear plus the bare item's 8px half-width fits the
+		// 12px inset; the plate's 9px half-width needs half a pixel more.
+		var unbacked = Objects.requireNonNull(layout(DirectionIndicatorPosition.SCREEN_EDGE,
+			target, viewport, 0f, 1f, 1f, PingIcon.ITEM, 1f));
+		var backed = Objects.requireNonNull(layout(DirectionIndicatorPosition.SCREEN_EDGE,
+			target, viewport, 0f, 1f, 1f, PingIcon.ITEM_WITH_BACKPLATE, 1f));
+
+		assertEquals(-12f, unbacked.iconOffset(), 1e-4f);
+		assertEquals(-12.5f, backed.iconOffset(), 1e-4f);
 	}
 
 	@Test

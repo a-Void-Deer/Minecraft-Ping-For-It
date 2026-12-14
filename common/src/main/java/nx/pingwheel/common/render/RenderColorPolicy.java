@@ -9,6 +9,8 @@ package nx.pingwheel.common.render;
  *   <li>marker point, custom texture, and direction icon colors pass the
  *       {@link nx.pingwheel.common.client.marker.MarkerView#getPingColor()}
  *       value through unchanged;</li>
+ *   <li>only the optional item backplate takes a darkened, translucent
+ *       marker color; the native item receives no tint;</li>
  *   <li>the distance text is always opaque white, independent of
  *       {@code TeamColorMode} and the owner's team color;</li>
  *   <li>the target name text is always opaque white: the authoritative target
@@ -37,6 +39,12 @@ public final class RenderColorPolicy {
 	/** Complements only the marker's RGB channels, leaving its alpha intact. */
 	public static int inverseMarkerColor(int pingColor) {
 		return pingColor ^ 0x00FFFFFF;
+	}
+
+	/** Halve each RGB channel independently and retain 60% of the incoming alpha. */
+	public static int itemBackplateColor(int markerArgb) {
+		final int alpha = Math.round((markerArgb >>> 24) * 0.6f);
+		return alpha == 0 ? 0 : (alpha << 24) | ((markerArgb >>> 1) & 0x007F7F7F);
 	}
 
 	/**

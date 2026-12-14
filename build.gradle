@@ -79,13 +79,6 @@ def verifyLoaderJar(String loader, File jarFile, String modId, String modName, S
         def mixinConfigEntry = zip.getEntry(mixinConfigName)
         if (mixinConfigEntry != null) {
             def mixinConfig = new groovy.json.JsonSlurper().parse(zip.getInputStream(mixinConfigEntry), "UTF-8")
-            // The marker painter calls the accessors directly and relies on the shutdown hook.
-            ["MarkerItemFixedBuffersAccessor", "MarkerItemLightsAccessor", "MarkerItemResourcesMixin"].each { name ->
-                if ((mixinConfig.client ?: []).count(name) != 1
-                        || (mixinConfig.mixins ?: []).contains(name) || (mixinConfig.server ?: []).contains(name)) {
-                    failures << "[${loader}] ${mixinConfigName} must register '${name}' exactly once and only on the client in ${jarFile.name}"
-                }
-            }
             def hasRefmap = mixinConfig instanceof Map && mixinConfig.containsKey("refmap")
             if (loader == "fabric") {
                 def expectedRefmap = "Ping-For-It-refmap.json"

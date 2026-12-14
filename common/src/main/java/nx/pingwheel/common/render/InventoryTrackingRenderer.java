@@ -103,7 +103,7 @@ public final class InventoryTrackingRenderer {
 		if (markers.isEmpty()) return;
 		try (var batch = new MarkerHudBatch(graphics, CrosshairIndicatorBatch::submitMesh,
 			CrosshairIndicatorBatch.NATIVE_DEPTH)) {
-			DrawContext context = new DrawContext(graphics, MarkerItemStrokeRenderer::draw, LOCAL_STROKE_ONLY, batch);
+			DrawContext context = new DrawContext(graphics, DrawContext::renderGuiItemModel, LOCAL_STROKE_ONLY, batch);
 			for (var marker : markers) {
 				var pose = graphics.pose(); pose.pushPose();
 				try {

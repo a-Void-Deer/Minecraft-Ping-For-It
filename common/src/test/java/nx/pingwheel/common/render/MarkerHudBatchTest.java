@@ -8,6 +8,8 @@ import net.minecraft.client.renderer.RenderType;
 import net.minecraft.network.chat.Style;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
@@ -129,6 +131,49 @@ class MarkerHudBatchTest {
 	}
 
 	@Test
+	void nativeItemsBracketOverlappingTextAndPortraitWithoutFlushingTheHostPerPlate() throws Exception {
+		var font = new DummyFont();
+		var glyph = font.label("overlap", PAGE_A);
+		var stack = new ItemStack(Items.STICK);
+		for (boolean plate : List.of(false, true)) {
+			var graphics = new RecordingWheelGraphics();
+			graphics.queueMarker(RecordingWheelGraphics.foreignType(), HOST);
+			var sink = new RecordingSubmitter(graphics);
+			var depth = new RecordingDepth();
+			depth.write(false);
+			var meshesAtItem = new ArrayList<Integer>();
+			try (var batch = new MarkerHudBatch(graphics, sink, depth)) {
+				var ctx = new DrawContext(graphics, (context, item) -> {
+					assertTrue(depth.writeEnabled(), "even an item opening the pass needs writable depth");
+					meshesAtItem.add(sink.submissions().size());
+				}, DrawContext.LOCAL_STROKE_ONLY, batch);
+				graphics.pose().translate(40f, 24f, -16f);
+				batch.beginSlot();
+				ctx.renderPing(stack, true, plate, 0xFFFF0000);
+				var pose = graphics.pose().last().pose();
+				batch.text(pose, font, glyph, 0, TEXT);
+				batch.portrait(pose, SKIN);
+				batch.beginSlot();
+				graphics.pose().translate(0f, 0f, 16f);
+				ctx.renderPing(stack, true, plate, 0xFF0000FF);
+				batch.submit();
+			}
+			@Unmodifiable List<Submission> meshes = sink.submissions();
+			assertEquals(plate ? List.of(1, 4) : List.of(0, 2), meshesAtItem);
+			assertEquals(meshesAtItem.getLast(), meshes.size(), "no deferred or replayed plate");
+			assertEquals(RenderType.text(PAGE_A), meshes.get(meshesAtItem.getFirst()).type());
+			assertEquals(2, meshes.get(meshesAtItem.getFirst() + 1).quads().size(), "both portrait layers");
+			if (plate) {
+				assertEquals(RenderColorPolicy.itemBackplateColor(0xFFFF0000), meshes.getFirst().quads().getFirst().color());
+				assertEquals(RenderColorPolicy.itemBackplateColor(0xFF0000FF), meshes.getLast().quads().getFirst().color());
+			}
+			assertTrue(sink.hostFlushedBeforeFirstSubmit);
+			assertEquals(1, graphics.flushCalls());
+			assertFalse(depth.writeEnabled(), "restore the caller's disabled write mask");
+		}
+	}
+
+	@Test
 	void thousandsOfOffscreenGlyphsSurvivePrivateStorageReuseWithOneHostFlush() throws Exception {
 		var graphics = new RecordingWheelGraphics();
 		var sink = new RecordingSubmitter(graphics);
@@ -247,11 +292,14 @@ class MarkerHudBatchTest {
 	@NotNullByDefault
 	private static final class RecordingDepth implements CrosshairIndicatorBatch.DepthAccess {
 		private boolean enabled;
+		private boolean write = true;
 		private int function = GL11.GL_GREATER;
 		private int restores;
 
 		@Override public boolean enabled() { return enabled; }
 		@Override public int function() { return function; }
+		@Override public boolean writeEnabled() { return write; }
+		@Override public void write(boolean enabled) { write = enabled; }
 		@Override public void restore(boolean value, int valueFunction) {
 			restores++;
 			enabled = value;

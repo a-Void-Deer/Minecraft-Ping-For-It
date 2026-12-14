@@ -8,6 +8,7 @@ import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
+import it.unimi.dsi.fastutil.floats.FloatArrayList;
 import it.unimi.dsi.fastutil.ints.Int2ObjectLinkedOpenHashMap;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.GameRenderer;
@@ -17,19 +18,23 @@ import net.minecraft.util.FastColor;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
+import org.joml.Vector3f;
 import org.lwjgl.opengl.GL11;
 
 import static nx.pingwheel.common.resource.ResourceConstants.PING_TEXTURE_ID;
 
-/** One native clip and one submission per nonempty flat material/tint, not per pointer. */
+/** One native clip; flat lanes span pointers until an overlapping backplate needs them. */
 @NotNullByDefault
 final class CrosshairIndicatorBatch implements MarkerPrimitives, AutoCloseable {
 
+	private static final int MAX_TRACKED_QUADS = 64;
 	static final RenderType ARROWS = new ArrowType();
 	static final RenderType ICONS = new TexturedType("pingforit_crosshair_icons", PING_TEXTURE_ID);
 	static final DepthAccess NATIVE_DEPTH = new DepthAccess() {
 		@Override public boolean enabled() { return GL11.glIsEnabled(GL11.GL_DEPTH_TEST); }
 		@Override public int function() { return GL11.glGetInteger(GL11.GL_DEPTH_FUNC); }
+		@Override public boolean writeEnabled() { return GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK); }
+		@Override public void write(boolean enabled) { RenderSystem.depthMask(enabled); }
 		@Override public void restore(boolean enabled, int function) {
 			try { RenderSystem.depthFunc(function); }
 			finally {
@@ -42,41 +47,79 @@ final class CrosshairIndicatorBatch implements MarkerPrimitives, AutoCloseable {
 	private final GuiGraphics graphics;
 	private final DirectionIndicatorGeometry.CrosshairClip clip;
 	private final MeshSubmitter submit;
-	private final DepthAccess depth;
+	private final MarkerHudPass pass;
+	private final FloatArrayList pendingBounds = new FloatArrayList();
+	private final Vector3f min = new Vector3f(), max = new Vector3f();
+	private boolean boundsIncomplete;
 	private @Nullable Lane solid;
 	private @Nullable Int2ObjectLinkedOpenHashMap<Lane> icons;
 	private @Nullable Int2ObjectLinkedOpenHashMap<Lane> arrows;
-	private boolean depthCaptured;
-	private boolean previousDepthEnabled;
-	private int previousDepthFunction;
 	private boolean active;
+	private boolean closed;
 
 	CrosshairIndicatorBatch(GuiGraphics graphics, DirectionIndicatorGeometry.CrosshairClip clip,
 		MeshSubmitter submit, DepthAccess depth) {
 		this.graphics = graphics;
 		this.clip = clip;
 		this.submit = submit;
-		this.depth = depth;
+		this.pass = new MarkerHudPass(depth);
 	}
 
 	void begin() {
+		if (closed) throw new IllegalStateException("Crosshair batch is closed");
 		if (active) return;
-		// Even an empty GuiGraphics.flush() can turn depth testing on. The
-		// flat render types can also change the depth function.
-		previousDepthEnabled = depth.enabled();
-		previousDepthFunction = depth.function();
-		depthCaptured = true;
 		// Managed GuiGraphics flushes before a native scissor change, unmanaged does not.
 		// Drain once here for both callers rather than changing vanilla's managed flag.
-		graphics.flush();
+		pass.begin(graphics);
 		active = true; // Native enableScissor pushes before it applies the new rectangle.
 		graphics.enableScissor(clip.left(), clip.top(), clip.right(), clip.bottom());
 	}
 
 	@Override
+	public void beforeItem(Matrix4f pose, int backplateArgb) {
+		begin();
+		// The plate writes no depth. Older quads deferred across it would paint over
+		// the translucent background wherever the native item leaves a hole.
+		if (backplateArgb >>> 24 != 0 && overlapsPlate(pose)) submit();
+		pass.beforeItem(pose, backplateArgb, submit);
+	}
+
+	private void track(Matrix4f pose, float left, float top, float right, float bottom) {
+		// Bound the search without splitting flat lanes: only the next visible plate needs a drain.
+		if (boundsIncomplete) return;
+		if (pendingBounds.size() >= 4 * MAX_TRACKED_QUADS || !transformBounds(pose, left, top, right, bottom)) {
+			boundsIncomplete = true;
+			return;
+		}
+		pendingBounds.add(min.x);
+		pendingBounds.add(min.y);
+		pendingBounds.add(max.x);
+		pendingBounds.add(max.y);
+	}
+
+	private boolean transformBounds(Matrix4f pose, float left, float top, float right, float bottom) {
+		pose.transformAab(left, top, 0, right, bottom, 0, min, max);
+		return min.isFinite() && max.isFinite();
+	}
+
+	private boolean overlapsPlate(Matrix4f pose) {
+		if (boundsIncomplete) return true;
+		if (pendingBounds.isEmpty()) return false;
+		float half = DrawContext.PingIcon.ITEM_WITH_BACKPLATE.bodyHalfSide();
+		if (!transformBounds(pose, -half, -half, half, half)) return true;
+		for (int i = 0; i < pendingBounds.size(); i += 4) {
+			if (max.x < pendingBounds.getFloat(i) || max.y < pendingBounds.getFloat(i + 1)
+				|| min.x > pendingBounds.getFloat(i + 2) || min.y > pendingBounds.getFloat(i + 3)) continue;
+			return true;
+		}
+		return false;
+	}
+
+	@Override
 	public void fill(Matrix4f pose, float left, float top, float right, float bottom, int color) {
 		if (solid == null) solid = new Lane(RenderType.gui(), 0);
-		fillQuad(solid.vertices, pose, left, top, right, bottom, color);
+		fillQuad(solid.vertices(), pose, left, top, right, bottom, color);
+		track(pose, left, top, right, bottom);
 	}
 
 	static void fillQuad(VertexConsumer vertices, Matrix4f pose, float left, float top, float right, float bottom, int color) {
@@ -89,7 +132,9 @@ final class CrosshairIndicatorBatch implements MarkerPrimitives, AutoCloseable {
 	@Override
 	public void texture(Matrix4f pose, int size, int color) {
 		if (icons == null) icons = new Int2ObjectLinkedOpenHashMap<>(4);
-		iconQuad(tintedLane(icons, ICONS, color).vertices, pose, size);
+		iconQuad(tintedLane(icons, ICONS, color).vertices(), pose, size);
+		int start = size / -2;
+		track(pose, start, start, start + size, start + size);
 	}
 
 	static void iconQuad(VertexConsumer vertices, Matrix4f pose, int size) {
@@ -100,7 +145,8 @@ final class CrosshairIndicatorBatch implements MarkerPrimitives, AutoCloseable {
 	@Override
 	public void arrow(Matrix4f pose, int color, float halfSide) {
 		if (arrows == null) arrows = new Int2ObjectLinkedOpenHashMap<>(4);
-		DirectionArrowTexture.addQuad(tintedLane(arrows, ARROWS, color).vertices, pose, halfSide);
+		DirectionArrowTexture.addQuad(tintedLane(arrows, ARROWS, color).vertices(), pose, halfSide);
+		track(pose, -halfSide, -halfSide, halfSide, halfSide);
 	}
 
 	private static Lane tintedLane(Int2ObjectLinkedOpenHashMap<Lane> palette, RenderType type, int color) {
@@ -128,6 +174,8 @@ final class CrosshairIndicatorBatch implements MarkerPrimitives, AutoCloseable {
 		// Separate short-lived CPU lanes keep vanilla item flushes from draining the
 		// flat quads mid-frame. LEQUAL and original Z slots preserve opaque overlap;
 		// at the same Z the arrow is still drawn after its icon.
+		pendingBounds.clear();
+		boundsIncomplete = false;
 		if (solid != null) solid.submit(submit);
 		if (icons != null) for (var lane : icons.values()) lane.submit(submit);
 		if (arrows != null) for (var lane : arrows.values()) lane.submit(submit);
@@ -135,6 +183,8 @@ final class CrosshairIndicatorBatch implements MarkerPrimitives, AutoCloseable {
 
 	@Override
 	public void close() {
+		if (closed) return;
+		closed = true;
 		try {
 			if (solid != null) solid.storage.close();
 			if (icons != null) for (var lane : icons.values()) lane.storage.close();
@@ -148,7 +198,7 @@ final class CrosshairIndicatorBatch implements MarkerPrimitives, AutoCloseable {
 				}
 			} finally {
 				// A managed scissor can flush on pop, so restore after the pop even on error.
-				if (depthCaptured) depth.restore(previousDepthEnabled, previousDepthFunction);
+				pass.close();
 			}
 		}
 	}
@@ -163,19 +213,20 @@ final class CrosshairIndicatorBatch implements MarkerPrimitives, AutoCloseable {
 			}
 			return;
 		}
-		final var textured = type == ICONS;
+		// GUI fills inherit the host modulator; backplates request white so only vertex ARGB applies.
+		final var modulate = type == ICONS || type == RenderType.gui() && tint != 0;
 		final var color = RenderSystem.getShaderColor();
 		final float red = color[0], green = color[1], blue = color[2], alpha = color[3];
 		try {
 			type.setupRenderState();
-			if (textured) RenderSystem.setShaderColor(FastColor.ARGB32.red(tint) / 255f,
+			if (modulate) RenderSystem.setShaderColor(FastColor.ARGB32.red(tint) / 255f,
 				FastColor.ARGB32.green(tint) / 255f, FastColor.ARGB32.blue(tint) / 255f, FastColor.ARGB32.alpha(tint) / 255f);
 			BufferUploader.drawWithShader(mesh);
 		} finally {
 			try {
 				type.clearRenderState();
 			} finally {
-				if (textured) RenderSystem.setShaderColor(red, green, blue, alpha);
+				if (modulate) RenderSystem.setShaderColor(red, green, blue, alpha);
 			}
 		}
 	}
@@ -198,6 +249,8 @@ final class CrosshairIndicatorBatch implements MarkerPrimitives, AutoCloseable {
 	interface DepthAccess {
 		boolean enabled();
 		int function();
+		boolean writeEnabled();
+		void write(boolean enabled);
 		void restore(boolean enabled, int function);
 	}
 
@@ -206,16 +259,23 @@ final class CrosshairIndicatorBatch implements MarkerPrimitives, AutoCloseable {
 		private final RenderType type;
 		private final int tint;
 		private final ByteBufferBuilder storage = new ByteBufferBuilder(512);
-		private final BufferBuilder vertices;
+		private @Nullable BufferBuilder vertices;
 
 		Lane(RenderType type, int tint) {
 			this.type = type;
 			this.tint = tint;
-			this.vertices = new BufferBuilder(storage, VertexFormat.Mode.QUADS, type.format());
+		}
+
+		BufferBuilder vertices() {
+			if (vertices == null) vertices = new BufferBuilder(storage, VertexFormat.Mode.QUADS, type.format());
+			return vertices;
 		}
 
 		void submit(MeshSubmitter submit) {
-			try (var mesh = vertices.buildOrThrow()) {
+			if (vertices == null) return;
+			var current = vertices;
+			vertices = null;
+			try (var mesh = current.buildOrThrow()) {
 				submit.submit(type, mesh, tint);
 			}
 		}

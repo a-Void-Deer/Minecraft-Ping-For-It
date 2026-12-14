@@ -10,6 +10,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FastColor;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec2;
+import nx.pingwheel.common.config.ClientConfig;
 import nx.pingwheel.common.math.MathUtils;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
@@ -38,7 +39,7 @@ public class DrawContext {
 	private final PoseStack matrices;
 
 	public DrawContext(GuiGraphics guiGraphics) {
-		this(guiGraphics, MarkerItemStrokeRenderer::draw);
+		this(guiGraphics, DrawContext::renderGuiItemModel);
 	}
 
 	DrawContext(GuiGraphics guiGraphics, MarkerItemPainter markerItemPainter) {
@@ -103,15 +104,21 @@ public class DrawContext {
 		RenderSystem.disableBlend();
 	}
 
-	static PingIcon selectPingIcon(@Nullable ItemStack itemStack, boolean drawItemIcon) {
+	static PingIcon selectPingIcon(@Nullable ItemStack itemStack, boolean drawItemIcon, boolean drawItemBackplate) {
 		if (itemStack != null && drawItemIcon) {
-			return PingIcon.ITEM;
+			return drawItemBackplate ? PingIcon.ITEM_WITH_BACKPLATE : PingIcon.ITEM;
 		}
 		return hasCustomTexture() ? PingIcon.TEXTURE : PingIcon.DEFAULT;
 	}
 
 	public void renderPing(@Nullable ItemStack itemStack, boolean drawItemIcon, int color) {
-		renderPing(itemStack, selectPingIcon(itemStack, drawItemIcon), color);
+		final var drawItemBackplate = drawItemIcon && itemStack != null
+			&& ClientConfig.HANDLER.getConfig().isItemIconBackplateVisible();
+		renderPing(itemStack, drawItemIcon, drawItemBackplate, color);
+	}
+
+	public void renderPing(@Nullable ItemStack itemStack, boolean drawItemIcon, boolean drawItemBackplate, int color) {
+		renderPing(itemStack, selectPingIcon(itemStack, drawItemIcon, drawItemBackplate), color);
 	}
 
 	void renderPing(@Nullable ItemStack itemStack, PingIcon icon, int color) {
@@ -121,18 +128,24 @@ public class DrawContext {
 	void renderPing(@Nullable ItemStack itemStack, PingIcon icon, int color, @Nullable MarkerPrimitives batch) {
 		final @Nullable MarkerPrimitives sink = batch != null ? batch : hudBatch;
 		switch (icon) {
-			case ITEM -> {
-				final var stack = Objects.requireNonNull(itemStack);
-				// The native item is an immediate boundary; only the ordinary and
-				// screen-edge context owns a private queue to drain here.
-				if (batch == null && hudBatch != null) hudBatch.submit();
-				markerItemPainter.draw(guiGraphics, stack, color);
-			}
+			case ITEM, ITEM_WITH_BACKPLATE -> renderMarkerItem(Objects.requireNonNull(itemStack),
+				icon == PingIcon.ITEM_WITH_BACKPLATE ? RenderColorPolicy.itemBackplateColor(color) : 0, sink);
 			case TEXTURE -> {
 				if (sink == null) renderTexture(PING_TEXTURE_ID, icon.size, color);
 				else sink.texture(matrices.last().pose(), icon.size, color);
 			}
 			case DEFAULT -> renderDefaultPingIcon(color, sink);
+		}
+	}
+
+	private void renderMarkerItem(ItemStack stack, int backplateArgb, @Nullable MarkerPrimitives sink) {
+		if (stack.isEmpty()) return;
+		// The overlay already owns its pass. Only a standalone backplate needs a temporary one.
+		try (@Nullable MarkerHudBatch standalone = sink == null && backplateArgb != 0
+			? new MarkerHudBatch(guiGraphics, CrosshairIndicatorBatch::submitMesh, CrosshairIndicatorBatch.NATIVE_DEPTH) : null) {
+			final @Nullable MarkerPrimitives pass = sink != null ? sink : standalone;
+			if (pass != null) pass.beforeItem(matrices.last().pose(), backplateArgb);
+			markerItemPainter.draw(this, stack);
 		}
 	}
 
@@ -165,8 +178,7 @@ public class DrawContext {
 		final var min = bodyHalf - paintedHalf;
 		final var max = bodyHalf + paintedHalf;
 		final var inverse = RenderColorPolicy.inverseMarkerColor(color);
-		// Like the native item rim, cover a whole neighboring pixel at small
-		// scales with the proportional alpha of the requested local stroke.
+		// At small scales cover a whole neighboring pixel with proportional alpha.
 		final var rim = stroke == MARKER_STROKE_WIDTH ? inverse : (inverse & 0x00FFFFFF)
 			| (Math.round(FastColor.ARGB32.alpha(inverse) * MARKER_STROKE_WIDTH / stroke) << 24);
 		matrices.pushPose();
@@ -255,12 +267,13 @@ public class DrawContext {
 	@NotNullByDefault
 	@FunctionalInterface
 	interface MarkerItemPainter {
-		void draw(GuiGraphics graphics, ItemStack stack, int color);
+		void draw(DrawContext context, ItemStack stack);
 	}
 
 	@NotNullByDefault
 	enum PingIcon {
-		ITEM(16, 0f, MARKER_STROKE_WIDTH),
+		ITEM(16, 0f, 0),
+		ITEM_WITH_BACKPLATE(18, 0f, 0),
 		TEXTURE(12, 0f, 0),
 		DEFAULT(5, (float)(Math.PI / 4.0), MARKER_STROKE_WIDTH);
 

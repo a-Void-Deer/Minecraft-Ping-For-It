@@ -33,7 +33,7 @@ final class MarkerHudBatch implements MarkerPrimitives, AutoCloseable {
 	private static final int MAX_QUEUED_VERTICES = 16_384;
 	private final GuiGraphics graphics;
 	private final CrosshairIndicatorBatch.MeshSubmitter submit;
-	private final CrosshairIndicatorBatch.DepthAccess depth;
+	private final MarkerHudPass pass;
 	private final Matrix4f fractionalPose = new Matrix4f();
 	private final Map<ResourceLocation, RenderType> portraits = new HashMap<>();
 	private final List<Map<Material, Lane>> layers = new ArrayList<>();
@@ -41,20 +41,25 @@ final class MarkerHudBatch implements MarkerPrimitives, AutoCloseable {
 	private @Nullable Run run;
 	private @Nullable Tiles tiles;
 	private int queuedVertices;
-	private boolean depthCaptured;
-	private boolean previousDepthEnabled;
-	private int previousDepthFunction;
 	private boolean closed;
 
 	MarkerHudBatch(GuiGraphics graphics, CrosshairIndicatorBatch.MeshSubmitter submit, CrosshairIndicatorBatch.DepthAccess depth) {
 		this.graphics = graphics;
 		this.submit = submit;
-		this.depth = depth;
+		this.pass = new MarkerHudPass(depth);
 	}
 
 	void beginSlot() {
 		// Keep each run's bounds local to one marker without serializing disjoint pieces of it.
 		finishRun();
+	}
+
+	@Override
+	public void beforeItem(Matrix4f pose, int backplateArgb) {
+		if (closed) throw new IllegalStateException("Marker batch is closed");
+		submit();
+		pass.begin(graphics); // An item can be the first or only operation of the pass.
+		pass.beforeItem(pose, backplateArgb, submit);
 	}
 
 	@Override
@@ -153,12 +158,7 @@ final class MarkerHudBatch implements MarkerPrimitives, AutoCloseable {
 	}
 
 	private void draw(Material material, MeshData mesh) {
-		if (!depthCaptured) {
-			previousDepthEnabled = depth.enabled();
-			previousDepthFunction = depth.function();
-			depthCaptured = true;
-			graphics.flush();
-		}
+		pass.begin(graphics);
 		// The HUD projection uses ORTHOGRAPHIC_Z. Equal-depth glyphs keep their emission order.
 		if (material.type.sortOnUpload()) mesh.sortQuads(requireNonNull(storage), VertexSorting.ORTHOGRAPHIC_Z);
 		submit.submit(material.type, mesh, material.tint);
@@ -186,7 +186,7 @@ final class MarkerHudBatch implements MarkerPrimitives, AutoCloseable {
 			try {
 				if (arena != null) arena.close();
 			} finally {
-				if (depthCaptured) depth.restore(previousDepthEnabled, previousDepthFunction);
+				pass.close();
 			}
 		}
 	}

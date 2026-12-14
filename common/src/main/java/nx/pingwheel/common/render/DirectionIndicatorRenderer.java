@@ -46,6 +46,7 @@ public class DirectionIndicatorRenderer {
 			(float)config.getDirectionIndicatorRadius(),
 			config.getPingSize() / 100f,
 			config.isItemIconVisible(),
+			config.isItemIconBackplateVisible(),
 			DirectionIndicatorGeometry.viewport(
 				guiGraphics.guiWidth(),
 				guiGraphics.guiHeight(),
@@ -60,7 +61,7 @@ public class DirectionIndicatorRenderer {
 		@Nullable CrosshairIndicatorBatch batch) {
 		final var pingScale = ping.getScale();
 		final @Nullable ItemStack itemStack = ping.getItemStack();
-		final var icon = DrawContext.selectPingIcon(itemStack, frame.drawItemIcon());
+		final var icon = DrawContext.selectPingIcon(itemStack, frame.drawItemIcon(), frame.drawItemBackplate());
 		final @Nullable DirectionIndicatorGeometry.Layout layout = DirectionIndicatorGeometry.layoutIfRequired(
 			frame.position(), screenPos, frame.viewport(), frame.clip(), frame.radius(), pingScale, frame.pingSize(), icon,
 			frame.framebufferScale());
@@ -112,12 +113,13 @@ public class DirectionIndicatorRenderer {
 		float radius,
 		float pingSize,
 		boolean drawItemIcon,
+		boolean drawItemBackplate,
 		DirectionIndicatorGeometry.Viewport viewport,
 		DirectionIndicatorGeometry.CrosshairClip clip,
 		double framebufferScale) {
-		Frame(DirectionIndicatorPosition position, float radius, float pingSize, boolean drawItemIcon,
+		Frame(DirectionIndicatorPosition position, float radius, float pingSize, boolean drawItemIcon, boolean drawItemBackplate,
 			DirectionIndicatorGeometry.Viewport viewport, DirectionIndicatorGeometry.CrosshairClip clip) {
-			this(position, radius, pingSize, drawItemIcon, viewport, clip, LOCAL_STROKE_ONLY);
+			this(position, radius, pingSize, drawItemIcon, drawItemBackplate, viewport, clip, LOCAL_STROKE_ONLY);
 		}
 	}
 }
