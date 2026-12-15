@@ -129,8 +129,16 @@
 	"settings.pingforit.team_color_mode.disabled.tooltip": "Use the plain author label; marker colors still follow Ping Type.",
 	"settings.pingforit.team_color_mode.ping_only.tooltip": "Use the plain author label; marker colors still follow Ping Type.",
 	"settings.pingforit.team_color_mode.labels_only.tooltip": "Format the author label with team colors; marker colors still follow Ping Type.",
-	"settings.pingforit.ping_size": "Ping Size: %s",
-	"settings.pingforit.ping_size.tooltip": "Size of markers and direction indicators.\nDecrease: cover less of the view.\nIncrease: stand out more.",
+	"settings.pingforit.ping_target_text_scale": "Target Text Size: %s",
+	"settings.pingforit.ping_target_text_scale.tooltip": "Size of the target name on markers.\nDecrease: covers less of the view.\nIncrease: easier to read.",
+	"settings.pingforit.ping_icon_scale": "Marker Icon Size: %s",
+	"settings.pingforit.ping_icon_scale.tooltip": "Size of marker icons: on-screen icons, off-screen icons, and direction arrows.\nDecrease: covers less of the view.\nIncrease: easier to recognize.",
+	"settings.pingforit.ping_distance_text_scale": "Distance Text Size: %s",
+	"settings.pingforit.ping_distance_text_scale.tooltip": "Size of the distance text; in Compact player info, the author's head follows this size.\nDecrease: takes less space.\nIncrease: easier to read.",
+	"settings.pingforit.ping_extra_text_scale": "Extra Text Size: %s",
+	"settings.pingforit.ping_extra_text_scale.tooltip": "Size of extra marker text: properties, health, and item and fluid inventory tracking rows.\nDecrease: takes less space beside markers.\nIncrease: easier to read the extra rows.",
+	"settings.pingforit.ping_author_label_scale": "Author Label Size: %s",
+	"settings.pingforit.ping_author_label_scale.tooltip": "Size of the separately shown author name and head; in Compact player info, the head follows Distance Text Size instead.\nDecrease: takes less space.\nIncrease: easier to recognize the author.",
 	"settings.pingforit.wheel_inner_radius": "Wheel Inner Radius: %s",
 	"settings.pingforit.wheel_outer_radius": "Wheel Outer Radius: %s",
 	"settings.pingforit.wheel_opacity": "Wheel Opacity: %s",
@@ -272,7 +280,7 @@
   ,"settings.pingforit.category.send_rate.button": "Send Rate..."
   ,"settings.pingforit.category.marker_duration": "Marker Duration"
   ,"settings.pingforit.category.marker_duration.button": "Marker Duration..."
-  ,"settings.pingforit.group.marker_display": "Marker presentation"
+  ,"settings.pingforit.group.marker_display": "Marker target presentation"
   ,"settings.pingforit.group.input_timing": "Opening the wheel"
   ,"settings.pingforit.group.channel": "Channel"
   ,"settings.pingforit.group.geometry": "Entity-block rendering"

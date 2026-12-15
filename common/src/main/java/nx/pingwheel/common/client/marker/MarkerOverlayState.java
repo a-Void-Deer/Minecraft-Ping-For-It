@@ -23,6 +23,7 @@ import nx.pingwheel.common.name.TargetNameComposer;
 import nx.pingwheel.common.name.TargetNameJson;
 import nx.pingwheel.common.render.WorldRenderContext;
 import nx.pingwheel.common.presentation.client.ClientPresentation;
+import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 
 import static nx.pingwheel.common.CommonClient.Game;
@@ -223,11 +224,19 @@ public final class MarkerOverlayState {
 		Target expectedTarget,
 		String expectedDimension
 	) {
+		return lookupPresentation(markerId, expectedTarget, expectedDimension).map(MarkerPresentation::position);
+	}
+
+	/** The completed frame's position and icon availability, without exposing the view or its mutable stack. */
+	@NotNullByDefault
+	public record MarkerPresentation(WorldVector position, boolean hasItemIcon) {}
+
+	public Optional<MarkerPresentation> lookupPresentation(MarkerId markerId, Target expectedTarget, String expectedDimension) {
 		Objects.requireNonNull(markerId, "markerId");
 		Objects.requireNonNull(expectedTarget, "expectedTarget");
 		Objects.requireNonNull(expectedDimension, "expectedDimension");
 
-		MarkerView view = views.get(markerId);
+		@Nullable MarkerView view = views.get(markerId);
 
 		if (view == null) {
 			return Optional.empty();
@@ -241,7 +250,7 @@ public final class MarkerOverlayState {
 	 * Kept package-private so the identity rule can be tested without a live
 	 * client render context.
 	 */
-	static Optional<WorldVector> matchingPresentationPosition(
+	static Optional<MarkerPresentation> matchingPresentationPosition(
 		MarkerView view,
 		Target expectedTarget,
 		String expectedDimension
@@ -254,8 +263,8 @@ public final class MarkerOverlayState {
 			return Optional.empty();
 		}
 
-		return view.presentationPosition()
-			.map(position -> new WorldVector(position.x, position.y, position.z));
+		return view.presentationPosition().map(position -> new MarkerPresentation(
+			new WorldVector(position.x, position.y, position.z), view.getItemStack() != null));
 	}
 
 	/**

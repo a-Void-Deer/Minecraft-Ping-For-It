@@ -28,9 +28,11 @@ public class OverlayRenderer {
 			return;
 		}
 
-		final var frame = DirectionIndicatorRenderer.prepare(guiGraphics, config);
+		final var layout = new MarkerHudLayout(config, Game.font);
+		final @Nullable DirectionIndicatorRenderer.Frame frame = DirectionIndicatorRenderer.prepare(guiGraphics, config, layout.iconScale);
 		final var framebufferScale = frame != null ? frame.framebufferScale() : Game.getWindow().getGuiScale();
-		draw(guiGraphics, renderViews, Game.level.dimension().location().toString(), frame, PingLocationRenderer::draw,
+		draw(guiGraphics, renderViews, Game.level.dimension().location().toString(), frame,
+			(ctx, view) -> PingLocationRenderer.draw(ctx, view, config, layout),
 			CrosshairIndicatorBatch::submitMesh, CrosshairIndicatorBatch.NATIVE_DEPTH, DrawContext::renderGuiItemModel, framebufferScale);
 	}
 

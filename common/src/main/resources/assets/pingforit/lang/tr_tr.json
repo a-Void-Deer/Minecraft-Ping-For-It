@@ -110,7 +110,11 @@
 	"settings.pingforit.mark_transparent_blocks": "Şeffaf Blokları İşaretle",
 	"settings.pingforit.mark_blacklisted_targets": "Kara Listedeki Hedefleri İşaretle",
 	"settings.pingforit.mark_fluids": "Sıvıları İşaretle",
-	"settings.pingforit.ping_size": "Ping Boyutu: %s",
+	"settings.pingforit.ping_target_text_scale": "Hedef Metni Boyutu: %s",
+	"settings.pingforit.ping_icon_scale": "İşaretçi Simgesi Boyutu: %s",
+	"settings.pingforit.ping_distance_text_scale": "Mesafe Metni Boyutu: %s",
+	"settings.pingforit.ping_extra_text_scale": "Ek Metin Boyutu: %s",
+	"settings.pingforit.ping_author_label_scale": "Yazar Etiketi Boyutu: %s",
 	"settings.pingforit.wheel_opacity": "Tekerlek Opaklığı: %s",
 	"settings.pingforit.wheel_target_opacity": "Tekerlek Hedef Opaklığı: %s",
 	"settings.pingforit.wheel_font_size": "Tekerlek Seçenek Yazı Boyutu: %s",
@@ -234,7 +238,7 @@
   ,"settings.pingforit.category.send_rate.button": "Gönderim Hızı..."
   ,"settings.pingforit.category.marker_duration": "İşaretçi Süresi"
   ,"settings.pingforit.category.marker_duration.button": "İşaretçi Süresi..."
-  ,"settings.pingforit.group.marker_display": "İşaretçi sunumu"
+  ,"settings.pingforit.group.marker_display": "İşaretçi hedefi sunumu"
   ,"settings.pingforit.group.input_timing": "Çarkı açma"
   ,"settings.pingforit.group.channel": "Kanal"
   ,"settings.pingforit.group.geometry": "Varlık bloğu işleme"
@@ -549,7 +553,11 @@
   ,"settings.pingforit.team_color_mode.disabled.tooltip": "Yazar etiketi düz biçimde gösterilir; işaretçi renkleri yine Ping Türüne bağlıdır."
   ,"settings.pingforit.team_color_mode.ping_only.tooltip": "Yazar etiketi düz biçimde gösterilir; işaretçi renkleri yine Ping Türüne bağlıdır."
   ,"settings.pingforit.team_color_mode.labels_only.tooltip": "Yazar etiketi takım renkleriyle biçimlendirilir; işaretçi renkleri yine Ping Türüne bağlıdır."
-  ,"settings.pingforit.ping_size.tooltip": "İşaretçilerin ve yön göstergelerinin boyutu.\nAzalt: görüşte daha az yer kaplar.\nArtır: daha belirgin görünür."
+  ,"settings.pingforit.ping_target_text_scale.tooltip": "İşaretçilerdeki hedef adının boyutu.\nAzalt: görüşü daha az kapatır.\nArtır: daha kolay okunur."
+  ,"settings.pingforit.ping_icon_scale.tooltip": "İşaretçi simgelerinin boyutu: ekrandaki simgeler, ekran dışı simgeler ve yön okları.\nAzalt: görüşü daha az kapatır.\nArtır: daha kolay tanınır."
+  ,"settings.pingforit.ping_distance_text_scale.tooltip": "Mesafe metninin boyutu; Özet oyuncu bilgisinde yazarın kafası bu boyutu izler.\nAzalt: daha az yer kaplar.\nArtır: daha kolay okunur."
+  ,"settings.pingforit.ping_extra_text_scale.tooltip": "İşaretçi ek metninin boyutu: özellikler, can ve envanterdeki eşya ve sıvı takip satırları.\nAzalt: işaretçinin yanında daha az yer kaplar.\nArtır: ek satırlar daha kolay okunur."
+  ,"settings.pingforit.ping_author_label_scale.tooltip": "İşaretçi yazar etiketinin boyutu: ayrı gösterilen ad ve kafa; Özet oyuncu bilgisinde kafa bunun yerine mesafe metni boyutunu izler.\nAzalt: daha az yer kaplar.\nArtır: yazar daha kolay tanınır."
   ,"settings.pingforit.wheel_opacity.tooltip": "Çark arka planının opaklığı.\nAzalt: dünyayı daha fazla gösterir.\nArtır: arka planı daha opak yapar."
   ,"settings.pingforit.wheel_target_opacity.tooltip": "Seçenek kutusu ve etiket opaklığı.\nAzalt: seçenek kutularını ve yazıyı soluklaştırır.\nArtır: seçenek kutularını ve yazıyı daha belirgin yapar."
   ,"settings.pingforit.wheel_font_size.tooltip": "Çark seçeneklerinin yazı boyutu.\nAzalt: daha küçük seçenek yazısı.\nArtır: daha büyük seçenek yazısı."

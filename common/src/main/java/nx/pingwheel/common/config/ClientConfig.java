@@ -17,6 +17,7 @@ import org.apache.logging.log4j.Level;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 
+import java.math.BigDecimal;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -47,7 +48,12 @@ public class ClientConfig implements IConfig {
 	@Nullable EntityBlockRenderMode entityBlockRenderMode = ConfigDefaults.Client.ENTITY_BLOCK_RENDER_MODE;
 	/** Client-local spatial gesture and appearance preferences; additive with defaults. */
 	@Nullable SpatialSelectorSettings spatialSelector = new SpatialSelectorSettings();
-	int pingSize = ConfigDefaults.Client.PING_SIZE;
+	/** Independent exact marker presentation multipliers; each persists independently. */
+	@Nullable BigDecimal pingIconScale = ConfigDefaults.Client.MARKER_SCALE;
+	@Nullable BigDecimal pingTargetTextScale = ConfigDefaults.Client.MARKER_SCALE;
+	@Nullable BigDecimal pingDistanceTextScale = ConfigDefaults.Client.MARKER_SCALE;
+	@Nullable BigDecimal pingExtraTextScale = ConfigDefaults.Client.MARKER_SCALE;
+	@Nullable BigDecimal pingAuthorLabelScale = ConfigDefaults.Client.MARKER_SCALE;
 	int configurationNoticeSize = ConfigDefaults.Client.CONFIGURATION_NOTICE_SIZE;
 	int wheelHoldMillis = ConfigDefaults.Client.WHEEL_HOLD_MILLIS;
 	boolean longPressCompatibilityMode = ConfigDefaults.Client.LONG_PRESS_COMPATIBILITY_MODE;
@@ -241,8 +247,44 @@ public class ClientConfig implements IConfig {
 		monitorMetrics = selections == null ? new MonitorMetricSelections() : selections;
 	}
 
-	public void setPingSize(int pingSize) {
-		this.pingSize = ClientConfigBounds.clampPingSize(pingSize);
+	public BigDecimal getPingIconScale() {
+		return pingIconScale == null ? ConfigDefaults.Client.MARKER_SCALE : pingIconScale;
+	}
+
+	public void setPingIconScale(@Nullable BigDecimal pingIconScale) {
+		this.pingIconScale = ClientConfigBounds.clampMarkerScale(pingIconScale);
+	}
+
+	public BigDecimal getPingTargetTextScale() {
+		return pingTargetTextScale == null ? ConfigDefaults.Client.MARKER_SCALE : pingTargetTextScale;
+	}
+
+	public void setPingTargetTextScale(@Nullable BigDecimal pingTargetTextScale) {
+		this.pingTargetTextScale = ClientConfigBounds.clampMarkerScale(pingTargetTextScale);
+	}
+
+	public BigDecimal getPingDistanceTextScale() {
+		return pingDistanceTextScale == null ? ConfigDefaults.Client.MARKER_SCALE : pingDistanceTextScale;
+	}
+
+	public void setPingDistanceTextScale(@Nullable BigDecimal pingDistanceTextScale) {
+		this.pingDistanceTextScale = ClientConfigBounds.clampMarkerScale(pingDistanceTextScale);
+	}
+
+	public BigDecimal getPingExtraTextScale() {
+		return pingExtraTextScale == null ? ConfigDefaults.Client.MARKER_SCALE : pingExtraTextScale;
+	}
+
+	public void setPingExtraTextScale(@Nullable BigDecimal pingExtraTextScale) {
+		this.pingExtraTextScale = ClientConfigBounds.clampMarkerScale(pingExtraTextScale);
+	}
+
+	public BigDecimal getPingAuthorLabelScale() {
+		return pingAuthorLabelScale == null ? ConfigDefaults.Client.MARKER_SCALE : pingAuthorLabelScale;
+	}
+
+	public void setPingAuthorLabelScale(@Nullable BigDecimal pingAuthorLabelScale) {
+		this.pingAuthorLabelScale = ClientConfigBounds.clampMarkerScale(pingAuthorLabelScale);
 	}
 
 	public void setConfigurationNoticeSize(int configurationNoticeSize) {
@@ -375,7 +417,6 @@ public class ClientConfig implements IConfig {
 		final int suppliedWheelTargetOpacity = wheelTargetOpacity;
 		final int suppliedWheelFontSize = wheelFontSize;
 		final int suppliedWheelTargetFontSize = wheelTargetFontSize;
-		final int suppliedPingSize = pingSize;
 		final int suppliedConfigurationNoticeSize = configurationNoticeSize;
 		final int suppliedMarkerDisplayDuration = markerDisplayDuration;
 		final int suppliedDirectionIndicatorRadius = directionIndicatorRadius;
@@ -436,8 +477,11 @@ public class ClientConfig implements IConfig {
 		wheelTargetFontSize = ClientConfigBounds.clampWheelTargetFontSize(wheelTargetFontSize);
 		warnIfChanged(warningSink, "wheelTargetFontSize", suppliedWheelTargetFontSize, wheelTargetFontSize);
 
-		pingSize = ClientConfigBounds.clampPingSize(pingSize);
-		warnIfChanged(warningSink, "pingSize", suppliedPingSize, pingSize);
+		setPingIconScale(pingIconScale);
+		setPingTargetTextScale(pingTargetTextScale);
+		setPingDistanceTextScale(pingDistanceTextScale);
+		setPingExtraTextScale(pingExtraTextScale);
+		setPingAuthorLabelScale(pingAuthorLabelScale);
 
 		configurationNoticeSize = ClientConfigBounds.clampConfigurationNoticeSize(configurationNoticeSize);
 		warnIfChanged(

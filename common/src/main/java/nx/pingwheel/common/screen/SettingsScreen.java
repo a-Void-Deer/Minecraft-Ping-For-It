@@ -823,6 +823,10 @@ public class SettingsScreen extends OptionsSubScreen {
 			return;
 		}
 		Setting setting = row.settings().getFirst();
+		if (row.leftHalfOnly()) {
+			this.addLeftHalf(setting.id(), this.createSettingWidget(setting));
+			return;
+		}
 		switch (setting) {
 			case CHANNEL -> this.addChannelRow();
 			case MS_TO_REGENERATE, RATE_LIMIT, SYNC_DURATION -> this.addServerIntegerRow(setting);
@@ -858,25 +862,34 @@ public class SettingsScreen extends OptionsSubScreen {
 				this.serverSettings::setTrackingMonitorEnabled);
 		}
 		return switch (setting) {
-			case DIRECTION_INDICATOR_RADIUS -> SettingsPixelSlider.crosshairRadius(LanguageUtils.settings(setting.id()),
+			case DIRECTION_INDICATOR_RADIUS -> SettingsStepSlider.crosshairRadius(LanguageUtils.settings(setting.id()),
 				config::getDirectionIndicatorRadius, config::setDirectionIndicatorRadius);
 			case SAFE_ZONE_TOP -> this.createSafeZoneSlider(setting, config::getSafeZoneTop, config::setSafeZoneTop);
 			case SAFE_ZONE_BOTTOM -> this.createSafeZoneSlider(setting, config::getSafeZoneBottom, config::setSafeZoneBottom);
 			case SAFE_ZONE_LEFT -> this.createSafeZoneSlider(setting, config::getSafeZoneLeft, config::setSafeZoneLeft);
 			case SAFE_ZONE_RIGHT -> this.createSafeZoneSlider(setting, config::getSafeZoneRight, config::setSafeZoneRight);
+			case PING_TARGET_TEXT_SCALE -> SettingsStepSlider.markerScale(LanguageUtils.settings(setting.id()),
+				config::getPingTargetTextScale, config::setPingTargetTextScale);
+			case PING_ICON_SCALE -> SettingsStepSlider.markerScale(LanguageUtils.settings(setting.id()),
+				config::getPingIconScale, config::setPingIconScale);
+			case PING_DISTANCE_TEXT_SCALE -> SettingsStepSlider.markerScale(LanguageUtils.settings(setting.id()),
+				config::getPingDistanceTextScale, config::setPingDistanceTextScale);
+			case PING_EXTRA_TEXT_SCALE -> SettingsStepSlider.markerScale(LanguageUtils.settings(setting.id()),
+				config::getPingExtraTextScale, config::setPingExtraTextScale);
+			case PING_AUTHOR_LABEL_SCALE -> SettingsStepSlider.markerScale(LanguageUtils.settings(setting.id()),
+				config::getPingAuthorLabelScale, config::setPingAuthorLabelScale);
 			default -> this.createClientOptionWidget(setting);
 		};
 	}
 
 	private AbstractWidget createSafeZoneSlider(Setting setting, IntSupplier getter, IntConsumer setter) {
-		return new SettingsPixelSlider(LanguageUtils.settings(setting.id()), MIN_SAFE_ZONE, MAX_SAFE_ZONE, getter, setter);
+		return new SettingsStepSlider(LanguageUtils.settings(setting.id()), MIN_SAFE_ZONE, MAX_SAFE_ZONE, getter, setter);
 	}
 
 	private AbstractWidget createClientOptionWidget(Setting setting) {
 		final OptionInstance<?> option = switch (setting) {
 			case PING_DISTANCE -> this.getPingDistanceOption();
 			case MARKER_DISPLAY_DURATION -> this.getMarkerDisplayDurationOption();
-			case PING_SIZE -> this.getPingSizeOption();
 			case ITEM_ICON_VISIBLE -> this.getItemIconsVisibleOption();
 			case DIRECTION_INDICATOR_POSITION -> this.getDirectionIndicatorPositionOption();
 			case ITEM_ICON_BACKPLATE_VISIBLE -> this.getItemIconBackplateVisibleOption();
@@ -937,6 +950,11 @@ public class SettingsScreen extends OptionsSubScreen {
 	private void addFullWidth(String key, AbstractWidget widget) {
 		this.keyedWidgets.put(key, widget);
 		this.settingsList.addSmall(widget, null);
+	}
+
+	private void addLeftHalf(String key, AbstractWidget widget) {
+		this.keyedWidgets.put(key, widget);
+		this.settingsList.addLeftHalf(widget);
 	}
 
 	private StringWidget addHeading(MutableComponent text) {
@@ -2829,15 +2847,6 @@ public class SettingsScreen extends OptionsSubScreen {
 			config::setConfigurationNoticeSize);
 	}
 
-	private OptionInstance<Integer> getPingSizeOption() {
-		final var text = LanguageUtils.settings("ping_size");
-		return OptionUtils.ofInt(text.getKey(), 40, MAX_PING_SIZE, 10,
-			value -> text.get(LanguageUtils.UNIT_PERCENT.get(value)),
-			() -> text.path("tooltip").get(),
-			config::getPingSize,
-			config::setPingSize);
-	}
-
 	private OptionInstance<Integer> getWheelHoldMillisOption() {
 		final var text = LanguageUtils.settings("wheel_hold_millis");
 		return OptionUtils.ofInt(text.getKey(),
@@ -3339,7 +3348,8 @@ public class SettingsScreen extends OptionsSubScreen {
 
 	@NotNullByDefault
 	static final class SettingsOptionsList extends OptionsList {
-		private final List<@Unmodifiable List<AbstractWidget>> declaredRows = new ArrayList<>();
+		private final List<SettingsRowWidgets.Row> declaredRows = new ArrayList<>();
+		private final List<SettingsRowWidgets.Row> physicalRows = new ArrayList<>();
 		private final Map<AbstractWidget, Component> fullLabels = new HashMap<>();
 		private final ToIntFunction<Component> measure;
 		private final BiFunction<Component, Integer, Component> truncate;
@@ -3384,10 +3394,22 @@ public class SettingsScreen extends OptionsSubScreen {
 
 		@Override
 		public void addSmall(AbstractWidget left, @Nullable AbstractWidget right) {
-			@Unmodifiable List<AbstractWidget> row = right == null ? List.of(left) : List.of(left, right);
+			this.addDeclared(right == null
+				? SettingsRowWidgets.Row.full(left)
+				: SettingsRowWidgets.Row.pair(left, right));
+		}
+
+		void addLeftHalf(AbstractWidget widget) {
+			this.addDeclared(SettingsRowWidgets.Row.half(widget));
+		}
+
+		private void addDeclared(SettingsRowWidgets.Row row) {
 			this.declaredRows.add(row);
-			for (var physical : SettingsRowWidgets.rowsFor(SettingsScreenLayout.contentFor(this.getWidth()), List.of(row), this::textWidth)) {
-				super.addSmall(physical.getFirst(), physical.size() == 2 ? physical.getLast() : null);
+			for (var physical : SettingsRowWidgets.layoutRows(
+				SettingsScreenLayout.contentFor(this.getWidth()), List.of(row), this::textWidth)) {
+				super.addSmall(physical.widgets().getFirst(),
+					physical.widgets().size() == 2 ? physical.widgets().getLast() : null);
+				this.physicalRows.add(physical);
 				this.positionEntry(this.children().size() - 1);
 			}
 		}
@@ -3402,15 +3424,18 @@ public class SettingsScreen extends OptionsSubScreen {
 			var existing = new HashMap<List<? extends GuiEventListener>, OptionsList.Entry>();
 			for (var entry : this.children()) existing.put(entry.children(), entry);
 			super.updateSizeAndPosition(width, height, top);
-			var physicalRows = SettingsRowWidgets.rowsFor(SettingsScreenLayout.contentFor(width), this.declaredRows, this::textWidth);
+			var nextRows = SettingsRowWidgets.layoutRows(SettingsScreenLayout.contentFor(width), this.declaredRows, this::textWidth);
 			// The old entry containers are disposable, but never blur or recreate a
 			// usable child: text/caret, slider adjustment, and callbacks stay intact.
 			super.setFocused((GuiEventListener) null);
 			this.clearEntries();
-			for (var row : physicalRows) {
-				@Nullable OptionsList.Entry retained = existing.get(row);
+			this.physicalRows.clear();
+			for (var row : nextRows) {
+				var widgets = row.widgets();
+				@Nullable OptionsList.Entry retained = existing.get(widgets);
 				this.addEntry(retained != null ? retained : OptionsList.Entry.small(
-					row.getFirst(), row.size() == 2 ? row.getLast() : null, this.screen));
+					widgets.getFirst(), widgets.size() == 2 ? widgets.getLast() : null, this.screen));
+				this.physicalRows.add(row);
 			}
 			this.positionEntries();
 			if (this.hasUsableViewport()) {
@@ -3426,9 +3451,9 @@ public class SettingsScreen extends OptionsSubScreen {
 
 		/** Current native captions can cross a pair's threshold without a viewport change. */
 		private void reflowRowsIfNeeded() {
-			final @Unmodifiable List<@Unmodifiable List<AbstractWidget>> physicalRows = SettingsRowWidgets.rowsFor(
+			final var nextRows = SettingsRowWidgets.layoutRows(
 				SettingsScreenLayout.contentFor(this.getWidth()), this.declaredRows, this::textWidth);
-			if (!physicalRows.equals(this.children().stream().map(OptionsList.Entry::children).toList())) {
+			if (!nextRows.equals(this.physicalRows)) {
 				this.updateSizeAndPosition(this.getWidth(), this.getHeight(), this.getY());
 			}
 		}
@@ -3533,13 +3558,12 @@ public class SettingsScreen extends OptionsSubScreen {
 			var content = SettingsScreenLayout.contentFor(this.getWidth());
 			var absolute = new SettingsScreenLayout.Content(this.getX() + content.left(), content.width(),
 				this.getX() + content.scrollbarX());
-			SettingsRowWidgets.position(absolute, this.getRowTop(index), this.getEntry(index).children().stream()
-				.map(AbstractWidget.class::cast).toList());
+			var row = this.physicalRows.get(index);
+			SettingsRowWidgets.position(absolute, this.getRowTop(index), row);
 			if (!this.hasUsableViewport()) {
-				for (var child : this.getEntry(index).children()) ((AbstractWidget) child).visible = false;
+				for (var widget : row.widgets()) widget.visible = false;
 			}
-			for (var child : this.getEntry(index).children()) {
-				var widget = (AbstractWidget) child;
+			for (var widget : row.widgets()) {
 				@Nullable Component fullText = this.fullLabels.get(widget);
 				if (fullText != null) widget.setMessage(this.truncate.apply(fullText, Math.max(0, widget.getWidth() - 8)));
 			}
@@ -3572,6 +3596,7 @@ public class SettingsScreen extends OptionsSubScreen {
 		private void resetEntries() {
 			this.suspendInput();
 			this.declaredRows.clear();
+			this.physicalRows.clear();
 			this.fullLabels.clear();
 			this.clearEntries();
 		}

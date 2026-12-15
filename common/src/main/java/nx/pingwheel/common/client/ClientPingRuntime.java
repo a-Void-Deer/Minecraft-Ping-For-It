@@ -30,6 +30,7 @@ import net.minecraft.world.phys.Vec3;
 import nx.pingwheel.common.client.marker.ClientMarker;
 import nx.pingwheel.common.client.marker.ClientMarkerStore;
 import nx.pingwheel.common.client.marker.MarkerOverlayState;
+import nx.pingwheel.common.client.marker.MarkerView;
 import nx.pingwheel.common.client.marker.ObservedServerClock;
 import nx.pingwheel.common.presentation.client.ClientPresentation;
 import nx.pingwheel.common.presentation.PresentationValue;
@@ -1388,14 +1389,16 @@ public final class ClientPingRuntime {
 			if (!dimension.equals(marker.target().dimensionId())) continue;
 			var entries = nx.pingwheel.common.render.InventoryTrackingRenderer.lines(inventory.tracking(marker.id()));
 			if (entries.isEmpty()) continue;
-			WorldVector point = MarkerOverlayState.INSTANCE.lookupPresentationPosition(marker.id(), marker.target(), dimension)
-				.orElseGet(() -> candidatePosition(marker, dimension, ClientPingRuntime::liveMarkerEntityPosition));
+			MarkerOverlayState.@Nullable MarkerPresentation sample = MarkerOverlayState.INSTANCE
+				.lookupPresentation(marker.id(), marker.target(), dimension).orElse(null);
+			WorldVector point = sample != null ? sample.position()
+				: candidatePosition(marker, dimension, ClientPingRuntime::liveMarkerEntityPosition);
 			Vec3 position = new Vec3(point.x(), point.y(), point.z());
 			var screen = nx.pingwheel.common.math.MathUtils.worldToScreen(position, frame.modelViewMatrix, frame.projectionMatrix);
 			if (screen == null || screen.isBehindCamera()) continue;
 			double distance = frame.camera.getPosition().distanceTo(position);
-			float scale = (float) Math.max(1.0, 2.0 / Math.pow(distance, 0.3)) * 0.5f * ClientConfig.HANDLER.getConfig().getPingSize() / 100f;
-			lines.add(new nx.pingwheel.common.render.InventoryTrackingRenderer.MarkerLines(screen.x, screen.y, scale, entries));
+			lines.add(new nx.pingwheel.common.render.InventoryTrackingRenderer.MarkerLines(
+				screen.x, screen.y, MarkerView.distanceFactor(distance), sample != null && sample.hasItemIcon(), entries));
 		}
 		trackingPaint = List.copyOf(lines);
 	}

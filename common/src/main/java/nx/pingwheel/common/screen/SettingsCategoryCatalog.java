@@ -29,7 +29,11 @@ public final class SettingsCategoryCatalog {
 	public enum Setting {
 		PING_DISTANCE("ping_distance"),
 		MARKER_DISPLAY_DURATION("marker_display_duration"),
-		PING_SIZE("ping_size"),
+		PING_TARGET_TEXT_SCALE("ping_target_text_scale"),
+		PING_ICON_SCALE("ping_icon_scale"),
+		PING_DISTANCE_TEXT_SCALE("ping_distance_text_scale"),
+		PING_EXTRA_TEXT_SCALE("ping_extra_text_scale"),
+		PING_AUTHOR_LABEL_SCALE("ping_author_label_scale"),
 		ITEM_ICON_VISIBLE("item_icon_visible"),
 		DIRECTION_INDICATOR_POSITION("direction_indicator_position"),
 		ITEM_ICON_BACKPLATE_VISIBLE("item_icon_backplate_visible"),
@@ -138,17 +142,22 @@ public final class SettingsCategoryCatalog {
 
 	/** One semantic row, always visible within its section unless a mode is required. */
 	@NotNullByDefault
-	public record Row(@Unmodifiable List<Setting> settings, @Nullable DirectionIndicatorPosition requiredIndicatorPosition) {
+	public record Row(@Unmodifiable List<Setting> settings, @Nullable DirectionIndicatorPosition requiredIndicatorPosition,
+		boolean leftHalfOnly) {
 		public Row {
 			settings = List.copyOf(settings);
 			if (settings.isEmpty() || settings.size() > 2
-				|| settings.size() == 2 && settings.getFirst() == settings.getLast()) {
+				|| settings.size() == 2 && (leftHalfOnly || settings.getFirst() == settings.getLast())) {
 				throw new IllegalArgumentException("a row requires one or two distinct settings");
 			}
 		}
 
+		public Row(@Unmodifiable List<Setting> settings, @Nullable DirectionIndicatorPosition requiredIndicatorPosition) {
+			this(settings, requiredIndicatorPosition, false);
+		}
+
 		public Row(@Unmodifiable List<Setting> settings) {
-			this(settings, null);
+			this(settings, null, false);
 		}
 
 		public boolean visibleFor(DirectionIndicatorPosition indicatorPosition) {
@@ -156,11 +165,16 @@ public final class SettingsCategoryCatalog {
 		}
 
 		public static Row single(Setting setting) {
-			return new Row(List.of(setting));
+			return new Row(List.of(setting), null, false);
+		}
+
+		/** A single control that stays on the left half while its caption fits a half-width column. */
+		public static Row half(Setting setting) {
+			return new Row(List.of(setting), null, true);
 		}
 
 		public static Row pair(Setting left, Setting right) {
-			return new Row(List.of(left, right));
+			return new Row(List.of(left, right), null, false);
 		}
 	}
 
@@ -249,7 +263,12 @@ public final class SettingsCategoryCatalog {
 		var sections = new EnumMap<Category, @Unmodifiable List<Section>>(Category.class);
 		sections.put(Category.MARKER_DISPLAY, List.of(
 			section("marker_range_lifetime", Row.single(Setting.PING_DISTANCE), Row.single(Setting.MARKER_DISPLAY_DURATION)),
-			section("marker_display", Row.single(Setting.PING_SIZE), Row.pair(Setting.ITEM_ICON_VISIBLE, Setting.DIRECTION_INDICATOR_POSITION),
+			section("marker_display",
+				Row.single(Setting.PING_TARGET_TEXT_SCALE),
+				Row.single(Setting.PING_ICON_SCALE),
+				Row.pair(Setting.PING_DISTANCE_TEXT_SCALE, Setting.PING_EXTRA_TEXT_SCALE),
+				Row.half(Setting.PING_AUTHOR_LABEL_SCALE),
+				Row.pair(Setting.ITEM_ICON_VISIBLE, Setting.DIRECTION_INDICATOR_POSITION),
 				Row.single(Setting.ITEM_ICON_BACKPLATE_VISIBLE),
 				new Row(List.of(Setting.DIRECTION_INDICATOR_RADIUS), DirectionIndicatorPosition.CROSSHAIR),
 				new Row(List.of(Setting.SAFE_ZONE_TOP, Setting.SAFE_ZONE_BOTTOM), DirectionIndicatorPosition.SCREEN_EDGE),

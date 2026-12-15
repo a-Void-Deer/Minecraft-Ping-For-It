@@ -110,7 +110,11 @@
 	"settings.pingforit.mark_transparent_blocks": "標記透明方塊",
 	"settings.pingforit.mark_blacklisted_targets": "標記黑名單目標",
 	"settings.pingforit.mark_fluids": "標記流體",
-	"settings.pingforit.ping_size": "標記大小：%s",
+	"settings.pingforit.ping_target_text_scale": "目標文本大小：%s",
+	"settings.pingforit.ping_icon_scale": "標記圖示大小：%s",
+	"settings.pingforit.ping_distance_text_scale": "距離文本大小：%s",
+	"settings.pingforit.ping_extra_text_scale": "額外文本大小：%s",
+	"settings.pingforit.ping_author_label_scale": "標記者標籤大小：%s",
 	"settings.pingforit.wheel_opacity": "輪盤不透明度：%s",
 	"settings.pingforit.wheel_target_opacity": "輪盤目標不透明度：%s",
 	"settings.pingforit.wheel_font_size": "輪盤選項字型大小：%s",
@@ -236,7 +240,7 @@
   ,"settings.pingforit.category.send_rate.button": "傳送速率..."
   ,"settings.pingforit.category.marker_duration": "標記持續時間"
   ,"settings.pingforit.category.marker_duration.button": "標記持續時間..."
-  ,"settings.pingforit.group.marker_display": "標記呈現"
+  ,"settings.pingforit.group.marker_display": "標記目標呈現"
   ,"settings.pingforit.group.input_timing": "開啟輪盤"
   ,"settings.pingforit.group.channel": "頻道"
   ,"settings.pingforit.group.geometry": "實體方塊算繪"
@@ -551,7 +555,11 @@
   ,"settings.pingforit.team_color_mode.disabled.tooltip": "作者標籤使用一般格式；標記顏色仍依標記類型。"
   ,"settings.pingforit.team_color_mode.ping_only.tooltip": "作者標籤使用一般格式；標記顏色仍依標記類型。"
   ,"settings.pingforit.team_color_mode.labels_only.tooltip": "作者標籤使用隊伍格式；標記顏色仍依標記類型。"
-  ,"settings.pingforit.ping_size.tooltip": "標記與方向指示器的大小。\n減少值：占用視野較小。\n增加值：更醒目。"
+  ,"settings.pingforit.ping_target_text_scale.tooltip": "標記上目標名稱的文字大小。\n減少值：占用視野較小。\n增加值：名稱較易看清。"
+  ,"settings.pingforit.ping_icon_scale.tooltip": "標記圖示的大小，包括螢幕內外圖示和方向箭頭。\n減少值：占用視野較小。\n增加值：圖示和箭頭較易辨認。"
+  ,"settings.pingforit.ping_distance_text_scale.tooltip": "距離文本的大小；精簡模式的玩家頭像隨此項一起縮放。\n減少值：占用空間較小。\n增加值：距離和頭像較易看清。"
+  ,"settings.pingforit.ping_extra_text_scale.tooltip": "額外標記文本的大小：屬性、生命值以及物品和流體庫存追蹤列。\n減少值：標記旁的遮擋較少。\n增加值：額外內容較易看清。"
+  ,"settings.pingforit.ping_author_label_scale.tooltip": "標記者標籤的大小，即獨立顯示的姓名和頭像；精簡模式的頭像由距離文本大小控制。\n減少值：占用空間較小。\n增加值：標記者較易辨認。"
   ,"settings.pingforit.wheel_opacity.tooltip": "輪盤背景的不透明度。\n減少值：露出更多世界畫面。\n增加值：背景更不透明。"
   ,"settings.pingforit.wheel_target_opacity.tooltip": "選項框與標籤的不透明度。\n減少值：選項框與文字較淡。\n增加值：選項框與文字更清晰。"
   ,"settings.pingforit.wheel_font_size.tooltip": "輪盤選項的文字大小。\n減少值：選項文字較小。\n增加值：選項文字較大。"

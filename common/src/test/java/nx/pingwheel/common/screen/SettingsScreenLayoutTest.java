@@ -54,6 +54,18 @@ class SettingsScreenLayoutTest {
 	}
 
 	@Test
+	void leftHalfRowRequiresFullWidthAndACaptionThatFitsTheHalfColumn() {
+		var wide = SettingsScreenLayout.contentFor(426);
+		assertTrue(wide.fitsHalfRow(146));
+		assertFalse(wide.fitsHalfRow(147));
+		assertTrue(SettingsScreenLayout.contentFor(334).fitsHalfRow(146));
+		assertFalse(SettingsScreenLayout.contentFor(333).fitsHalfRow(0),
+			"a viewport below 334 must expand a half row into the single column");
+		assertFalse(SettingsScreenLayout.contentFor(320).fitsHalfRow(0));
+		assertFalse(SettingsScreenLayout.contentFor(0).fitsHalfRow(0));
+	}
+
+	@Test
 	void footerActionWidthsClampToTheAvailableScreen() {
 		assertEquals(37, SettingsScreenLayout.buttonWidthFor(320, 37));
 		assertEquals(320, SettingsScreenLayout.buttonWidthFor(320, 999));

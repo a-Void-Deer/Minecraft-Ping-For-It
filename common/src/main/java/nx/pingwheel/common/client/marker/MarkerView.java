@@ -99,7 +99,7 @@ public final class MarkerView {
 	@Getter
 	private double distance;
 	@Getter
-	private float scale;
+	private float distanceFactor;
 
 	private Vec3 pos;
 	private boolean hasPresentationPosition;
@@ -246,7 +246,7 @@ public final class MarkerView {
 
 		this.screenPos = MathUtils.worldToScreen(this.pos, ctx.modelViewMatrix, ctx.projectionMatrix);
 		this.distance = ctx.camera.getPosition().distanceTo(this.pos);
-		this.calculateScale(config);
+		this.distanceFactor = distanceFactor(this.distance);
 		this.hasPresentationPosition = true;
 	}
 
@@ -294,11 +294,9 @@ public final class MarkerView {
 		return (255 << 24) | teamColor;
 	}
 
-	private void calculateScale(ClientConfig config) {
-		final var scale = 2.0 / Math.pow(this.distance, 0.3);
-		final var pingSize = config.getPingSize() / 100f;
-
-		this.scale = (float)Math.max(1.0, scale) * 0.5f * pingSize;
+	/** Shared by the projected marker and its separately prepared inventory annotations. */
+	public static float distanceFactor(double distance) {
+		return (float)Math.max(1.0, 2.0 / Math.pow(distance, 0.3)) * 0.5f;
 	}
 
 	private static Vec3 anchorPosition(MarkerAnchor anchor) {

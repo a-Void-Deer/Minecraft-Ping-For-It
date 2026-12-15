@@ -1,32 +1,44 @@
 package nx.pingwheel.common.render;
 
+import com.mojang.authlib.GameProfile;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormatElement;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.block.model.ItemOverrides;
 import net.minecraft.client.renderer.block.model.ItemTransforms;
 import net.minecraft.client.renderer.entity.ItemRenderer;
+import net.minecraft.client.resources.DefaultPlayerSkin;
+import net.minecraft.client.resources.PlayerSkin;
 import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.client.resources.model.SimpleBakedModel;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.FormattedText;
+import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.scores.PlayerTeam;
 import nx.pingwheel.common.client.marker.ClientMarker;
 import nx.pingwheel.common.client.marker.MarkerView;
+import nx.pingwheel.common.config.ClientConfig;
 import nx.pingwheel.common.config.DirectionIndicatorPosition;
+import nx.pingwheel.common.config.PlayerInfoMode;
 import nx.pingwheel.common.domain.MarkerId;
 import nx.pingwheel.common.domain.Target;
 import nx.pingwheel.common.marker.MarkerAnchor;
 import nx.pingwheel.common.marker.MarkerSnapshot;
 import nx.pingwheel.common.math.ScreenPos;
+import nx.pingwheel.common.presentation.inventory.InventoryResourceKind;
 import nx.pingwheel.common.resource.ResourceReloadListener;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
@@ -36,6 +48,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.opengl.GL11;
 
+import java.math.BigDecimal;
 import java.nio.ByteOrder;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -45,6 +58,7 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.function.ToIntFunction;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -205,7 +219,7 @@ class CrosshairIndicatorBatchTest {
 		var stack = new ItemStack(Items.STICK);
 		setViewField(item, "itemStack", stack);
 		// The plate covers the far texture but stops short of its arrow.
-		setViewField(item, "scale", 1.25f);
+		setViewField(item, "distanceFactor", 1.25f);
 		var near = marker(3, DIMENSION, new ScreenPos(218, 120, 1));
 		var graphics = new RecordingGraphics();
 		graphics.depthWrite = !overlap;
@@ -379,6 +393,161 @@ class CrosshairIndicatorBatchTest {
 	}
 
 	@Test
+	void equalScalesKeepTheProjectedSlotAndReserveThreeRowsBeforeItemAndFluidTracking() throws Exception {
+		var config = scales(1.5, 1.5, 1.5, 1.5, 1.5);
+		var full = paintHud(config, true, 1, List.of("Health", "Max health", "State", "Excess"));
+		var empty = paintHud(config, true, 1, List.of());
+		assertEquals(8, full.text.size(), "distance, target, three properties, author and two inventory rows");
+		assertEquals(5, empty.text.size());
+		var plate = full.icon.getFirst();
+		assertEquals(200f, plate.centerX());
+		assertEquals(120f, plate.centerY());
+		assertEquals(plate.top(), full.background(0).bottom(), 0.001f);
+		float stride = full.text.get(0).m31() - full.text.get(1).m31();
+		assertTrue(stride > full.background(0).height());
+		for (int row = 1; row <= 4; row++) {
+			assertEquals(stride, full.text.get(row - 1).m31() - full.text.get(row).m31(), 0.001f);
+		}
+		assertEquals(stride, full.text.get(4).m31() - full.text.get(6).m31(), 0.001f);
+		assertEquals(stride, full.text.get(6).m31() - full.text.get(7).m31(), 0.001f);
+		assertEquals(full.text.get(6), empty.text.get(3), "absent properties do not collapse the reserved slots");
+		assertEquals(full.text.get(7), empty.text.get(4));
+	}
+
+	@Test
+	void tinyBackplateKeepsTheDistanceBackingAtItsEdgeWithoutADiamondPixelRim() throws Exception {
+		var hud = paintHud(scales(0.1, 0.1, 0.1, 0.1, 0.1), true, 128, 120, List.of("Health", "Max health", "State"));
+		var plate = hud.icon.getFirst();
+		assertEquals(120f, plate.centerY(), 0.0001f);
+		assertEquals(0.05f, hud.itemScale, 0.0001f);
+		assertEquals(plate.top(), hud.background(0).bottom(), 0.0001f, "only the painted slot separates the rows");
+		hud.assertTrackingContinuation();
+	}
+
+	@Test
+	void oversizedDiamondKeepsTheSmallerLabelsGapInsteadOfExpandingAnEmptySlot() throws Exception {
+		@Unmodifiable List<String> properties = List.of("Health", "Max health", "State");
+		// The control's diamond has a full pixel of local stroke, with no physical-pixel expansion.
+		var control = paintHud(scales(2, 2, 2, 2, 2), false, 128, 80, properties);
+		var large = paintHud(scales(20, 1, 1, 1, 1), false, 128, 80, properties);
+		assertEquals(10 * control.iconHeight(), large.iconHeight(), 0.001f);
+		assertTrue(large.background(0).top() > 0, "the distance row still fits above the painted diamond");
+		assertEquals(0.5 * (control.iconTop() - control.background(0).bottom()),
+			large.iconTop() - large.background(0).bottom(), 0.001f, "the upper gap follows the smaller distance row");
+		assertEquals(0.5 * (control.background(5).top() - control.iconBottom()),
+			large.background(5).top() - large.iconBottom(), 0.001f, "the lower gap follows the smaller author row");
+		large.assertTrackingContinuation();
+	}
+
+	@Test
+	void bareModelAndReplacementTextureFreeOnlyTheirOwnUnusedSlotSpace() throws Exception {
+		@Unmodifiable List<String> properties = List.of("Health", "Max health", "State");
+		var config = scales(20, 1, 1, 1, 1);
+		var plated = paintHud(config, true, 128, properties);
+		config.setItemIconBackplateVisible(false);
+		var bare = paintHud(config, true, 128, properties);
+		assertTrue(bare.icon.isEmpty(), "no backplate mesh");
+		assertEquals(plated.itemScale, bare.itemScale);
+		assertTrue(plated.background(0).bottom() < bare.background(0).bottom());
+		assertTrue(bare.background(0).bottom() <= 120f - 8f * bare.itemScale, "clear the native 16-unit item");
+		plated.assertTrackingContinuation();
+		bare.assertTrackingContinuation();
+		withCustomTextures(2, () -> {
+			var texture = assertDoesNotThrow(() -> paintHud(config, false, 128, properties));
+			assertEquals(1, texture.icon.size());
+			assertTrue(bare.background(0).bottom() < texture.background(0).bottom());
+			assertTrue(texture.background(0).bottom() <= texture.iconTop());
+			texture.assertTrackingContinuation();
+		});
+	}
+
+	@Test
+	void distinctScalesReachTheNativeIconEachLabelAndThePortraitOfItsOwnRow() throws Exception {
+		var config = scales(1.25, 2.5, 3, 0.75, 4);
+		var verbose = paintHud(config, true, 1, List.of("Health"));
+		var distant = paintHud(config, true, 256, List.of("Health"));
+		assertEquals(1.25f, verbose.itemScale);
+		assertEquals(0.625f, distant.itemScale);
+		assertEquals(List.of(3f, 2.5f, 0.75f, 4f, 0.75f, 0.75f), verbose.scales());
+		assertEquals(List.of(1.5f, 1.25f, 0.375f, 2f, 0.375f, 0.375f), distant.scales());
+		verbose.assertPortraitInRow(3);
+		config.setPlayerInfoMode(PlayerInfoMode.COMPACT);
+		var compact = paintHud(config, true, 1, List.of("Health"));
+		assertEquals(List.of(3f, 2.5f, 0.75f, 0.75f, 0.75f), compact.scales());
+		compact.assertPortraitInRow(0);
+		assertEquals(verbose.text.get(1), compact.text.get(1), "changing portrait mode cannot move the target");
+	}
+
+	@Test
+	void changingOnlyTheIconScaleResizesTheDiamondWithoutRescalingOrDecenteringText() throws Exception {
+		var config = scales(2, 1.25, 3, 0.75, 4);
+		var small = paintHud(config, false, 4, List.of("Health"));
+		config.setPingIconScale(BigDecimal.valueOf(4));
+		var large = paintHud(config, false, 4, List.of("Health"));
+		assertEquals(small.scales(), large.scales());
+		assertTrue(large.scales().getFirst() < 3f && large.scales().getFirst() > 1.5f, "intermediate attenuation");
+		assertEquals(2 * small.iconHeight(), large.iconHeight(), 0.001f);
+		assertTrue(large.text.getFirst().m31() < small.text.getFirst().m31(), "distance moves up with the larger icon");
+		for (var hud : List.of(small, large)) {
+			for (int row : List.of(0, 1, 2, 4, 5)) {
+				var pose = hud.text.get(row);
+				assertEquals(200f, pose.m30() + LabelFont.WIDTH * pose.m00() * 0.5f, 0.001f);
+			}
+		}
+	}
+
+	@Test
+	void opposingScaleExtremesKeepBackgroundsAwayFromEachOtherTheBackplateAndThePixelRim() throws Exception {
+		for (var config : List.of(scales(20, 20, 0.1, 0.1, 0.1), scales(0.1, 0.1, 20, 20, 20),
+			scales(0.1, 20, 0.1, 20, 0.1))) {
+			for (boolean item : List.of(false, true)) {
+				var hud = paintHud(config, item, 128, List.of("Health", "Max health", "State"));
+				assertEquals(item ? 1 : 5, hud.icon.size(), "a backplate or a diamond with all four rim strips");
+				for (var quad : hud.icon) {
+					assertTrue(hud.background(0).bottom() <= quad.top() + 0.001f, "distance reaches the icon");
+					assertTrue(hud.background(5).top() >= quad.bottom() - 0.001f, "author reaches the icon");
+				}
+				hud.assertPortraitInRow(5);
+				int previous = 0;
+				for (int row : List.of(1, 2, 3, 4, 6, 7)) {
+					assertTrue(hud.background(row).bottom() <= hud.background(previous).top() + 0.001f,
+						"overlapping backgrounds at row " + row);
+					previous = row;
+				}
+			}
+		}
+	}
+
+	@Test
+	void bothPointerModesAttenuateOnlyTheCompanionAndKeepItsPlateClearOfTheArrow() throws Exception {
+		for (var mode : List.of(DirectionIndicatorPosition.CROSSHAIR, DirectionIndicatorPosition.SCREEN_EDGE)) {
+			var near = marker(1, DIMENSION, new ScreenPos(100, 120, -1));
+			var far = marker(2, DIMENSION, new ScreenPos(100, 120, -1));
+			setViewField(near, "itemStack", new ItemStack(Items.STICK));
+			setViewField(far, "itemStack", new ItemStack(Items.STICK));
+			setViewField(far, "distanceFactor", MarkerView.distanceFactor(256));
+			var frame = frame(mode, true, true);
+			float reference = 0f;
+			for (float scale : List.of(1f, 2f)) {
+				var scaled = new DirectionIndicatorRenderer.Frame(mode, frame.radius(), scale, true, true, frame.viewport(), frame.clip());
+				var graphics = new RecordingGraphics();
+				graphics.draw(List.of(far, near), scaled);
+				assertEquals(List.of(scale * 0.5f, scale), graphics.painterCalls.stream().map(PainterCall::scale).toList());
+				for (var call : graphics.painterCalls) {
+					graphics.assertPlate(call, call.stack() == near.getItemStack() ? near : far);
+					var arrow = graphics.lanes("arrow").stream().flatMap(s -> s.quads().stream())
+						.filter(quad -> quad.z() == call.z()).findFirst().orElseThrow();
+					if (reference == 0f) reference = arrow.height();
+					assertTrue(reference > 0f);
+					assertEquals(reference * scale, arrow.height(), 0.001f);
+					var plate = graphics.submissions.get(call.priorMeshes() - 1).quads().getFirst();
+					assertTrue(plate.extent(1, 0) <= -arrow.extent(-1, 0) || arrow.extent(1, 0) <= -plate.extent(-1, 0));
+				}
+			}
+		}
+	}
+
+	@Test
 	void separatedOrdinaryDiamondsAddGeometryButNoMeshesOrGuiFlushes() throws Exception {
 		@Unmodifiable List<MarkerView> views = List.of(marker(1, DIMENSION, new ScreenPos(60, 80, 1)),
 			marker(2, DIMENSION, new ScreenPos(200, 160, 1)), marker(3, DIMENSION, new ScreenPos(340, 80, 1)));
@@ -471,7 +640,7 @@ class CrosshairIndicatorBatchTest {
 
 			assertEquals(plate ? 3 : 2, graphics.submissions.size());
 			assertDiamond(graphics.submissions.getFirst(), far, -32f);
-			assertEquals(List.of(new PainterCall(stack, 210f, 120f, -16f, plate ? 2 : 1)), graphics.painterCalls);
+			assertEquals(List.of(new PainterCall(stack, 210f, 120f, -16f, 1f, plate ? 2 : 1)), graphics.painterCalls);
 			if (plate) graphics.assertPlate(graphics.painterCalls.getFirst(), itemMarker);
 			assertDiamond(graphics.submissions.getLast(), near, 0f);
 			assertEquals(1, graphics.flushCount());
@@ -658,6 +827,124 @@ class CrosshairIndicatorBatchTest {
 		}
 	}
 
+	private static ClientConfig scales(double icon, double target, double distance, double extra, double author) {
+		var config = new ClientConfig();
+		config.setPingIconScale(BigDecimal.valueOf(icon));
+		config.setPingTargetTextScale(BigDecimal.valueOf(target));
+		config.setPingDistanceTextScale(BigDecimal.valueOf(distance));
+		config.setPingExtraTextScale(BigDecimal.valueOf(extra));
+		config.setPingAuthorLabelScale(BigDecimal.valueOf(author));
+		config.setPlayerInfoMode(PlayerInfoMode.ALWAYS);
+		config.setItemIconVisible(true);
+		config.setItemIconBackplateVisible(true);
+		return config;
+	}
+
+	private static Hud paintHud(ClientConfig config, boolean item, double distance, @Unmodifiable List<String> properties)
+		throws ReflectiveOperationException {
+		return paintHud(config, item, distance, 120, properties);
+	}
+
+	private static Hud paintHud(ClientConfig config, boolean item, double distance, float y, @Unmodifiable List<String> properties)
+		throws ReflectiveOperationException {
+		var graphics = new RecordingGraphics();
+		var font = new LabelFont();
+		var layout = new MarkerHudLayout(config, font);
+		var point = new ScreenPos(200, y, 1);
+		var view = marker(1, DIMENSION, point);
+		float factor = MarkerView.distanceFactor(distance);
+		setViewField(view, "distance", distance);
+		setViewField(view, "distanceFactor", factor);
+		setViewField(view, "playerInfo", new Author());
+		setViewField(view, "targetName", Component.literal("Target"));
+		setViewField(view, "presentationLabels", properties);
+		if (item) setViewField(view, "itemStack", new ItemStack(Items.STICK));
+		var frame = edgeFrame();
+		var indicator = new DirectionIndicatorRenderer.Frame(frame.position(), frame.radius(), layout.iconScale, true, true,
+			frame.viewport(), frame.clip(), 1.0);
+		OverlayRenderer.draw(graphics, List.of(view), DIMENSION, indicator,
+			(ctx, marker) -> PingLocationRenderer.draw(ctx, marker, config, layout), graphics::mesh, graphics, graphics::paintItem);
+		var tracking = new InventoryTrackingRenderer.MarkerLines(point.x, point.y, factor, view.getItemStack() != null, List.of(
+			new InventoryTrackingRenderer.Line("Stone", 8L, null, null, null, false),
+			new InventoryTrackingRenderer.Line(InventoryResourceKind.FLUID, "Water", 81L, null, null, null, false)));
+		try (var batch = new MarkerHudBatch(graphics, graphics::mesh, graphics)) {
+			var ctx = new DrawContext(graphics, graphics::paintItem, 1.0, batch);
+			batch.beginSlot();
+			InventoryTrackingRenderer.drawMarker(ctx, tracking, new MarkerHudLayout(config, font));
+			batch.submit();
+		}
+		assertTrue(graphics.pose().clear());
+		var icon = new ArrayList<Quad>();
+		var backgrounds = new ArrayList<Quad>();
+		for (var submission : graphics.lanes("solid")) {
+			for (var quad : submission.quads()) {
+				// Only the backing rectangles are axis-aligned with depth writes enabled.
+				var a = quad.corners.get(0);
+				var b = quad.corners.get(1);
+				if (submission.depthWrite() && (a.x == b.x || a.y == b.y)) backgrounds.add(quad);
+				else icon.add(quad);
+			}
+		}
+		assertEquals(font.text.size(), backgrounds.size());
+		for (var submission : graphics.lanes("icon")) icon.addAll(submission.quads());
+		if (item && config.isItemIconBackplateVisible()) graphics.assertPlate(graphics.painterCalls.getFirst(), view);
+		return new Hud(List.copyOf(font.text), List.copyOf(backgrounds), List.copyOf(icon),
+			graphics.only("pingforit_hud_portrait").quads(), item ? graphics.painterCalls.getFirst().scale() : 0f);
+	}
+
+	@NotNullByDefault
+	private record Hud(@Unmodifiable List<Matrix4f> text, @Unmodifiable List<Quad> backgrounds,
+		@Unmodifiable List<Quad> icon, @Unmodifiable List<Quad> portrait, float itemScale) {
+		@Unmodifiable List<Float> scales() { return text.stream().map(Matrix4f::m11).toList(); }
+
+		double iconTop() { return icon.stream().mapToDouble(Quad::top).min().orElseThrow(); }
+		double iconBottom() { return icon.stream().mapToDouble(Quad::bottom).max().orElseThrow(); }
+		double iconHeight() { return iconBottom() - iconTop(); }
+
+		void assertTrackingContinuation() {
+			float stride = text.get(3).m31() - text.get(4).m31();
+			assertEquals(stride, text.get(4).m31() - text.get(6).m31(), 0.0001f, "tracking picks up after the third property");
+			assertEquals(stride, text.get(6).m31() - text.get(7).m31(), 0.0001f);
+		}
+
+		Quad background(int row) {
+			float y = text.get(row).m31();
+			@Unmodifiable List<Quad> matches = backgrounds.stream().filter(q -> q.containsPoint(200, y)).toList();
+			assertEquals(1, matches.size(), "one backing behind row " + row);
+			return matches.getFirst();
+		}
+
+		void assertPortraitInRow(int row) {
+			var backing = background(row);
+			assertEquals(2, portrait.size());
+			for (var layer : portrait) {
+				assertEquals(8f * text.get(row).m11(), layer.height(), 0.001f, "both skin layers follow their text");
+				assertTrue(layer.corners.stream().allMatch(c -> backing.containsPoint(c.x, c.y)));
+			}
+		}
+	}
+
+	@NotNullByDefault
+	private static final class Author extends PlayerInfo {
+		Author() { super(new GameProfile(new UUID(0L, 1L), "Author"), false); }
+		@Override public @Nullable PlayerTeam getTeam() { return null; }
+		@Override public PlayerSkin getSkin() { return DefaultPlayerSkin.get(getProfile()); }
+	}
+
+	/** Record each native text transform. Backings, portraits and icons still go through the private mesh queues. */
+	@NotNullByDefault
+	private static final class LabelFont extends Font {
+		private static final int WIDTH = 24;
+		private final List<Matrix4f> text = new ArrayList<>();
+		LabelFont() { super(id -> { throw new AssertionError("unexpected glyph lookup"); }, false); }
+		@Override public int width(FormattedText line) { return WIDTH; }
+		@Override public int drawInBatch(FormattedCharSequence line, float x, float y, int color, boolean shadow,
+			Matrix4f pose, MultiBufferSource buffers, DisplayMode mode, int background, int light) {
+			text.add(new Matrix4f(pose).translate(x, y, 0));
+			return 0;
+		}
+	}
+
 	private static DirectionIndicatorRenderer.Frame frame(int width, int height) {
 		return new DirectionIndicatorRenderer.Frame(DirectionIndicatorPosition.CROSSHAIR, 30, 1, true, false,
 			DirectionIndicatorGeometry.viewport(width, height, 0, 0, 0, 0), DirectionIndicatorGeometry.crosshairClip(width, height));
@@ -687,7 +974,7 @@ class CrosshairIndicatorBatchTest {
 		constructor.setAccessible(true);
 		var view = constructor.newInstance(ClientMarker.withLocalDuration(snapshot, 0, 1, 100));
 		setViewField(view, "screenPos", screenPos);
-		setViewField(view, "scale", 1f);
+		setViewField(view, "distanceFactor", 1f);
 		return view;
 	}
 
@@ -728,6 +1015,10 @@ class CrosshairIndicatorBatchTest {
 
 	@NotNullByDefault
 	private record Quad(@Unmodifiable List<Corner> corners) {
+		float top() { return (float)-extent(0, -1); }
+		float bottom() { return (float)extent(0, 1); }
+		float height() { return bottom() - top(); }
+
 		float z() {
 			return corners.getFirst().z();
 		}
@@ -789,7 +1080,7 @@ class CrosshairIndicatorBatchTest {
 	}
 
 	@NotNullByDefault
-	private record PainterCall(ItemStack stack, float x, float y, float z, int priorMeshes) {}
+	private record PainterCall(ItemStack stack, float x, float y, float z, float scale, int priorMeshes) {}
 
 	@NotNullByDefault
 	private static final class RecordingGraphics extends GuiGraphics implements CrosshairIndicatorBatch.DepthAccess {
@@ -846,7 +1137,8 @@ class CrosshairIndicatorBatchTest {
 				var matrices = ctx.getMatrices();
 				matrices.pushPose();
 				matrices.translate(pos.x, pos.y, 0f);
-				matrices.scale(view.getScale(), view.getScale(), 1f);
+				float scale = view.getDistanceFactor() * (frame == null ? 1f : frame.iconScale());
+				matrices.scale(scale, scale, 1f);
 				ctx.renderPing(view.getItemStack(), frame == null || frame.drawItemIcon(), frame != null && frame.drawItemBackplate(),
 					RenderColorPolicy.markerColor(tint.applyAsInt(view)));
 				matrices.popPose();
@@ -865,7 +1157,7 @@ class CrosshairIndicatorBatchTest {
 			assertFalse(plate.depthWrite(), "a depth-writing plate cuts off the rear half of a 3D model");
 			assertEquals(4, plate.vertexCount(), "one flat quad, not a rim");
 			int color = RenderColorPolicy.itemBackplateColor(item.getPingColor());
-			float half = 9f * item.getScale(); // The 18-unit inventory slot surrounds the centered 16-unit native icon.
+			float half = 9f * call.scale(); // The 18-unit inventory slot surrounds the centered 16-unit native icon.
 			for (float dx : List.of(-half, half)) {
 				for (float dy : List.of(-half, half)) {
 					assertTrue(plate.vertices().contains(new Corner(call.x() + dx, call.y() + dy, call.z(), color)),
@@ -980,7 +1272,7 @@ class CrosshairIndicatorBatchTest {
 			assertTrue(depthWrite, "the native body needs writable depth");
 			var matrices = context.getMatrices();
 			var pose = matrices.last().pose();
-			painterCalls.add(new PainterCall(stack, pose.m30(), pose.m31(), pose.m32(), submissions.size()));
+			painterCalls.add(new PainterCall(stack, pose.m30(), pose.m31(), pose.m32(), pose.m00(), submissions.size()));
 			if (failItemDraw) {
 				matrices.pushPose();
 				matrices.translate(9, 8, 7);

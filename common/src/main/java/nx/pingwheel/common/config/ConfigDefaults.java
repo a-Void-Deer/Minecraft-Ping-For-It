@@ -25,7 +25,8 @@ public final class ConfigDefaults {
 		public static final boolean MONITOR_HUD_ENABLED = false;
 		public static final int PING_VOLUME = 100;
 		public static final int PING_DISTANCE = 2048;
-		public static final int PING_SIZE = 150;
+		/** Shared default for every independent marker presentation multiplier. */
+		public static final BigDecimal MARKER_SCALE = BigDecimal.TWO;
 		public static final boolean ITEM_ICON_VISIBLE = true;
 		/** Translucent item background used as a visibility aid; retained while item icons are hidden. */
 		public static final boolean ITEM_ICON_BACKPLATE_VISIBLE = true;

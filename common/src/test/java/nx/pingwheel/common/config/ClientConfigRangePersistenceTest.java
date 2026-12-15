@@ -10,6 +10,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -63,28 +64,27 @@ class ClientConfigRangePersistenceTest {
 		assertEquals(43, reloaded.getConfig().getPingVolume());
 	}
 
-	@ParameterizedTest(name = "pingSize {0} loads as {1} without a same-version rewrite")
+	@ParameterizedTest(name = "{0} {1} loads as {2} without a same-version rewrite")
 	@CsvSource({
-		"500, 400",
-		"401, 400",
-		"400, 400",
-		"350, 350",
-		"100, 100",
-		"39, 39",
-		"0, 0",
-		"-1, 0"
+		"pingIconScale, 21, 20",
+		"pingTargetTextScale, 0.0999, 0.1",
+		"pingDistanceTextScale, 1.37, 1.37",
+		"pingExtraTextScale, 20, 20",
+		"pingAuthorLabelScale, 2.50000000000000001, 2.50000000000000001"
 	})
-	void pingSizeLoadClampsToSupportedRangeWithoutRewrite(int supplied, int expected, @TempDir Path directory)
-		throws IOException {
-		Path path = directory.resolve("pingforit-" + supplied + ".json");
+	void markerScaleLoadClampsToSupportedRangeWithoutRewrite(
+		String key, String supplied, String expected, @TempDir Path directory) throws IOException {
+		Path path = directory.resolve("pingforit-" + key + ".json");
 		byte @Unmodifiable [] original = ("{\"pingforit-version\":\"" + VERSION
-			+ "\",\"pingSize\":" + supplied + ",\"pingVolume\":42}\n").getBytes(StandardCharsets.UTF_8);
+			+ "\",\"" + key + "\":" + supplied + ",\"pingVolume\":42}\n")
+			.getBytes(StandardCharsets.UTF_8);
 		Files.write(path, original);
 		var handler = new ConfigHandler<>(ClientConfig.class, path, VERSION);
 
 		handler.load();
 
-		assertEquals(expected, handler.getConfig().getPingSize());
+		BigDecimal expectedValue = new BigDecimal(expected);
+		assertDecimalEquals(expectedValue, markerScale(handler.getConfig(), key), key);
 		assertArrayEquals(original, Files.readAllBytes(path),
 			"a same-version load must not rewrite the source");
 		assertTrue(handler.saveSafely());
@@ -94,12 +94,29 @@ class ClientConfigRangePersistenceTest {
 		handler.getConfig().setPingVolume(43);
 		assertTrue(handler.saveSafely());
 		var persisted = JsonParser.parseString(Files.readString(path)).getAsJsonObject();
-		assertEquals(expected, persisted.get("pingSize").getAsInt());
+		var scale = assertInstanceOf(JsonPrimitive.class, persisted.get(key));
+		assertTrue(scale.isNumber());
+		assertDecimalEquals(expectedValue, scale.getAsBigDecimal(), "persisted " + key);
 		assertEquals(43, persisted.get("pingVolume").getAsInt());
 
 		var reloaded = new ConfigHandler<>(ClientConfig.class, path, VERSION);
 		reloaded.load();
-		assertEquals(expected, reloaded.getConfig().getPingSize());
+		assertDecimalEquals(expectedValue, markerScale(reloaded.getConfig(), key), "reloaded " + key);
+	}
+
+	private static BigDecimal markerScale(ClientConfig config, String key) {
+		return switch (key) {
+			case "pingIconScale" -> config.getPingIconScale();
+			case "pingTargetTextScale" -> config.getPingTargetTextScale();
+			case "pingDistanceTextScale" -> config.getPingDistanceTextScale();
+			case "pingExtraTextScale" -> config.getPingExtraTextScale();
+			case "pingAuthorLabelScale" -> config.getPingAuthorLabelScale();
+			default -> throw new IllegalArgumentException("unknown marker scale key: " + key);
+		};
+	}
+
+	private static void assertDecimalEquals(BigDecimal expected, BigDecimal actual, String message) {
+		assertEquals(0, expected.compareTo(actual), message + ": expected " + expected + " but was " + actual);
 	}
 
 	@ParameterizedTest(name = "directionIndicatorRadius {0} loads as {1} without a same-version rewrite")
