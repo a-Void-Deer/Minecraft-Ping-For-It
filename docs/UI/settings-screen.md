@@ -60,10 +60,10 @@ The client scope has eight categories:
 - **Markers & Range**:
   - Reach and display duration: Ping Distance, then Marker Display Duration.
   - Marker presentation: Ping Size, then paired Item Icons and Off-Screen Target
-    Pointer Position, followed by the mode-specific rows: Off-Screen Target
-    Pointer Radius for Crosshair; paired Top Margin and Bottom Margin, then
-    paired Left Margin and Right Margin, for Screen Edge; Off shows no
-    mode-specific row.
+    Pointer Position, then Item Icon Background, followed by the mode-specific
+    rows: Off-Screen Target Pointer Radius for Crosshair; paired Top Margin and
+    Bottom Margin, then paired Left Margin and Right Margin, for Screen Edge;
+    Off shows no mode-specific row.
   - Author presentation: paired Player Info and Team Color.
 - **Target Selection**: Mark Transparent Blocks, Mark Blacklisted
   Targets, and Mark Fluids under a target-selection heading.
@@ -131,6 +131,11 @@ Changing the Off-Screen Target Pointer Position mode updates its mode-specific
 rows immediately on the same page; values hidden by the switch are retained. Its
 persisted keys and placement behavior are owned by
 [client configuration](../config/client.md#direction-indicator-safe-area).
+
+Item Icon Background is present only while Item Icons is on, regardless of the
+Off-Screen Target Pointer Position mode; turning Item Icons off hides the row
+and retains its stored choice. Its key and value semantics are owned by
+[client configuration](../config/client.md#sound-reach-and-local-presentation).
 
 The screen exposes no control for the hidden native raycast cap; its file
 semantics remain in the client catalogue. The retired wheel radius and wheel

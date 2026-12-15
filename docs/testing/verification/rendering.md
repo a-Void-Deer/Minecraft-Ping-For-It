@@ -47,38 +47,73 @@ bearing against the four-sided GUI clip. Cases include disjoint inside and
 outside fit ranges, rotated arrow corners, each icon footprint, and groups
 that fit exactly at the float coordinates submitted by `PoseStack`. It also
 uses supplied framebuffer scales to check the outlined-form physical-pixel floor
-and poses actual item, diamond and replacement-texture extents against the clip.
+and poses item, diamond and replacement-texture extents against the clip.
+Item cases distinguish the scaled backplate from the bare native icon when
+choosing the companion's side, spacing and fit.
 Other cases exercise clips too small for the group or arrow, an empty clip, and
 resizing back to a viewport where the requested radius fits. The
 [direction-indicator safe area](../../config/client.md#direction-indicator-safe-area)
 owns the behavior.
 
-`CrosshairIndicatorBatchTest` records the production overlay's scissor calls,
-two explicit boundary flushes, and submitted CPU meshes. Its painter-seam slot
-assertions cover tint grouping, a separate solid mesh for default icons,
-per-target Z slots, exclusion of ordinary, unprojected and wrong-dimension
-markers, and the item painter taking the ping ARGB on its pointer's slot behind
-the near marker without a slot-shaped rim.
+## Marker HUD batching and submission
 
-Its native-helper origin and cleanup cases cancel the native item depth offset
+`CrosshairIndicatorBatchTest` records scissor calls, GUI flushes and submitted
+CPU meshes from the production overlay. It compares one and several separated
+ordinary diamonds and `SCREEN_EDGE` pointers: more markers add geometry without
+adding submissions or GUI flushes. Overlapping replacement icons check tint
+order, including repeated colors and a pointer sharing its ordinary icon's
+depth. A native item between two diamonds checks that the earlier mesh is
+submitted before the item and the later one after it. Empty or fully filtered
+frames leave the caller's buffers alone.
+
+The `CROSSHAIR` cases check the two boundary flushes, scissor lifetime, tint
+grouping, per-target Z slots and exclusion of ordinary, unprojected and
+wrong-dimension markers from the clip. Item cases check plate alignment,
+disabled depth writes during plate submission, writable depth for the model,
+and restoration after failures. Earlier clipped quads can stay buffered across
+a disjoint plate but must precede an overlapping one. A large batch checks
+that bare items leave the queue intact and that a visible plate drains it
+under the same clip when the overlap tracker is full. The
+[marker HUD batching contract](../../architecture/rendering/hud_batching.md)
+owns ordering and flush boundaries.
+
+The native-helper origin and cleanup cases cancel the native item depth offset
 for flat and GUI-3D reference origins, restore the caller pose after a native
 item failure, and restore the parent clip and depth-test state after item or
-submission failures.
+submission failures. A failed ordinary submission or native item draw must not
+replay pending geometry.
 
-Its ring and full-ARGB cases check the default diamond's body and complemented
+The ring and full-ARGB cases check the default diamond's body and complemented
 rim, a translucent rim that never paints under its body, arrow body grouping by
-full tint, and the direct path's matching rim around the body;
-`RenderColorPolicyTest` covers RGB-only inversion with alpha retention.
+full tint, and the direct path's matching rim around the body.
+
+`MarkerHudBatchTest` uses a recording font to check that separated label rows
+can share submissions, while a glyph extending under a later translucent
+background keeps its place in the draw order. It also checks font pages,
+portrait layers, transformed vertices, pending host work and disposal of
+unsubmitted geometry. A large run of off-screen glyphs checks that private
+buffer reuse retains every quad with a single host flush. Interleaved native
+items, text and a portrait check submission order with and without backplates.
+
+`RenderColorPolicyTest` covers RGB-only inversion with alpha retention and
+checks that translucent backplates darken the marker tint without swapping
+color channels.
 `DirectionArrowTextureDilateTest` covers non-square alpha dilation, low and
 partial alpha, and horizontal reach that must not wrap into the next row.
-`MarkerItemStrokeNativeCpuTest` covers the real CPU native item transform and
-cleanup plus subpixel neighbor admission and the inverse stroke basis.
+`DirectionArrowTextureQuadTest` checks that arrow corners and depth match an
+ordinary textured quad, including at a 185° rotation. It checks that tiny arrows
+encode the opposite corner's coordinates in `UV0` without losing precision and
+that ordinary and zero-size arrows retain their original texture coordinates.
 
-The geometry, layout, painter-seam, dilation and native-helper fixtures are CPU
-checks; they submit no GPU work, render no in-game HUD frame and dispatch no
-window interaction. They consume supplied viewport and framebuffer scales but do
-not create or resize a game window, and they do not measure framebuffer pixels,
-GL submissions, translucent blending or frame time.
+The geometry, layout, painter-seam, dilation, arrow-quad and native-helper
+fixtures are CPU checks; they submit no GPU work, render no in-game HUD frame
+and dispatch no window interaction. They consume supplied viewport and
+framebuffer scales but do not create or resize a game window, and they do not
+measure framebuffer pixels, GL submissions, translucent blending or frame time.
+
+`DirectionArrowTextureReloadFailureTest` checks that a missing shader fails
+the reload and that the HUD skips drawing the arrow without consuming the
+caller's mesh. It runs without a GL context.
 
 For a GPU check of the pointer renderer, draw a quad across a nested scissor
 in a hidden OpenGL window. Check that the last pixel inside is colored and the
@@ -97,11 +132,13 @@ color and depth. As a negative control, an extra -150 Z translation should
 change the depth of every foreground pixel. The probe does not exercise the
 in-game HUD, loader hooks or world projection.
 
-For the extended marker-outline fixture and oracle set, use the
+For a framebuffer and draw-count comparison, see
+[marker HUD submission and overlap](manual-integration.md#marker-hud-submission-and-overlap).
+For item backplates, native models and small arrows, see the
 [marker outline GPU scenario](manual-integration.md#marker-outline-gpu-scenario).
 
 Actual marker HUD display, retraction, marker body and outline appearance,
-item-silhouette stroke and clipping across window sizes and GUI Scales still
+item backplates and clipping across window sizes and GUI Scales still
 require the
 [direction-indicator scenario](manual-integration.md#direction-indicator).
 

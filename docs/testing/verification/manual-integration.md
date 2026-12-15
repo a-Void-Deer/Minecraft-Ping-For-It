@@ -97,36 +97,82 @@ behind the camera. Open **Markers & Range** and:
     Reopen: one right arrow should select 35, then one left arrow should select
     30. Check the 20 and 500 endpoints and uneven increments, such as 23 to 25
     and 400 to 450. On reset, 100 should occupy the center stop.
-11. With item icons enabled and no custom marker texture active, ping a block
-    that shows the default diamond and a dropped diamond sword. Check that the
-    diamond keeps its Ping Type fill and gains an RGB-inverse outline on screen
-    and beside an off-screen arrow, and that the sword keeps its native colors
-    and gains a Ping Type-colored stroke around its visible blade and hilt
-    rather than a square icon-slot border. In both off-screen modes, check that
-    every arrow, including an arrow next to the item icon, keeps a Ping
-    Type-colored body and an RGB-inverse outline.
+11. Enable **Item Icons** and **Item Icon Background**. With no custom marker
+    texture active, ping a block and a dropped diamond sword. Check on screen
+    and in both pointer modes, over bright and dark terrain. The sword keeps
+    its native colors over a translucent plate tinted by the Ping Type. Change
+    the Ping Type and check the plate color. The default diamond and every
+    arrow keep their Ping Type fill and RGB-inverse outline.
 12. Repeat the diamond, sword and arrow checks at GUI scales 1, 2 and 3. Use
     the impossible-fit setup from step 9 to exercise actual clipping of the
-    pointer's icon and stroke. Separately, check that an ordinary on-screen near
+    pointer's icon and plate. Separately, check that an ordinary on-screen near
     diamond marker overlapping a far item marker stays in front.
+13. With an off-screen pointer visible, reload a test resource pack containing
+    invalid JSON in `assets/pingforit/shaders/core/pingforit_direction_arrow.json`.
+    Check that Minecraft reports the failed reload and recovers without a HUD
+    crash. After recovery, ping again and check that the arrow draws. Repeat in
+    both `Screen Edge` and `Crosshair` modes.
+14. Turn **Item Icon Background** off. Check that the sword appears without a
+    plate on screen, by the crosshair and at the screen edge.
+    Turn **Item Icons** off: the background control should disappear
+    and the fallback icon should have no plate. Save with Done, reopen settings
+    and re-enable **Item Icons**. Check that the background preference is still
+    off. Repeat the fallback check with a replacement marker texture.
 
 Visible placement, scale, clipping, marker body and outline colors,
-item-stroke appearance, and value retention are the manual acceptance surface.
+item backplates and value retention are the manual acceptance surface.
 Buffer batching and flush counts are quantitative and belong to automated or
 performance measurement, not visual inspection.
+
+### Marker HUD submission and overlap
+
+In a hidden OpenGL window, record the marker overlay's draw calls and GUI
+flushes separately. Compare an empty overlay, one marker and increasing numbers
+of separated markers at fixed GUI Scale. Include front-facing targets inside
+and outside the viewport and targets behind the camera. Compare the two
+pointer modes, repeated and alternating tints, and a native item between flat
+icons. Count nonempty draws even when the GPU clips all of their pixels.
+
+Compare color and depth against the same forms drawn in painter order. Include
+a near translucent label background crossing a far glyph or diamond, two
+overlapping replacement icons with low-alpha texels, and a portrait with a
+translucent hat. Check that the crosshair clip ends before ordinary labels and
+that later tracking annotations and the selector retain their own draw order.
 
 ### Marker outline GPU scenario
 
 Use a hidden OpenGL window with Minecraft's `GuiGraphics` and `ItemRenderer`.
-Compare stock sword and stone item rendering against vanilla, check the native
-enchanted-sword glint, compare a locally authored vanilla-baked partial-alpha
-paper item with an interior hole and a disconnected out-of-slot piece against
-native body RGB/depth under clip and over nonuniform backgrounds, and
-substitute a low-alpha replacement arrow through the resource manager. Exercise
-the direct item-draw and batch paths at GUI scales 1, 2 and 3, including the
-clip, depth and draw-order checks. At an 800x600 viewport with GUI Scale 1 and
-`pingSize` 50, the due-right edge arrow should keep its single body pixel and
-inverse cardinal neighbors.
+Compare stock sword and stone items with vanilla, including the native glint
+on an enchanted sword. Use the same background under both the marker and the
+reference, with the backplate on and off. Check a locally authored vanilla-baked
+partial-alpha paper item with an interior hole and a disconnected out-of-slot
+piece over nonuniform backgrounds. The hole should reveal the backing color
+without changing its depth. Within a single pass, check a far diamond through
+a near translucent backplate. For the
+[two-pass check](../../architecture/rendering/hud_batching.md#boundaries),
+verify that the farther ordinary diamond paints over the exposed part of the
+nearer crosshair backplate. Check a 3D model extending behind its center plane.
+Exercise direct and batched drawing at GUI scales 1, 2 and 3, including the
+clip, depth and draw-order checks. Start with depth testing and writes disabled
+and the depth function set to `GL_GREATER`. Check the enchanted sword's glint
+and verify that both paths restore all three settings with either plate choice.
+
+Compare warmed item-heavy scenes with both settings, logging
+draw submissions and elapsed time separately from framebuffer readback. At
+3840x2160 with GUI Scale 4 and `pingSize` 150, draw the same item at GUI X 120
+and 480 (left side and center). At the same distance and scale, the plate
+should keep the same dimensions and alignment at both positions.
+
+Substitute a low-alpha replacement arrow through the resource manager and check
+its body and inverse outline. With the stock arrow at an 800x600 viewport,
+GUI Scale 1 and `pingSize` 50, the due-right
+`SCREEN_EDGE` arrow should keep its single body pixel and inverse cardinal
+neighbors. In `CROSSHAIR` at a 100-GUI-pixel radius, check the body and inverse
+stroke at `pingSize` 40, 50, 60 and 150; include `pingSize` 50 at 185° and
+`pingSize` 85 at 27°, measured clockwise from right, and vary the subpixel
+position phase. Check that the layout stays the same in all cases. Except for
+the due-right `SCREEN_EDGE` baseline above, a very small arrow may lack rim
+pixels only beyond its original drawing bounds.
 
 This developer GPU scenario is not a permanent repository test and does not
 launch a loader or the game. It does not cover real client resource-pack

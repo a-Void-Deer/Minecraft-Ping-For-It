@@ -22,6 +22,11 @@ and guarded writeback; and `ClientChannelCommandTest` covers the
 `pingforit channel` command with temporary files and bundled locales. These are
 headless model, handler, filesystem, command and resource fixtures.
 
+`ConfigHandlerPersistenceTest` covers loading a client file without the item
+backplate key, saving it untouched without a rewrite and persisting the choice
+independently of item icon visibility. `ConfigHandlerResetTest` covers resetting
+the choice.
+
 `ClientConfigDirectionIndicatorTest` covers the canonical position enum
 roundtrip, missing/null/unknown recovery, the 100 GUI-pixel radius default,
 an off-stop 31-pixel value, and the four margin clamps.
@@ -312,6 +317,11 @@ Editing a control, switching to a mode that hides it, and then finishing with
 Done saves the hidden edit, while returning to the overview with Back alone does
 not write. The fixture also opens with a saved Ping Size, selects the slider's
 rightmost stop, and checks that the maximum persists through Done and reload.
+
+The Item Icon Background case checks that toggling Item Icons hides and restores
+the row after input dispatch, retaining focus, scroll and the draft across all
+pointer modes. It checks that Back alone does not write and that Done saves a
+hidden edit for the next session.
 
 Live mode switching, tooltip presentation and keyboard-focus visibility for the
 off-screen pointer controls still need client validation; see the

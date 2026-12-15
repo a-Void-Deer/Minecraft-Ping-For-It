@@ -60,6 +60,7 @@ Numbers use JSON numeric form. Units are stated where meaningful.
 | `pingVolume` | number | Local ping-sound volume. |
 | `pingDistance` | number | Local capture-distance preference. [Range](../architecture/picking/range.md) owns its interaction with native and server limits. |
 | `itemIconVisible` | boolean | Whether item-icon presentation is visible. |
+| `itemIconBackplateVisible` | boolean | Whether the translucent Ping Type-colored HUD backplate behind an authorized item icon is drawn; enabled by default as a visibility aid. [Marker HUD drawing](../architecture/rendering/hud_marker.md) owns its painted form. |
 | `directionIndicatorPosition` | `OFF`, `CROSSHAIR`, or `SCREEN_EDGE` | Local off-screen direction-indicator mode; [Direction-indicator safe area](#direction-indicator-safe-area) owns its behavior. |
 | `directionIndicatorRadius` | integer, GUI pixels | Requested crosshair-mode pointer distance. Values within the supported interval are used exactly, even between slider stops; only out-of-range values are clamped. |
 | `pingSize` | number | Local visual scale for marker and direction-indicator presentation. A hand-edited positive value below the settings slider's minimum is used as-is; a negative loaded value has effective value zero; a value above the shared upper limit uses that limit. Zero is a legal persisted value. |
@@ -370,24 +371,22 @@ sent. A successful local save is not a server acknowledgement; see
 `directionIndicatorPosition` selects the off-screen pointer mode. `OFF` draws
 none. `CROSSHAIR` places each arrow on its target's bearing at the requested
 radius, without drawing a ring. If the arrow's outline-inclusive bounds or the
-icon's outline-inclusive layout bounds would enter the fixed margin measured in
+icon's painted bounds would enter the fixed margin measured in
 logical GUI pixels from any viewport edge, that pointer retracts along its own
 bearing just enough to fit. This margin is independent of the `SCREEN_EDGE`
 settings. Window resizing and GUI Scale changes do not edit the configured
 radius.
 
 At the resolved radius, the icon stays between the crosshair and arrow if their
-outline-inclusive layout bounds fit; otherwise it sits beyond the tip on the
-same bearing. For an item, the fit boundary is the nominal scaled icon box
-expanded by the stroke allowance; actual resource-pack geometry can exceed that
-boundary and still overlap the arrow or be clipped. If even retraction cannot
+painted bounds fit; otherwise it sits beyond the tip on the same bearing.
+Both pointer modes reserve the scaled backplate when it is visible and the
+nominal item box alone when it is hidden. Resource-pack geometry can exceed
+that boundary and still overlap the arrow or be clipped. If even retraction cannot
 fit the group, the arrow and icon keep their scale and any excess is clipped.
-Crosshair pointers share a clipped draw pass. Flat textures are grouped by
-texture and full ARGB tint; item icons use the native item renderer separately
-and cancel its fixed forward depth offset before drawing, retaining the model's
-own depth. Overlapping translucent colors can blend in batch order rather than
-strictly by marker distance. Ordinary on-screen markers are drawn outside this
-clip.
+Crosshair pointers are clipped as a group; ordinary on-screen markers are drawn
+outside that clip. Their geometry submission, flush boundaries, overlap order
+and depth behavior are owned by
+[marker HUD batching](../architecture/rendering/hud_batching.md).
 
 `SCREEN_EDGE`, the default mode, anchors the arrow at its own safe-area boundary
 on the original bearing. Its companion icon uses the usual inward offset when

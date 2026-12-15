@@ -6,7 +6,9 @@ the off-screen direction arrow. Which records are presented is owned by
 Direction-indicator placement, safe-area insets, retraction and clipping are
 owned by
 [client configuration](../../config/client.md#direction-indicator-safe-area).
-World outlines are separate; see [outline rendering](outline.md).
+Geometry collection, submission and flush order are owned by
+[marker HUD batching](hud_batching.md). World outlines are separate; see
+[outline rendering](outline.md).
 
 ## Drawing inputs
 
@@ -16,22 +18,22 @@ color from the [fixed catalog](../identity/catalogs.md). The item stack comes
 from the authorized
 [presentation projection](../presentation/presentation_snapshot.md#basic-target-fields),
 so the HUD does not substitute a locally observed item entity. Item-icon
-visibility remains the existing local
-[client preference](../../config/client.md#sound-reach-and-local-presentation).
+visibility and its optional backplate are separate local
+[client preferences](../../config/client.md#sound-reach-and-local-presentation).
 
 ## Painted forms
 
-| Form | Body or fill | Outline |
+| Form | Body or fill | Outline or backplate |
 | --- | --- | --- |
-| Authorized item icon | The native item model in its own colors | Marker-color stroke following the visible item silhouette |
+| Authorized item icon | The native item model in its own colors | Optional translucent, slot-shaped backplate in a darker shade of the marker color |
 | Default HUD diamond | Marker color | RGB-inverse marker color |
 | Direction arrow | Marker color | RGB-inverse marker color |
 
-The item stroke traces the item's visible model silhouette, such as a sword's
-blade and hilt, rather than outlining a square icon slot. RGB-inverse means each
-red, green, and blue channel is complemented (`255 - channel`) and the marker
-color's alpha is retained.
+RGB-inverse means each red, green, and blue channel is complemented
+(`255 - channel`) and the marker color's alpha is retained. When enabled, the
+backplate is centered behind native item models only.
 
-The icon forms apply to ordinary on-screen markers and to the icon drawn with
-an off-screen direction arrow in both `CROSSHAIR` and `SCREEN_EDGE`. Every
-direction arrow uses the arrow form, including one drawn next to an item icon.
+The icon forms, including the optional backplate on an authorized item icon,
+apply to ordinary on-screen markers and to the icon drawn with an off-screen
+direction arrow in both `CROSSHAIR` and `SCREEN_EDGE`. Every direction arrow
+uses the arrow form, including one drawn next to an item icon.
