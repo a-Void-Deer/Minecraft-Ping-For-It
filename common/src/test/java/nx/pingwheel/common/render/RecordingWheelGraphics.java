@@ -82,6 +82,9 @@ final class RecordingWheelGraphics extends GuiGraphics {
 
 	void failWhenSubmitting(int argb) { buffers.failingColor = argb; }
 
+	@Override public int guiWidth() { return 640; }
+	@Override public int guiHeight() { return 360; }
+
 	int flushCalls() { return flushCalls; }
 
 	@Override public void flush() {

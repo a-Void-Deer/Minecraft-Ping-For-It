@@ -2,10 +2,21 @@ package nx.pingwheel.common.render;
 
 import net.minecraft.client.gui.GuiGraphics;
 import nx.pingwheel.common.client.marker.MarkerOverlayState;
+import nx.pingwheel.common.client.marker.MarkerView;
 import nx.pingwheel.common.config.ClientConfig;
+import nx.pingwheel.common.config.DirectionIndicatorPosition;
+import nx.pingwheel.common.math.ScreenPos;
+import org.jetbrains.annotations.NotNullByDefault;
+import org.jetbrains.annotations.Nullable;
+import org.jetbrains.annotations.Unmodifiable;
+
+import java.util.List;
+import java.util.function.BiConsumer;
 
 import static nx.pingwheel.common.CommonClient.Game;
+import static nx.pingwheel.common.render.DrawContext.LOCAL_STROKE_ONLY;
 
+@NotNullByDefault
 public class OverlayRenderer {
 	private OverlayRenderer() {}
 
@@ -17,42 +28,94 @@ public class OverlayRenderer {
 			return;
 		}
 
-		final var m = guiGraphics.pose();
-		final var ctx = new DrawContext(guiGraphics);
-		final var showDirectionIndicator = config.isDirectionIndicatorVisible();
-		final var currentDimension = Game.level.dimension().location().toString();
+		final var frame = DirectionIndicatorRenderer.prepare(guiGraphics, config);
+		final var framebufferScale = frame != null ? frame.framebufferScale() : Game.getWindow().getGuiScale();
+		draw(guiGraphics, renderViews, Game.level.dimension().location().toString(), frame, PingLocationRenderer::draw,
+			CrosshairIndicatorBatch::submitMesh, CrosshairIndicatorBatch.NATIVE_DEPTH, DrawContext::renderGuiItemModel, framebufferScale);
+	}
 
-		if (showDirectionIndicator) {
-			DirectionIndicatorRenderer.prepareSafeZone();
+	static void draw(GuiGraphics graphics, @Unmodifiable List<MarkerView> views, String dimension,
+		@Nullable DirectionIndicatorRenderer.Frame frame, BiConsumer<DrawContext, MarkerView> drawMarker,
+		CrosshairIndicatorBatch.MeshSubmitter submitMesh) {
+		draw(graphics, views, dimension, frame, drawMarker, submitMesh, CrosshairIndicatorBatch.NATIVE_DEPTH);
+	}
+
+	static void draw(GuiGraphics graphics, @Unmodifiable List<MarkerView> views, String dimension,
+		@Nullable DirectionIndicatorRenderer.Frame frame, BiConsumer<DrawContext, MarkerView> drawMarker,
+		CrosshairIndicatorBatch.MeshSubmitter submitMesh, CrosshairIndicatorBatch.DepthAccess depth) {
+		draw(graphics, views, dimension, frame, drawMarker, submitMesh, depth, DrawContext::renderGuiItemModel);
+	}
+
+	static void draw(GuiGraphics graphics, @Unmodifiable List<MarkerView> views, String dimension,
+		@Nullable DirectionIndicatorRenderer.Frame frame, BiConsumer<DrawContext, MarkerView> drawMarker,
+		CrosshairIndicatorBatch.MeshSubmitter submitMesh, CrosshairIndicatorBatch.DepthAccess depth,
+		DrawContext.MarkerItemPainter markerItemPainter) {
+		draw(graphics, views, dimension, frame, drawMarker, submitMesh, depth, markerItemPainter,
+			frame != null ? frame.framebufferScale() : LOCAL_STROKE_ONLY);
+	}
+
+	private static void draw(GuiGraphics graphics, @Unmodifiable List<MarkerView> views, String dimension,
+		@Nullable DirectionIndicatorRenderer.Frame frame, BiConsumer<DrawContext, MarkerView> drawMarker,
+		CrosshairIndicatorBatch.MeshSubmitter submitMesh, CrosshairIndicatorBatch.DepthAccess depth,
+		DrawContext.MarkerItemPainter markerItemPainter, double framebufferScale) {
+		if (frame != null && frame.position() == DirectionIndicatorPosition.CROSSHAIR && !frame.clip().isEmpty()) {
+			final var ctx = new DrawContext(graphics, markerItemPainter, framebufferScale);
+			try (var batch = new CrosshairIndicatorBatch(graphics, frame.clip(), submitMesh, depth)) {
+				drawPass(ctx, views, dimension, frame, batch, null, drawMarker);
+				batch.submit();
+			}
 		}
 
-		m.pushPose();
-		m.translate(0f, 0f, -renderViews.size() * 16f);
+		// Draw ordinary geometry after the clipped pass so an equal-Z marker
+		// still wins its tie with its own pointer. Both passes use the same Z slots.
+		try (var batch = new MarkerHudBatch(graphics, submitMesh, depth)) {
+			final var ctx = new DrawContext(graphics, markerItemPainter, framebufferScale, batch);
+			drawPass(ctx, views, dimension, frame, null, batch, drawMarker);
+			batch.submit();
+		}
+	}
 
-		for (var view : renderViews) {
-			final var screenPos = view.getScreenPos();
+	private static void drawPass(DrawContext ctx, @Unmodifiable List<MarkerView> views, String dimension,
+		@Nullable DirectionIndicatorRenderer.Frame frame, @Nullable CrosshairIndicatorBatch crosshairBatch,
+		@Nullable MarkerHudBatch hudBatch, BiConsumer<DrawContext, MarkerView> drawMarker) {
+		final var matrices = ctx.getMatrices();
+		final var parentPose = matrices.last();
+		final var drawIndicators = frame != null
+			&& (crosshairBatch != null || frame.position() == DirectionIndicatorPosition.SCREEN_EDGE);
 
-			if (screenPos == null || !view.getDimension().equals(currentDimension)) {
-				continue;
+		matrices.pushPose();
+		try {
+			matrices.translate(0f, 0f, -views.size() * 16f);
+			for (var view : views) {
+				final @Nullable ScreenPos screenPos = view.getScreenPos();
+				if (screenPos == null || !view.getDimension().equals(dimension)) {
+					continue;
+				}
+
+				final var behindCamera = screenPos.isBehindCamera();
+				if (behindCamera && frame == null) {
+					continue;
+				}
+
+				matrices.translate(0f, 0f, 16f);
+
+				if (hudBatch != null && (drawIndicators || !behindCamera)) {
+					hudBatch.beginSlot();
+				}
+
+				if (frame != null && drawIndicators) {
+					DirectionIndicatorRenderer.draw(ctx, view, screenPos, frame, crosshairBatch);
+				}
+
+				if (crosshairBatch == null && !behindCamera) {
+					drawMarker.accept(ctx, view);
+				}
 			}
-
-			final var behindCamera = screenPos.isBehindCamera();
-
-			if (behindCamera && !showDirectionIndicator) {
-				continue;
-			}
-
-			m.translate(0f, 0f, 16f);
-
-			if (showDirectionIndicator) {
-				DirectionIndicatorRenderer.draw(ctx, view);
-			}
-
-			if (!behindCamera) {
-				PingLocationRenderer.draw(ctx, view);
+		} finally {
+			// Vanilla item rendering can throw after it has pushed a pose of its own.
+			while (matrices.last() != parentPose && !matrices.clear()) {
+				matrices.popPose();
 			}
 		}
-
-		m.popPose();
 	}
 }

@@ -169,6 +169,45 @@ class ConfigHandlerPersistenceTest {
 	}
 
 	@Test
+	void clientItemIconBackplateChoiceDefaultsEnabledAndSurvivesLoadAndSave(@TempDir Path directory)
+		throws IOException {
+		assertTrue(new ClientConfig().isItemIconBackplateVisible(),
+			"fresh clients enable the item-icon backplate visibility aid");
+		Path path = directory.resolve("client-item-icon-backplate.json");
+		byte @Unmodifiable [] original = """
+			{"pingforit-version":"%s","itemIconVisible":true}
+			""".formatted(VERSION).getBytes(StandardCharsets.UTF_8);
+		Files.write(path, original);
+		var handler = new ConfigHandler<>(ClientConfig.class, path, VERSION);
+		handler.load();
+
+		assertTrue(handler.getConfig().isItemIconBackplateVisible(),
+			"a legacy document without the additive key uses the enabled default");
+		assertArrayEquals(original, Files.readAllBytes(path),
+			"a same-version load must not rewrite solely for an absent additive field");
+		assertTrue(handler.saveSafely());
+		assertArrayEquals(original, Files.readAllBytes(path),
+			"an untouched save must not rewrite solely to add the field");
+
+		for (boolean choice : List.of(false, true)) {
+			handler.getConfig().setItemIconBackplateVisible(choice);
+			assertTrue(handler.saveSafely());
+			var persisted = JsonParser.parseString(Files.readString(path, StandardCharsets.UTF_8))
+				.getAsJsonObject();
+			assertTrue(persisted.has("itemIconBackplateVisible"),
+				"the user choice must be written under the catalogued key");
+			assertEquals(choice, persisted.get("itemIconBackplateVisible").getAsBoolean());
+			assertTrue(persisted.get("itemIconVisible").getAsBoolean(),
+				"the backplate preference must not change item icons");
+
+			handler.load();
+			assertEquals(choice, handler.getConfig().isItemIconBackplateVisible(),
+				"the stored choice must survive a reload");
+			assertTrue(handler.getConfig().isItemIconVisible());
+		}
+	}
+
+	@Test
 	void legacyFontSizesClampToTheFourHundredPercentCeilingWithoutRewritingTheSource(@TempDir Path directory)
 		throws IOException {
 		Path path = directory.resolve("client-font-size.json");

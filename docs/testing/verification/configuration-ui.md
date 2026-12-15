@@ -7,15 +7,35 @@
 
 `BlockDisplayWhitelistTest` covers block-whitelist grammar and evaluation.
 `ConfigHandlerResetTest` and `ConfigDefaultsIsolationTest` cover reset and
-isolated-default state; `ConfigHandlerDiagnosticsTest`,
+isolated-default state, including the fresh and reset ping-size default;
+`ConfigHandlerDiagnosticsTest`,
 `ConfigHandlerPersistenceTest`, `ConfigHandlerVersionTest` and
 `ConfigPresentationMigrationTest` cover handler persistence, diagnostics and
 migration; `ClientConfigValidationTest` and
-`ClientConfigRangePersistenceTest` cover client distance validation;
+`ClientConfigRangePersistenceTest` cover client distance, ping-size and
+direction-indicator-radius range validation and persistence, including
+lower- and upper-bound ping-size clamp warnings, acceptance of zero without a
+warning, exact off-stop radius retention, and preservation of the
+same-version file on an untouched load and save;
 `TransparentBlockSelectionMigrationTest` covers transparent-selection migration
 and guarded writeback; and `ClientChannelCommandTest` covers the
 `pingforit channel` command with temporary files and bundled locales. These are
 headless model, handler, filesystem, command and resource fixtures.
+
+`ConfigHandlerPersistenceTest` covers loading a client file without the item
+backplate key, saving it untouched without a rewrite and persisting the choice
+independently of item icon visibility. `ConfigHandlerResetTest` covers resetting
+the choice.
+
+`ClientConfigDirectionIndicatorTest` covers the canonical position enum
+roundtrip, missing/null/unknown recovery, the 100 GUI-pixel radius default,
+an off-stop 31-pixel value, and the four margin clamps.
+`DirectionIndicatorRadiusScaleTest` covers the 41 ordered radius stops, the
+center default, nearest-stop projection and clamped endpoint indices.
+`DirectionIndicatorPositionMigrationTest` covers the real handler migration of
+the legacy visibility boolean under
+[same-version shape normalization](../../architecture/config/revisioning.md#same-version-shape-normalization),
+including present-position precedence and guarded writeback.
 
 The transformation and recovery contracts remain owned by
 [configuration revisioning](../../architecture/config/revisioning.md#ordered-migration-and-writeback);
@@ -234,6 +254,14 @@ grouping rules.
 `ClientConfigValidationTest` cover layout, native widget/list, focus, codec,
 formatting and cooldown-feedback coverage.
 
+`SettingsCategoryCatalogTest` also covers the off-screen pointer position entry
+and its mode-filtered marker-presentation rows: `OFF` adds neither radius nor
+margins, `CROSSHAIR` adds the radius, and `SCREEN_EDGE` adds the two paired
+margin rows. `SettingsEnumOptionTest` covers the position captions and shared
+tooltip, while `SettingsLocalizationCoverageTest` covers the position value
+labels and the formatted radius and margin labels and help in all eight bundled
+locales.
+
 `SteppedSliderTest` covers headless integer and float slider projection,
 off-stop value and caption retention, and value codecs. The integer edit cases
 distinguish no-op and stop-crossing input from direct option edits by counting
@@ -271,6 +299,33 @@ input until a different stop commits. Caption cases show exact milliseconds
 below one second and exact seconds from one second upward, including fractional
 and whole-second forms. The fixture injects snapshot, permission, parent-screen,
 file-writer and failure state while bypassing GPU, mouse/window and title work.
+
+The same headless fixture covers the off-screen pointer controls through native
+dispatch: switching the position rebuilds the mode-specific rows while retaining
+focus, list scroll and values hidden by the previous mode, and exposes the radius
+or paired margin sliders for the active mode. The radius slider has 41 editing
+stops at equal track spacing, covering 20 to 500 GUI pixels with 100 at the
+center; the mouse selects the nearest stop, endpoint clicks reach 20 and 500, and
+either arrow advances one stop, at compact and standard widths. A hand-written
+31 GUI pixels remains the effective and displayed value while the handle
+projects to the nearest stop (30); clicks or drags within that stop do not
+rewrite 31, and selecting another stop uses that stop's value. The margin
+sliders retain one-GUI-pixel arrow steps and endpoint clicks, and the four
+margin controls also check narrow-viewport pair stacking, while the radius stays
+a single row. Both slider groups check formatted captions and attached help.
+Editing a control, switching to a mode that hides it, and then finishing with
+Done saves the hidden edit, while returning to the overview with Back alone does
+not write. The fixture also opens with a saved Ping Size, selects the slider's
+rightmost stop, and checks that the maximum persists through Done and reload.
+
+The Item Icon Background case checks that toggling Item Icons hides and restores
+the row after input dispatch, retaining focus, scroll and the draft across all
+pointer modes. It checks that Back alone does not write and that Done saves a
+hidden edit for the next session.
+
+Live mode switching, tooltip presentation and keyboard-focus visibility for the
+off-screen pointer controls still need client validation; see the
+[direction-indicator scenario](manual-integration.md#direction-indicator).
 
 ## Assembled settings-screen resize
 

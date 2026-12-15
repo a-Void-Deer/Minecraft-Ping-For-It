@@ -39,7 +39,7 @@ public class PingLocationRenderer {
 
 		final var distanceText = LanguageUtils.UNIT_METERS.get("%,.1f".formatted(ping.getDistance()));
 		ctx.renderLabel(distanceText, -1.5f, compactPlayerInfo, RenderColorPolicy.distanceTextColor());
-		ctx.renderPing(ping.getItemStack(), config.isItemIconVisible(), pingColor);
+		ctx.renderPing(ping.getItemStack(), config.isItemIconVisible(), config.isItemIconBackplateVisible(), pingColor);
 
 		// Authoritative target name. Always plain opaque white: the target
 		// text never inherits a ping-type or team color. Its label sits above
