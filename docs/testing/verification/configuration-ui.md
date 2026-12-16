@@ -7,20 +7,23 @@
 
 `BlockDisplayWhitelistTest` covers block-whitelist grammar and evaluation.
 `ConfigHandlerResetTest` and `ConfigDefaultsIsolationTest` cover reset and
-isolated-default state, including the fresh and reset ping-size default;
+isolated-default state, including resetting all five marker scales;
 `ConfigHandlerDiagnosticsTest`,
 `ConfigHandlerPersistenceTest`, `ConfigHandlerVersionTest` and
 `ConfigPresentationMigrationTest` cover handler persistence, diagnostics and
 migration; `ClientConfigValidationTest` and
-`ClientConfigRangePersistenceTest` cover client distance, ping-size and
-direction-indicator-radius range validation and persistence, including
-lower- and upper-bound ping-size clamp warnings, acceptance of zero without a
-warning, exact off-stop radius retention, and preservation of the
-same-version file on an untouched load and save;
+`ClientConfigRangePersistenceTest` cover client distances, marker scales and
+direction-indicator radius, including range limits, exact off-stop values and
+preservation of the same-version file on an untouched load and save;
 `TransparentBlockSelectionMigrationTest` covers transparent-selection migration
 and guarded writeback; and `ClientChannelCommandTest` covers the
 `pingforit channel` command with temporary files and bundled locales. These are
 headless model, handler, filesystem, command and resource fixtures.
+
+`MarkerScaleTest` checks ordered scale stops, nearest-stop projection and exact
+midpoints. `MarkerScaleMigrationTest` exercises percentage conversion before
+clamping, mixed legacy and new fields, preservation of unknown data, and the
+guard against overwriting a changed source after a failed migration write.
 
 `ConfigHandlerPersistenceTest` covers loading a client file without the item
 backplate key, saving it untouched without a rewrite and persisting the choice
@@ -112,9 +115,7 @@ follow-value resources across the bundled locales, including the simplified
 Chinese Gesture Awareness terminology. These are headless model, persistence,
 catalog, mounted-screen and resource fixtures.
 Runtime gating, Back gestures and the pre-open trajectory are inventoried under
-[interaction verification](interaction.md#gesture-awareness-and-back-gestures),
-and the mounted visibility and combined gesture checks are exercised by
-[the selector gesture scenarios](manual-integration.md#selector-gestures).
+[interaction verification](interaction.md#gesture-awareness-and-back-gestures).
 
 `VirtualPointerSensitivityScaleTest` covers stop ordering, spacing and index
 round trips, including out-of-range, nearest-stop and midpoint inputs.
@@ -254,8 +255,8 @@ grouping rules.
 `ClientConfigValidationTest` cover layout, native widget/list, focus, codec,
 formatting and cooldown-feedback coverage.
 
-`SettingsCategoryCatalogTest` also covers the off-screen pointer position entry
-and its mode-filtered marker-presentation rows: `OFF` adds neither radius nor
+`SettingsCategoryCatalogTest` covers the marker scale rows and the off-screen
+pointer position entry with its mode-filtered rows: `OFF` adds neither radius nor
 margins, `CROSSHAIR` adds the radius, and `SCREEN_EDGE` adds the two paired
 margin rows. `SettingsEnumOptionTest` covers the position captions and shared
 tooltip, while `SettingsLocalizationCoverageTest` covers the position value
@@ -287,6 +288,14 @@ through resize and re-entry. They distinguish same-stop input from drag and
 keyboard edits, and compare an unchanged source file on untouched close with
 the persisted final value after editing.
 
+The mounted marker controls check independent edits, exact off-stop captions
+and handle projection through resize and category re-entry, and persistence
+after selecting the last stop. The layout cases check a full row for each of
+the first two controls, a pair, and a left half-row with no focusable neighbor.
+They exercise narrow windows and a caption too long for a half-width slider.
+For live rendering and interaction, see
+[marker target presentation](manual-integration.md#marker-target-presentation).
+
 The same headless fixture also covers the linked Center Deadzone and Entry
 Stroke Length sliders under mouse drag and keyboard edit, including immediate
 deadzone clamping, the refreshed slider cap and no restoration on a later
@@ -315,8 +324,7 @@ margin controls also check narrow-viewport pair stacking, while the radius stays
 a single row. Both slider groups check formatted captions and attached help.
 Editing a control, switching to a mode that hides it, and then finishing with
 Done saves the hidden edit, while returning to the overview with Back alone does
-not write. The fixture also opens with a saved Ping Size, selects the slider's
-rightmost stop, and checks that the maximum persists through Done and reload.
+not write.
 
 The Item Icon Background case checks that toggling Item Icons hides and restores
 the row after input dispatch, retaining focus, scroll and the draft across all

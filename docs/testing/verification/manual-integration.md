@@ -18,6 +18,30 @@
    - Release the modifier without activating the row. Check that its caption stays at `DEBUG`.
    - Activate the row again with the modifier released. Check that it moves to `NORMAL`. Activate it twice more without the modifier; the caption should cycle through `DEEP` and back to `NORMAL`.
 
+### Marker target presentation
+
+1. Open **Markers & Range** in English and one other bundled locale. Check the
+   [row layout](../../UI/settings-screen.md#category-layout), hover and keyboard
+   help, then narrow the window until the half-width controls need full rows.
+2. Set the target name, icon, distance, extra text and author label to 2×,
+   1.5×, 0.5×, 1× and 3× respectively. Change one at a time. Compare near and
+   far targets with a diamond, a backed item, health labels and tracked items
+   or fluids. Switch between compact and full author display. Check the
+   [scale assignments](../../config/client.md#sound-reach-and-local-presentation)
+   and inspect row separation at opposite scale extremes. In both pointer
+   modes, check that distance affects the companion icon but not the arrow.
+3. With the client closed, set `pingTargetTextScale` to `2.37`. Restart and
+   check the caption and rendered size against the saved value. Click within
+   the occupied stop, change a different setting and press Done. Confirm the
+   file still holds `2.37`. Close the client, set the field to `2.375` and
+   restart. Check that the handle projects to the higher stop. Move to another
+   stop, return to the overview and press Done. Confirm the selected value
+   persists on the next launch.
+4. Close the client. Set `pingSize` to `137` and `pingIconScale` to `3`, and
+   remove the other four marker scale keys. Restart and check that the icon
+   control shows 3× and the other four show 1.37× after
+   [migration](../../architecture/config/revisioning.md#same-version-shape-normalization).
+
 ### Direction indicator
 
 Start from the default client configuration. Use a live client with a target on
@@ -66,11 +90,11 @@ behind the camera. Open **Markers & Range** and:
    `Crosshair` and confirm the edit is shown again, then switch away and finish
    with Done; reopen and confirm the hidden edit persisted.
 7. At an ordinary GUI Scale, select `Crosshair`, set its radius to 50 GUI
-   pixels and Ping Size to 150%, then return to the overview and press Done.
-   Stand between two targets about one block to your left and right. Turn to
-   ping each in turn, then face midway between them so both are off screen.
+   pixels and Marker Icon Size to 1.5×, then return to the overview and press
+   Done. Stand between two targets about one block to your left and right. Turn
+   to ping each in turn, then face midway between them so both are off screen.
    Each icon should sit between the crosshair and its own arrow. Repeat with
-   a 20-pixel radius at 300%, then at the 400% maximum, closing settings and
+   a 20-pixel radius at 3×, then at 4×, closing settings and
    renewing the pings for each observation. At the 20-pixel radius in an
    ordinary-sized window, the complete groups still have room, so both arrows
    should stay on that radius while the larger icons move beyond their arrow
@@ -83,12 +107,13 @@ behind the camera. Open **Markers & Range** and:
    of the arrow if it no longer fits inside at the reduced radius. Enlarge the
    window or reduce GUI Scale until the groups fit at the requested radius;
    renew the pings and check their positions and the unchanged file value.
-9. With a nearby marker and Ping Size at 400%, make the viewport small enough
-   that the whole group cannot fit. Check that excess is clipped without
-   reducing the drawing scale. At that window size, check an ordinary marker
-   near the visible edge and a `Screen Edge` pointer with a margin smaller than
-   20: neither should acquire the crosshair clip. If the window cannot reach
-   the impossible-fit condition, record that part as unexercised.
+9. With a nearby marker and Marker Icon Size at its maximum, make the
+   viewport small enough that the whole group cannot fit. Check that excess is
+   clipped without reducing the drawing scale. At that window size, check an
+   ordinary marker near the visible edge and a `Screen Edge` pointer with a
+   margin smaller than 20: neither should acquire the crosshair clip. If the
+   window cannot reach the impossible-fit condition, record that part as
+   unexercised.
 10. Switch back to `Crosshair`, return to the overview and press Done to save
     the mode. Exit the client, set `directionIndicatorRadius` to 31 in
     `pingforit.json`, and restart. In a window with room, check the
@@ -159,20 +184,20 @@ and verify that both paths restore all three settings with either plate choice.
 
 Compare warmed item-heavy scenes with both settings, logging
 draw submissions and elapsed time separately from framebuffer readback. At
-3840x2160 with GUI Scale 4 and `pingSize` 150, draw the same item at GUI X 120
-and 480 (left side and center). At the same distance and scale, the plate
-should keep the same dimensions and alignment at both positions.
+3840x2160 with GUI Scale 4 and `pingIconScale` 1.5, draw the same item at
+GUI X 120 and 480 (left side and center). At the same distance and icon scale,
+the plate should keep the same dimensions and alignment at both positions.
 
 Substitute a low-alpha replacement arrow through the resource manager and check
 its body and inverse outline. With the stock arrow at an 800x600 viewport,
-GUI Scale 1 and `pingSize` 50, the due-right
+GUI Scale 1 and `pingIconScale` 0.5, the due-right
 `SCREEN_EDGE` arrow should keep its single body pixel and inverse cardinal
 neighbors. In `CROSSHAIR` at a 100-GUI-pixel radius, check the body and inverse
-stroke at `pingSize` 40, 50, 60 and 150; include `pingSize` 50 at 185° and
-`pingSize` 85 at 27°, measured clockwise from right, and vary the subpixel
-position phase. Check that the layout stays the same in all cases. Except for
-the due-right `SCREEN_EDGE` baseline above, a very small arrow may lack rim
-pixels only beyond its original drawing bounds.
+stroke at `pingIconScale` 0.4, 0.5, 0.6 and 1.5; include `pingIconScale` 0.5 at
+185° and `pingIconScale` 0.85 at 27°, measured clockwise from right, and vary
+the subpixel position phase. Check that the layout stays the same in all
+cases. Except for the due-right `SCREEN_EDGE` baseline above, a very small arrow
+may lack rim pixels only beyond its original drawing bounds.
 
 This developer GPU scenario is not a permanent repository test and does not
 launch a loader or the game. It does not cover real client resource-pack

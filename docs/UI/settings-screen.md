@@ -28,17 +28,18 @@ A category opens a leaf page:
 - related options are introduced by plain-text, non-interactive subgroup
   headings rather than interactive boxes or collapsing sections;
 - options use native option widgets; and
-- only explicitly related pairs share a row; every singleton occupies its own
-  full-width row rather than filling an unrelated half-row.
+- only explicitly related controls share a row.
 
 A pair stacks vertically, in its original order, when the viewport is too narrow
 for native half-width controls or either current translated label does not fit
 its half-width control. This also applies to presentation-editor pairs, including
-Allow/Block and selector/action rows. The native full-width list maximum is
-retained; rows and headings fit inside the GUI-scaled viewport with room for the
-scrollbar, and footer controls stay inside the viewport without overlapping the
-scrollable content. A clipped subgroup heading exposes its complete localized
-text through a native tooltip without becoming interactive.
+Allow/Block and selector/action rows. A lone half-width control expands to full
+width under the same conditions. The
+native full-width list maximum is retained; rows and headings fit inside the
+GUI-scaled viewport with room for the scrollbar, and footer controls stay inside
+the viewport without overlapping the scrollable content. A clipped subgroup
+heading exposes its complete localized text through a native tooltip without
+becoming interactive.
 
 The footer is fixed. Back and Escape return to the current scope overview;
 Done and Escape at the root close the screen. Keyboard traversal uses the
@@ -51,19 +52,21 @@ does not discard the session or a draft.
 ## Category layout
 
 The lists below give overview order, then subgroup and row order within each
-category. Paired controls are marked explicitly; all other controls are
-full-width singletons. Localized category labels retain their stable navigation
+category. Controls occupy a full row unless marked as paired or half-width.
+Localized category labels retain their stable navigation
 identities.
 
 The client scope has eight categories:
 
 - **Markers & Range**:
   - Reach and display duration: Ping Distance, then Marker Display Duration.
-  - Marker presentation: Ping Size, then paired Item Icons and Off-Screen Target
-    Pointer Position, then Item Icon Background, followed by the mode-specific
-    rows: Off-Screen Target Pointer Radius for Crosshair; paired Top Margin and
-    Bottom Margin, then paired Left Margin and Right Margin, for Screen Edge;
-    Off shows no mode-specific row.
+  - Marker target presentation: Target Text Size, then Marker Icon Size, then
+    paired Distance Text Size and Extra Text Size, then Author Label Size alone
+    in the left half-row, followed by paired Item Icons and Off-Screen Target
+    Pointer Position, then Item Icon Background, then the mode-specific rows:
+    Off-Screen Target Pointer Radius for Crosshair; paired Top Margin and Bottom
+    Margin, then paired Left Margin and Right Margin, for Screen Edge; Off shows
+    no mode-specific row.
   - Author presentation: paired Player Info and Team Color.
 - **Target Selection**: Mark Transparent Blocks, Mark Blacklisted
   Targets, and Mark Fluids under a target-selection heading.
@@ -207,10 +210,12 @@ track but accepted by the configuration model places the handle at the nearer
 endpoint. For an ordinary client stepped integer control such as Wheel Opacity,
 mouse or keyboard adjustment that stays within the occupied stop preserves an
 off-stop exact value; crossing into a different stop selects that stop's value.
-The off-screen pointer radius follows the same handling at its stops, whose
-values are not evenly spaced, and the virtual-pointer sensitivity row follows
-the same handling at its own stops. Opening, rebuilding, or leaving a slider
-without input does not change its in-memory value. Disk persistence follows
+The off-screen pointer radius, virtual-pointer sensitivity and five marker
+scale sliders follow the same rule with varying numeric increments. The marker
+sliders space their stops evenly along the track. An exact midpoint projects
+to the higher stop, and each arrow-key adjustment moves one stop.
+Opening, rebuilding, or leaving a slider without input does not change its
+in-memory value. Disk persistence follows
 [Client configuration loading, edits, and close](#client-configuration-loading-edits-and-close).
 
 [Client configuration](../config/client.md) owns accepted ranges, clamping,
