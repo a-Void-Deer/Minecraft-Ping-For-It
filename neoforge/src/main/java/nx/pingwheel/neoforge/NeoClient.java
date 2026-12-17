@@ -12,6 +12,7 @@ import nx.pingwheel.common.CommonClient;
 import nx.pingwheel.common.diagnostics.Diagnostics;
 import nx.pingwheel.common.diagnostics.DiagnosticChannel;
 import nx.pingwheel.common.diagnostics.DiagnosticLogger;
+import org.apache.logging.log4j.Level;
 import org.jetbrains.annotations.Nullable;
 import nx.pingwheel.common.command.ClientCommandBuilder;
 import nx.pingwheel.common.resource.LanguageUtils;
@@ -103,7 +104,7 @@ public class NeoClient {
 			|| !Boolean.valueOf(flywheelDetected).equals(lastFlywheelDetected)) {
 			lastCreateDetected = createDetected;
 			lastFlywheelDetected = flywheelDetected;
-			LOG.atNormal().info("create/flywheel detection changed: createDetected={} flywheelDetected={}",
+			LOG.atNormal().info("The client updated its Create and Flywheel detection results to select optional adapters. createDetected={} flywheelDetected={}",
 				nx.pingwheel.common.diagnostics.SafeDiagnosticValue.bool(createDetected),
 				nx.pingwheel.common.diagnostics.SafeDiagnosticValue.bool(flywheelDetected));
 		}
@@ -144,16 +145,17 @@ public class NeoClient {
 	private static void registerOptionalContraptionRaycastAdapter() {
 		Class<?> adapter;
 		try {
-			LOG.atDebug().debug(() -> "optional adapter reflection attempt: adapter=create-contraption-raycast class="
-				+ CREATE_CONTRAPTION_RAYCAST_ADAPTER);
+			LOG.atDebug().debug(() -> "The client is loading the Create contraption raycast adapter through reflection."
+				+ " adapter=create-contraption-raycast class=" + CREATE_CONTRAPTION_RAYCAST_ADAPTER);
 			adapter = Class.forName(
 				CREATE_CONTRAPTION_RAYCAST_ADAPTER, true, NeoClient.class.getClassLoader());
 			contraptionRaycastAdapterResolved = true;
 			adapter.getMethod("register").invoke(null);
 		} catch (ReflectiveOperationException | LinkageError | AssertionError failure) {
 			logAdapterState("create-contraption-raycast", "reflection-failure; sourceHandleState=failed");
-			LOG.atNormal().rateLimited(ADAPTER_REGISTRATION).warn("optional-adapter-register", "adapter-registration-failed",
-				failure, () -> "adapter=create-contraption-raycast; class=" + CREATE_CONTRAPTION_RAYCAST_ADAPTER);
+			LOG.atNormal().rateLimited(ADAPTER_REGISTRATION).report(Level.WARN, "optional-adapter-register", "adapter-registration-failed",
+				"The client could not register the Create contraption raycast adapter through reflection.",
+				() -> "adapter=create-contraption-raycast; class=" + CREATE_CONTRAPTION_RAYCAST_ADAPTER, failure);
 			return;
 		}
 		logAdapterState("create-contraption-raycast", "reflection-success",
@@ -175,16 +177,17 @@ public class NeoClient {
 	private static void registerOptionalAeronauticsPropellerRaycastAdapter() {
 		Class<?> adapter;
 		try {
-			LOG.atDebug().debug(() -> "optional adapter reflection attempt: adapter=aeronautics-propeller-raycast class="
-				+ AERONAUTICS_PROPELLER_RAYCAST_ADAPTER);
+			LOG.atDebug().debug(() -> "The client is loading the Aeronautics rotor raycast adapter through reflection."
+				+ " adapter=aeronautics-propeller-raycast class=" + AERONAUTICS_PROPELLER_RAYCAST_ADAPTER);
 			adapter = Class.forName(
 				AERONAUTICS_PROPELLER_RAYCAST_ADAPTER, true, NeoClient.class.getClassLoader());
 			aeronauticsPropellerRaycastAdapterResolved = true;
 			adapter.getMethod("register").invoke(null);
 		} catch (ReflectiveOperationException | LinkageError | AssertionError failure) {
 			logAeronauticsPropellerRaycastAdapterState("reflection-failure; sourceHandleState=failed");
-			LOG.atNormal().rateLimited(ADAPTER_REGISTRATION).warn("optional-adapter-register", "adapter-registration-failed",
-				failure, () -> "adapter=aeronautics-propeller-raycast; class=" + AERONAUTICS_PROPELLER_RAYCAST_ADAPTER);
+			LOG.atNormal().rateLimited(ADAPTER_REGISTRATION).report(Level.WARN, "optional-adapter-register", "adapter-registration-failed",
+				"The client could not register the Aeronautics rotor raycast adapter through reflection.",
+				() -> "adapter=aeronautics-propeller-raycast; class=" + AERONAUTICS_PROPELLER_RAYCAST_ADAPTER, failure);
 			return;
 		}
 		logAeronauticsPropellerRaycastAdapterState("reflection-success",
@@ -194,7 +197,8 @@ public class NeoClient {
 	private static void registerOptionalAdapter(String className, String adapterName, boolean entityAdapter) {
 		Class<?> adapter;
 		try {
-			LOG.atDebug().debug(() -> "optional adapter reflection attempt: adapter=" + adapterName + " class=" + className);
+			LOG.atDebug().debug(() -> "The client is loading an optional outline adapter through reflection."
+				+ " adapter=" + adapterName + " class=" + className);
 			adapter = Class.forName(className, true, NeoClient.class.getClassLoader());
 			if (entityAdapter) {
 				entityAdapterResolved = true;
@@ -204,8 +208,10 @@ public class NeoClient {
 			adapter.getMethod("register").invoke(null);
 		} catch (ReflectiveOperationException | LinkageError | AssertionError failure) {
 			logAdapterState(adapterName, "reflection-failure; sourceHandleState=failed");
-			LOG.atNormal().rateLimited(ADAPTER_REGISTRATION).warn("optional-adapter-register", "adapter-registration-failed",
-				failure, () -> "adapter=" + adapterName + "; class=" + className);
+			LOG.atNormal().rateLimited(ADAPTER_REGISTRATION).report(Level.WARN, "optional-adapter-register", "adapter-registration-failed",
+				entityAdapter ? "The client could not register the Create entity outline adapter through reflection."
+					: "The client could not register the Flywheel block geometry adapter through reflection.",
+				() -> "adapter=" + adapterName + "; class=" + className, failure);
 			return;
 		}
 		logAdapterState(adapterName, "reflection-success",
@@ -222,13 +228,23 @@ public class NeoClient {
 	private static void registerOptionalResolver(String className, String resolverName) {
 		Class<?> resolver;
 		try {
-			LOG.atDebug().debug(() -> "optional resolver reflection attempt: resolver=" + resolverName + " class=" + className);
+			LOG.atDebug().debug(() -> "The client is loading an optional block presentation resolver through reflection."
+				+ " resolver=" + resolverName + " class=" + className);
 			resolver = Class.forName(className, true, NeoClient.class.getClassLoader());
 			resolver.getMethod("register").invoke(null);
 		} catch (ReflectiveOperationException | LinkageError | AssertionError failure) {
 			logResolverState(resolverName, "reflection-failure; registrationState=failed");
-			LOG.atNormal().rateLimited(RESOLVER_REGISTRATION).warn("optional-resolver-register", "resolver-registration-failed",
-				failure, () -> "resolver=" + resolverName + "; class=" + className);
+			String sentence = switch (resolverName) {
+				case "create-water-wheel-presentation" -> "The client could not register the Create water wheel resolver through reflection.";
+				case "create-door-presentation" -> "The client could not register the Create door resolver through reflection.";
+				case "create-vault-presentation" -> "The client could not register the Create vault resolver through reflection.";
+				case "create-tank-presentation" -> "The client could not register the Create fluid tank resolver through reflection.";
+				case "simulated-docking-connector-presentation" -> "The client could not register the Simulated docking connector resolver through reflection.";
+				default -> "The client could not register an optional block presentation resolver through reflection.";
+			};
+			LOG.atNormal().rateLimited(RESOLVER_REGISTRATION).report(Level.WARN, "optional-resolver-register", "resolver-registration-failed",
+				sentence,
+				() -> "resolver=" + resolverName + "; class=" + className, failure);
 			return;
 		}
 		logResolverState(resolverName, "reflection-success",
@@ -296,8 +312,9 @@ public class NeoClient {
 			logAeronauticsPropellerRaycastAdapterState("not-loaded");
 		} catch (ReflectiveOperationException | LinkageError | AssertionError failure) {
 			logAeronauticsPropellerRaycastAdapterState("close-failure; sourceHandleState=close-failure");
-			LOG.atNormal().rateLimited(ADAPTER_CLOSE).warn("optional-adapter-close", "adapter-teardown-failed",
-				failure, () -> "adapter=aeronautics-propeller-raycast; class=" + AERONAUTICS_PROPELLER_RAYCAST_ADAPTER);
+			LOG.atNormal().rateLimited(ADAPTER_CLOSE).report(Level.WARN, "optional-adapter-close", "adapter-teardown-failed",
+				"The client could not close the Aeronautics rotor raycast adapter through reflection on disconnect.",
+				() -> "adapter=aeronautics-propeller-raycast; class=" + AERONAUTICS_PROPELLER_RAYCAST_ADAPTER, failure);
 		} finally {
 			aeronauticsPropellerRaycastAdapterResolved = false;
 		}
@@ -313,8 +330,9 @@ public class NeoClient {
 			logAdapterState("create-contraption-raycast", "not-loaded");
 		} catch (ReflectiveOperationException | LinkageError | AssertionError failure) {
 			logAdapterState("create-contraption-raycast", "close-failure; sourceHandleState=close-failure");
-			LOG.atNormal().rateLimited(ADAPTER_CLOSE).warn("optional-adapter-close", "adapter-teardown-failed",
-				failure, () -> "adapter=create-contraption-raycast; class=" + CREATE_CONTRAPTION_RAYCAST_ADAPTER);
+			LOG.atNormal().rateLimited(ADAPTER_CLOSE).report(Level.WARN, "optional-adapter-close", "adapter-teardown-failed",
+				"The client could not close the Create contraption raycast adapter through reflection on disconnect.",
+				() -> "adapter=create-contraption-raycast; class=" + CREATE_CONTRAPTION_RAYCAST_ADAPTER, failure);
 		} finally {
 			contraptionRaycastAdapterResolved = false;
 		}
@@ -329,8 +347,10 @@ public class NeoClient {
 			logAdapterState(adapterName, "not-loaded");
 		} catch (ReflectiveOperationException | LinkageError | AssertionError failure) {
 			logAdapterState(adapterName, "close-failure; sourceHandleState=close-failure");
-			LOG.atNormal().rateLimited(ADAPTER_CLOSE).warn("optional-adapter-close", "adapter-teardown-failed",
-				failure, () -> "adapter=" + adapterName + "; class=" + className);
+			LOG.atNormal().rateLimited(ADAPTER_CLOSE).report(Level.WARN, "optional-adapter-close", "adapter-teardown-failed",
+				entityAdapter ? "The client could not close the Create entity outline adapter through reflection on disconnect."
+					: "The client could not close the Flywheel block geometry adapter through reflection on disconnect.",
+				() -> "adapter=" + adapterName + "; class=" + className, failure);
 		} finally {
 			if (entityAdapter) {
 				entityAdapterResolved = false;
@@ -350,7 +370,7 @@ public class NeoClient {
 		}
 		lastAeronauticsPropellerRaycastAdapterState = state;
 		LOG.atDetailed().site("optional-adapter-state").info(() ->
-			"optional source handle state transition: adapter=aeronautics-propeller-raycast state=" + description.get()
+			adapterTransition(state) + " adapter=aeronautics-propeller-raycast state=" + description.get()
 				+ " aeronauticsDetected=" + ModList.get().isLoaded("aeronautics"));
 	}
 
@@ -372,8 +392,20 @@ public class NeoClient {
 			case "create-contraption-raycast" -> lastContraptionRaycastAdapterState = state;
 			default -> lastFlywheelAdapterState = state;
 		}
-		LOG.atDetailed().site("optional-adapter-state").info(() -> "optional source handle state transition: adapter=" + adapterName + " state=" + description.get()
+		LOG.atDetailed().site("optional-adapter-state").info(() -> adapterTransition(state) + " adapter=" + adapterName + " state=" + description.get()
 			+ " createDetected=" + Boolean.TRUE.equals(lastCreateDetected) + " flywheelDetected=" + Boolean.TRUE.equals(lastFlywheelDetected));
+	}
+
+	private static String adapterTransition(String state) {
+		return switch (state) {
+			case "not-detected" -> "The client skipped the optional adapter because a required mod was not detected.";
+			case "reflection-success" -> "The optional adapter's registration method returned normally.";
+			case "reflection-failure; sourceHandleState=failed" -> "The reflective registration attempt failed for the optional adapter.";
+			case "closed; sourceHandleState=closed" -> "The optional adapter's close method returned normally.";
+			case "not-loaded" -> "The client skipped teardown because it could not find the optional adapter class.";
+			case "close-failure; sourceHandleState=close-failure" -> "The client could not complete teardown of the optional adapter.";
+			default -> "The optional adapter's registration state changed.";
+		};
 	}
 
 	private static void logResolverState(String resolverName, String state) {
@@ -399,8 +431,17 @@ public class NeoClient {
 			case "create-tank-presentation" -> lastCreateTankResolverState = state;
 			default -> lastWaterWheelResolverState = state;
 		}
-		LOG.atDetailed().site("optional-resolver-state").info(() -> "optional presentation resolver state transition: resolver=" + resolverName + " state=" + description.get()
-			+ " createDetected=" + Boolean.TRUE.equals(lastCreateDetected));
+		LOG.atDetailed().site("optional-resolver-state").info(() -> {
+			String sentence = switch (state) {
+				case "not-detected" -> "The client skipped the block presentation resolver because Create was not detected.";
+				case "unsupported-version" -> "The client skipped the block presentation resolver because it could not confirm a supported Create version.";
+				case "reflection-success" -> "The block presentation resolver's registration method returned normally.";
+				case "reflection-failure; registrationState=failed" -> "The reflective registration attempt failed for the block presentation resolver.";
+				default -> "The block presentation resolver's registration state changed.";
+			};
+			return sentence + " resolver=" + resolverName + " state=" + description.get()
+				+ " createDetected=" + Boolean.TRUE.equals(lastCreateDetected);
+		});
 	}
 
 	@SubscribeEvent

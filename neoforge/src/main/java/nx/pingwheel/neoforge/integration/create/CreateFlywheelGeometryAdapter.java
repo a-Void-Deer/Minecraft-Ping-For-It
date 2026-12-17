@@ -111,15 +111,16 @@ public final class CreateFlywheelGeometryAdapter {
 				nx.pingwheel.common.diagnostics.SafeDiagnosticValue.code(SOURCE_ID),
 				nx.pingwheel.common.diagnostics.SafeDiagnosticValue.code(state));
 		} else {
-			LOG.atNormal().event(Level.WARN, "create-flywheel-register", "registration-rejected",
-				() -> "handleState=" + state);
+			LOG.atNormal().report(Level.WARN, "create-flywheel-register", "registration-rejected",
+				"The geometry registry rejected the Flywheel source registration, so this handle owns no geometry source.",
+				() -> "handleState=" + state, null);
 		}
 	}
 
 	/** Called reflectively during client teardown; safe to call repeatedly. */
 	public static void close() {
 		if (LIFECYCLE.close()) {
-			LOG.atNormal().info("create/flywheel source registration: id={} handleState=closed",
+			LOG.atNormal().info("The client closed the Create/Flywheel geometry source registration. id={} handleState=closed",
 				nx.pingwheel.common.diagnostics.SafeDiagnosticValue.code(SOURCE_ID));
 		}
 	}

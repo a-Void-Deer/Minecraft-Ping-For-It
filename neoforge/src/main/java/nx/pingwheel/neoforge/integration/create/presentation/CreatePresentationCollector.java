@@ -189,7 +189,7 @@ public final class CreatePresentationCollector {
 									stress = s;
 								}
 							} catch (RuntimeException | LinkageError ignored) {
-								report(diagnostics, "create/presentation-cached-stress", "stress-unavailable", () -> "cached stress getter", ignored);
+								report(diagnostics, "create/presentation-cached-stress", "stress-unavailable", () -> "accessor=cached-stress", ignored);
 								// A broken stress accessor cannot hide capacity or speed.
 							}
 						}
@@ -200,13 +200,13 @@ public final class CreatePresentationCollector {
 									capacity = c;
 								}
 							} catch (RuntimeException | LinkageError ignored) {
-								report(diagnostics, "create/presentation-cached-capacity", "capacity-unavailable", () -> "cached capacity getter", ignored);
+								report(diagnostics, "create/presentation-cached-capacity", "capacity-unavailable", () -> "accessor=cached-capacity", ignored);
 								// A broken capacity accessor cannot hide stress or speed.
 							}
 						}
 					}
 				} catch (RuntimeException | LinkageError ignored) {
-					report(diagnostics, "create/presentation-cached-bridge", "cached-bridge-unavailable", () -> "cached network bridge", ignored);
+					report(diagnostics, "create/presentation-cached-bridge", "cached-bridge-unavailable", () -> "bridge=cached-network", ignored);
 					// The public getter route remains usable if the bridge drifts.
 				}
 			}

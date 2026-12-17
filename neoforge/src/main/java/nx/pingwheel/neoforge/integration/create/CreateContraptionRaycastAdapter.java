@@ -200,12 +200,17 @@ public final class CreateContraptionRaycastAdapter implements EntityLocalGeometr
 		) {
 			var selected = nx.pingwheel.common.diagnostics.Diagnostics.client().atNormal().rateLimited(
 				DiagnosticChannel.domain("create-contraption-shell", () -> admit(category + ':' + entityKey(entity))));
-			if (failure == null) {
-				selected.event(Level.WARN, "create-contraption-shell", category, () -> fullDetails(entity, request, category));
-			} else {
-				selected.failure(Level.WARN, "create-contraption-shell", "owned-candidate-unavailable",
-					() -> fullDetails(entity, request, category), failure);
-			}
+			String sentence = switch (category) {
+				case "null-result" -> "The Create raycast delegate returned no result, so the exact contraption trace failed.";
+				case "delegate-load-reflection" -> "The Create adapter could not load its raycast delegate through reflection, so exact contraption picking is unavailable.";
+				case "delegate-load-linkage" -> "A linkage error prevented the Create adapter from loading its exact contraption raycast delegate.";
+				case "delegate-load-assertion" -> "An assertion failed while loading the Create raycast delegate, leaving exact contraption picking unavailable.";
+				case "delegate-trace-linkage" -> "A linkage error during the exact contraption trace disabled the Create raycast delegate.";
+				case "delegate-trace-assertion" -> "An assertion failure during the exact contraption trace disabled the Create raycast delegate.";
+				default -> "The Create raycast adapter could not complete the exact contraption trace.";
+			};
+			selected.report(Level.WARN, "create-contraption-shell", failure == null ? category : "owned-candidate-unavailable",
+				sentence, () -> fullDetails(entity, request, category), failure);
 		}
 
 		private boolean admit(String key) {
@@ -260,7 +265,7 @@ public final class CreateContraptionRaycastAdapter implements EntityLocalGeometr
 			String entityPosition = entity == null ? nullEntity
 				: safe(() -> String.valueOf(entity.position()), "<unavailable>");
 
-			return "Create contraption raycast diagnostic: sourceId=" + SOURCE_ID
+			return "sourceId=" + SOURCE_ID
 				+ "; delegateClass=" + DELEGATE_CLASS_NAME
 				+ "; category=" + category
 				+ "; entityRegistry=" + entityRegistry

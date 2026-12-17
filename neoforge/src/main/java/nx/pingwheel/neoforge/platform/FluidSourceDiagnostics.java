@@ -49,28 +49,32 @@ public final class FluidSourceDiagnostics {
 	}
 
 	public static void createProbeAbsent(BlockPos root, Direction face, String blockId, String entityId) {
-		Diagnostics.server().atDebug().rateLimited(CREATE_PROBE_ABSENT).event(Level.DEBUG,
+		Diagnostics.server().atDebug().rateLimited(CREATE_PROBE_ABSENT).report(Level.DEBUG,
 			"fluid/create-probe", "capability-absent",
+			"The Create tank integration was unavailable, so the probe skipped the tank without trying a generic handler.",
 			() -> "position=" + root.toShortString() + ";face=" + face.getName()
-				+ ";block=" + blockId + ";entity=" + entityId);
+				+ ";block=" + blockId + ";entity=" + entityId, null);
 	}
 
 	public static void createFinishAbsent(FluidCapabilityAccess.Route route) {
-		Diagnostics.server().atDebug().rateLimited(CREATE_FINISH_ABSENT).event(Level.DEBUG,
+		Diagnostics.server().atDebug().rateLimited(CREATE_FINISH_ABSENT).report(Level.DEBUG,
 			"fluid/create-finish", "capability-absent",
-			() -> describeRoute(route) + ";handler=none");
+			"The verified Create tank controller exposed no fluid handler on the requested face, so the probe returned no source.",
+			() -> describeRoute(route) + ";handler=none", null);
 	}
 
 	public static void capabilityProbeAbsent(FluidCapabilityAccess.Route route) {
-		Diagnostics.server().atDebug().rateLimited(CAPABILITY_PROBE_ABSENT).event(Level.DEBUG,
+		Diagnostics.server().atDebug().rateLimited(CAPABILITY_PROBE_ABSENT).report(Level.DEBUG,
 			"fluid/capability-probe", "capability-absent",
-			() -> describeRoute(route) + ";handler=none");
+			"The fluid probe found no handler on the requested face and treated the source as unsupported.",
+			() -> describeRoute(route) + ";handler=none", null);
 	}
 
 	/** Caller owns a per-access first-failure transition; this method reports exactly one failure. */
 	public static void validationRejected(FluidCapabilityAccess.Route route, @Nullable IFluidHandler handler,
 		int count, InventorySourceUnavailableException failure) {
-		Diagnostics.server().atDebug().failure(Level.DEBUG, "fluid/capability-valid", "source-rejected",
+		Diagnostics.server().atDebug().report(Level.DEBUG, "fluid/capability-valid", "source-rejected",
+			"The fluid reader could not revalidate the existing capability and rejected the source for this check.",
 			() -> describeRoute(route) + ";handler=" + describeHandler(handler) + ";count=" + count
 				+ describeException(failure), failure);
 	}

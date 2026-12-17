@@ -87,8 +87,10 @@ public final class AeronauticsPropellerRaycastAdapter implements EntityLocalGeom
 		try {
 			@Nullable EntityLocalGeometryResult result = current.trace(candidate, request);
 			if (result == null) {
-				Diagnostics.client().atNormal().rateLimited(reports).event(Level.WARN,
-					"aeronautics-propeller-shell", "null-result-candidate-rejected", () -> "sourceId=" + SOURCE_ID);
+				Diagnostics.client().atNormal().rateLimited(reports).report(Level.WARN,
+					"aeronautics-propeller-shell", "null-result-candidate-rejected",
+					"The Aeronautics raycast delegate returned no result, so the exact trace rejected the rotor candidate.",
+					() -> "sourceId=" + SOURCE_ID, null);
 				return EntityLocalGeometryResult.failed();
 			}
 			return result;
@@ -118,8 +120,16 @@ public final class AeronauticsPropellerRaycastAdapter implements EntityLocalGeom
 	}
 
 	private void report(String handling, EntityLocalRaycastRequest request, Throwable failure) {
-		Diagnostics.client().atNormal().rateLimited(reports).failure(Level.WARN,
-			"aeronautics-propeller-shell", handling,
+		String sentence = switch (handling) {
+			case "delegate-load-reflection" -> "The Aeronautics adapter could not load its raycast delegate through reflection, so exact rotor picking is unavailable.";
+			case "delegate-load-linkage" -> "A linkage error prevented the Aeronautics adapter from loading its exact rotor raycast delegate.";
+			case "delegate-load-assertion" -> "An assertion failed while loading the Aeronautics raycast delegate, leaving exact rotor picking unavailable.";
+			case "delegate-trace-linkage" -> "A linkage error during the exact rotor trace disabled the Aeronautics raycast delegate.";
+			case "delegate-trace-assertion" -> "An assertion failure during the exact rotor trace disabled the Aeronautics raycast delegate.";
+			default -> "The Aeronautics raycast adapter could not complete the exact rotor trace.";
+		};
+		Diagnostics.client().atNormal().rateLimited(reports).report(Level.WARN,
+			"aeronautics-propeller-shell", handling, sentence,
 			() -> "sourceId=" + SOURCE_ID + "; delegateClass=" + DELEGATE_CLASS_NAME
 				+ "; start=" + request.start() + "; end=" + request.end() + "; policy=" + request.policy(), failure);
 	}

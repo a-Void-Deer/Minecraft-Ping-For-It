@@ -31,6 +31,7 @@ import nx.pingwheel.common.presentation.inventory.minecraft.InventorySourceUnava
 import nx.pingwheel.common.presentation.inventory.minecraft.InventoryProviderLimitException;
 import nx.pingwheel.common.diagnostics.Diagnostics;
 import nx.pingwheel.common.diagnostics.DiagnosticChannel;
+import org.apache.logging.log4j.Level;
 import java.time.Duration;
 
 /**
@@ -95,9 +96,10 @@ public final class PlatformInventoryServiceImpl implements IPlatformInventorySer
 		} catch (InventoryProviderLimitException limit) { throw limit; }
 		catch (RuntimeException | LinkageError failure) {
 			if (!(failure instanceof InventorySourceUnavailableException))
-				Diagnostics.server().atNormal().rateLimited(FIND_DIAGNOSTICS).warn("inventory-capability-find", "source-unavailable",
-					failure, () -> "position=" + pos + " face=" + side + " worldClass=" + world.getClass().getName()
-						+ " blockEntityClass=" + (blockEntity == null ? "none" : blockEntity.getClass().getName()));
+				Diagnostics.server().atNormal().rateLimited(FIND_DIAGNOSTICS).report(Level.WARN, "inventory-capability-find", "source-unavailable",
+					"The Fabric item storage lookup failed, so this block face supplied no inventory source.",
+					() -> "position=" + pos + " face=" + side + " worldClass=" + world.getClass().getName()
+						+ " blockEntityClass=" + (blockEntity == null ? "none" : blockEntity.getClass().getName()), failure);
 			return Optional.empty();
 		}
 	}
@@ -108,8 +110,9 @@ public final class PlatformInventoryServiceImpl implements IPlatformInventorySer
 		} catch (InventoryProviderLimitException limit) { throw limit; }
 		catch (RuntimeException | LinkageError failure) {
 			if (!(failure instanceof InventorySourceUnavailableException))
-				Diagnostics.server().atNormal().rateLimited(VERSION_DIAGNOSTICS).warn("inventory-storage-version", "version-unavailable",
-					failure, () -> "storageClass=" + storage.getClass().getName());
+				Diagnostics.server().atNormal().rateLimited(VERSION_DIAGNOSTICS).report(Level.WARN, "inventory-storage-version", "version-unavailable",
+					"The Fabric storage version query failed, so the inventory's revision is unknown.",
+					() -> "storageClass=" + storage.getClass().getName(), failure);
 			return OptionalLong.empty();
 		}
 	}
@@ -144,8 +147,9 @@ public final class PlatformInventoryServiceImpl implements IPlatformInventorySer
 			try { return Class.forName(name, false, PlatformInventoryServiceImpl.class.getClassLoader()); }
 			catch (ClassNotFoundException absent) { return null; }
 			catch (LinkageError failure) {
-				Diagnostics.server().atNormal().rateLimited(CLASS_DIAGNOSTICS).warn("inventory-resident-class", "resident-lookup-unavailable", failure,
-					() -> "class=" + name);
+				Diagnostics.server().atNormal().rateLimited(CLASS_DIAGNOSTICS).report(Level.WARN, "inventory-resident-class", "resident-lookup-unavailable",
+					"A linkage error prevented the inventory reader from resolving a Fabric storage class for direct stack access.",
+					() -> "class=" + name, failure);
 				return null;
 			}
 		}
@@ -312,8 +316,9 @@ public final class PlatformInventoryServiceImpl implements IPlatformInventorySer
 			catch (InventoryProviderLimitException limit) { throw limit; }
 			catch (RuntimeException | LinkageError unavailable) {
 				if (!(unavailable instanceof InventorySourceUnavailableException))
-					Diagnostics.server().atNormal().rateLimited(VALID_DIAGNOSTICS).warn("inventory-storage-valid", "source-unavailable", unavailable,
-						() -> "storageClass=" + storage.getClass().getName() + " gateClass=" + memberGate.getClass().getName());
+					Diagnostics.server().atNormal().rateLimited(VALID_DIAGNOSTICS).report(Level.WARN, "inventory-storage-valid", "source-unavailable",
+						"The read-scope check threw an error, so the inventory reader rejected the slotted Fabric storage.",
+						() -> "storageClass=" + storage.getClass().getName() + " gateClass=" + memberGate.getClass().getName(), unavailable);
 				return false;
 			}
 		}
@@ -438,8 +443,9 @@ public final class PlatformInventoryServiceImpl implements IPlatformInventorySer
 			catch (InventoryProviderLimitException limit) { throw limit; }
 			catch (RuntimeException | LinkageError unavailable) {
 				if (!(unavailable instanceof InventorySourceUnavailableException))
-					Diagnostics.server().atNormal().rateLimited(VALID_DIAGNOSTICS).warn("inventory-storage-valid", "source-unavailable", unavailable,
-						() -> "storageClass=" + storage.getClass().getName() + " gateClass=" + memberGate.getClass().getName());
+					Diagnostics.server().atNormal().rateLimited(VALID_DIAGNOSTICS).report(Level.WARN, "inventory-storage-valid", "source-unavailable",
+						"The read-scope check threw an error, so the inventory reader rejected the enumerated Fabric storage.",
+						() -> "storageClass=" + storage.getClass().getName() + " gateClass=" + memberGate.getClass().getName(), unavailable);
 				return false;
 			}
 		}

@@ -26,6 +26,7 @@ import nx.pingwheel.common.presentation.inventory.minecraft.InventorySourceUnava
 import nx.pingwheel.common.presentation.inventory.minecraft.InventoryProviderLimitException;
 import nx.pingwheel.common.diagnostics.Diagnostics;
 import nx.pingwheel.common.diagnostics.DiagnosticChannel;
+import org.apache.logging.log4j.Level;
 import java.time.Duration;
 
 /**
@@ -86,9 +87,10 @@ public final class PlatformInventoryServiceImpl implements IPlatformInventorySer
 		} catch (InventoryProviderLimitException limit) { throw limit; }
 		catch (RuntimeException | LinkageError failure) {
 			if (!(failure instanceof InventorySourceUnavailableException))
-				Diagnostics.server().atNormal().rateLimited(FIND_DIAGNOSTICS).warn("inventory-capability-find", "source-unavailable",
-					failure, () -> "position=" + pos + " face=" + side + " worldClass=" + world.getClass().getName()
-						+ " blockEntityClass=" + blockEntity.getClass().getName());
+				Diagnostics.server().atNormal().rateLimited(FIND_DIAGNOSTICS).report(Level.WARN, "inventory-capability-find", "source-unavailable",
+					"The Forge item handler lookup failed, so this block face supplied no inventory source.",
+					() -> "position=" + pos + " face=" + side + " worldClass=" + world.getClass().getName()
+						+ " blockEntityClass=" + blockEntity.getClass().getName(), failure);
 			return Optional.empty();
 		}
 	}
@@ -225,8 +227,9 @@ public final class PlatformInventoryServiceImpl implements IPlatformInventorySer
 			try { return memberGate.getAsBoolean(); }
 			catch (RuntimeException | LinkageError unavailable) {
 				if (!(unavailable instanceof InventorySourceUnavailableException))
-					Diagnostics.server().atNormal().rateLimited(VALID_DIAGNOSTICS).warn("inventory-handler-valid", "source-unavailable", unavailable,
-						() -> "handlerClass=" + handler.getClass().getName() + " gateClass=" + memberGate.getClass().getName());
+					Diagnostics.server().atNormal().rateLimited(VALID_DIAGNOSTICS).report(Level.WARN, "inventory-handler-valid", "source-unavailable",
+						"The read-scope check threw an error, so the inventory reader rejected the Forge item handler.",
+						() -> "handlerClass=" + handler.getClass().getName() + " gateClass=" + memberGate.getClass().getName(), unavailable);
 				return false;
 			}
 		}

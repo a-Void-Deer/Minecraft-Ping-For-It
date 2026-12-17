@@ -81,7 +81,7 @@ public final class CreateCachedKineticPreview {
 		try {
 			return source.hasCachedTotals();
 		} catch (RuntimeException | LinkageError unavailable) {
-			CreatePresentationDiagnostics.failure(Diagnostics.client(), "create/preview-cached-access", "field-unavailable", () -> "cached totals bridge", unavailable);
+			CreatePresentationDiagnostics.failure(Diagnostics.client(), "create/preview-cached-access", "field-unavailable", () -> "bridge=cached-totals", unavailable);
 			return false;
 		}
 	}
@@ -92,7 +92,7 @@ public final class CreateCachedKineticPreview {
 			return Float.isFinite(value) && value >= 0 ? value : null;
 		} catch (RuntimeException | LinkageError unavailable) {
 			CreatePresentationDiagnostics.failure(Diagnostics.client(), "stress".equals(field)
-				? "create/preview-cached-stress" : "create/preview-cached-capacity", "field-unavailable", () -> "raw synchronized " + field, unavailable);
+				? "create/preview-cached-stress" : "create/preview-cached-capacity", "field-unavailable", () -> "rawSynchronizedField=" + field, unavailable);
 			return null;
 		}
 	}
