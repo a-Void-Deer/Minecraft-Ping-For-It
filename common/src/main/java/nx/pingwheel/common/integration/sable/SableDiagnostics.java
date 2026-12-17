@@ -133,8 +133,8 @@ public interface SableDiagnostics {
 
 			@Override
 			public void debug(String prefix, String stage, String reason, @Nullable Object... fields) {
-				logger.atDebug().event(Level.DEBUG, "sable/" + stage, "sable-status",
-					() -> format(prefix, stage, reason, fields));
+				logger.atDebug().report(Level.DEBUG, "sable/" + stage, "sable-status",
+					eventSentence(stage, reason), () -> format(prefix, stage, reason, fields), null);
 			}
 
 			@Override
@@ -142,14 +142,8 @@ public interface SableDiagnostics {
 				String prefix, String stage, String handling, String reason, Throwable throwable,
 				@Nullable Object... fields
 			) {
-				FailureChannel.select(logger, stage).atNormal().warn("sable/" + stage, handling, throwable,
-					() -> format(prefix, stage, reason, fields));
-			}
-
-			@Override
-			public void approvedEvent(String prefix, String stage, String reason, @Nullable Object... fields) {
-				logger.atDebug().event(Level.DEBUG, "sable/" + stage, "sable-status",
-					() -> format(prefix, stage, reason, fields));
+				FailureChannel.select(logger, stage).atNormal().report(Level.WARN, "sable/" + stage, handling,
+					failureSentence(stage, handling), () -> format(prefix, stage, reason, fields), throwable);
 			}
 
 			@Override
@@ -157,15 +151,194 @@ public interface SableDiagnostics {
 				String prefix, String stage, String handling, String reason, Throwable failure,
 				@Nullable Object... fields
 			) {
-				logger.atNormal().warn("sable/" + stage, handling, failure,
-					() -> format(prefix, stage, reason, fields));
+				logger.atNormal().report(Level.WARN, "sable/" + stage, handling,
+					failureSentence(stage, handling), () -> format(prefix, stage, reason, fields), failure);
 			}
 
 			@Override
 			public void warning(String prefix, String stage, String reason, @Nullable Object... fields) {
-				logger.atNormal().event(Level.WARN, "sable/" + stage, "sable-status",
-					() -> format(prefix, stage, reason, fields));
+				String sentence = "provider-selection".equals(stage) && "type-mismatch".equals(reason)
+					? "The server skipped Sable registration because the adapter was not an external block provider."
+					: "The Sable integration issued a warning with an unrecognized reason code.";
+				logger.atNormal().report(Level.WARN, "sable/" + stage, "sable-status",
+					sentence, () -> format(prefix, stage, reason, fields), null);
 			}
+		};
+	}
+
+	private static String eventSentence(@Nullable String stage, @Nullable String reason) {
+		String operation = Objects.requireNonNullElse(stage, "");
+		String outcome = Objects.requireNonNullElse(reason, "");
+		@Nullable String sentence = switch (operation) {
+			case "attempt" -> "The client started checking the hit for a Sable block.";
+			case "containment" -> "The client checked which Sable sub-level contains the hit.";
+			case "candidate-query", "capture", "external-capture", "fallback" -> captureSentence(outcome);
+			case "candidate-rejection" -> "The client ruled out a Sable block candidate for this hit.";
+			case "registry-resolution" -> "The client identified the candidate block in the registry.";
+			case "classification" -> "The client determined whether the candidate block has a block entity.";
+			case "projection" -> switch (outcome) {
+				case "success" -> "Sable returned a projected position for the local hit.";
+				case "no-containing-sublevel" -> "No Sable sub-level contained the hit, so the client skipped projection.";
+				case "failed", "no-result", "non-finite-result" -> "Sable returned no usable projection for this hit.";
+				default -> null;
+			};
+			case "supplemental-ray" -> supplementalSentence(operation);
+			case "presentation" -> "The client could not resolve the requested display data for the Sable block.";
+			case "provider-selection", "provider-init", "reflection-discovery" -> providerSentence(operation, outcome);
+			case "locator", "distance-validation", "candidate-validation", "materialization" ->
+				blockSentence(operation, outcome);
+			case "live-resolution" -> liveBlockSentence(outcome);
+			case "name-resolution" -> switch (outcome) {
+				case "success" -> "The server resolved the name of the live Sable block.";
+				case "rejected" -> "The server rejected the name lookup for this Sable target.";
+				case "registry-id-decode-failure" -> "An invalid block ID prevented the server from resolving the name.";
+				default -> null;
+			};
+			case "observe-block" -> "The server could not observe the tracked Sable block.";
+			case "release", "cleanup", "refresh" -> trackingSentence(outcome);
+			default -> null;
+		};
+		return Objects.requireNonNullElse(sentence, "The Sable integration reported an unrecognized event.");
+	}
+
+	private static @Nullable String captureSentence(String outcome) {
+		return switch (outcome) {
+			case "start" -> "The client started searching Sable sub-levels along the ray.";
+			case "complete" -> "The client finished checking Sable sub-levels for candidate blocks.";
+			case "internal-access-unavailable" -> "The client could not access Sable sub-levels to search for blocks.";
+			case "success" -> "The client selected a Sable block candidate for server validation.";
+			case "no-winner" -> "No Sable block candidate matched the hit.";
+			case "ambiguity" -> "The best Sable candidates tied, so the client selected neither.";
+			case "invalid-ray-or-hit" -> "The client skipped Sable capture because the ray or local hit was invalid.";
+			case "failed", "EXTERNAL_CAPTURE_FAILED" -> "The client could not identify a Sable block for this hit.";
+			case "PROJECTED_LOCATION" -> "The client used the projected location instead of a Sable block.";
+			case "VANILLA_TARGET_FACTORY" -> "With no Sable candidate or projection, the client will try ordinary capture.";
+			default -> null;
+		};
+	}
+
+	private static @Nullable String providerSentence(String stage, String outcome) {
+		return switch (outcome) {
+			case "sable-not-loaded" -> "The server skipped block provider registration because Sable is not loaded.";
+			case "start" -> "provider-selection".equals(stage)
+				? "The server started loading the Sable block provider."
+				: "Sable block provider initialization started.";
+			case "success" -> "The Sable block provider initialized.";
+			case "disabled" -> "The server disabled the Sable block provider because initialization failed.";
+			case "selected" -> "The server selected Sable as the external block provider.";
+			case "class-found" -> "The server found a required Sable class.";
+			case "method-found" -> "The server found a required Sable method.";
+			case "server-level-overload-missing" -> "No ServerLevel lookup was found. The server will try the Level overload.";
+			default -> null;
+		};
+	}
+
+	private static @Nullable String liveBlockSentence(String outcome) {
+		return switch (outcome) {
+			case "available" -> "Sable verified the live block and computed its world anchor.";
+			case "sublevel-container-unavailable", "sublevel-unresolved-or-removed", "sublevel-plot-unavailable" ->
+				"The block is temporarily unavailable because Sable could not resolve its sub-level or plot.";
+			case "position-outside-build-height" -> "The Sable block is outside build height and temporarily unavailable.";
+			case "plot-chunk-unloaded" -> "The Sable block is temporarily unavailable because its plot chunk is unloaded.";
+			case "air-or-missing-state", "registry-identity-mismatch" ->
+				"Sable rejected the target because it could not verify the expected block at that position.";
+			case "logical-pose-missing", "non-finite-anchor" -> "The Sable target lacks a valid world anchor.";
+			case "sublevel-level-mismatch", "position-outside-sublevel-plots", "position-in-different-sublevel-plot",
+				"plot-local-chunk-position-unavailable", "plot-chunk-mismatch" ->
+				"Sable rejected the target because it failed the level, plot or chunk checks.";
+			default -> null;
+		};
+	}
+
+	private static @Nullable String blockSentence(String stage, String outcome) {
+		return switch (outcome) {
+			case "decode-failure" -> "The server could not decode the Sable block locator.";
+			case "decoded" -> "The server decoded the Sable sub-level and local block position.";
+			case "within-range" -> "The Sable block's world anchor is within ping range.";
+			case "out-of-range" -> "The server rejected the ping because the Sable block's world anchor is out of range.";
+			case "start" -> "materialization".equals(stage)
+				? "The server started rechecking the Sable candidate before acquiring a tracking reference."
+				: "The server started validating the Sable block candidate.";
+			case "accepted" -> "The Sable candidate passed block validation and is ready for the range check.";
+			case "rejected" -> "The server rejected the Sable block candidate.";
+			case "registry-id-decode-failure" -> "The server rejected the Sable candidate because its block ID was invalid.";
+			case "invalid" -> "Sable could not track the candidate because the server was unavailable.";
+			case "reused-tracking-point-missing" -> "Sable rejected the candidate because its tracking point was missing.";
+			case "tracking-point-reused" -> "Sable reused the block's existing tracking point.";
+			case "tracking-point-generation-start" -> "Sable started creating a tracking point for the block.";
+			case "tracking-point-generated" -> "Sable created a tracking point for the block.";
+			case "lease-prepared" -> "The server prepared a lease on the Sable tracking point.";
+			case "lease-commit-failure" -> "The server could not commit the lease, so it rejected the Sable candidate.";
+			case "lease-committed" -> "The server acquired a reference to the Sable tracking point.";
+			default -> null;
+		};
+	}
+
+	private static @Nullable String trackingSentence(String outcome) {
+		return switch (outcome) {
+			case "temporary-unavailable" -> "The server keeps the marker while the Sable block is temporarily unavailable.";
+			case "invalidation" -> "The tracked Sable block is invalid, so the server will remove the marker.";
+			case "locator-or-anchor-changed" -> "Sable detected a change to the tracked block's locator or world anchor.";
+			case "ignored-invalid-target" -> "Sable could not release the reference with the supplied server and target.";
+			case "tracking-state-missing" -> "Sable skipped release because it could not find the tracking state.";
+			case "ignored-inactive" -> "Sable found no active tracking reference to release.";
+			case "start" -> "The server started releasing a Sable tracking reference.";
+			case "lease-released" -> "The server released a Sable tracking reference.";
+			case "tracking-point-retired" -> "The server dropped its tracking entry after the last reference was released.";
+			case "server-close-start" -> "The server started clearing its Sable tracking state.";
+			case "tracking-point-closed" -> "The server closed a Sable tracking entry during shutdown.";
+			case "server-close-complete" -> "The server cleared its Sable tracking state.";
+			case "tracking-point-removed" -> "Sable removed the tracking point.";
+			default -> null;
+		};
+	}
+
+	private static String supplementalSentence(String stage) {
+		return switch (stage) {
+			case "supplemental-member-scan" -> "A Sable plot membership check failed. The nearest target is unconfirmed.";
+			case "supplemental-sublevel-scan" -> "A Sable sub-level lookup failed. The nearest target is unconfirmed.";
+			default -> "The supplemental Sable scan was incomplete, so it cannot confirm the nearest target.";
+		};
+	}
+
+	private static String failureSentence(@Nullable String stage, @Nullable String handling) {
+		String operation = Objects.requireNonNullElse(stage, "");
+		return switch (Objects.requireNonNullElse(handling, "")) {
+			case CONTENT_UNAVAILABLE -> "Sable could not verify the block source, so the server cannot read its contents.";
+			case OBSERVATION_TEMPORARILY_UNAVAILABLE -> "The tracked Sable block is temporarily unavailable for sampling.";
+			case CAPTURE_PROJECTED_FALLBACK -> "projection".equals(operation)
+				? "Projection failed, leaving this hit without a Sable world position."
+				: "Capture failed, so the client has no Sable block candidate for this hit.";
+			case SUPPLEMENTAL_INCOMPLETE -> supplementalSentence(operation);
+			case INTEGRATION_DISABLED -> disabledSentence(operation);
+			case OPERATION_UNAVAILABLE -> switch (operation) {
+				case "provider-init" -> "The client cannot query Sable sub-levels for candidates but can still try projection.";
+				case "provider-selection" -> "The server could not register the Sable block provider.";
+				case "reflection-discovery" -> "The server disabled the block provider because Sable API discovery failed.";
+				case "frozen-frame-capture" -> "The client could not identify a Sable block from the frozen hit proof.";
+				case "candidate-rejection" -> "The client skipped a Sable candidate after an error and continued the search.";
+				case "materialization" -> "Sable could not create a tracked target, so the server rejected the candidate.";
+				case "live-resolution" -> "The live block lookup failed, so Sable treats the target as invalid.";
+				case "refresh" -> "Sable could not revalidate the tracked block, so the server will remove the marker.";
+				case "cleanup" -> "Removal failed, so the tracking point may remain in Sable.";
+				case "presentation" -> "The client could not retrieve the requested Sable block data for display.";
+				default -> "The requested Sable operation is unavailable.";
+			};
+			default -> "The Sable operation failed.";
+		};
+	}
+
+	private static String disabledSentence(String stage) {
+		return switch (stage) {
+			case "provider-selection" -> "A linkage error prevented the server from registering the Sable block provider.";
+			case "supplemental-ray" -> "Sable block capture is disabled. The supplemental scan cannot confirm the nearest target.";
+			case "capture" -> "A linkage error disabled Sable block capture. This hit has no Sable candidate.";
+			case "projection" -> "A linkage error disabled Sable block capture. This hit has no Sable projection.";
+			case "materialization" -> "A linkage error disabled the Sable provider. The server rejected the candidate.";
+			case "observe-block" -> "A linkage error disabled the Sable provider. The block sample is temporarily unavailable.";
+			case "cleanup" -> "A linkage error disabled the Sable provider. The tracking point may remain in Sable.";
+			case "live-resolution" -> "A linkage error disabled the Sable provider. The live block failed validation.";
+			default -> "A linkage error disabled the Sable block provider.";
 		};
 	}
 
