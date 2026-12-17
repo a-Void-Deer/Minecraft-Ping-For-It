@@ -2,6 +2,8 @@ package nx.pingwheel.common.diagnostics;
 
 import org.jetbrains.annotations.NotNullByDefault;
 
+import java.math.BigDecimal;
+
 /**
  * An explicitly audited NORMAL scalar. There is deliberately no Object or
  * arbitrary-text factory. Codes must come from the caller's finite allowlist,
@@ -9,6 +11,7 @@ import org.jetbrains.annotations.NotNullByDefault;
  */
 @NotNullByDefault
 public final class SafeDiagnosticValue {
+	private static final int MAX_DECIMAL_PRECISION = 96;
 	private final String text;
 
 	private SafeDiagnosticValue(String text) {
@@ -21,6 +24,13 @@ public final class SafeDiagnosticValue {
 
 	public static SafeDiagnosticValue number(double value) {
 		return new SafeDiagnosticValue(Double.toString(value));
+	}
+
+	/** Preserve decimal boundary differences without expanding large exponents or accepting custom formatters. */
+	public static SafeDiagnosticValue number(BigDecimal value) {
+		if (value.getClass() != BigDecimal.class) return new SafeDiagnosticValue("[unavailable]");
+		if (value.precision() > MAX_DECIMAL_PRECISION) return new SafeDiagnosticValue("[truncated]");
+		return new SafeDiagnosticValue(value.toString());
 	}
 
 	public static SafeDiagnosticValue bool(boolean value) {

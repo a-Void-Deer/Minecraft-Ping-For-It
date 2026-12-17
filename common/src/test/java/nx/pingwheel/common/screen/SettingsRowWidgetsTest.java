@@ -167,6 +167,33 @@ class SettingsRowWidgetsTest {
 	}
 
 	@Test
+	void leftHalfSingletonKeepsOnlyTheLeftColumnAndExpandsWhenItsCaptionNoLongerFits() {
+		var presses = new AtomicInteger();
+		var half = button("Half", -35, 17, 310, presses);
+		var wide = SettingsScreenLayout.contentFor(426);
+		var row = SettingsRowWidgets.Row.half(half);
+		ToIntFunction<AbstractWidget> measure = widget -> widget.getMessage().getString().length() * 8;
+		assertEquals(List.of(row), SettingsRowWidgets.layoutRows(wide, List.of(row), measure));
+
+		SettingsRowWidgets.position(wide, 111, row);
+
+		assertEquals(List.of(half), row.widgets(), "there is no placeholder or extra focusable control");
+		assertEquals(wide.left(), half.getX());
+		assertEquals(wide.halfWidth(), half.getWidth());
+		assertTrue(half.getRight() < wide.left() + wide.width(), "the right half remains empty");
+
+		var narrow = SettingsScreenLayout.contentFor(320);
+		assertEquals(List.of(SettingsRowWidgets.Row.full(half)),
+			SettingsRowWidgets.layoutRows(narrow, List.of(row), measure));
+
+		half.setMessage(Component.literal("Long translated caption ".repeat(4)));
+		assertEquals(List.of(SettingsRowWidgets.Row.full(half)),
+			SettingsRowWidgets.layoutRows(wide, List.of(row), measure));
+		var other = button("Other", 125, 17, 150, presses);
+		assertThrows(IllegalArgumentException.class, () -> new SettingsRowWidgets.Row(List.of(half, other), true));
+	}
+
+	@Test
 	void pairEligibilityUsesBothCurrentNativeMessagesWithoutActivatingTheControls() {
 		var presses = new AtomicInteger();
 		var left = button("Left", -35, 17, 150, presses);

@@ -117,8 +117,16 @@
 	"settings.pingforit.mark_blacklisted_targets.tooltip": "Les entités sur liste noire peuvent-elles être sélectionnées ?\nDésactivé : ignorer les entités sur liste noire.\nActivé : permettre de les sélectionner.",
 	"settings.pingforit.mark_fluids": "Marquer les fluides",
 	"settings.pingforit.mark_fluids.tooltip": "Les fluides peuvent-ils être sélectionnés ?\nDésactivé : ignorer les fluides.\nActivé : permettre de sélectionner les fluides.",
-	"settings.pingforit.ping_size": "Taille du Ping : %s",
-	"settings.pingforit.ping_size.tooltip": "Taille des marqueurs et des indicateurs de direction.\nDiminuer : masquer moins la vue.\nAugmenter : se remarquer davantage.",
+	"settings.pingforit.ping_target_text_scale": "Taille du texte de la cible : %s",
+	"settings.pingforit.ping_target_text_scale.tooltip": "Taille du nom de la cible sur les marqueurs.\nDiminuer : masque moins la vue.\nAugmenter : plus facile à lire.",
+	"settings.pingforit.ping_icon_scale": "Taille de l'icône du marqueur : %s",
+	"settings.pingforit.ping_icon_scale.tooltip": "Taille des icônes du marqueur : icônes à l'écran, icônes hors écran et flèches de direction.\nDiminuer : masque moins la vue.\nAugmenter : plus faciles à reconnaître.",
+	"settings.pingforit.ping_distance_text_scale": "Taille du texte distance : %s",
+	"settings.pingforit.ping_distance_text_scale.tooltip": "Taille du texte de distance ; en mode Compact des informations du joueur, la tête de l'auteur suit cette taille.\nDiminuer : prend moins de place.\nAugmenter : plus facile à lire.",
+	"settings.pingforit.ping_extra_text_scale": "Taille du texte en plus : %s",
+	"settings.pingforit.ping_extra_text_scale.tooltip": "Taille du texte supplémentaire des marqueurs : propriétés, points de vie et lignes de suivi des objets et fluides de l'inventaire.\nDiminuer : prend moins de place près du marqueur.\nAugmenter : lignes plus faciles à lire.",
+	"settings.pingforit.ping_author_label_scale": "Taille du libellé auteur : %s",
+	"settings.pingforit.ping_author_label_scale.tooltip": "Taille du libellé de l'auteur du marqueur : le nom et la tête affichés séparément ; en mode Compact, la tête suit la taille du texte de distance.\nDiminuer : prend moins de place.\nAugmenter : plus facile à reconnaître.",
 	"settings.pingforit.wheel_opacity": "Opacité de la roue : %s",
 	"settings.pingforit.wheel_opacity.tooltip": "Opacité du fond de la roue.\nDiminuer : révéler davantage le monde.\nAugmenter : rendre le fond plus opaque.",
 	"settings.pingforit.wheel_target_opacity": "Opacité de la cible de la roue : %s",
@@ -271,7 +279,7 @@
   ,"settings.pingforit.category.send_rate.button": "Débit d’envoi..."
   ,"settings.pingforit.category.marker_duration": "Durée des marqueurs"
   ,"settings.pingforit.category.marker_duration.button": "Durée des marqueurs..."
-  ,"settings.pingforit.group.marker_display": "Présentation des marqueurs"
+  ,"settings.pingforit.group.marker_display": "Présentation de la cible du marqueur"
   ,"settings.pingforit.group.input_timing": "Ouverture de la roue"
   ,"settings.pingforit.group.channel": "Canal"
   ,"settings.pingforit.group.geometry": "Rendu des blocs-entités"

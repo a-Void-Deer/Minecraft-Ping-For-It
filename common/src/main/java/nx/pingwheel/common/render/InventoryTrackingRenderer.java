@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.network.chat.Component;
 import net.minecraft.client.gui.GuiGraphics;
+import nx.pingwheel.common.config.ClientConfig;
 import nx.pingwheel.common.presentation.inventory.client.ClientInventory;
 import nx.pingwheel.common.presentation.inventory.client.ClientItemDisplay;
 import nx.pingwheel.common.domain.PingTypeCatalog;
@@ -12,7 +13,7 @@ import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 import org.jetbrains.annotations.NotNullByDefault;
 
-import static nx.pingwheel.common.render.DrawContext.LOCAL_STROKE_ONLY;
+import static nx.pingwheel.common.CommonClient.Game;
 
 /** Paint-only dedicated inventory annotations, alongside—not in—the SECTION provider. */
 @NotNullByDefault
@@ -24,7 +25,7 @@ public final class InventoryTrackingRenderer {
 			this(nx.pingwheel.common.presentation.inventory.InventoryResourceKind.ITEM, label, count, pingType, statusKey, qualifierKey, grey);
 		}
 	}
-	public record MarkerLines(double x, double y, float scale, @Unmodifiable List<Line> lines) {
+	public record MarkerLines(double x, double y, float distanceFactor, boolean hasItemIcon, @Unmodifiable List<Line> lines) {
 		public MarkerLines { lines = List.copyOf(lines); }
 	}
 	public static @Unmodifiable List<Line> lines(ClientInventory.@Nullable Tracking tracking) {
@@ -101,25 +102,33 @@ public final class InventoryTrackingRenderer {
 	}
 	public static void draw(GuiGraphics graphics, List<MarkerLines> markers) {
 		if (markers.isEmpty()) return;
+		var layout = new MarkerHudLayout(ClientConfig.HANDLER.getConfig(), Game.font);
 		try (var batch = new MarkerHudBatch(graphics, CrosshairIndicatorBatch::submitMesh,
 			CrosshairIndicatorBatch.NATIVE_DEPTH)) {
-			DrawContext context = new DrawContext(graphics, DrawContext::renderGuiItemModel, LOCAL_STROKE_ONLY, batch);
+			DrawContext context = new DrawContext(graphics, DrawContext::renderGuiItemModel, Game.getWindow().getGuiScale(), batch);
 			for (var marker : markers) {
-				var pose = graphics.pose(); pose.pushPose();
-				try {
-					pose.translate(marker.x(), marker.y(), 0);
-					pose.scale(marker.scale(), marker.scale(), 1);
-					batch.beginSlot();
-					int index = 0;
-					for (var line : marker.lines()) {
-						Component text = text(line);
-						int color = line.grey() ? 0xFF7A7A7A : PingTypeCatalog.builtIn().findById(line.pingType() == null ? "" : line.pingType())
-							.map(type -> 0xFF000000 | type.outlineColor()).orElse(RenderColorPolicy.targetTextColor());
-						context.renderLabel(text, -7.75f - index++ * 1.25f, null, color);
-					}
-				} finally { pose.popPose(); }
+				batch.beginSlot();
+				drawMarker(context, marker, layout);
 			}
 			batch.submit();
 		}
+	}
+
+	static void drawMarker(DrawContext context, MarkerLines marker, MarkerHudLayout layout) {
+		var pose = context.getMatrices();
+		pose.pushPose();
+		try {
+			pose.translate(marker.x(), marker.y(), 0);
+			pose.scale(marker.distanceFactor(), marker.distanceFactor(), 1);
+			float above = layout.iconHalfHeight(layout.icon(marker.hasItemIcon()), marker.distanceFactor(),
+				context.framebufferScale, layout.distanceTextScale);
+			int index = MarkerHudLayout.PRESENTATION_ROWS;
+			for (var line : marker.lines()) {
+				Component text = text(line);
+				int color = line.grey() ? 0xFF7A7A7A : PingTypeCatalog.builtIn().findById(line.pingType() == null ? "" : line.pingType())
+					.map(type -> 0xFF000000 | type.outlineColor()).orElse(RenderColorPolicy.targetTextColor());
+				context.renderLabel(layout.font, text, layout.extraY(index++) - above, layout.extraTextScale, null, color);
+			}
+		} finally { pose.popPose(); }
 	}
 }

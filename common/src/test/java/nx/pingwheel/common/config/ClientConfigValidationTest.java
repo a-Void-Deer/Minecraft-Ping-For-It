@@ -4,6 +4,7 @@ import com.google.gson.Gson;
 import nx.pingwheel.common.client.outline.BlockDisplayPolicy;
 import org.junit.jupiter.api.Test;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -301,40 +302,67 @@ class ClientConfigValidationTest {
 	}
 
 	@Test
-	void pingSizeClampsToSupportedRangeAndWarnsDuringValidation() {
+	void markerScalesClampRawJsonToSupportedRangeWithoutQuantizing() {
+		ClientConfig config = new Gson().fromJson("""
+			{"pingIconScale":0.0999,"pingTargetTextScale":0.1,
+			 "pingDistanceTextScale":1.37,"pingExtraTextScale":20,
+			 "pingAuthorLabelScale":20.0001}
+			""", ClientConfig.class);
+
+		config.validate((key, suppliedValue, effectiveValue) -> {});
+
+		assertEquals(0, new BigDecimal("0.1").compareTo(config.getPingIconScale()));
+		assertEquals(0, new BigDecimal("0.1").compareTo(config.getPingTargetTextScale()));
+		assertEquals(0, new BigDecimal("1.37").compareTo(config.getPingDistanceTextScale()));
+		assertEquals(0, new BigDecimal("20").compareTo(config.getPingExtraTextScale()));
+		assertEquals(0, new BigDecimal("20").compareTo(config.getPingAuthorLabelScale()));
+	}
+
+	@Test
+	void markerScaleAccessorsClampIndependentlyAndNullFallsBackToOwnFieldDefault() {
+		ClientConfig defaults = new ClientConfig();
 		ClientConfig config = new ClientConfig();
-		config.setPingSize(500);
-		assertEquals(400, config.getPingSize());
-		config.setPingSize(400);
-		assertEquals(400, config.getPingSize());
-		config.setPingSize(39);
-		assertEquals(39, config.getPingSize());
-		config.setPingSize(-5);
-		assertEquals(0, config.getPingSize());
+		config.setPingIconScale(new BigDecimal("0.35"));
+		config.setPingTargetTextScale(new BigDecimal("1.37"));
+		config.setPingDistanceTextScale(new BigDecimal("2.50000000000000001"));
+		config.setPingExtraTextScale(new BigDecimal("7"));
+		config.setPingAuthorLabelScale(new BigDecimal("20"));
+		assertEquals(new BigDecimal("0.35"), config.getPingIconScale());
+		assertEquals(new BigDecimal("1.37"), config.getPingTargetTextScale());
+		assertEquals(new BigDecimal("2.50000000000000001"), config.getPingDistanceTextScale());
+		assertEquals(new BigDecimal("7"), config.getPingExtraTextScale());
+		assertEquals(new BigDecimal("20"), config.getPingAuthorLabelScale());
 
-		for (int invalid : List.of(401, 500, Integer.MAX_VALUE, -1, Integer.MIN_VALUE)) {
-			ClientConfig loaded = new Gson().fromJson("{\"pingSize\":" + invalid + "}", ClientConfig.class);
-			List<ClampWarning> warnings = new ArrayList<>();
-			int effective = invalid < 0 ? 0 : 400;
+		config.setPingIconScale(new BigDecimal("0.099999"));
+		config.setPingTargetTextScale(new BigDecimal("21"));
+		config.setPingDistanceTextScale(null);
+		assertEquals(ClientConfigBounds.MIN_MARKER_SCALE, config.getPingIconScale());
+		assertEquals(ClientConfigBounds.MAX_MARKER_SCALE, config.getPingTargetTextScale());
+		assertEquals(defaults.getPingDistanceTextScale(), config.getPingDistanceTextScale());
+		assertEquals(new BigDecimal("7"), config.getPingExtraTextScale());
+		assertEquals(new BigDecimal("20"), config.getPingAuthorLabelScale());
 
-			loaded.validate((key, suppliedValue, effectiveValue) ->
-				warnings.add(new ClampWarning(key, suppliedValue, effectiveValue)));
+		config.setPingIconScale(null);
+		config.setPingTargetTextScale(null);
+		config.setPingExtraTextScale(null);
+		config.setPingAuthorLabelScale(null);
+		assertMarkerScalesMatch(defaults, config);
 
-			assertEquals(effective, loaded.getPingSize(), "supplied=" + invalid);
-			assertEquals(List.of(new ClampWarning("pingSize", invalid, effective)), warnings,
-				"supplied=" + invalid);
-		}
+		ClientConfig nullFields = new Gson().fromJson("""
+			{"pingIconScale":null,"pingTargetTextScale":null,"pingDistanceTextScale":null,
+			 "pingExtraTextScale":null,"pingAuthorLabelScale":null}
+			""", ClientConfig.class);
+		assertMarkerScalesMatch(defaults, nullFields);
+		nullFields.validate((key, suppliedValue, effectiveValue) -> {});
+		assertMarkerScalesMatch(defaults, nullFields);
+	}
 
-		for (int retained : List.of(400, 350, 100, 39, 0)) {
-			ClientConfig loaded = new Gson().fromJson("{\"pingSize\":" + retained + "}", ClientConfig.class);
-			List<ClampWarning> warnings = new ArrayList<>();
-
-			loaded.validate((key, suppliedValue, effectiveValue) ->
-				warnings.add(new ClampWarning(key, suppliedValue, effectiveValue)));
-
-			assertEquals(retained, loaded.getPingSize(), "supplied=" + retained);
-			assertEquals(List.of(), warnings, "supplied=" + retained);
-		}
+	private static void assertMarkerScalesMatch(ClientConfig expected, ClientConfig actual) {
+		assertEquals(expected.getPingIconScale(), actual.getPingIconScale());
+		assertEquals(expected.getPingTargetTextScale(), actual.getPingTargetTextScale());
+		assertEquals(expected.getPingDistanceTextScale(), actual.getPingDistanceTextScale());
+		assertEquals(expected.getPingExtraTextScale(), actual.getPingExtraTextScale());
+		assertEquals(expected.getPingAuthorLabelScale(), actual.getPingAuthorLabelScale());
 	}
 
 	@Test

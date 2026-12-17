@@ -63,14 +63,25 @@ Numbers use JSON numeric form. Units are stated where meaningful.
 | `itemIconBackplateVisible` | boolean | Whether the translucent Ping Type-colored HUD backplate behind an authorized item icon is drawn; enabled by default as a visibility aid. [Marker HUD drawing](../architecture/rendering/hud_marker.md) owns its painted form. |
 | `directionIndicatorPosition` | `OFF`, `CROSSHAIR`, or `SCREEN_EDGE` | Local off-screen direction-indicator mode; [Direction-indicator safe area](#direction-indicator-safe-area) owns its behavior. |
 | `directionIndicatorRadius` | integer, GUI pixels | Requested crosshair-mode pointer distance. Values within the supported interval are used exactly, even between slider stops; only out-of-range values are clamped. |
-| `pingSize` | number | Local visual scale for marker and direction-indicator presentation. A hand-edited positive value below the settings slider's minimum is used as-is; a negative loaded value has effective value zero; a value above the shared upper limit uses that limit. Zero is a legal persisted value. |
+| `pingIconScale` | number, multiplier | Marker icons and optional item backplates, both on screen and beside a pointer, plus the direction arrows themselves. |
+| `pingTargetTextScale` | number, multiplier | Target name. |
+| `pingDistanceTextScale` | number, multiplier | Distance text and the author's portrait in compact mode. |
+| `pingExtraTextScale` | number, multiplier | Property labels such as entity health, plus item and fluid inventory tracking rows. |
+| `pingAuthorLabelScale` | number, multiplier | Standalone author name and portrait. |
 | `configurationNoticeSize` | number | Local visual size for target-selection toggle notices. |
 | `cooldownFeedback` | `ACTIONBAR`, `CHAT`, or `HIDDEN` | Local placement of the courtesy-cooldown notice: the action bar, the chat, or no visible notice. This is a display preference and does not change the courtesy gate; [ping feedback](../UI/ping-feedback.md#courtesy-cooldown-notice) owns the notice's trigger, text, and color. Its persisted spelling uses the uppercase enum value. When decoding persisted input, an explicit `null` or unknown value normalizes to the default placement; a missing field is initialized by the config model. |
 | `markerDisplayDuration` | integer, seconds | Local marker-display-duration preference. A nonzero value is the local display duration in seconds; serialized `0` means each marker follows its frozen server-side duration, rather than a literal zero-duration display. [Client marker state](../architecture/markers/client-state.md) owns the resulting state behavior. |
 | `raycastDistance` | number | Native local raycast cap; [range](../architecture/picking/range.md) owns capture-range composition. Its current screen exposure is owned by the [configuration UI](../UI/settings-screen.md). |
 
-Both distance fields accept zero. A negative value restores only that field's
-default.
+`pingDistance` and `raycastDistance` accept zero. A negative value restores
+only that field's default.
+
+Each marker scale is an independent positive decimal multiplier. Fields still
+missing or `null` after [migration](#obsolete-keys) use their defaults. Only
+values outside the supported interval are clamped; values between editing
+stops are retained exactly. The
+[configuration UI](../UI/settings-screen.md#client-slider-display-and-editing)
+owns handle projection and stop-crossing edit behavior.
 
 ### Press, wheel, and cancellation interaction
 
@@ -351,6 +362,9 @@ are owned by
 [configuration revisioning](../architecture/config/revisioning.md#ordered-migration-and-writeback).
 They configure neither the live wheel's radial boundaries nor its interaction
 lifetime; those behaviors are owned by [wheel](../architecture/picking/wheel.md).
+
+The legacy `pingSize` percentage is
+[migrated to individual scales](../architecture/config/revisioning.md#same-version-shape-normalization).
 
 ### Channel preferences
 

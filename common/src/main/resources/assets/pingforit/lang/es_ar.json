@@ -129,8 +129,16 @@
 	"settings.pingforit.team_color_mode.disabled.tooltip": "Usar la etiqueta simple del autor; los colores de los marcadores siguen el tipo de ping.",
 	"settings.pingforit.team_color_mode.ping_only.tooltip": "Usar la etiqueta simple del autor; los colores de los marcadores siguen el tipo de ping.",
 	"settings.pingforit.team_color_mode.labels_only.tooltip": "Aplicar el formato de equipo a la etiqueta del autor; los colores de los marcadores siguen el tipo de ping.",
-	"settings.pingforit.ping_size": "Tamaño del ping: %s",
-	"settings.pingforit.ping_size.tooltip": "Tamaño de los marcadores y los indicadores de dirección.\nReducir: tapar menos la vista.\nAumentar: destacar más.",
+	"settings.pingforit.ping_target_text_scale": "Tamaño del texto del objetivo: %s",
+	"settings.pingforit.ping_target_text_scale.tooltip": "Tamaño del nombre del objetivo en los marcadores.\nReducir: tapa menos la vista.\nAumentar: nombre más fácil de leer.",
+	"settings.pingforit.ping_icon_scale": "Tamaño del ícono del marcador: %s",
+	"settings.pingforit.ping_icon_scale.tooltip": "Tamaño de los íconos del marcador: íconos en pantalla, íconos fuera de pantalla y flechas de dirección.\nReducir: tapa menos la vista.\nAumentar: íconos y flechas más fáciles de reconocer.",
+	"settings.pingforit.ping_distance_text_scale": "Tamaño texto de distancia: %s",
+	"settings.pingforit.ping_distance_text_scale.tooltip": "Tamaño del texto de distancia; en el modo Compacto de información del jugador, la cabeza del autor sigue este tamaño.\nReducir: ocupa menos espacio.\nAumentar: texto más fácil de leer.",
+	"settings.pingforit.ping_extra_text_scale": "Tamaño texto adicional: %s",
+	"settings.pingforit.ping_extra_text_scale.tooltip": "Tamaño del texto adicional de los marcadores: propiedades, salud y filas de seguimiento de objetos y fluidos del inventario.\nReducir: ocupa menos espacio junto al marcador.\nAumentar: filas adicionales más fáciles de leer.",
+	"settings.pingforit.ping_author_label_scale": "Tamaño etiqueta del autor: %s",
+	"settings.pingforit.ping_author_label_scale.tooltip": "Tamaño de la etiqueta del autor del marcador: el nombre y la cabeza mostrados por separado; en el modo Compacto, la cabeza sigue el tamaño del texto de distancia.\nReducir: ocupa menos espacio.\nAumentar: nombre y cabeza más fáciles de reconocer.",
 	"settings.pingforit.wheel_opacity": "Opacidad de la rueda: %s",
 	"settings.pingforit.wheel_opacity.tooltip": "Opacidad del fondo de la rueda.\nReducir: dejar ver más del mundo.\nAumentar: hacer el fondo más opaco.",
 	"settings.pingforit.wheel_target_opacity": "Opacidad del objetivo de la rueda: %s",
@@ -271,7 +279,7 @@
   ,"settings.pingforit.category.send_rate.button": "Frecuencia de envío..."
   ,"settings.pingforit.category.marker_duration": "Duración del marcador"
   ,"settings.pingforit.category.marker_duration.button": "Duración del marcador..."
-  ,"settings.pingforit.group.marker_display": "Presentación de marcadores"
+  ,"settings.pingforit.group.marker_display": "Presentación del objetivo del marcador"
   ,"settings.pingforit.group.input_timing": "Apertura de la rueda"
   ,"settings.pingforit.group.channel": "Canal"
   ,"settings.pingforit.group.geometry": "Renderizado de bloques-entidad"

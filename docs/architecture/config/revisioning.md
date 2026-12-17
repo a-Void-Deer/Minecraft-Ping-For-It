@@ -172,6 +172,11 @@ described below:
   this normalization and its guarded writeback. Literal values and new-key
   precedence are owned by
   [client configuration](../../config/client.md#direction-indicator-safe-area).
+- A client document containing `pingSize` supplies each missing
+  [marker scale](../../config/client.md#sound-reach-and-local-presentation)
+  from the raw percentage. Conversion to an exact multiplier precedes range
+  validation against the new limits. Existing scale keys take precedence and
+  the legacy key is removed.
 - The explicitly conflicting client configs are normalized under the same writeback
   guard described above; the conflict meanings and their key dependencies are
   owned by [client configuration](../../config/client.md).

@@ -25,7 +25,12 @@ public final class ConfigDefaults {
 		public static final boolean MONITOR_HUD_ENABLED = false;
 		public static final int PING_VOLUME = 100;
 		public static final int PING_DISTANCE = 2048;
-		public static final int PING_SIZE = 150;
+		/** Independent default multipliers for marker target presentation. */
+		public static final BigDecimal PING_ICON_SCALE = new BigDecimal("1.5");
+		public static final BigDecimal PING_TARGET_TEXT_SCALE = BigDecimal.TWO;
+		public static final BigDecimal PING_DISTANCE_TEXT_SCALE = BigDecimal.ONE;
+		public static final BigDecimal PING_EXTRA_TEXT_SCALE = BigDecimal.ONE;
+		public static final BigDecimal PING_AUTHOR_LABEL_SCALE = BigDecimal.ONE;
 		public static final boolean ITEM_ICON_VISIBLE = true;
 		/** Translucent item background used as a visibility aid; retained while item icons are hidden. */
 		public static final boolean ITEM_ICON_BACKPLATE_VISIBLE = true;

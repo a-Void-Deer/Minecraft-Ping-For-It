@@ -68,6 +68,7 @@ class SettingsCategoryCatalogTest {
 	private static final @Unmodifiable Map<Category, List<ExpectedSection>> EXPECTED_SECTIONS = expectedSections();
 
 	private static final @Unmodifiable Set<Set<Setting>> EXPECTED_PAIRS = Set.of(
+		Set.of(Setting.PING_DISTANCE_TEXT_SCALE, Setting.PING_EXTRA_TEXT_SCALE),
 		Set.of(Setting.ITEM_ICON_VISIBLE, Setting.DIRECTION_INDICATOR_POSITION),
 		Set.of(Setting.SAFE_ZONE_TOP, Setting.SAFE_ZONE_BOTTOM),
 		Set.of(Setting.SAFE_ZONE_LEFT, Setting.SAFE_ZONE_RIGHT),
@@ -98,7 +99,7 @@ class SettingsCategoryCatalogTest {
 
 	@Test
 	void everySettingAppearsExactlyOnceInItsApprovedCategory() {
-		assertEquals(88, Setting.values().length, "the approved catalog has 88 entries");
+		assertEquals(92, Setting.values().length, "the approved catalog has 92 entries");
 		assertEquals(EnumSet.allOf(Category.class), EnumSet.copyOf(EXPECTED_SECTIONS.keySet()),
 			"the approved section map must cover every settings category");
 
@@ -119,9 +120,9 @@ class SettingsCategoryCatalogTest {
 		}
 
 		assertEquals(EnumSet.allOf(Setting.class), all);
-		assertEquals(86L, all.stream()
+		assertEquals(90L, all.stream()
 			.filter(setting -> setting != Setting.OPEN_CLIENT_CONFIG && setting != Setting.PRESENTATION_SERVER_POLICY)
-			.count(), "only the file action and presentation editor are outside the 86 value controls");
+			.count(), "only the file action and presentation editor are outside the 90 value controls");
 	}
 
 	@Test
@@ -139,8 +140,10 @@ class SettingsCategoryCatalogTest {
 				assertEquals(expectedSection.headingKey(), actualSection.headingKey(),
 					() -> category + " section " + sectionIndex + " heading changed");
 				assertEquals(
-					expectedSection.rows().stream().map(ExpectedRow::settings).toList(),
-					actualSection.rows().stream().map(Row::settings).toList(),
+					expectedSection.rows(),
+					actualSection.rows().stream()
+						.map(row -> new ExpectedRow(row.settings(), row.leftHalfOnly()))
+						.toList(),
 					() -> category + " section " + sectionIndex + " rows changed");
 			}
 		}
@@ -214,7 +217,11 @@ class SettingsCategoryCatalogTest {
 			var actual = section.rows().stream().filter(row -> row.visibleFor(position))
 				.flatMap(row -> row.settings().stream()).toList();
 			var expected = new ArrayList<>(List.of(
-				Setting.PING_SIZE,
+				Setting.PING_TARGET_TEXT_SCALE,
+				Setting.PING_ICON_SCALE,
+				Setting.PING_DISTANCE_TEXT_SCALE,
+				Setting.PING_EXTRA_TEXT_SCALE,
+				Setting.PING_AUTHOR_LABEL_SCALE,
 				Setting.ITEM_ICON_VISIBLE,
 				Setting.DIRECTION_INDICATOR_POSITION,
 				Setting.ITEM_ICON_BACKPLATE_VISIBLE));
@@ -298,7 +305,7 @@ class SettingsCategoryCatalogTest {
 			section.rows().stream().map(Row::settings).toList(),
 			"later edits to the caller's row list must not change the section");
 		assertThrows(UnsupportedOperationException.class,
-			() -> section.rows().add(Row.single(Setting.PING_SIZE)));
+			() -> section.rows().add(Row.single(Setting.PING_ICON_SCALE)));
 
 		var mutableSettings = new ArrayList<Setting>();
 		mutableSettings.add(Setting.PING_DISTANCE);
@@ -322,11 +329,16 @@ class SettingsCategoryCatalogTest {
 		assertThrows(IllegalArgumentException.class, () -> new Row(List.of(
 			Setting.PING_DISTANCE,
 			Setting.MARKER_DISPLAY_DURATION,
-			Setting.PING_SIZE)));
+			Setting.PING_ICON_SCALE)));
 		assertThrows(IllegalArgumentException.class,
 			() -> Row.pair(Setting.PING_DISTANCE, Setting.PING_DISTANCE));
 		assertThrows(IllegalArgumentException.class,
 			() -> new Row(List.of(Setting.PING_DISTANCE, Setting.PING_DISTANCE)));
+		assertThrows(IllegalArgumentException.class,
+			() -> new Row(List.of(Setting.PING_DISTANCE, Setting.MARKER_DISPLAY_DURATION), null, true));
+		assertTrue(Row.half(Setting.PING_AUTHOR_LABEL_SCALE).leftHalfOnly());
+		assertFalse(Row.single(Setting.PING_AUTHOR_LABEL_SCALE).leftHalfOnly());
+		assertFalse(Row.pair(Setting.PING_DISTANCE, Setting.MARKER_DISPLAY_DURATION).leftHalfOnly());
 	}
 
 	@Test
@@ -424,7 +436,10 @@ class SettingsCategoryCatalogTest {
 				row(Setting.PING_DISTANCE),
 				row(Setting.MARKER_DISPLAY_DURATION)),
 			section(MARKER_DISPLAY_HEADING,
-				row(Setting.PING_SIZE),
+				row(Setting.PING_TARGET_TEXT_SCALE),
+				row(Setting.PING_ICON_SCALE),
+				row(Setting.PING_DISTANCE_TEXT_SCALE, Setting.PING_EXTRA_TEXT_SCALE),
+				half(Setting.PING_AUTHOR_LABEL_SCALE),
 				row(Setting.ITEM_ICON_VISIBLE, Setting.DIRECTION_INDICATOR_POSITION),
 				row(Setting.ITEM_ICON_BACKPLATE_VISIBLE),
 				row(Setting.DIRECTION_INDICATOR_RADIUS),
@@ -549,7 +564,11 @@ class SettingsCategoryCatalogTest {
 	}
 
 	private static ExpectedRow row(Setting... settings) {
-		return new ExpectedRow(List.of(settings));
+		return new ExpectedRow(List.of(settings), false);
+	}
+
+	private static ExpectedRow half(Setting setting) {
+		return new ExpectedRow(List.of(setting), true);
 	}
 
 	@NotNullByDefault
@@ -557,6 +576,6 @@ class SettingsCategoryCatalogTest {
 	}
 
 	@NotNullByDefault
-	private record ExpectedRow(@Unmodifiable List<Setting> settings) {
+	private record ExpectedRow(@Unmodifiable List<Setting> settings, boolean leftHalfOnly) {
 	}
 }

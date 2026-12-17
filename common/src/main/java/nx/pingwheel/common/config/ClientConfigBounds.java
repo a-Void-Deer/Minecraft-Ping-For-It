@@ -1,5 +1,9 @@
 package nx.pingwheel.common.config;
 
+import org.jetbrains.annotations.Nullable;
+
+import java.math.BigDecimal;
+
 /**
  * Pure bounds and clamps for client-side interaction settings.
  *
@@ -77,9 +81,9 @@ public final class ClientConfigBounds {
 	public static final int MAX_CONFIGURATION_NOTICE_SIZE = 1000;
 	public static final int CONFIGURATION_NOTICE_SIZE_STEP = 10;
 
-	/** The settings slider's lower stop is higher; a hand-edited ping size may be zero but never negative. */
-	public static final int MIN_PING_SIZE = 0;
-	public static final int MAX_PING_SIZE = 400;
+	/** Shared exact marker-presentation multiplier bounds; persistence is never quantized to stops. */
+	public static final BigDecimal MIN_MARKER_SCALE = MarkerScale.valueAt(0);
+	public static final BigDecimal MAX_MARKER_SCALE = MarkerScale.valueAt(MarkerScale.LAST_INDEX);
 
 	/** Zero is the explicit persisted value for using the server duration. */
 	public static final int FOLLOW_SERVER_MARKER_DISPLAY_DURATION = 0;
@@ -199,8 +203,13 @@ public final class ClientConfigBounds {
 		return Math.clamp(value, MIN_CONFIGURATION_NOTICE_SIZE, MAX_CONFIGURATION_NOTICE_SIZE);
 	}
 
-	public static int clampPingSize(int value) {
-		return Math.clamp(value, MIN_PING_SIZE, MAX_PING_SIZE);
+	/** Missing or null values gain the owning field's default; interior values stay exact. */
+	public static BigDecimal clampMarkerScale(@Nullable BigDecimal value, BigDecimal defaultValue) {
+		if (value == null) return defaultValue;
+		if (value.compareTo(MIN_MARKER_SCALE) < 0) return MIN_MARKER_SCALE;
+		if (value.compareTo(MAX_MARKER_SCALE) > 0) return MAX_MARKER_SCALE;
+		BigDecimal stripped = value.stripTrailingZeros();
+		return stripped.scale() < 0 ? stripped.setScale(0) : stripped;
 	}
 
 	/**

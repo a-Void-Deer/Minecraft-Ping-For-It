@@ -110,7 +110,11 @@
 	"settings.pingforit.mark_transparent_blocks": "Oznaczaj przezroczyste bloki",
 	"settings.pingforit.mark_blacklisted_targets": "Oznaczanie celów z czarnej listy",
 	"settings.pingforit.mark_fluids": "Oznaczanie płynów",
-	"settings.pingforit.ping_size": "Rozmiar pingu: %s",
+	"settings.pingforit.ping_target_text_scale": "Rozmiar tekstu celu: %s",
+	"settings.pingforit.ping_icon_scale": "Rozmiar ikony znacznika: %s",
+	"settings.pingforit.ping_distance_text_scale": "Rozmiar tekstu dystansu: %s",
+	"settings.pingforit.ping_extra_text_scale": "Rozmiar tekstu extra: %s",
+	"settings.pingforit.ping_author_label_scale": "Rozmiar etykiety autora: %s",
 	"settings.pingforit.wheel_opacity": "Nieprzezroczystość koła: %s",
 	"settings.pingforit.wheel_target_opacity": "Nieprzezroczystość celu koła: %s",
 	"settings.pingforit.wheel_font_size": "Rozmiar czcionki opcji koła: %s",
@@ -234,7 +238,7 @@
   ,"settings.pingforit.category.send_rate.button": "Tempo wysyłania..."
   ,"settings.pingforit.category.marker_duration": "Czas trwania znacznika"
   ,"settings.pingforit.category.marker_duration.button": "Czas trwania znacznika..."
-  ,"settings.pingforit.group.marker_display": "Prezentacja znaczników"
+  ,"settings.pingforit.group.marker_display": "Prezentacja celu znacznika"
   ,"settings.pingforit.group.input_timing": "Otwieranie koła"
   ,"settings.pingforit.group.channel": "Kanał"
   ,"settings.pingforit.group.geometry": "Renderowanie bloków encji"
@@ -549,7 +553,11 @@
   ,"settings.pingforit.team_color_mode.disabled.tooltip": "Używaj zwykłej etykiety autora; kolor znaczników nadal zależy od typu pingu."
   ,"settings.pingforit.team_color_mode.ping_only.tooltip": "Używaj zwykłej etykiety autora; kolor znaczników nadal zależy od typu pingu."
   ,"settings.pingforit.team_color_mode.labels_only.tooltip": "Formatuj etykietę autora kolorami drużyny; kolor znaczników nadal zależy od typu pingu."
-  ,"settings.pingforit.ping_size.tooltip": "Rozmiar znaczników i wskaźników kierunku.\nZmniejsz: mniej zasłaniają widok.\nZwiększ: bardziej widoczne."
+  ,"settings.pingforit.ping_target_text_scale.tooltip": "Rozmiar nazwy celu na znacznikach.\nZmniejsz: mniej zasłania widok.\nZwiększ: łatwiejsza do odczytania."
+  ,"settings.pingforit.ping_icon_scale.tooltip": "Rozmiar ikon znacznika: ikony na ekranie, ikony poza ekranem i strzałki kierunku.\nZmniejsz: mniej zasłaniają widok.\nZwiększ: łatwiejsze do rozpoznania."
+  ,"settings.pingforit.ping_distance_text_scale.tooltip": "Rozmiar tekstu odległości; w trybie skróconych informacji o graczu głowa autora używa tego rozmiaru.\nZmniejsz: zajmuje mniej miejsca.\nZwiększ: łatwiejszy do odczytania."
+  ,"settings.pingforit.ping_extra_text_scale.tooltip": "Rozmiar dodatkowego tekstu znacznika: właściwości, zdrowie oraz wiersze śledzenia przedmiotów i płynów w ekwipunku.\nZmniejsz: mniej miejsca obok znacznika.\nZwiększ: dodatkowe wiersze łatwiejsze do odczytania."
+  ,"settings.pingforit.ping_author_label_scale.tooltip": "Rozmiar osobno wyświetlanej etykiety autora (nazwa i głowa); w trybie skróconych informacji o graczu głowa używa rozmiaru tekstu odległości.\nZmniejsz: zajmuje mniej miejsca.\nZwiększ: łatwiejsza do rozpoznania."
   ,"settings.pingforit.wheel_opacity.tooltip": "Krycie tła koła.\nZmniejsz: lepiej widać świat.\nZwiększ: bardziej nieprzezroczyste tło."
   ,"settings.pingforit.wheel_target_opacity.tooltip": "Krycie ramek opcji i etykiet.\nZmniejsz: bledsze ramki i tekst.\nZwiększ: wyraźniejsze ramki i tekst."
   ,"settings.pingforit.wheel_font_size.tooltip": "Rozmiar tekstu opcji koła.\nZmniejsz: mniejszy tekst opcji.\nZwiększ: większy tekst opcji."

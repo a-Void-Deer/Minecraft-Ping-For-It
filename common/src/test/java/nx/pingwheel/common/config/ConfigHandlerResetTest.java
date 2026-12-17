@@ -56,12 +56,17 @@ class ConfigHandlerResetTest {
 		changed.setWheelTargetFontSize(20);
 		changed.setLongPressCompatibilityMode(true);
 		changed.setLongPressCompatibilitySliceMillis(100);
-		changed.setPingSize(500);
+		changed.setPingIconScale(new BigDecimal("30"));
+		changed.setPingTargetTextScale(new BigDecimal("1.37"));
+		changed.setPingDistanceTextScale(new BigDecimal("7.25"));
+		changed.setPingExtraTextScale(new BigDecimal("0.35"));
+		changed.setPingAuthorLabelScale(new BigDecimal("20.000001"));
 		handler.save();
 
 		handler.resetToDefaults();
 
 		ClientConfig reset = handler.getConfig();
+		ClientConfig defaults = new ClientConfig();
 		assertNotSame(changed, reset);
 		assertTrue(reset.isItemIconBackplateVisible(),
 			"reset restores the enabled item-icon backplate default");
@@ -70,9 +75,11 @@ class ConfigHandlerResetTest {
 		assertEquals(5, reset.getSafeZoneLeft());
 		assertEquals(5, reset.getSafeZoneRight());
 		assertEquals(60, reset.getSafeZoneBottom());
-		assertEquals(150, reset.getPingSize());
-		ClientConfig defaults = new ClientConfig();
-		assertEquals(150, defaults.getPingSize(), "fresh configs use the confirmed default");
+		assertEquals(defaults.getPingIconScale(), reset.getPingIconScale());
+		assertEquals(defaults.getPingTargetTextScale(), reset.getPingTargetTextScale());
+		assertEquals(defaults.getPingDistanceTextScale(), reset.getPingDistanceTextScale());
+		assertEquals(defaults.getPingExtraTextScale(), reset.getPingExtraTextScale());
+		assertEquals(defaults.getPingAuthorLabelScale(), reset.getPingAuthorLabelScale());
 		assertEquals(defaults, reset);
 		assertNotSame(staleSelector, reset.getSpatialSelector());
 		assertNotSame(staleChannels, reset.getServerChannels());

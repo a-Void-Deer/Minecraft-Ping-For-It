@@ -55,6 +55,23 @@ resizing back to a viewport where the requested radius fits. The
 [direction-indicator safe area](../../config/client.md#direction-indicator-safe-area)
 owns the behavior.
 
+## Marker sizes and label layout
+
+`CrosshairIndicatorBatchTest` records text transforms, portrait and background
+quads, and native item scales. It checks that changing the icon alone moves
+labels without resizing them, that portraits follow the correct row in compact
+and full views, and that item and fluid tracking keep their reserved positions
+with or without property rows. Mixed scale extremes exercise spacing around
+bare and backed items, replacement textures and the diamond rim. In both
+pointer modes, near and far markers distinguish the companion's distance
+scaling from the arrow's fixed scale at a given icon setting. These CPU checks
+use a recording font, not rasterized text.
+
+`MarkerOverlayStatePresentationLookupTest` checks the marker view lookup used
+to position inventory tracking rows. The position and item-icon availability
+come from the same prepared view. A different target, a dimension mismatch
+or a replaced payload cannot reuse that information.
+
 ## Marker HUD batching and submission
 
 `CrosshairIndicatorBatchTest` records scissor calls, GUI flushes and submitted

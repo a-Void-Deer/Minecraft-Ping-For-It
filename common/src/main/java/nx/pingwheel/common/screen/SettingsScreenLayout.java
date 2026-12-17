@@ -41,10 +41,13 @@ public record SettingsScreenLayout(
 			return Math.max(0, (width - COLUMN_GAP) / 2);
 		}
 
-		public boolean fitsPair(int leftTextWidth, int rightTextWidth) {
+		public boolean fitsHalfRow(int textWidth) {
 			return width == LARGE_WIDGET_WIDTH
-				&& leftTextWidth <= halfWidth() - WIDGET_TEXT_PADDING
-				&& rightTextWidth <= halfWidth() - WIDGET_TEXT_PADDING;
+				&& textWidth <= halfWidth() - WIDGET_TEXT_PADDING;
+		}
+
+		public boolean fitsPair(int leftTextWidth, int rightTextWidth) {
+			return fitsHalfRow(leftTextWidth) && fitsHalfRow(rightTextWidth);
 		}
 	}
 

@@ -1,7 +1,7 @@
 # Marker HUD drawing
 
-This page owns how the marker HUD paints an item icon, the default diamond and
-the off-screen direction arrow. Which records are presented is owned by
+This page owns how the HUD draws and arranges marker icons, text rows and
+off-screen direction arrows. Which records are presented is owned by
 [client marker state](../markers/client-state.md#hud-winner-slot-and-presentation-selection).
 Direction-indicator placement, safe-area insets, retraction and clipping are
 owned by
@@ -37,3 +37,18 @@ The icon forms, including the optional backplate on an authorized item icon,
 apply to ordinary on-screen markers and to the icon drawn with an off-screen
 direction arrow in both `CROSSHAIR` and `SCREEN_EDGE`. Every direction arrow
 uses the arrow form, including one drawn next to an item icon.
+
+## Independent scales and layout
+
+For an on-screen marker, the icon stays centered on the projected point.
+Above it, the distance, target name and property rows stack outward in that
+order. Inventory tracking starts above the reserved property rows even when
+some are empty. The full author label sits below the icon. Spacing accounts
+for label backgrounds, portraits and the selected icon's footprint, including
+its backplate or outline when drawn. Changing one
+[client scale](../../config/client.md#sound-reach-and-local-presentation) can
+move neighboring rows without resizing them.
+
+Distance attenuation applies to all rows and to the icon, including the
+off-screen companion. The direction arrow uses the icon multiplier without
+distance attenuation.

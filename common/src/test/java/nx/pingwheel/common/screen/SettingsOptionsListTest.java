@@ -59,6 +59,35 @@ class SettingsOptionsListTest {
 	}
 
 	@Test
+	void leftHalfRowStaysASingleNativeEntryAndRetainsFocusWhenItExpandsAndRePairs()
+		throws ReflectiveOperationException {
+		withClient(client -> {
+			var list = list(client);
+			var half = button("Half", new AtomicInteger());
+			list.addLeftHalf(half);
+			list.updateSizeAndPosition(426, 100, 10);
+			focus(list, half);
+
+			assertEquals(List.of(List.of(half)), rows(list));
+			assertEquals(SettingsScreenLayout.contentFor(426).halfWidth(), half.getWidth());
+
+			list.updateSizeAndPosition(320, 100, 10);
+			assertEquals(List.of(List.of(half)), rows(list), "a half row never creates a second native entry");
+			assertEquals(SettingsScreenLayout.contentFor(320).width(), half.getWidth());
+			assertSame(half, focusedEntry(list).getFocused());
+			assertTrue(half.isFocused());
+
+			list.updateSizeAndPosition(426, 100, 10);
+			half.setMessage(Component.literal("A translated caption too wide for half"));
+			list.updateSizeAndPosition(426, 100, 10);
+			assertEquals(List.of(List.of(half)), rows(list));
+			assertEquals(SettingsScreenLayout.contentFor(426).width(), half.getWidth());
+			assertSame(half, focusedEntry(list).getFocused());
+			assertTrue(half.isFocused());
+		});
+	}
+
+	@Test
 	void editorReflowRetainsTextSelectionFocusDraggingScrollAndTheSameNativeWidgets() throws ReflectiveOperationException {
 		withClient(client -> {
 			var list = list(client);

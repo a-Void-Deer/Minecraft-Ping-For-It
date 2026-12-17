@@ -13,10 +13,10 @@ import nx.pingwheel.common.diagnostics.LoggingProfile;
 import nx.pingwheel.common.diagnostics.SafeDiagnosticValue;
 import nx.pingwheel.common.network.UpdateChannelC2SPacket;
 import nx.pingwheel.common.platform.IPlatformNetworkService;
-import org.apache.logging.log4j.Level;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 
+import java.math.BigDecimal;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -47,7 +47,12 @@ public class ClientConfig implements IConfig {
 	@Nullable EntityBlockRenderMode entityBlockRenderMode = ConfigDefaults.Client.ENTITY_BLOCK_RENDER_MODE;
 	/** Client-local spatial gesture and appearance preferences; additive with defaults. */
 	@Nullable SpatialSelectorSettings spatialSelector = new SpatialSelectorSettings();
-	int pingSize = ConfigDefaults.Client.PING_SIZE;
+	/** Independent exact marker presentation multipliers; each persists independently. */
+	@Nullable BigDecimal pingIconScale = ConfigDefaults.Client.PING_ICON_SCALE;
+	@Nullable BigDecimal pingTargetTextScale = ConfigDefaults.Client.PING_TARGET_TEXT_SCALE;
+	@Nullable BigDecimal pingDistanceTextScale = ConfigDefaults.Client.PING_DISTANCE_TEXT_SCALE;
+	@Nullable BigDecimal pingExtraTextScale = ConfigDefaults.Client.PING_EXTRA_TEXT_SCALE;
+	@Nullable BigDecimal pingAuthorLabelScale = ConfigDefaults.Client.PING_AUTHOR_LABEL_SCALE;
 	int configurationNoticeSize = ConfigDefaults.Client.CONFIGURATION_NOTICE_SIZE;
 	int wheelHoldMillis = ConfigDefaults.Client.WHEEL_HOLD_MILLIS;
 	boolean longPressCompatibilityMode = ConfigDefaults.Client.LONG_PRESS_COMPATIBILITY_MODE;
@@ -241,8 +246,49 @@ public class ClientConfig implements IConfig {
 		monitorMetrics = selections == null ? new MonitorMetricSelections() : selections;
 	}
 
-	public void setPingSize(int pingSize) {
-		this.pingSize = ClientConfigBounds.clampPingSize(pingSize);
+	public BigDecimal getPingIconScale() {
+		return pingIconScale == null ? ConfigDefaults.Client.PING_ICON_SCALE : pingIconScale;
+	}
+
+	public void setPingIconScale(@Nullable BigDecimal pingIconScale) {
+		this.pingIconScale = ClientConfigBounds.clampMarkerScale(
+			pingIconScale, ConfigDefaults.Client.PING_ICON_SCALE);
+	}
+
+	public BigDecimal getPingTargetTextScale() {
+		return pingTargetTextScale == null ? ConfigDefaults.Client.PING_TARGET_TEXT_SCALE : pingTargetTextScale;
+	}
+
+	public void setPingTargetTextScale(@Nullable BigDecimal pingTargetTextScale) {
+		this.pingTargetTextScale = ClientConfigBounds.clampMarkerScale(
+			pingTargetTextScale, ConfigDefaults.Client.PING_TARGET_TEXT_SCALE);
+	}
+
+	public BigDecimal getPingDistanceTextScale() {
+		return pingDistanceTextScale == null ? ConfigDefaults.Client.PING_DISTANCE_TEXT_SCALE : pingDistanceTextScale;
+	}
+
+	public void setPingDistanceTextScale(@Nullable BigDecimal pingDistanceTextScale) {
+		this.pingDistanceTextScale = ClientConfigBounds.clampMarkerScale(
+			pingDistanceTextScale, ConfigDefaults.Client.PING_DISTANCE_TEXT_SCALE);
+	}
+
+	public BigDecimal getPingExtraTextScale() {
+		return pingExtraTextScale == null ? ConfigDefaults.Client.PING_EXTRA_TEXT_SCALE : pingExtraTextScale;
+	}
+
+	public void setPingExtraTextScale(@Nullable BigDecimal pingExtraTextScale) {
+		this.pingExtraTextScale = ClientConfigBounds.clampMarkerScale(
+			pingExtraTextScale, ConfigDefaults.Client.PING_EXTRA_TEXT_SCALE);
+	}
+
+	public BigDecimal getPingAuthorLabelScale() {
+		return pingAuthorLabelScale == null ? ConfigDefaults.Client.PING_AUTHOR_LABEL_SCALE : pingAuthorLabelScale;
+	}
+
+	public void setPingAuthorLabelScale(@Nullable BigDecimal pingAuthorLabelScale) {
+		this.pingAuthorLabelScale = ClientConfigBounds.clampMarkerScale(
+			pingAuthorLabelScale, ConfigDefaults.Client.PING_AUTHOR_LABEL_SCALE);
 	}
 
 	public void setConfigurationNoticeSize(int configurationNoticeSize) {
@@ -340,10 +386,13 @@ public class ClientConfig implements IConfig {
 
 	@Override
 	public void validate() {
-		validate((key, suppliedValue, effectiveValue) -> Diagnostics.client().atNormal().site("config/client-clamp")
-			.event(Level.WARN, "key={} supplied={} effective={}",
-				SafeDiagnosticValue.code(key), SafeDiagnosticValue.number(suppliedValue),
-				SafeDiagnosticValue.number(effectiveValue)));
+		validate((key, supplied, effective) -> logClamp(key,
+			SafeDiagnosticValue.number(supplied), SafeDiagnosticValue.number(effective)));
+	}
+
+	private static void logClamp(String key, SafeDiagnosticValue supplied, SafeDiagnosticValue effective) {
+		Diagnostics.client().atNormal().site("config/client-clamp")
+			.warn("key={} supplied={} effective={}", SafeDiagnosticValue.code(key), supplied, effective);
 	}
 
 	static String formatClampWarning(String key, int suppliedValue, int effectiveValue) {
@@ -375,7 +424,6 @@ public class ClientConfig implements IConfig {
 		final int suppliedWheelTargetOpacity = wheelTargetOpacity;
 		final int suppliedWheelFontSize = wheelFontSize;
 		final int suppliedWheelTargetFontSize = wheelTargetFontSize;
-		final int suppliedPingSize = pingSize;
 		final int suppliedConfigurationNoticeSize = configurationNoticeSize;
 		final int suppliedMarkerDisplayDuration = markerDisplayDuration;
 		final int suppliedDirectionIndicatorRadius = directionIndicatorRadius;
@@ -436,8 +484,16 @@ public class ClientConfig implements IConfig {
 		wheelTargetFontSize = ClientConfigBounds.clampWheelTargetFontSize(wheelTargetFontSize);
 		warnIfChanged(warningSink, "wheelTargetFontSize", suppliedWheelTargetFontSize, wheelTargetFontSize);
 
-		pingSize = ClientConfigBounds.clampPingSize(pingSize);
-		warnIfChanged(warningSink, "pingSize", suppliedPingSize, pingSize);
+		pingIconScale = validateMarkerScale(
+			"pingIconScale", pingIconScale, ConfigDefaults.Client.PING_ICON_SCALE);
+		pingTargetTextScale = validateMarkerScale(
+			"pingTargetTextScale", pingTargetTextScale, ConfigDefaults.Client.PING_TARGET_TEXT_SCALE);
+		pingDistanceTextScale = validateMarkerScale(
+			"pingDistanceTextScale", pingDistanceTextScale, ConfigDefaults.Client.PING_DISTANCE_TEXT_SCALE);
+		pingExtraTextScale = validateMarkerScale(
+			"pingExtraTextScale", pingExtraTextScale, ConfigDefaults.Client.PING_EXTRA_TEXT_SCALE);
+		pingAuthorLabelScale = validateMarkerScale(
+			"pingAuthorLabelScale", pingAuthorLabelScale, ConfigDefaults.Client.PING_AUTHOR_LABEL_SCALE);
 
 		configurationNoticeSize = ClientConfigBounds.clampConfigurationNoticeSize(configurationNoticeSize);
 		warnIfChanged(
@@ -489,6 +545,18 @@ public class ClientConfig implements IConfig {
 		blockDisplayWhitelist = validatedWhitelist;
 		blockShapeBlacklist = validatedBlacklist;
 		blockDisplayPolicy = BlockDisplayPolicy.compile(validatedWhitelist, validatedBlacklist);
+	}
+
+	private static BigDecimal validateMarkerScale(
+		String key,
+		@Nullable BigDecimal supplied,
+		BigDecimal defaultValue) {
+		BigDecimal effective = ClientConfigBounds.clampMarkerScale(supplied, defaultValue);
+		// Dropping trailing zeros changes the representation, not the multiplier.
+		if (supplied != null && supplied.compareTo(effective) != 0) {
+			logClamp(key, SafeDiagnosticValue.number(supplied), SafeDiagnosticValue.number(effective));
+		}
+		return effective;
 	}
 
 	private static void warnIfChanged(

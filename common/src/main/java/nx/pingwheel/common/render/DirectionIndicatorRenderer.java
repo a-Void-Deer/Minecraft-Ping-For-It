@@ -25,7 +25,7 @@ public class DirectionIndicatorRenderer {
 	 * Builds the frame-local indicator state from the current GUI viewport and
 	 * client configuration. Returns {@code null} when the indicator is off.
 	 */
-	static @Nullable Frame prepare(GuiGraphics guiGraphics, ClientConfig config) {
+	static @Nullable Frame prepare(GuiGraphics guiGraphics, ClientConfig config, float iconScale) {
 		final var position = config.getDirectionIndicatorPosition();
 
 		if (position == DirectionIndicatorPosition.OFF) {
@@ -44,7 +44,7 @@ public class DirectionIndicatorRenderer {
 		return new Frame(
 			position,
 			(float)config.getDirectionIndicatorRadius(),
-			config.getPingSize() / 100f,
+			iconScale,
 			config.isItemIconVisible(),
 			config.isItemIconBackplateVisible(),
 			DirectionIndicatorGeometry.viewport(
@@ -59,11 +59,11 @@ public class DirectionIndicatorRenderer {
 
 	static void draw(DrawContext ctx, MarkerView ping, ScreenPos screenPos, Frame frame,
 		@Nullable CrosshairIndicatorBatch batch) {
-		final var pingScale = ping.getScale();
+		final var companionScale = frame.iconScale() * ping.getDistanceFactor();
 		final @Nullable ItemStack itemStack = ping.getItemStack();
 		final var icon = DrawContext.selectPingIcon(itemStack, frame.drawItemIcon(), frame.drawItemBackplate());
 		final @Nullable DirectionIndicatorGeometry.Layout layout = DirectionIndicatorGeometry.layoutIfRequired(
-			frame.position(), screenPos, frame.viewport(), frame.clip(), frame.radius(), pingScale, frame.pingSize(), icon,
+			frame.position(), screenPos, frame.viewport(), frame.clip(), frame.radius(), companionScale, frame.iconScale(), icon,
 			frame.framebufferScale());
 		if (layout == null) {
 			return;
@@ -87,7 +87,7 @@ public class DirectionIndicatorRenderer {
 				m.pushPose();
 				// The layout already includes icon scale; translate in GUI pixels before scaling.
 				m.translate(Math.cos(pingAngle) * iconOffset, Math.sin(pingAngle) * iconOffset, 0);
-				m.scale(pingScale, pingScale, 1f);
+				m.scale(companionScale, companionScale, 1f);
 				ctx.renderPing(itemStack, icon, pingColor, batch);
 				m.popPose();
 			}
@@ -95,11 +95,11 @@ public class DirectionIndicatorRenderer {
 			m.pushPose();
 			{
 				MathUtils.rotateZ(m, pingAngle);
-				m.scale(frame.pingSize(), frame.pingSize(), 1f);
+				m.scale(frame.iconScale(), frame.iconScale(), 1f);
 
 				m.scale(ARROW_ICON_SCALE, ARROW_ICON_SCALE, 1f);
 				m.translate(-ARROW_BODY_HALF_SIDE, 0f, 0f);
-				final var halfSide = DirectionIndicatorGeometry.arrowPaintHalfSide(frame.pingSize(), frame.framebufferScale());
+				final var halfSide = DirectionIndicatorGeometry.arrowPaintHalfSide(frame.iconScale(), frame.framebufferScale());
 				ctx.renderArrowIcon(pingColor, batch, halfSide);
 			}
 			m.popPose();
@@ -111,15 +111,15 @@ public class DirectionIndicatorRenderer {
 	record Frame(
 		DirectionIndicatorPosition position,
 		float radius,
-		float pingSize,
+		float iconScale,
 		boolean drawItemIcon,
 		boolean drawItemBackplate,
 		DirectionIndicatorGeometry.Viewport viewport,
 		DirectionIndicatorGeometry.CrosshairClip clip,
 		double framebufferScale) {
-		Frame(DirectionIndicatorPosition position, float radius, float pingSize, boolean drawItemIcon, boolean drawItemBackplate,
+		Frame(DirectionIndicatorPosition position, float radius, float iconScale, boolean drawItemIcon, boolean drawItemBackplate,
 			DirectionIndicatorGeometry.Viewport viewport, DirectionIndicatorGeometry.CrosshairClip clip) {
-			this(position, radius, pingSize, drawItemIcon, drawItemBackplate, viewport, clip, LOCAL_STROKE_ONLY);
+			this(position, radius, iconScale, drawItemIcon, drawItemBackplate, viewport, clip, LOCAL_STROKE_ONLY);
 		}
 	}
 }

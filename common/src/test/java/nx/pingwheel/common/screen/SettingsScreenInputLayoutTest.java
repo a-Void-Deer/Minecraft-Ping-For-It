@@ -36,6 +36,7 @@ import nx.pingwheel.common.config.EntryDwellScale;
 import nx.pingwheel.common.config.InventoryConfigValues;
 import nx.pingwheel.common.config.InventoryConfigValues.Field;
 import nx.pingwheel.common.config.InventoryConfigValues.Value;
+import nx.pingwheel.common.config.MarkerScale;
 import nx.pingwheel.common.config.PlayerInfoMode;
 import nx.pingwheel.common.config.ServerConfigSnapshot;
 import nx.pingwheel.common.config.SpatialSelectorSettings;
@@ -99,6 +100,14 @@ class SettingsScreenInputLayoutTest {
 	private static final String DEADZONE_ID = "spatial_selector.deadzone";
 	private static final String STROKE_ID = "spatial_selector.stroke";
 	private static final String ROOT_DISTANCE_ID = "spatial_selector.root_distance";
+	private static final String PING_DISTANCE_ID = "ping_distance";
+	private static final String TARGET_TEXT_SCALE_ID = "ping_target_text_scale";
+	private static final String ICON_SCALE_ID = "ping_icon_scale";
+	private static final String DISTANCE_TEXT_SCALE_ID = "ping_distance_text_scale";
+	private static final String EXTRA_TEXT_SCALE_ID = "ping_extra_text_scale";
+	private static final String AUTHOR_LABEL_SCALE_ID = "ping_author_label_scale";
+	private static final @Unmodifiable List<String> MARKER_SCALE_IDS = List.of(
+		TARGET_TEXT_SCALE_ID, ICON_SCALE_ID, DISTANCE_TEXT_SCALE_ID, EXTRA_TEXT_SCALE_ID, AUTHOR_LABEL_SCALE_ID);
 	private static final String HIGH_CONTRAST_ID = "spatial_selector.high_contrast_enabled";
 	private static final String GESTURE_AWARENESS_ID = "spatial_selector.gesture_awareness_enabled";
 	private static final String BACK_GESTURE_EXCEPTION_ID = "spatial_selector.back_gesture_awareness_disabled";
@@ -262,8 +271,8 @@ class SettingsScreenInputLayoutTest {
 			var list = optionsList(screen);
 			var off = cycleButton(screen, DirectionIndicatorPosition.OFF);
 			assertIndicatorSliders(screen, List.of());
-			list.setClampedScrollAmount(25);
-			assertEquals(25.0, list.getScrollAmount());
+			double scroll = scrollToVisibleListWidget(list, off, 25);
+			assertTrue(scroll >= 25.0, "the mode row starts from a scrolled viewport");
 			fixture.options().onSave = () -> {
 				assertEquals(DirectionIndicatorPosition.CROSSHAIR, config.getDirectionIndicatorPosition());
 				assertSame(off, cycleButton(screen, DirectionIndicatorPosition.CROSSHAIR),
@@ -276,7 +285,7 @@ class SettingsScreenInputLayoutTest {
 			assertNotSame(off, cycleButton(screen, DirectionIndicatorPosition.CROSSHAIR));
 			assertFocused(screen, cycleButton(screen, DirectionIndicatorPosition.CROSSHAIR));
 			assertSame(list, optionsList(screen));
-			assertEquals(25.0, list.getScrollAmount());
+			assertEquals(scroll, list.getScrollAmount(), "the rebuilt page retains the scrolled viewport");
 			assertGestureCancelled(screen);
 			assertIndicatorSliders(screen, List.of(RADIUS_ID));
 			var radius = assertPixelCaption(screen, RADIUS_ID, 31);
@@ -358,7 +367,7 @@ class SettingsScreenInputLayoutTest {
 				keyedWidget(screen, ITEM_ICON_BACKPLATE_VISIBLE_ID, CycleButton.class).getValue());
 			assertEquals(1, fixture.options().saves, "the native toggle saves once");
 
-			list.setClampedScrollAmount(25);
+			double scroll = scrollToVisibleListWidget(list, master, 25);
 			fixture.options().onSave = () -> {
 				assertTrue(widgets(screen).stream().anyMatch(widget -> widget == master),
 					"the native callback must finish before replacing the focused tree");
@@ -372,7 +381,7 @@ class SettingsScreenInputLayoutTest {
 			assertEquals(Boolean.FALSE, disabledMaster.getValue());
 			assertFocused(screen, disabledMaster);
 			assertSame(list, optionsList(screen));
-			assertEquals(25.0, list.getScrollAmount());
+			assertEquals(scroll, list.getScrollAmount(), "the rebuilt page retains the scrolled viewport");
 			assertFalse(config.isItemIconVisible());
 			assertFalse(config.isItemIconBackplateVisible(), "hiding the row retains the disabled draft");
 			assertFalse(hasKeyedWidget(screen, ITEM_ICON_BACKPLATE_VISIBLE_ID),
@@ -392,7 +401,9 @@ class SettingsScreenInputLayoutTest {
 				DirectionIndicatorPosition.CROSSHAIR,
 				DirectionIndicatorPosition.SCREEN_EDGE,
 				DirectionIndicatorPosition.OFF)) {
-				click(screen, cycleButton(screen, position));
+				var positionButton = cycleButton(screen, position);
+				scrollToVisibleListWidget(list, positionButton, 25);
+				click(screen, positionButton);
 				position = next;
 				assertEquals(position, config.getDirectionIndicatorPosition());
 				assertEquals(Boolean.FALSE,
@@ -401,7 +412,9 @@ class SettingsScreenInputLayoutTest {
 			}
 			assertEquals(6, fixture.options().saves, "pointer-mode rebuilds must not replay the backplate edit");
 
-			click(screen, keyedWidget(screen, ITEM_ICON_VISIBLE_ID, CycleButton.class));
+			var itemIcons = keyedWidget(screen, ITEM_ICON_VISIBLE_ID, CycleButton.class);
+			scrollToVisibleListWidget(list, itemIcons, 25);
+			click(screen, itemIcons);
 			assertFalse(config.isItemIconVisible());
 			assertFalse(hasKeyedWidget(screen, ITEM_ICON_BACKPLATE_VISIBLE_ID));
 			assertEquals(7, fixture.options().saves);
@@ -561,9 +574,7 @@ class SettingsScreenInputLayoutTest {
 			openMarkers(screen);
 			var player = cycleButton(screen, PlayerInfoMode.HOLD);
 			var team = cycleButton(screen, TeamColorMode.FULL);
-			var slider = widgets(screen).stream().filter(AbstractSliderButton.class::isInstance)
-				.map(AbstractSliderButton.class::cast)
-				.filter(widget -> hasKey(widget, "settings.pingforit.ping_size")).findFirst().orElseThrow();
+			var slider = pageWidget(screen, PING_DISTANCE_ID, AbstractSliderButton.class);
 			ContainerEventHandler sliderEntry = entryFor(screen, slider);
 			team.setValue(TeamColorMode.LABELS_ONLY);
 			assertPaired(screen, player, team);
@@ -577,12 +588,13 @@ class SettingsScreenInputLayoutTest {
 			assertPaired(screen, player, team);
 			assertFalse(screen.keyPressed(0, 0, 0));
 			assertPaired(screen, player, team, "keyboard dispatch during a mouse drag must not move its geometry");
-			int clickValue = fixture.config().getPingSize();
+			int clickValue = fixture.config().getPingDistance();
 			double draggedX = slider.getX() + slider.getWidth() * 0.75;
 			assertTrue(screen.mouseDragged(draggedX, y, 0, draggedX - x, 0));
-			assertTrue(fixture.config().getPingSize() > clickValue, "the native slider must still receive its drag");
+			assertTrue(fixture.config().getPingDistance() > clickValue,
+				"the native slider must still receive its drag");
 			assertPaired(screen, player, team);
-			int draggedValue = fixture.config().getPingSize();
+			int draggedValue = fixture.config().getPingDistance();
 			int savesBeforeRelease = fixture.options().saves;
 
 			screen.mouseReleased(draggedX, y, 0);
@@ -590,7 +602,7 @@ class SettingsScreenInputLayoutTest {
 			assertStacked(screen, player, team);
 			assertSame(sliderEntry, entryFor(screen, slider), "unchanged entries retain the native slider's input state");
 			assertFocused(screen, slider);
-			assertEquals(draggedValue, fixture.config().getPingSize());
+			assertEquals(draggedValue, fixture.config().getPingDistance());
 			assertEquals(savesBeforeRelease, fixture.options().saves, "release-time layout must not repeat an edit");
 			assertEquals(TeamColorMode.FULL, fixture.config().getTeamColorMode());
 			assertEquals(0, fixture.config().teamEdits, "programmatic displayed values remain display-only");
@@ -598,25 +610,212 @@ class SettingsScreenInputLayoutTest {
 	}
 
 	@Test
-	void savedPingSizeStaysEditableAndTheFourHundredPercentMaximumPersists(@TempDir Path directory) throws Exception {
+	void markerTargetPresentationUsesResponsiveRowsAndAuthorLabelHasNoPhantomControl() throws Exception {
+		withScreen(fixture -> {
+			var screen = fixture.screen();
+			var config = fixture.config();
+			config.setPingTargetTextScale(BigDecimal.ONE);
+			config.setPingIconScale(BigDecimal.ONE);
+			config.setPingDistanceTextScale(BigDecimal.ONE);
+			config.setPingExtraTextScale(BigDecimal.ONE);
+			config.setPingAuthorLabelScale(BigDecimal.ONE);
+			openMarkers(screen);
+
+			var target = pageWidget(screen, TARGET_TEXT_SCALE_ID, AbstractSliderButton.class);
+			var icon = pageWidget(screen, ICON_SCALE_ID, AbstractSliderButton.class);
+			var distance = pageWidget(screen, DISTANCE_TEXT_SCALE_ID, AbstractSliderButton.class);
+			var extra = pageWidget(screen, EXTRA_TEXT_SCALE_ID, AbstractSliderButton.class);
+			var author = pageWidget(screen, AUTHOR_LABEL_SCALE_ID, AbstractSliderButton.class);
+			var nextControl = keyedWidget(screen, ITEM_ICON_VISIBLE_ID, CycleButton.class);
+			assertFalse(hasKeyedWidget(screen, "ping_size"), "the old Ping Size control is gone");
+
+			var wide = SettingsScreenLayout.contentFor(426);
+			assertEquals(List.of(target), entryFor(screen, target).children());
+			assertEquals(List.of(icon), entryFor(screen, icon).children());
+			assertEquals(List.of(distance, extra), entryFor(screen, distance).children());
+			assertEquals(List.of(author), entryFor(screen, author).children(),
+				"the author half row has no placeholder or extra focusable widget");
+			assertTrue(entries(screen).indexOf(entryFor(screen, distance))
+				< entries(screen).indexOf(entryFor(screen, author)));
+			assertTrue(entries(screen).indexOf(entryFor(screen, author))
+				< entries(screen).indexOf(entryFor(screen, nextControl)));
+			assertEquals(wide.width(), target.getWidth());
+			assertEquals(wide.width(), icon.getWidth());
+			assertEquals(wide.halfWidth(), distance.getWidth());
+			assertEquals(wide.halfWidth(), extra.getWidth());
+			assertEquals(distance.getY(), extra.getY());
+			assertEquals(wide.left(), author.getX());
+			assertEquals(wide.halfWidth(), author.getWidth());
+			assertTrue(author.getRight() < wide.left() + wide.width(), "the right half stays empty");
+
+			screen.resize(Minecraft.getInstance(), 320, 360);
+			var narrow = SettingsScreenLayout.contentFor(320);
+			assertSame(distance, pageWidget(screen, DISTANCE_TEXT_SCALE_ID, AbstractSliderButton.class));
+			assertSame(author, pageWidget(screen, AUTHOR_LABEL_SCALE_ID, AbstractSliderButton.class));
+			assertEquals(List.of(distance), entryFor(screen, distance).children());
+			assertEquals(List.of(extra), entryFor(screen, extra).children());
+			assertEquals(narrow.width(), distance.getWidth());
+			assertEquals(narrow.width(), extra.getWidth());
+			assertEquals(List.of(author), entryFor(screen, author).children());
+			assertEquals(narrow.width(), author.getWidth());
+
+			screen.resize(Minecraft.getInstance(), 426, 240);
+			assertEquals(List.of(distance, extra), entryFor(screen, distance).children());
+			assertEquals(wide.halfWidth(), author.getWidth());
+		});
+	}
+
+	@Test
+	void longAuthorLabelExpandsTheHalfRowToTheSingleColumnAtStandardWidth() throws Exception {
+		withScreen(fixture -> {
+			var screen = fixture.screen();
+			var config = fixture.config();
+			config.setPingTargetTextScale(BigDecimal.ONE);
+			config.setPingIconScale(BigDecimal.ONE);
+			config.setPingDistanceTextScale(BigDecimal.ONE);
+			config.setPingExtraTextScale(BigDecimal.ONE);
+			config.setPingAuthorLabelScale(new BigDecimal("4.1234567890123456789"));
+			openMarkers(screen);
+
+			var wide = SettingsScreenLayout.contentFor(426);
+			var author = pageWidget(screen, AUTHOR_LABEL_SCALE_ID, AbstractSliderButton.class);
+			var font = assertInstanceOf(Font.class, getField(Minecraft.class, Minecraft.getInstance(), "font"));
+			assertTrue(wide.halfWidth() - SettingsScreenLayout.WIDGET_TEXT_PADDING
+					< font.width(author.getMessage()),
+				"the fixture's current localized caption must exceed a half-width control");
+			assertEquals(List.of(author), entryFor(screen, author).children());
+			assertEquals(wide.left(), author.getX());
+			assertEquals(wide.width(), author.getWidth());
+		});
+	}
+
+	@Test
+	void mountedMarkerScaleSliderUsesEvenStartFortyPercentAndEndPositions() throws Exception {
+		withScreen(fixture -> {
+			var screen = fixture.screen();
+			var config = fixture.config();
+			openMarkers(screen);
+			var slider = pageWidget(screen, TARGET_TEXT_SCALE_ID, AbstractSliderButton.class);
+
+			clickSliderAt(screen, slider, 0.0);
+			assertMarkerScaleProjection(screen, TARGET_TEXT_SCALE_ID, MarkerScale.valueAt(0), 0);
+
+			clickSliderAt(screen, slider, 0.40);
+			assertEquals(0, MarkerScale.valueAt(10).compareTo(config.getPingTargetTextScale()));
+			assertMarkerScaleProjection(screen, TARGET_TEXT_SCALE_ID, MarkerScale.valueAt(10), 10);
+			assertEquals(0.40, sliderPosition(slider), 1e-12, "the eleventh stop must sit at 40%");
+
+			clickSliderAt(screen, slider, markerStopPosition(11));
+			assertMarkerScaleProjection(screen, TARGET_TEXT_SCALE_ID, MarkerScale.valueAt(11), 11);
+			assertEquals(0.44, sliderPosition(slider), 1e-12);
+
+			keyboardFocus(screen, slider);
+			Minecraft.getInstance().setLastInputType(InputType.KEYBOARD_ARROW);
+			pressArrow(screen, GLFW_KEY_RIGHT);
+			assertMarkerScaleProjection(screen, TARGET_TEXT_SCALE_ID, MarkerScale.valueAt(12), 12);
+			pressArrow(screen, GLFW_KEY_LEFT);
+			assertMarkerScaleProjection(screen, TARGET_TEXT_SCALE_ID, MarkerScale.valueAt(11), 11);
+
+			clickSliderAt(screen, slider, 1.0);
+			assertMarkerScaleProjection(screen, TARGET_TEXT_SCALE_ID,
+				MarkerScale.valueAt(MarkerScale.LAST_INDEX), MarkerScale.LAST_INDEX);
+			assertEquals(1.0, sliderPosition(slider), 1e-12);
+		});
+	}
+
+	@Test
+	void mountedMarkerScaleSlidersKeepExactOffStopValuesAndEditOnlyTheirOwnPreference() throws Exception {
+		withScreen(fixture -> {
+			var screen = fixture.screen();
+			var config = fixture.config();
+			@Unmodifiable List<BigDecimal> values = List.of(
+				new BigDecimal("1.1"), new BigDecimal("1.6"), new BigDecimal("1.375"),
+				new BigDecimal("3.2"), new BigDecimal("4.2"));
+			@Unmodifiable List<BigDecimal> projectedStops = List.of(
+				new BigDecimal("1"), new BigDecimal("1.5"), new BigDecimal("1.5"),
+				new BigDecimal("3"), new BigDecimal("4"));
+			config.setPingTargetTextScale(values.get(0));
+			config.setPingIconScale(values.get(1));
+			config.setPingDistanceTextScale(values.get(2));
+			config.setPingExtraTextScale(values.get(3));
+			config.setPingAuthorLabelScale(values.get(4));
+			openMarkers(screen);
+
+			@Unmodifiable List<AbstractSliderButton> sliders = MARKER_SCALE_IDS.stream()
+				.map(id -> pageWidget(screen, id, AbstractSliderButton.class)).toList();
+			for (int index = 0; index < sliders.size(); index++) {
+				assertMarkerScaleProjection(screen, MARKER_SCALE_IDS.get(index), values.get(index),
+					markerScaleStopIndex(projectedStops.get(index)));
+			}
+			assertMountedMarkerScales(config, values, "opening");
+
+			var list = optionsList(screen);
+			for (int index = 0; index < sliders.size(); index++) {
+				var slider = sliders.get(index);
+				int stopIndex = markerScaleStopIndex(projectedStops.get(index));
+				scrollToVisibleListWidget(list, slider, 0);
+				clickSliderAt(screen, slider, markerStopPosition(stopIndex) + 0.25 / MarkerScale.LAST_INDEX);
+				assertMarkerScaleProjection(screen, MARKER_SCALE_IDS.get(index), values.get(index), stopIndex);
+				assertMountedMarkerScales(config, values, "same-stop input on " + MARKER_SCALE_IDS.get(index));
+			}
+
+			screen.resize(Minecraft.getInstance(), 300, 360);
+			for (int index = 0; index < sliders.size(); index++) {
+				assertMarkerScaleProjection(screen, MARKER_SCALE_IDS.get(index), values.get(index),
+					markerScaleStopIndex(projectedStops.get(index)));
+			}
+			assertMountedMarkerScales(config, values, "resize");
+			click(screen, primaryButton(screen, CommonComponents.GUI_BACK));
+			openMarkers(screen);
+			for (int index = 0; index < sliders.size(); index++) {
+				assertMarkerScaleProjection(screen, MARKER_SCALE_IDS.get(index), values.get(index),
+					markerScaleStopIndex(projectedStops.get(index)));
+			}
+			assertMountedMarkerScales(config, values, "category re-entry");
+
+			@Unmodifiable List<Integer> nextIndices = List.of(7, 9, 9, 14, 16);
+			var expected = new ArrayList<>(values);
+			for (int index = 0; index < sliders.size(); index++) {
+				var slider = pageWidget(screen, MARKER_SCALE_IDS.get(index), AbstractSliderButton.class);
+				scrollToVisibleListWidget(optionsList(screen), slider, 0);
+				int nextIndex = nextIndices.get(index);
+				BigDecimal nextValue = MarkerScale.valueAt(nextIndex);
+				clickSliderAt(screen, slider, markerStopPosition(nextIndex));
+				expected.set(index, nextValue);
+				assertMountedMarkerScales(config, List.copyOf(expected), "editing " + MARKER_SCALE_IDS.get(index));
+				assertMarkerScaleProjection(screen, MARKER_SCALE_IDS.get(index), nextValue, nextIndex);
+			}
+		});
+	}
+
+	@Test
+	void markerScaleRightmostStopPersistsThroughDoneAndReload(@TempDir Path directory) throws Exception {
 		Path path = directory.resolve("client.json");
 		var handler = loadedClientHandler(path, new AtomicBoolean(false), """
-			{"pingforit-version":"0.5.0-pfi-beta1","pingSize":100}
+			{"pingforit-version":"0.5.0-pfi-beta1","pingTargetTextScale":1.1}
 			""");
 		withScreen(handler, null, fixture -> {
 			var screen = fixture.screen();
+			var config = handler.getConfig();
+			@Unmodifiable List<BigDecimal> otherScales = List.of(
+				config.getPingIconScale(), config.getPingDistanceTextScale(),
+				config.getPingExtraTextScale(), config.getPingAuthorLabelScale());
 			openMarkers(screen);
-			var slider = pageWidget(screen, "ping_size", AbstractSliderButton.class);
-			assertEquals(Component.translatable("settings.pingforit.ping_size",
-				Component.translatable("unit.pingforit.percent", 100)), slider.getMessage(),
-				"a valid saved size is retained when the screen opens");
-
+			var slider = pageWidget(screen, TARGET_TEXT_SCALE_ID, AbstractSliderButton.class);
+			assertMarkerScaleProjection(screen, TARGET_TEXT_SCALE_ID, new BigDecimal("1.1"),
+				markerScaleStopIndex(new BigDecimal("1")));
+			BigDecimal maximum = MarkerScale.valueAt(MarkerScale.LAST_INDEX);
 			clickSliderEndpoint(screen, slider, true);
 
-			assertEquals(400, handler.getConfig().getPingSize(),
-				"the rightmost stop must select the 400 percent maximum");
-			assertEquals(Component.translatable("settings.pingforit.ping_size",
-				Component.translatable("unit.pingforit.percent", 400)), slider.getMessage());
+			assertEquals(0, maximum.compareTo(config.getPingTargetTextScale()),
+				"the rightmost stop must select the maximum marker scale");
+			assertMarkerScaleCaption(slider, TARGET_TEXT_SCALE_ID, maximum);
+			assertEquals(List.of(0, 0, 0, 0), List.of(
+				otherScales.get(0).compareTo(config.getPingIconScale()),
+				otherScales.get(1).compareTo(config.getPingDistanceTextScale()),
+				otherScales.get(2).compareTo(config.getPingExtraTextScale()),
+				otherScales.get(3).compareTo(config.getPingAuthorLabelScale())),
+				"editing Target Text Size must not change another scale");
 			click(screen, primaryButton(screen, CommonComponents.GUI_BACK));
 			assertEquals(0, screen.saveAttempts);
 			click(screen, primaryButton(screen, CommonComponents.GUI_DONE));
@@ -624,7 +823,7 @@ class SettingsScreenInputLayoutTest {
 			assertNull(Minecraft.getInstance().screen);
 
 			handler.load();
-			assertEquals(400, handler.getConfig().getPingSize(),
+			assertEquals(0, maximum.compareTo(handler.getConfig().getPingTargetTextScale()),
 				"closing the screen persists the selected maximum");
 		});
 	}
@@ -1402,12 +1601,12 @@ class SettingsScreenInputLayoutTest {
 	void ordinaryRootSaveFailureCanContinueAndRetryWithoutLosingDraftOrListener(@TempDir Path directory) throws Exception {
 		Path path = directory.resolve("client.json");
 		String source = """
-			{"pingforit-version":"0.5.0-pfi-beta1","pingSize":100}
+			{"pingforit-version":"0.5.0-pfi-beta1","configurationNoticeSize":50}
 			""";
 		var failWrites = new AtomicBoolean(true);
 		var handler = loadedClientHandler(path, failWrites, source);
 		var parent = new ConfirmScreen(ignored -> {}, Component.literal("Parent"), Component.empty());
-		handler.getConfig().setPingSize(150);
+		handler.getConfig().setConfigurationNoticeSize(100);
 		withScreen(handler, parent, fixture -> {
 			var screen = fixture.screen();
 			var client = Minecraft.getInstance();
@@ -1452,7 +1651,7 @@ class SettingsScreenInputLayoutTest {
 			assertEquals(1, screen.serverUpdates.size(), "successful close sends exactly once and immediately returns");
 			assertFalse(listensToPresentationState(screen));
 			handler.load();
-			assertEquals(150, handler.getConfig().getPingSize());
+			assertEquals(100, handler.getConfig().getConfigurationNoticeSize());
 		});
 	}
 
@@ -1461,11 +1660,11 @@ class SettingsScreenInputLayoutTest {
 		Path path = directory.resolve("client.json");
 		var failWrites = new AtomicBoolean(true);
 		var handler = loadedClientHandler(path, failWrites, """
-			{"pingforit-version":"0.4.0-pfi-beta1","pingSize":100}
+			{"pingforit-version":"0.4.0-pfi-beta1","configurationNoticeSize":50}
 			""");
 		ClientConfig original = handler.getConfig();
 		String replacement = """
-			{"pingforit-version":"0.5.0-pfi-beta1","pingSize":170}
+			{"pingforit-version":"0.5.0-pfi-beta1","configurationNoticeSize":70}
 			""";
 		withScreen(handler, null, fixture -> {
 			var screen = fixture.screen();
@@ -1479,7 +1678,7 @@ class SettingsScreenInputLayoutTest {
 			pressEscape(screen);
 			var dialog = assertInstanceOf(ConfirmScreen.class, client.screen);
 			assertNotSame(original, handler.getConfig(), "the guard must reload, not fail the actual writer");
-			assertEquals(170, handler.getConfig().getPingSize());
+			assertEquals(70, handler.getConfig().getConfigurationNoticeSize());
 			for (int i = 0; i < 3; i++) {
 				pressEscape(dialog);
 				assertSame(dialog, client.screen, "repeat from the opening press cannot cancel the dialog");
@@ -1512,9 +1711,9 @@ class SettingsScreenInputLayoutTest {
 	void confirmationDecisionIsSpentBeforeReentryAndCannotBeAppliedToAnotherDialog(@TempDir Path directory) throws Exception {
 		Path path = directory.resolve("client.json");
 		var handler = loadedClientHandler(path, new AtomicBoolean(true), """
-			{"pingforit-version":"0.5.0-pfi-beta1","pingSize":100}
+			{"pingforit-version":"0.5.0-pfi-beta1","configurationNoticeSize":50}
 			""");
-		handler.getConfig().setPingSize(150);
+		handler.getConfig().setConfigurationNoticeSize(100);
 		withScreen(handler, null, fixture -> {
 			var screen = fixture.screen();
 			var client = (HeadlessMinecraft) Minecraft.getInstance();
@@ -1559,9 +1758,9 @@ class SettingsScreenInputLayoutTest {
 		throws Exception {
 		Path path = directory.resolve("client.json");
 		var handler = loadedClientHandler(path, new AtomicBoolean(true), """
-			{"pingforit-version":"0.5.0-pfi-beta1","pingSize":100}
+			{"pingforit-version":"0.5.0-pfi-beta1","configurationNoticeSize":50}
 			""");
-		handler.getConfig().setPingSize(150);
+		handler.getConfig().setConfigurationNoticeSize(100);
 		var parent = new ConfirmScreen(ignored -> {}, Component.literal("Parent"), Component.empty());
 		withScreen(handler, parent, fixture -> {
 			var screen = fixture.screen();
@@ -1612,7 +1811,7 @@ class SettingsScreenInputLayoutTest {
 	void resetConfirmationRetriesOnlyNavigationWhenResetAlreadyApplied(@TempDir Path directory) throws Exception {
 		Path path = directory.resolve("client.json");
 		var handler = loadedClientHandler(path, new AtomicBoolean(false), """
-			{"pingforit-version":"0.5.0-pfi-beta1","pingSize":150,"itemIconBackplateVisible":false}
+			{"pingforit-version":"0.5.0-pfi-beta1","configurationNoticeSize":50,"itemIconBackplateVisible":false}
 			""");
 		ClientConfig original = handler.getConfig();
 		assertFalse(original.isItemIconBackplateVisible());
@@ -1628,17 +1827,17 @@ class SettingsScreenInputLayoutTest {
 			assertEquals(1, screen.resetAttempts);
 			ClientConfig resetConfig = handler.getConfig();
 			assertNotSame(original, resetConfig);
-			assertEquals(new ClientConfig().getPingSize(), resetConfig.getPingSize());
+			assertEquals(new ClientConfig().getConfigurationNoticeSize(), resetConfig.getConfigurationNoticeSize());
 			assertTrue(resetConfig.isItemIconBackplateVisible(),
 				"reset restores the enabled item-icon backplate default");
 			String resetFile = Files.readString(path);
-			resetConfig.setPingSize(160);
+			resetConfig.setConfigurationNoticeSize(70);
 
 			click(dialog, yes);
 			assertNotSame(screen, assertInstanceOf(SettingsScreen.class, client.screen), "retry must still recreate the session");
 			assertEquals(1, screen.resetAttempts, "retry must not apply or save the reset again");
 			assertSame(resetConfig, handler.getConfig());
-			assertEquals(160, resetConfig.getPingSize());
+			assertEquals(70, resetConfig.getConfigurationNoticeSize());
 			assertEquals(resetFile, Files.readString(path));
 		});
 	}
@@ -1648,7 +1847,7 @@ class SettingsScreenInputLayoutTest {
 	void protectedRootEscapeCanExitToNullWithoutAnotherSaveOrServerUpdate(String protectedSource, @TempDir Path directory) throws Exception {
 		Path path = directory.resolve("client.json");
 		var handler = loadedClientHandler(path, new AtomicBoolean(false), protectedSource);
-		handler.getConfig().setPingSize(150);
+		handler.getConfig().setConfigurationNoticeSize(100);
 		withScreen(handler, null, fixture -> {
 			var screen = fixture.screen();
 			var model = editableServerOverview(screen, InventoryConfigValues.defaults());
@@ -1671,7 +1870,7 @@ class SettingsScreenInputLayoutTest {
 			var session = assertInstanceOf(Reference.class, getField(SettingsScreen.class, null, "currentSettingsScreen"));
 			assertNotSame(screen, session.get());
 			assertEquals(protectedSource, Files.readString(path));
-			assertEquals(150, handler.getConfig().getPingSize(), "leaving does not undo changes already in memory");
+			assertEquals(100, handler.getConfig().getConfigurationNoticeSize(), "leaving does not undo changes already in memory");
 		});
 	}
 
@@ -1679,9 +1878,9 @@ class SettingsScreenInputLayoutTest {
 	void successfulLocalSaveStillRoutesAnInvalidServerDraftToItsFirstField(@TempDir Path directory) throws Exception {
 		Path path = directory.resolve("client.json");
 		var handler = loadedClientHandler(path, new AtomicBoolean(false), """
-			{"pingforit-version":"0.5.0-pfi-beta1","pingSize":100}
+			{"pingforit-version":"0.5.0-pfi-beta1","configurationNoticeSize":50}
 			""");
-		handler.getConfig().setPingSize(150);
+		handler.getConfig().setConfigurationNoticeSize(100);
 		withScreen(handler, null, fixture -> {
 			var screen = fixture.screen();
 			var model = editableServerOverview(screen, InventoryConfigValues.defaults());
@@ -1697,7 +1896,7 @@ class SettingsScreenInputLayoutTest {
 			assertFocused(screen, pageWidget(screen, "rate_limit", EditBox.class));
 			assertNotNull(primaryButton(screen, CommonComponents.GUI_BACK));
 			handler.load();
-			assertEquals(150, handler.getConfig().getPingSize(), "local persistence precedes server validation");
+			assertEquals(100, handler.getConfig().getConfigurationNoticeSize(), "local persistence precedes server validation");
 		});
 	}
 
@@ -1778,6 +1977,46 @@ class SettingsScreenInputLayoutTest {
 			slider.getMessage());
 		assertNotNull(slider.getTooltip());
 		return slider;
+	}
+
+	private static AbstractSliderButton assertMarkerScaleProjection(SettingsScreen screen, String id,
+		BigDecimal value, int stopIndex) throws ReflectiveOperationException {
+		var slider = pageWidget(screen, id, AbstractSliderButton.class);
+		assertMarkerScaleCaption(slider, id, value);
+		assertEquals(markerStopPosition(stopIndex), sliderPosition(slider), 1e-12,
+			id + " handle must project to the nearest stop for " + value.toPlainString());
+		return slider;
+	}
+
+	private static void assertMarkerScaleCaption(AbstractSliderButton slider, String id, BigDecimal value) {
+		assertEquals(Component.translatable(SETTINGS_KEY_PREFIX + id,
+				Component.translatable("unit.pingforit.multiplier", OptionUtils.formatDecimal(value))),
+			slider.getMessage());
+		assertNotNull(slider.getTooltip());
+	}
+
+	private static void assertMountedMarkerScales(ClientConfig config, @Unmodifiable List<BigDecimal> expected,
+		String phase) {
+		@Unmodifiable List<BigDecimal> actual = List.of(
+			config.getPingTargetTextScale(), config.getPingIconScale(), config.getPingDistanceTextScale(),
+			config.getPingExtraTextScale(), config.getPingAuthorLabelScale());
+		assertEquals(expected.size(), actual.size());
+		for (int index = 0; index < expected.size(); index++) {
+			assertEquals(0, expected.get(index).compareTo(actual.get(index)),
+				MARKER_SCALE_IDS.get(index) + " must retain its exact value during " + phase);
+		}
+	}
+
+	/** Locates a confirmed stop by its value so a table insertion or reordering does not move the oracle. */
+	private static int markerScaleStopIndex(BigDecimal stop) {
+		for (int index = 0; index <= MarkerScale.LAST_INDEX; index++) {
+			if (MarkerScale.valueAt(index).compareTo(stop) == 0) return index;
+		}
+		throw new AssertionError("the confirmed marker scale does not contain the " + stop.toPlainString() + " stop");
+	}
+
+	private static double markerStopPosition(int index) {
+		return index / (double) MarkerScale.LAST_INDEX;
 	}
 
 	private static void pressRadiusArrow(SettingsScreen screen, int key) {

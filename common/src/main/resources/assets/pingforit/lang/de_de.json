@@ -129,8 +129,16 @@
 	"settings.pingforit.team_color_mode.disabled.tooltip": "Die einfache Verfasseranzeige verwenden; Markerfarben richten sich weiterhin nach dem Ping-Typ.",
 	"settings.pingforit.team_color_mode.ping_only.tooltip": "Die einfache Verfasseranzeige verwenden; Markerfarben richten sich weiterhin nach dem Ping-Typ.",
 	"settings.pingforit.team_color_mode.labels_only.tooltip": "Die Verfasseranzeige mit Teamfarben formatieren; Markerfarben richten sich weiterhin nach dem Ping-Typ.",
-	"settings.pingforit.ping_size": "Ping-Größe: %s",
-	"settings.pingforit.ping_size.tooltip": "Größe von Markern und Richtungsindikatoren.\nVerringern: weniger vom Bild verdecken.\nErhöhen: stärker auffallen.",
+	"settings.pingforit.ping_target_text_scale": "Zieltextgröße: %s",
+	"settings.pingforit.ping_target_text_scale.tooltip": "Größe des Zielnamens auf Markern.\nVerringern: weniger vom Bild verdecken.\nErhöhen: leichter zu lesen.",
+	"settings.pingforit.ping_icon_scale": "Marker-Symbolgröße: %s",
+	"settings.pingforit.ping_icon_scale.tooltip": "Größe der Marker-Symbole: Symbole auf dem Bildschirm, Offscreen-Symbole und Richtungspfeile.\nVerringern: weniger vom Bild verdecken.\nErhöhen: leichter zu erkennen.",
+	"settings.pingforit.ping_distance_text_scale": "Entfernungstextgröße: %s",
+	"settings.pingforit.ping_distance_text_scale.tooltip": "Größe des Entfernungstexts; im kompakten Spielerinfo-Modus folgt der Kopf des Verfassers dieser Größe.\nVerringern: weniger Platz einnehmen.\nErhöhen: leichter zu lesen.",
+	"settings.pingforit.ping_extra_text_scale": "Zusatztextgröße: %s",
+	"settings.pingforit.ping_extra_text_scale.tooltip": "Größe von Zusatztexten auf Markern: Eigenschaften, Lebenspunkte sowie Zeilen zur Verfolgung von Gegenständen und Flüssigkeiten im Inventar.\nVerringern: weniger Platz am Marker einnehmen.\nErhöhen: Zusatzzeilen leichter zu lesen.",
+	"settings.pingforit.ping_author_label_scale": "Verfasseranzeige-Größe: %s",
+	"settings.pingforit.ping_author_label_scale.tooltip": "Größe der separat angezeigten Verfasseranzeige aus Name und Kopf; im kompakten Spielerinfo-Modus folgt der Kopf stattdessen der Entfernungstextgröße.\nVerringern: weniger Platz einnehmen.\nErhöhen: Name und Kopf leichter zu erkennen.",
 	"settings.pingforit.wheel_opacity": "Radialmenü-Deckkraft: %s",
 	"settings.pingforit.wheel_opacity.tooltip": "Deckkraft des Radhintergrunds.\nVerringern: mehr von der Welt sichtbar machen.\nErhöhen: den Hintergrund undurchsichtiger machen.",
 	"settings.pingforit.wheel_target_opacity": "Radialmenü-Zieldeckkraft: %s",
@@ -271,7 +279,7 @@
   ,"settings.pingforit.category.send_rate.button": "Senderate..."
   ,"settings.pingforit.category.marker_duration": "Marker-Dauer"
   ,"settings.pingforit.category.marker_duration.button": "Marker-Dauer..."
-  ,"settings.pingforit.group.marker_display": "Marker-Darstellung"
+  ,"settings.pingforit.group.marker_display": "Marker-Ziel-Darstellung"
   ,"settings.pingforit.group.input_timing": "Radialmenü öffnen"
   ,"settings.pingforit.group.channel": "Kanal"
   ,"settings.pingforit.group.geometry": "Entity-Block-Darstellung"
