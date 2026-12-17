@@ -11,6 +11,26 @@
    - Move focus between entries and inspect the visible titles. Look for clipped
    or unreadable text, untranslated keys, or unintended fallback text.
 
+### Wheel Back progress and ice
+
+1. Compare radial and inventory-list Back before and after the entry stroke.
+   Check that Back stays in place and its two-ended line grows only after the
+   stroke, then withdraws smoothly on moving back inside. List Back never
+   freezes. See
+   [Back-hover return state](../../architecture/picking/wheel.md#back-hover-return-state).
+2. Turn into a child wheel. Within the protection window, first approach Back
+   outside its centerline safe band but inside its sector. Watch the ice melt.
+   In separate visits, move directly to another choice or wait for the thaw.
+   Shards should fly from the last visible Back frame in both cases. Check
+   that the new choice can be selected and released during the burst.
+3. Repeat frozen Back at different GUI Scales, after resizing, with long
+   localized titles and with reduced motion: the ice follows the painted title
+   frame and stays readable under its label and border, while reduced motion
+   keeps the melting ice visible without moving shards.
+4. Cancel, close the selector, or open a native Minecraft menu while ice or
+   shards show; on the next hold or screen no stale ice or shatter appears, and
+   normal menu and pointer behavior returns.
+
 ### Settings
 
 1. On both macOS and Linux, use a live Minecraft client with an integrated or dedicated server and permission to edit server settings. In the focused game window, repeat these steps for both [logging rows](../../UI/settings-screen.md#logging-profile-controls):

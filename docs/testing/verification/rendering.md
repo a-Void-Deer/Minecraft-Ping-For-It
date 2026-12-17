@@ -242,10 +242,13 @@ menu's sector underlay and divider are visible.
 distance is reached, including the active radial Back's sibling scale, together
 with the established disabled and reserved resting scales.
 `SpatialOverlayRendererBackgroundTest` adds recording-paint coverage for the
-below-stroke hint, the full selection presentation, the active radial Back's
-sector emphasis and independent Back dwell progress, an inactive ancestor Back
-contributing no frame or sector coverage, disabled/reserved independence, and the
-ordinary-entry follower, connector, scale and crosshair handoff.
+below-stroke hint leaving the complete Back title at rest, the full-stroke
+selection presentation admitting dwell only from the crossing with growth
+confined to the two line ends and no follower or restart, reduced-motion
+withdrawal and a fresh re-cross, the active radial Back's sector emphasis, an
+inactive ancestor Back contributing no frame or sector coverage, disabled/reserved
+independence, and the ordinary-entry follower, connector, scale and crosshair
+handoff.
 `SpatialOverlayTransitionsBackgroundTest` and `RadialGradientTest` cover
 background interpolation and radial fill, including per-vertex saturation after
 a boosted falloff.
@@ -265,11 +268,19 @@ front still acknowledges its choice, and a detached following title reorients it
 rear after crossing the menu axis. Identical content with zero, one and six
 branch cues is checked for flush and non-empty submission counts unchanged from
 the zero-cue baseline in managed and unmanaged modes, while the recorded cue
-geometry grows. The centred breadcrumb checks both axis ties together. A radial
-Back and the list's exterior Back both use that same title line: their
-lower-edge progress grows with the ordinary easing and full-width basis, paints
-no rear frame or perimeter ink, tracks the list's snapshot dwell, and
-returns to rest after release without seeding a retreat from offscreen ink.
+geometry grows. The centred breadcrumb checks both axis ties together. A
+full-stroke radial Back and the list's exterior Back both use that same title
+line: their lower-edge progress grows with the ordinary easing and full-width
+basis, paints no rear frame or perimeter ink, tracks the list's snapshot dwell,
+and returns to rest after release without seeding a retreat from offscreen ink.
+
+`SpatialOverlayRendererBranchCueTest` compares recorded GUI vertices with and
+without ice. It checks the measured Back frame, declining ice coverage, stable
+text markers, progress line, batch counts and controller state. Thaw cases
+check that shards disperse once from the previous visible title across a
+projection change, without taking over the new focus. Reduced motion,
+offscreen-only paint, another visit's thaw, reset and cancellation suppress
+the burst. The recording does not sample rasterized glyphs or GPU pixels.
 
 `SpatialOverlayRendererHighContrastTest` records native GUI submissions for child
 and ancestor composition: it checks the light-core/dark-rim guides against the
@@ -278,7 +289,9 @@ junctions, guide-tone independence from wheel, target and trail opacity,
 unchanged non-guide submissions and batch boundaries, menu links and the
 follower connector keeping their own fade and the same color in both modes,
 inactive-ancestor divider omission with the ancestor retaining its deadzone
-circle and omitting its entry-stroke circle, and cache reuse.
+circle and omitting its entry-stroke circle, active and freshly re-entered
+full-stroke Back title growth without restarting the departed timer, and cache
+reuse.
 
 `SpatialInventoryLayoutTest`, `SpatialInventoryRowDisplayTest`,
 `SpatialInventoryTextTest` and `SpatialInventoryQuantityPriorityTest` cover CPU
@@ -307,7 +320,10 @@ resize directions under the held selector preferences. It also covers the
 inactive Details radial Back remaining absent under an open inventory list or
 item submenu, and the active list's separate Back title while the list is the
 active surface. `SpatialInventoryNavigationIntegrationTest#itemOrFluidMenuHidesListBackWithoutLosingTheRetainedWindow`
-drives item and fluid rows with and without reduced motion. In the resource
+drives item and fluid rows with and without reduced motion. It checks that
+below-stroke list Back focus paints no progress and admits no dwell, that full
+stroke starts visible list progress before Forward entry, and that the resource
+Back likewise starts its own progress only after full stroke. In the resource
 submenu it checks the list Back's exit and loss of progress, the resource menu's
 own Back, the retained row and panel furniture. On return it checks that the
 list Back reappears with the same window and selection.
