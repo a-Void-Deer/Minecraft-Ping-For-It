@@ -101,7 +101,7 @@ public final class SafeExceptionReport {
 			context == null ? "[null context]" : context,
 			MAX_CONTEXT_CHARACTERS, "[context truncated]"
 		);
-		String separator = ":\n";
+		String separator = "\n";
 		return boundedContext + separator
 			+ format(throwable, MAX_CHARACTERS - boundedContext.length() - separator.length(), observer);
 	}

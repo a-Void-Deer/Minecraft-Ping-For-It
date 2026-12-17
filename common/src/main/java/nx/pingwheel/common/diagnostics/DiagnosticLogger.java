@@ -131,6 +131,17 @@ public final class DiagnosticLogger {
 	}
 
 	/**
+	 * Explain the outcome with a fixed, caller-owned sentence at every eligible
+	 * profile. Put dynamic context in the lazy detail, evaluated only after
+	 * admission at DEEP or DEBUG. The sentence survives a detail failure.
+	 */
+	public boolean report(Level severity, String stableSite, String handling, String sentence,
+		@Nullable Supplier<@Nullable String> detail, @Nullable Throwable failure) {
+		return site(stableSite).attempt(severity, false, false, null, null, DiagnosticText.controlled(handling),
+			NormalSummary.fixed(sentence), null, false, detail, failure, null);
+	}
+
+	/**
 	 * Runs an existing domain gate after profile eligibility but before backend
 	 * admission, under the same report's policy snapshot. A null descriptor denies
 	 * the report. Backend suppression/failure does not refund the domain gate.
@@ -141,6 +152,13 @@ public final class DiagnosticLogger {
 	public void domainBeforeBackend(Level severity, String stableSite, Supplier<@Nullable DomainReport> admission) {
 		site(stableSite).attempt(severity, false, false, null, null, null, null, null, false, null, null,
 			Objects.requireNonNull(admission, "admission"));
+	}
+
+	/** Same domain gate and pipeline with a fixed caller-owned sentence present at every profile. */
+	public void domainBeforeBackend(Level severity, String stableSite, String sentence,
+		Supplier<@Nullable DomainReport> admission) {
+		site(stableSite).attempt(severity, false, false, null, null, null, NormalSummary.fixed(sentence), null, false,
+			null, null, Objects.requireNonNull(admission, "admission"));
 	}
 
 	/** Attempt-local result of an existing domain gate, never a public admission permit. */
@@ -154,9 +172,16 @@ public final class DiagnosticLogger {
 	 */
 	@NotNullByDefault
 	public record NormalSummary(String template, SafeDiagnosticValue @Unmodifiable [] values) {
+		private static final SafeDiagnosticValue @Unmodifiable [] NO_VALUES = new SafeDiagnosticValue[0];
+
 		public NormalSummary {
 			Objects.requireNonNull(template, "template");
 			Objects.requireNonNull(values, "values");
+		}
+
+		/** A fixed, audited sentence without placeholders. */
+		public static NormalSummary fixed(String sentence) {
+			return new NormalSummary(sentence, NO_VALUES);
 		}
 	}
 
