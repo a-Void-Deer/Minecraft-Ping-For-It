@@ -27,19 +27,35 @@ final class InventorySnapshotDiagnostics {
 	private enum FailureSite {
 		SOURCE_RESOLVE, EXTERNAL_RESOLVE, RESIDENT_VALID, PROVIDER_LAYOUT, SOURCE_VALID, AUTHORITY, EXTERNAL_VALID, CERTIFIED_CREATE;
 		final nx.pingwheel.common.diagnostics.DiagnosticChannel channel = nx.pingwheel.common.diagnostics.DiagnosticChannel.interval("inventory-snapshot-" + name(), java.time.Duration.ofSeconds(10));
+
+		private static @Nullable FailureSite forOperation(String operation) {
+			return switch (operation) {
+				case "inventory-source-resolve" -> SOURCE_RESOLVE;
+				case "inventory-external-resolve" -> EXTERNAL_RESOLVE;
+				case "inventory-resident-scope-valid" -> RESIDENT_VALID;
+				case "inventory-provider-snapshot-layout" -> PROVIDER_LAYOUT;
+				case "inventory-source-valid" -> SOURCE_VALID;
+				case "inventory-snapshot-authority" -> AUTHORITY;
+				case "inventory-external-valid" -> EXTERNAL_VALID;
+				case "inventory-certified-create" -> CERTIFIED_CREATE;
+				default -> null;
+			};
+		}
+
+		private String sentence() {
+			return switch (this) {
+				case SOURCE_RESOLVE -> "Resolving the inventory source failed unexpectedly; the source cannot be used.";
+				case EXTERNAL_RESOLVE -> "Resolving the external inventory source failed unexpectedly; the source cannot be used.";
+				case RESIDENT_VALID -> "Validating the resident inventory scope failed unexpectedly; the snapshot read is denied.";
+				case PROVIDER_LAYOUT -> "Reading the provider snapshot layout failed unexpectedly; the source keeps its live read path.";
+				case SOURCE_VALID -> "Revalidating the inventory source failed unexpectedly; the current read is invalidated.";
+				case AUTHORITY -> "Rechecking the snapshot read authority failed unexpectedly; the snapshot read is denied.";
+				case EXTERNAL_VALID -> "Revalidating the external inventory source failed unexpectedly; the current read is invalidated.";
+				case CERTIFIED_CREATE -> "Creating the certified read route failed unexpectedly; the source falls back to its non-certified exact read path.";
+			};
+		}
 	}
-	private static DiagnosticLogger failureLogger(String operation) {
-		@Nullable FailureSite site = switch (operation) {
-			case "inventory-source-resolve" -> FailureSite.SOURCE_RESOLVE;
-			case "inventory-external-resolve" -> FailureSite.EXTERNAL_RESOLVE;
-			case "inventory-resident-scope-valid" -> FailureSite.RESIDENT_VALID;
-			case "inventory-provider-snapshot-layout" -> FailureSite.PROVIDER_LAYOUT;
-			case "inventory-source-valid" -> FailureSite.SOURCE_VALID;
-			case "inventory-snapshot-authority" -> FailureSite.AUTHORITY;
-			case "inventory-external-valid" -> FailureSite.EXTERNAL_VALID;
-			case "inventory-certified-create" -> FailureSite.CERTIFIED_CREATE;
-			default -> null;
-		};
+	private static DiagnosticLogger failureLogger(@Nullable FailureSite site) {
 		var logger = Diagnostics.server().atNormal();
 		return site == null ? logger : logger.rateLimited(site.channel);
 	}
@@ -68,7 +84,9 @@ final class InventorySnapshotDiagnostics {
 			|| failure instanceof nx.pingwheel.common.presentation.inventory.InventoryFluidCodec.CapacityException;
 		boolean fallback = handling.equals("live-read-fallback") || handling.equals("exact-read-fallback");
 		if (!limit) {
-			failureLogger(operation).failure(Level.WARN, operation, handling,
+			@Nullable FailureSite site = FailureSite.forOperation(operation);
+			failureLogger(site).report(Level.WARN, operation, handling,
+				site == null ? fallbackFailureSentence(handling) : site.sentence(),
 				() -> "owner=" + input.readOwner() + " face=" + input.face() + " providerClass=" + (provider == null ? "minecraft" : provider.getClass().getName())
 					+ " " + detail.get() + " target=" + input.target(), failure);
 			return;
@@ -80,19 +98,28 @@ final class InventorySnapshotDiagnostics {
 	}
 
 	static void unsupported(InventorySourceInput input, String detail) {
-		Diagnostics.server().atDebug().domainBeforeBackend(Level.DEBUG, "inventory/snapshot-discovery", () -> {
-			int index = Reason.UNSUPPORTED.ordinal();
-			long now = System.nanoTime();
-			long previous = LAST_LOGGED.get(index);
-			if (previous != 0L && now - previous < MIN_INTERVAL_NANOS) return null;
-			if (!LAST_LOGGED.compareAndSet(index, previous, now)) return null;
-			return new DiagnosticLogger.DomainReport("unsupported", null, () -> {
-				var target = input.target();
-				String context = target instanceof Target.ExternalBlockTarget external
-					? "dimension=" + external.dimensionId() + " provider=" + external.providerId() + " registry=" + external.expectedBlockRegistryId()
-					: "target=" + target;
-				return context + " face=" + input.face() + " detail=" + detail;
+		Diagnostics.server().atDebug().domainBeforeBackend(Level.DEBUG, "inventory/snapshot-discovery",
+			"Snapshot discovery found an unregistered snapshot schema; the source keeps its live read path.", () -> {
+				int index = Reason.UNSUPPORTED.ordinal();
+				long now = System.nanoTime();
+				long previous = LAST_LOGGED.get(index);
+				if (previous != 0L && now - previous < MIN_INTERVAL_NANOS) return null;
+				if (!LAST_LOGGED.compareAndSet(index, previous, now)) return null;
+				return new DiagnosticLogger.DomainReport("unsupported", null, () -> {
+					var target = input.target();
+					String context = target instanceof Target.ExternalBlockTarget external
+						? "dimension=" + external.dimensionId() + " provider=" + external.providerId() + " registry=" + external.expectedBlockRegistryId()
+						: "target=" + target;
+					return context + " face=" + input.face() + " detail=" + detail;
+				});
 			});
-		});
+	}
+	private static String fallbackFailureSentence(String handling) {
+		return switch (handling) {
+			case "live-read-fallback" -> "The provider snapshot route failed; the source keeps its live read path.";
+			case "exact-read-fallback" -> "The exact read route failed; the source keeps its non-certified read path.";
+			case "deny-read" -> "The inventory source authority check failed unexpectedly; the read is denied.";
+			default -> "The inventory source validation failed unexpectedly; the current read is invalidated.";
+		};
 	}
 }

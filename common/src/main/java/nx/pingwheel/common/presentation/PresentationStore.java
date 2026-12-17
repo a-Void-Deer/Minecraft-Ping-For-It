@@ -186,9 +186,10 @@ public final class PresentationStore {
 		if (markerHistoryFull) return;
 		markerHistoryFull = true;
 		// This sticky transition is the frequency gate; only reset restores admission.
-		Diagnostics.client().atNormal().event(Level.WARN, "presentation/history", "capacity-exhausted",
+		Diagnostics.client().atNormal().report(Level.WARN, "presentation/history", "capacity-exhausted",
+			"The client presentation store reached its marker history capacity, so existing markers remain usable while further distinct marker history is refused until the store resets for a new epoch.",
 			() -> "epoch=" + epoch + " view=" + viewGeneration + " markers=" + markers.size()
-				+ " tombstones=" + tombstones.size() + " limit=" + MAX_MARKER_HISTORY);
+				+ " tombstones=" + tombstones.size() + " limit=" + MAX_MARKER_HISTORY, null);
 	}
 
 	private boolean current(long epoch, long view) {

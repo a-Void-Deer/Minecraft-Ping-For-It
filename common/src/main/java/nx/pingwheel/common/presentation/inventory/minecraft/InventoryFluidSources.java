@@ -434,13 +434,21 @@ public final class InventoryFluidSources {
 		private boolean validationRejected(String reason, BlockPos position) {
 			if (!validationRejectionReported) {
 				validationRejectionReported = true;
-				Diagnostics.server().atDebug().event(Level.DEBUG,
-					"inventory/fluid/valid", reason,
+				Diagnostics.server().atDebug().report(Level.DEBUG,
+					"inventory/fluid/valid", reason, validationSentence(reason),
 					() -> "operation=fluid/valid stage=validate member=" + position.toShortString()
 						+ " members=" + layout.members().size() + " layout=" + layout.layoutId() + " slots=" + slots
-						+ " owner=" + input.readOwner() + " face=" + input.face() + " target=" + input.target());
+						+ " owner=" + input.readOwner() + " face=" + input.face() + " target=" + input.target(), null);
 			}
 			return false;
+		}
+		private static String validationSentence(String reason) {
+			return switch (reason) {
+				case "root-member-gate" -> "Fluid validation rejected the root member; the read cannot continue.";
+				case "controller-member-gate" -> "Fluid validation rejected the controller member; the read cannot continue.";
+				case "layout-changed" -> "Fluid validation rejected the source because its layout changed; the read cannot continue.";
+				default -> "Fluid validation rejected the source because the binding is no longer valid; the read cannot continue.";
+			};
 		}
 		private static void requireSame(WitnessMatch match) {
 			if (match == WitnessMatch.UNVERIFIABLE) throw unavailable("fluid historical identity evidence unverifiable");
@@ -468,8 +476,10 @@ public final class InventoryFluidSources {
 			catch (InventorySourceUnavailableException unavailable) {
 				if (!validationRejectionReported) {
 					validationRejectionReported = true;
-					Diagnostics.server().atDebug().failure(Level.DEBUG,
-						"inventory/fluid/valid", "source-unavailable", () -> diagnosticDetail(unavailable), unavailable);
+					Diagnostics.server().atDebug().report(Level.DEBUG,
+						"inventory/fluid/valid", "source-unavailable",
+						"Fluid source validation could not confirm the current binding; the source is treated as unavailable for this read.",
+						() -> diagnosticDetail(unavailable), unavailable);
 				}
 				return false;
 			}

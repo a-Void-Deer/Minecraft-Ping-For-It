@@ -2,6 +2,7 @@ package nx.pingwheel.common.presentation.client;
 
 import io.netty.buffer.Unpooled;
 import nx.pingwheel.common.diagnostics.Diagnostics;
+import org.apache.logging.log4j.Level;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -97,7 +98,9 @@ public final class ClientPresentation {
 		} catch (ClassNotFoundException absent) {
 			return null;
 		} catch (ReflectiveOperationException | LinkageError | IllegalArgumentException ignored) {
-			Diagnostics.client().atNormal().rateLimited(REGISTRATION).warn("presentation/optional-registration", "basic-only", ignored, () -> "client adapter registration");
+			Diagnostics.client().atNormal().rateLimited(REGISTRATION).report(Level.WARN, "presentation/optional-registration", "basic-only",
+				"The optional client presentation adapter failed to register, so the optional integration is unavailable and Basic presentation remains available.",
+				() -> "client adapter registration", ignored);
 			// Basic remains independently usable.
 			return null;
 		}
@@ -532,7 +535,9 @@ public final class ClientPresentation {
 			}
 			return List.copyOf(bounded);
 		} catch (RuntimeException ignored) {
-			Diagnostics.client().atNormal().rateLimited(HUD_PROVIDER).warn("presentation/hud-provider", "empty-labels", ignored, () -> "provider=" + providerId);
+			Diagnostics.client().atNormal().rateLimited(HUD_PROVIDER).report(Level.WARN, "presentation/hud-provider", "empty-labels",
+				"The selected HUD label provider failed, so the marker HUD uses empty labels.",
+				() -> "provider=" + providerId, ignored);
 			return List.of();
 		}
 	}

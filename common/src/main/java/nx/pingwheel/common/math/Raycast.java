@@ -309,8 +309,9 @@ public class Raycast {
 
 	static void reportEntityScanIncomplete(InteractionToken token, Supplier<String> dimensionId,
 		double nativeDistance, double pingDistance, RaycastPolicy policy, Throwable failure) {
-		Diagnostics.client().atNormal().rateLimited(ENTITY_SCAN_FAILURE).failure(org.apache.logging.log4j.Level.WARN,
+		Diagnostics.client().atNormal().rateLimited(ENTITY_SCAN_FAILURE).report(org.apache.logging.log4j.Level.WARN,
 			"precise/entity-scan", "entity-slots-incomplete",
+			"The Precise entity candidate scan failed, so entity and dropped-item candidates are not certified for this capture; the ordinary selection is retained.",
 			() -> "token=" + token.sequence() + " dimension=" + dimensionId.get()
 				+ " nativeRange=" + nativeDistance + " pingRange=" + pingDistance
 				+ " policy=" + policy, failure);
@@ -318,8 +319,9 @@ public class Raycast {
 
 	static void reportBlockScanIncomplete(InteractionToken token, Supplier<String> dimensionId,
 		double nativeDistance, double pingDistance, RaycastPolicy policy, Throwable failure) {
-		Diagnostics.client().atNormal().rateLimited(BLOCK_SCAN_FAILURE).failure(org.apache.logging.log4j.Level.WARN,
+		Diagnostics.client().atNormal().rateLimited(BLOCK_SCAN_FAILURE).report(org.apache.logging.log4j.Level.WARN,
 			"precise/block-scan", "block-slots-incomplete",
+			"The Precise block candidate scan failed, so block and entity-block candidates are not certified for this capture; the ordinary selection is retained.",
 			() -> "token=" + token.sequence() + " dimension=" + dimensionId.get()
 				+ " nativeRange=" + nativeDistance + " pingRange=" + pingDistance
 				+ " policy=" + policy, failure);

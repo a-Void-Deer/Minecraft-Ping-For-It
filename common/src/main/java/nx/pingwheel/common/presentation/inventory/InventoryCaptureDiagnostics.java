@@ -32,6 +32,67 @@ final class InventoryCaptureDiagnostics {
 		BINDING_PROBE, HANDOFF_PROBE, POOLED_PAGE, CATALOG_CREATE, METADATA_VALIDATE, PUBLICATION_VALIDATE;
 		final nx.pingwheel.common.diagnostics.DiagnosticChannel channel =
 			nx.pingwheel.common.diagnostics.DiagnosticChannel.interval("inventory-" + name(), java.time.Duration.ofSeconds(10));
+
+		private static @Nullable FailureSite forOperation(String operation) {
+			return switch (operation) {
+				case "capture-failed" -> CAPTURE;
+				case "snapshot-step-failed" -> SNAPSHOT_STEP;
+				case "native-step" -> NATIVE_STEP;
+				case "live-step" -> LIVE_STEP;
+				case "resolve" -> RESOLVE;
+				case "selection-witness" -> SELECTION_WITNESS;
+				case "source-close" -> SOURCE_CLOSE;
+				case "snapshot-close" -> SNAPSHOT_CLOSE;
+				case "snapshot-memory-close" -> MEMORY_CLOSE;
+				case "selection-witness-close" -> SELECTION_WITNESS_CLOSE;
+				case "resolve-close" -> RESOLVE_CLOSE;
+				case "select-create" -> SELECT_CREATE;
+				case "preview-count" -> PREVIEW_COUNT;
+				case "tracking-count" -> TRACKING_COUNT;
+				case "runtime/selection" -> RUNTIME_SELECTION;
+				case "runtime/input-probe" -> INPUT_PROBE;
+				case "runtime/source-projection" -> SOURCE_PROJECTION;
+				case "runtime/snapshot-prepare" -> SNAPSHOT_PREPARE;
+				case "runtime/evidence-probe" -> EVIDENCE_PROBE;
+				case "runtime/binding-probe" -> BINDING_PROBE;
+				case "runtime/handoff-probe" -> HANDOFF_PROBE;
+				case "runtime/pooled-read" -> POOLED_PAGE;
+				case "runtime/catalog-create" -> CATALOG_CREATE;
+				case "runtime/metadata-validate" -> METADATA_VALIDATE;
+				case "runtime/publication-validate" -> PUBLICATION_VALIDATE;
+				default -> null;
+			};
+		}
+
+		private String sentence() {
+			return switch (this) {
+				case CAPTURE -> "The inventory source capture failed unexpectedly; the snapshot is unusable.";
+				case SNAPSHOT_STEP -> "A snapshot inventory read step failed unexpectedly; the capture is abandoned.";
+				case NATIVE_STEP -> "A native incremental inventory read step failed unexpectedly; the read is invalidated.";
+				case LIVE_STEP -> "A live inventory read step failed unexpectedly; the read is invalidated.";
+				case RESOLVE -> "Resolving the inventory source failed unexpectedly; the source cannot be used.";
+				case SELECTION_WITNESS -> "Checking the selection witness failed unexpectedly; the selection is rejected.";
+				case SOURCE_CLOSE -> "Cleanup continued after the inventory source failed to close.";
+				case SNAPSHOT_CLOSE -> "Cleanup continued after the snapshot source failed to close.";
+				case MEMORY_CLOSE -> "Cleanup continued after releasing snapshot memory failed.";
+				case SELECTION_WITNESS_CLOSE -> "Cleanup continued after the selection witness source failed to close.";
+				case RESOLVE_CLOSE -> "Cleanup continued after the resolved inventory source failed to close.";
+				case SELECT_CREATE -> "The inventory selection creation step failed unexpectedly; any marker already stored is kept.";
+				case PREVIEW_COUNT -> "Counting the preview quantity failed unexpectedly; the quantity is rejected.";
+				case TRACKING_COUNT -> "Counting the tracking quantity failed unexpectedly; the quantity is rejected.";
+				case RUNTIME_SELECTION -> "The inventory runtime selection failed unexpectedly; the selection is rejected.";
+				case INPUT_PROBE -> "Probing the inventory source input failed unexpectedly; publication is denied.";
+				case SOURCE_PROJECTION -> "Querying the source display projection failed unexpectedly; the projection is marked unsupported and existing data is kept.";
+				case SNAPSHOT_PREPARE -> "Preparing the snapshot source failed unexpectedly; the snapshot cannot continue.";
+				case EVIDENCE_PROBE -> "Revalidating the inventory source evidence failed unexpectedly; publication is denied.";
+				case BINDING_PROBE -> "Revalidating the publication binding failed unexpectedly; publication is denied.";
+				case HANDOFF_PROBE -> "Revalidating the handoff source failed unexpectedly; publication is denied.";
+				case POOLED_PAGE -> "Reading a shared observation page failed unexpectedly; the observation is invalidated.";
+				case CATALOG_CREATE -> "Creating the shared variant catalogue failed unexpectedly; the observation is invalidated.";
+				case METADATA_VALIDATE -> "Validating shared observation metadata failed unexpectedly; the observation is invalidated.";
+				case PUBLICATION_VALIDATE -> "Validating the inventory source before publication failed unexpectedly; publication is denied.";
+			};
+		}
 	}
 
 	/** DEBUG-only expected unavailability sites; terminal lane failures cannot suppress a sibling source. */
@@ -80,35 +141,7 @@ final class InventoryCaptureDiagnostics {
 		}
 	}
 
-	private static nx.pingwheel.common.diagnostics.DiagnosticLogger failureLogger(String operation) {
-		@Nullable FailureSite site = switch (operation) {
-			case "capture-failed" -> FailureSite.CAPTURE;
-			case "snapshot-step-failed" -> FailureSite.SNAPSHOT_STEP;
-			case "native-step" -> FailureSite.NATIVE_STEP;
-			case "live-step" -> FailureSite.LIVE_STEP;
-			case "resolve" -> FailureSite.RESOLVE;
-			case "selection-witness" -> FailureSite.SELECTION_WITNESS;
-			case "source-close" -> FailureSite.SOURCE_CLOSE;
-			case "snapshot-close" -> FailureSite.SNAPSHOT_CLOSE;
-			case "snapshot-memory-close" -> FailureSite.MEMORY_CLOSE;
-			case "selection-witness-close" -> FailureSite.SELECTION_WITNESS_CLOSE;
-			case "resolve-close" -> FailureSite.RESOLVE_CLOSE;
-			case "select-create" -> FailureSite.SELECT_CREATE;
-			case "preview-count" -> FailureSite.PREVIEW_COUNT;
-			case "tracking-count" -> FailureSite.TRACKING_COUNT;
-			case "runtime/selection" -> FailureSite.RUNTIME_SELECTION;
-			case "runtime/input-probe" -> FailureSite.INPUT_PROBE;
-			case "runtime/source-projection" -> FailureSite.SOURCE_PROJECTION;
-			case "runtime/snapshot-prepare" -> FailureSite.SNAPSHOT_PREPARE;
-			case "runtime/evidence-probe" -> FailureSite.EVIDENCE_PROBE;
-			case "runtime/binding-probe" -> FailureSite.BINDING_PROBE;
-			case "runtime/handoff-probe" -> FailureSite.HANDOFF_PROBE;
-			case "runtime/pooled-read" -> FailureSite.POOLED_PAGE;
-			case "runtime/catalog-create" -> FailureSite.CATALOG_CREATE;
-			case "runtime/metadata-validate" -> FailureSite.METADATA_VALIDATE;
-			case "runtime/publication-validate" -> FailureSite.PUBLICATION_VALIDATE;
-			default -> null;
-		};
+	private static DiagnosticLogger failureLogger(@Nullable FailureSite site) {
 		var logger = Diagnostics.server().atNormal();
 		return site == null ? logger : logger.rateLimited(site.channel);
 	}
@@ -137,9 +170,12 @@ final class InventoryCaptureDiagnostics {
 
 	static void warn(String operation, String handling, InventorySourceInput input, @Nullable SourceKey source, Supplier<String> detail, Throwable failure) {
 		if (expectedFailure(failure)) return;
-		failureLogger(operation).failure(Level.WARN, "inventory/" + operation, handling,
-			() -> context(input) + (source == null ? "" : " source=" + source) + " " + detail.get()
-				+ (input.target() instanceof Target.ExternalBlockTarget external ? " locator=" + external.providerLocator() : ""), failure);
+		@Nullable FailureSite site = FailureSite.forOperation(operation);
+		failureLogger(site).report(Level.WARN, "inventory/" + operation, handling,
+			site == null ? unmappedWarnSentence(operation, handling) : site.sentence(),
+			() -> context(input) + (source == null ? "" : " source=" + source)
+				+ (input.target() instanceof Target.ExternalBlockTarget external ? " locator=" + external.providerLocator() : "")
+				+ " " + detail.get(), failure);
 	}
 
 	static boolean expectedFailure(Throwable failure) {
@@ -182,8 +218,7 @@ final class InventoryCaptureDiagnostics {
 			return "operation=" + operation + " stage=" + stage + " source=" + (source == null ? "unresolved" : source.get())
 				+ " " + context(input) + (context == null ? "" : " context=" + context);
 		};
-		if (reportedFailure == null) logger.event(Level.DEBUG, site.site, "source-unavailable", detail);
-		else logger.failure(Level.DEBUG, site.site, "source-unavailable", detail, reportedFailure);
+		logger.report(Level.DEBUG, site.site, "source-unavailable", sourceUnavailableSentence(site), detail, reportedFailure);
 	}
 
 	private static @Nullable String diagnosticContext(@Nullable Throwable failure) {
@@ -193,31 +228,79 @@ final class InventoryCaptureDiagnostics {
 	}
 
 	static void previewOpen(String reason, String stage, long request, Target target, BlockFace face) {
-		Diagnostics.server().atDebug().event(Level.DEBUG, "inventory/preview/open", reason,
-			() -> "request=" + request + " stage=" + stage + " face=" + face + " " + targetContext(target));
+		Diagnostics.server().atDebug().report(Level.DEBUG, "inventory/preview/open", reason,
+			previewOpenSentence(reason),
+			() -> "request=" + request + " stage=" + stage + " face=" + face + " " + targetContext(target), null);
 	}
 
 	static void previewLaneOpened(long request, InventoryResourceKind kind, Target target, BlockFace face) {
-		Diagnostics.server().atDebug().event(Level.DEBUG, "inventory/preview/lane", "opened",
-			() -> "request=" + request + " kind=" + kind + " face=" + face + " " + targetContext(target));
+		Diagnostics.server().atDebug().report(Level.DEBUG, "inventory/preview/lane", "opened",
+			"The inventory preview opened a resource lane.",
+			() -> "request=" + request + " kind=" + kind + " face=" + face + " " + targetContext(target), null);
 	}
 
 	static void previewLaneRejected(String reason, String stage, long request, InventoryResourceKind kind, Target target, BlockFace face) {
 		DiagnosticLogger logger = Diagnostics.server().atDebug();
 		@Nullable PreviewLaneFailure bounded = PreviewLaneFailure.forReason(reason);
 		if (bounded != null) logger = logger.rateLimited(bounded.channel);
-		logger.event(Level.DEBUG, "inventory/preview/lane", reason,
-			() -> "request=" + request + " stage=" + stage + " kind=" + kind + " face=" + face + " " + targetContext(target));
+		logger.report(Level.DEBUG, "inventory/preview/lane", reason, previewLaneRejectedSentence(reason),
+			() -> "request=" + request + " stage=" + stage + " kind=" + kind + " face=" + face + " " + targetContext(target), null);
 	}
 
 	static void previewInvalidated(long request, InventoryResourceKind kind, Target target, BlockFace face) {
-		Diagnostics.server().atDebug().event(Level.DEBUG, "inventory/preview/invalidate", "invalidated",
-			() -> "request=" + request + " kind=" + kind + " face=" + face + " " + targetContext(target));
+		Diagnostics.server().atDebug().report(Level.DEBUG, "inventory/preview/invalidate", "invalidated",
+			"The inventory preview lane became invalid and discarded its queued and retained data.",
+			() -> "request=" + request + " kind=" + kind + " face=" + face + " " + targetContext(target), null);
 	}
 
 	static void publicationFailed(Supplier<String> detail, Throwable failure) {
 		if (expectedFailure(failure)) return;
-		failureLogger("runtime/publication-validate").failure(Level.WARN, "inventory/runtime/publication-validate", "deny-publication", detail::get, failure);
+		FailureSite site = FailureSite.PUBLICATION_VALIDATE;
+		failureLogger(site).report(Level.WARN, "inventory/runtime/publication-validate", "deny-publication",
+			site.sentence(), detail::get, failure);
+	}
+
+	private static String unmappedWarnSentence(String operation, String handling) {
+		return switch (operation) {
+			case "adopt-close" -> "Cleanup continued after the adopted inventory source failed to close.";
+			case "adopt" -> "Adopting the resolved inventory source failed unexpectedly; the source cannot be opened.";
+			case "select-cleanup" -> "Cleaning up the selection preparation failed unexpectedly; the selection outcome is unchanged.";
+			default -> switch (handling) {
+				case "cleanup-continued" -> "An inventory source cleanup step failed unexpectedly; cleanup continued.";
+				case "reject-selection" -> "An inventory selection step failed unexpectedly; the selection is rejected.";
+				case "reject-quantity" -> "An inventory quantity step failed unexpectedly; the quantity is rejected.";
+				case "deny-publication" -> "An inventory source operation failed unexpectedly; publication is denied.";
+				default -> "An inventory source operation failed unexpectedly; the read is invalidated.";
+			};
+		};
+	}
+
+	private static String sourceUnavailableSentence(ExpectedSourceSite site) {
+		return switch (site) {
+			case INPUT_PROBE -> "The inventory source is unavailable; the runtime rejected this probe.";
+			case EVIDENCE_PROBE -> "The inventory source is unavailable; evidence revalidation rejected publication.";
+			case SNAPSHOT_PREPARE -> "Snapshot preparation could not finish because the inventory source was unavailable.";
+			case RESOLVE -> "The inventory source is unavailable; source resolution rejected this attempt.";
+			case CAPTURE_FAILED -> "The inventory source is unavailable; the capture ended without usable data.";
+			case PREPARE -> "The inventory source is unavailable; runtime preparation could not open it.";
+		};
+	}
+
+	private static String previewOpenSentence(String reason) {
+		return switch (reason) {
+			case "request" -> "The inventory preview request was rejected at the request fence because its request id did not advance.";
+			case "opened" -> "The inventory preview request was accepted.";
+			default -> "The inventory preview request was not accepted.";
+		};
+	}
+
+	private static String previewLaneRejectedSentence(String reason) {
+		return switch (reason) {
+			case "memory" -> "The preview lane was rejected because retained memory could not be reserved.";
+			case "attach" -> "The preview lane was rejected because the preview consumer could not attach to the source.";
+			case "publisher" -> "The preview lane was rejected because its publication context could not be registered.";
+			default -> "The preview lane was rejected by a lane admission check.";
+		};
 	}
 
 	private static String handling(String operation) {

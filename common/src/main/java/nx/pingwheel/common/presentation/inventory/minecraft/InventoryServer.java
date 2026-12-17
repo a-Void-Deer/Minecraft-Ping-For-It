@@ -323,17 +323,28 @@ public final class InventoryServer {
 				resolved.targetType().id(), resolved.targetType().defaultPingType().id()));
 		}
 
+		private static String debugOpenSentence(String reason) {
+			return switch (reason) {
+				case "player" -> "The inventory preview open was rejected because the player is not online.";
+				case "context" -> "The inventory preview open was rejected because this target context is not supported.";
+				case "validation" -> "The inventory preview open was rejected because the target failed server validation.";
+				case "normalize" -> "The inventory preview open was rejected because external target normalization changed its identity.";
+				case "opened" -> "The inventory preview open was accepted and the target resolved.";
+				default -> "The inventory preview open was not accepted.";
+			};
+		}
+
 		private static void debugOpen(String reason, UUID playerId, Target requested) {
 			debugOpen(reason, playerId, requested, null, null, null);
 		}
 
 		private static void debugOpen(String reason, UUID playerId, Target requested, @Nullable Target normalized,
 			@Nullable String targetType, @Nullable java.util.function.Supplier<String> detail) {
-			Diagnostics.server().atDebug().event(Level.DEBUG, "inventory/preview/host", reason,
+			Diagnostics.server().atDebug().report(Level.DEBUG, "inventory/preview/host", reason, debugOpenSentence(reason),
 				() -> "owner=" + playerId + " requested=" + requested
 					+ (normalized == null ? "" : " normalized=" + normalized)
 					+ (targetType == null ? "" : " targetType=" + targetType)
-					+ (detail == null ? "" : " " + detail.get()));
+					+ (detail == null ? "" : " " + detail.get()), null);
 		}
 
 		/**

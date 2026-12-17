@@ -96,7 +96,7 @@ final class ServerPropertyAdmission {
 			try { sampled = capture.capture(adapter, Set.copyOf(demand), budget); }
 			catch (RuntimeException | LinkageError failure) {
 				Diagnostics.server().atDetailed().rateLimited(CAPTURE_FAILURE).warn("presentation/property-capture", "reject-admission", failure,
-					() -> "adapter=" + adapter.adapterId() + " demand=" + demand + " context=" + context);
+					() -> "Capturing property values for marker creation failed, so the whole admission was rejected; adapter=" + adapter.adapterId() + " demand=" + demand + " context=" + context);
 				return MarkerCreationService.AdmissionResult.rejected(MarkerRejectReason.INVALID_REQUEST);
 			}
 			PresentationSection neutral = PresentationServer.sanitize(adapter, sampled, demand);

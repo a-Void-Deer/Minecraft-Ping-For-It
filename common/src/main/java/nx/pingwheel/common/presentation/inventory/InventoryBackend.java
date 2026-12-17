@@ -41,6 +41,7 @@ import nx.pingwheel.common.presentation.source.CaptureResult;
 import nx.pingwheel.common.presentation.source.CostLedger;
 import nx.pingwheel.common.presentation.source.RetainedMemoryLedger;
 import nx.pingwheel.common.presentation.source.SyncPublisher;
+import org.apache.logging.log4j.Level;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 
@@ -1371,10 +1372,11 @@ public final class InventoryBackend implements AutoCloseable {
 							createPolicyToken);
 						try { host.publishCreated(outcome); }
 						catch (RuntimeException | LinkageError publicationFailure) {
-							nx.pingwheel.common.diagnostics.Diagnostics.server().atNormal().rateLimited(PUBLISH_CREATED).error("inventory/publish-created", "committed-marker-delivery-failed", publicationFailure,
+							nx.pingwheel.common.diagnostics.Diagnostics.server().atNormal().rateLimited(PUBLISH_CREATED).report(Level.ERROR, "inventory/publish-created", "committed-marker-delivery-failed",
+								"The inventory marker was stored, but its creation publication failed; the marker remains committed.",
 								() -> "committed marker=" + outcome.marker().id() + " request=" + packet.requestId()
 									+ " commit=" + packet.commitId() + " owner=" + player + " epoch=" + session.epoch
-									+ " " + InventoryCaptureDiagnostics.context(preview.input));
+									+ " " + InventoryCaptureDiagnostics.context(preview.input), publicationFailure);
 						}
 						prepared.attachRecipients(marker);
 					}

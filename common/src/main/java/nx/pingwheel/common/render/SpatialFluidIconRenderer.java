@@ -48,8 +48,9 @@ final class SpatialFluidIconRenderer {
 			draw.draw(graphics, sprite, x, y, ((color >> 16) & 255) / 255f * tint,
 				((color >> 8) & 255) / 255f * tint, (color & 255) / 255f * tint, alpha);
 		} catch (RuntimeException | LinkageError | java.util.ServiceConfigurationError unavailable) {
-			Diagnostics.client().atNormal().rateLimited(FLUID_ICON_FAILURE).failure(Level.ERROR,
+			Diagnostics.client().atNormal().rateLimited(FLUID_ICON_FAILURE).report(Level.ERROR,
 				"selector/fluid-icon/draw-failed", "text-only",
+				"Drawing the resolved base fluid icon failed, so the icon is omitted and the selector stays text-only.",
 				() -> "base fluid sprite draw failed; x=" + x + "; y=" + y + "; tint=" + tint + "; alpha=" + alpha, unavailable);
 		}
 	}
@@ -90,9 +91,12 @@ final class SpatialFluidIconRenderer {
 	}
 
 	private static void reportResolution(String handling, Supplier<String> detail, Throwable failure) {
+		String sentence = handling.equals("legacy-sprite")
+			? "The native base fluid sprite failed, so the legacy block sprite is used as the replacement."
+			: "Resolving the base fluid sprite failed with no usable legacy sprite, so the icon falls back to text only.";
 		Diagnostics.client().atNormal().rateLimited(handling.equals("legacy-sprite") ? FLUID_ICON_LEGACY_FAILURE
-			: FLUID_ICON_RESOLUTION_FAILURE).failure(Level.WARN,
-			"selector/fluid-icon/resolution-failed", handling, detail, failure);
+			: FLUID_ICON_RESOLUTION_FAILURE).report(Level.WARN,
+			"selector/fluid-icon/resolution-failed", handling, sentence, detail, failure);
 	}
 
 	@NotNullByDefault

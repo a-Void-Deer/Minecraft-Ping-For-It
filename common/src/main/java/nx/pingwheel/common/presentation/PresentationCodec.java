@@ -7,6 +7,7 @@ import nx.pingwheel.common.network.InventoryCreationSnapshotCodec;
 import nx.pingwheel.common.presentation.inventory.InventoryCreationSnapshot;
 import org.jetbrains.annotations.Nullable;
 import nx.pingwheel.common.diagnostics.Diagnostics;
+import org.apache.logging.log4j.Level;
 
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
@@ -89,8 +90,10 @@ public final class PresentationCodec {
 			write(probe, section);
 			return section;
 		} catch (RuntimeException notEncodable) {
-			consumer.atNormal().rateLimited(PREENCODE).warn("presentation/preencode", "empty-stale-fallback", notEncodable,
-				() -> "adapter=" + section.adapterId() + " schema=" + section.schema() + " fields=" + section.fields().keySet() + " stale=" + section.stale());
+			consumer.atNormal().rateLimited(PREENCODE).report(Level.WARN, "presentation/preencode", "empty-stale-fallback",
+				"The presentation section could not be encoded within its bounds, so an empty stale section was returned by the bounded codec for the same adapter.",
+				() -> "adapter=" + section.adapterId() + " schema=" + section.schema() + " fields=" + section.fields().keySet() + " stale=" + section.stale(),
+				notEncodable);
 			return new PresentationSection(section.adapterId(), section.schema(), Map.of(), true);
 		} finally { probe.release(); }
 	}

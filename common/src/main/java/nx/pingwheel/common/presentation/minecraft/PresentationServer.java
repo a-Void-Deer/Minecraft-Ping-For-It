@@ -169,7 +169,9 @@ public final class PresentationServer {
 		} catch (ClassNotFoundException absent) {
 			// The NeoForge factory is normally absent on the other loaders.
 		} catch (ReflectiveOperationException | LinkageError | RuntimeException ignored) {
-			Diagnostics.server().atNormal().rateLimited(REGISTRATION).warn("presentation/optional-registration", "basic-only", ignored, () -> "server adapter registration");
+			Diagnostics.server().atNormal().rateLimited(REGISTRATION).report(Level.WARN, "presentation/optional-registration", "basic-only",
+				"The optional server presentation adapter failed to register, so the optional integration is unavailable and Basic presentation remains available.",
+				() -> "server adapter registration", ignored);
 			// Optional integrations must not prevent Basic from negotiating.
 		}
 		policyFingerprint = settings().fingerprint();
@@ -866,14 +868,16 @@ public final class PresentationServer {
 				finally { for (int used = allowance - budget.remaining(); used > 0; used--) work.scan(); }
 			}
 		} catch (RuntimeException | LinkageError failure) {
-			Diagnostics.server().atNormal().rateLimited(CAPTURE).warn("presentation/capture", "retain-stale", failure,
-				() -> "adapter=" + adapter.adapterId() + " target=" + lease.marker.target() + " demand=" + demand);
+			Diagnostics.server().atNormal().rateLimited(CAPTURE).report(Level.WARN, "presentation/capture", "retain-stale",
+				"The presentation source capture failed, so the previous section is retained as stale for the current demand.",
+				() -> "adapter=" + adapter.adapterId() + " target=" + lease.marker.target() + " demand=" + demand, failure);
 			value = null;
 		}
 		try { value = sanitize(adapter, value, demand); }
 		catch (RuntimeException | LinkageError failure) {
-			Diagnostics.server().atNormal().rateLimited(SANITIZE).warn("presentation/sanitize", "retain-stale", failure,
-				() -> "adapter=" + adapter.adapterId() + " target=" + lease.marker.target() + " demand=" + demand);
+			Diagnostics.server().atNormal().rateLimited(SANITIZE).report(Level.WARN, "presentation/sanitize", "retain-stale",
+				"The captured presentation section could not be sanitized, so the previous section is retained as stale for the current demand.",
+				() -> "adapter=" + adapter.adapterId() + " target=" + lease.marker.target() + " demand=" + demand, failure);
 			value = null;
 		}
 		source.value = transition(adapter.adapterId(), adapter.schema(), source.value, demand, value);
@@ -1365,8 +1369,9 @@ public final class PresentationServer {
 				projected = pruneProjection(basic, projected, currentAllowed, currentChild);
 			} catch (RuntimeException | LinkageError failure) {
 				String failedStage = stage[0];
-				Diagnostics.server().atNormal().rateLimited(INITIAL_PUBLICATION).failure(Level.WARN,
+				Diagnostics.server().atNormal().rateLimited(INITIAL_PUBLICATION).report(Level.WARN,
 					"presentation/initial-publication-failed", "baseline-retry",
+					"The initial presentation payload for a marker could not be published, so the recipient's initial delivery is deferred for retry.",
 					() -> "marker=" + marker.id().value() + " recipient=" + session.recipient
 						+ " epoch=" + session.epoch + " view=" + session.view + " revision=" + session.revision
 						+ " stage=" + failedStage, failure);
@@ -1501,9 +1506,10 @@ public final class PresentationServer {
 			sent.put(adapter.adapterId(), projected);
 		} catch (RuntimeException oversized) {
 			String failedStage = stage;
-			Diagnostics.server().atNormal().rateLimited(SEND_SECTION).warn("presentation/send-section", "empty-stale-fallback", oversized,
+			Diagnostics.server().atNormal().rateLimited(SEND_SECTION).report(Level.WARN, "presentation/send-section", "empty-stale-fallback",
+				"A presentation section could not be constructed, delivered, or recorded as sent, so an empty stale section was attempted instead.",
 				() -> "adapter=" + adapter.adapterId() + " stage=" + failedStage + " marker=" + markerId + " epoch=" + session.epoch
-					+ " view=" + session.view + " revision=" + session.revision);
+					+ " view=" + session.view + " revision=" + session.revision, oversized);
 			PresentationSection empty = new PresentationSection(adapter.adapterId(), adapter.schema(), Map.of(), true);
 			delivery.accept(PresentationS2CPacket.section(session.epoch, session.view,
 				++session.revision, markerId, empty));
@@ -1930,7 +1936,8 @@ public final class PresentationServer {
 				Object observed = blockEntity.get();
 				custom = observed instanceof Nameable named && named.hasCustomName() ? named.getCustomName() : null;
 			} catch (RuntimeException | LinkageError unavailable) {
-				Diagnostics.server().atDetailed().rateLimited(BLOCK_NAME).warn("presentation/basic-block-name-read", "name-unavailable", unavailable, () -> "demand=" + demand);
+				Diagnostics.server().atDetailed().rateLimited(BLOCK_NAME).warn("presentation/basic-block-name-read", "name-unavailable", unavailable,
+					() -> "Reading the block entity custom name failed, so the dependent name fields are omitted; demand=" + demand);
 				customNameReadable = false;
 			}
 			if (customNameReadable) {
@@ -1941,7 +1948,8 @@ public final class PresentationServer {
 							put(fields, demand, PresentationBasic.NAME,
 								new PresentationValue.Text(encodeName.apply(name)));
 						} catch (RuntimeException | LinkageError unavailable) {
-							Diagnostics.server().atDetailed().rateLimited(BLOCK_ENCODE).warn("presentation/basic-name-encode", "block-name-unavailable", unavailable, () -> "demand=" + demand);
+							Diagnostics.server().atDetailed().rateLimited(BLOCK_ENCODE).warn("presentation/basic-name-encode", "block-name-unavailable", unavailable,
+								() -> "Encoding the composed block name failed, so only the name field is omitted while an independent custom name stays fresh; demand=" + demand);
 							// NAME only; an independently captured plain custom name stays fresh.
 						}
 					}
@@ -2002,7 +2010,8 @@ public final class PresentationServer {
 				return externalName(ExternalBlockServerProviders.registry().resolveName(player.serverLevel(), target),
 					server.registryAccess(), TargetNameJsonCodec.UNKNOWN, demand);
 		} catch (RuntimeException unavailable) {
-			Diagnostics.server().atDetailed().rateLimited(EXTERNAL_NAME).warn("presentation/basic-external-name", "unknown-name", unavailable, () -> "target=" + target);
+			Diagnostics.server().atDetailed().rateLimited(EXTERNAL_NAME).warn("presentation/basic-external-name", "unknown-name", unavailable,
+				() -> "Resolving the external block name failed, so the existing unknown-name fallback is kept; target=" + target);
 			// A failed source must not synthesize custom text or change the existing NAME fallback.
 		}
 		return new ExternalNameObservation(demand.contains(PresentationBasic.NAME) ? TargetNameJsonCodec.UNKNOWN : null, null);
@@ -2106,7 +2115,8 @@ public final class PresentationServer {
 				try {
 					custom = entity.getCustomName();
 				} catch (RuntimeException | LinkageError unavailable) {
-					Diagnostics.server().atDetailed().rateLimited(ENTITY_NAME).warn("presentation/basic-entity-name-read", "name-unavailable", unavailable, () -> "entityClass=" + entity.getClass().getName());
+					Diagnostics.server().atDetailed().rateLimited(ENTITY_NAME).warn("presentation/basic-entity-name-read", "name-unavailable", unavailable,
+						() -> "Reading the entity custom name failed, so the dependent name fields are omitted; entityClass=" + entity.getClass().getName());
 					customNameReadable = false;
 				}
 				if (customNameReadable) {
@@ -2119,7 +2129,8 @@ public final class PresentationServer {
 			try {
 				put(fields, demand, PresentationBasic.NAME, new PresentationValue.Text(encodeName.apply(name)));
 			} catch (RuntimeException | LinkageError unavailable) {
-				Diagnostics.server().atDetailed().rateLimited(ENTITY_ENCODE).warn("presentation/basic-name-encode", "entity-name-unavailable", unavailable, () -> "entityClass=" + entity.getClass().getName());
+				Diagnostics.server().atDetailed().rateLimited(ENTITY_ENCODE).warn("presentation/basic-name-encode", "entity-name-unavailable", unavailable,
+					() -> "Encoding the composed entity name failed, so only the name field is omitted; entityClass=" + entity.getClass().getName());
 				// NAME only; every independently captured value stays fresh.
 			}
 		}
@@ -2138,7 +2149,8 @@ public final class PresentationServer {
 			String text = TargetNameComposer.plainText(custom, PresentationLimits.MAX_TEXT_BYTES);
 			if (!text.isEmpty()) put(fields, demand, PresentationBasic.CUSTOM_NAME, new PresentationValue.Text(text));
 		} catch (RuntimeException | LinkageError unavailable) {
-			Diagnostics.server().atDetailed().rateLimited(CUSTOM_NAME).warn("presentation/basic-custom-name", "custom-name-unavailable", unavailable, () -> "plain custom-name reduction");
+			Diagnostics.server().atDetailed().rateLimited(CUSTOM_NAME).warn("presentation/basic-custom-name", "custom-name-unavailable", unavailable,
+				() -> "Reducing the custom name to plain text failed, so only the custom-name field is omitted while the composed name and unrelated Basic fields remain fresh.");
 			// An unreducible custom component stays absent; the composed name and every
 			// unrelated Basic field remain independently fresh.
 		}
@@ -2160,7 +2172,8 @@ public final class PresentationServer {
 		try {
 			return optionalName(customName, baseName);
 		} catch (RuntimeException | LinkageError unavailable) {
-			Diagnostics.server().atDetailed().rateLimited(COMPOSE_NAME).warn("presentation/basic-name-compose", "name-unavailable", unavailable, () -> "optional custom/base composition");
+			Diagnostics.server().atDetailed().rateLimited(COMPOSE_NAME).warn("presentation/basic-name-compose", "name-unavailable", unavailable,
+				() -> "Composing the optional custom and base names failed, so only the composed name is omitted.");
 			return null;
 		}
 	}

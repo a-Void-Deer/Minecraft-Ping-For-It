@@ -32,12 +32,16 @@ public final class ClientInventoryDiagnostics {
 		Diagnostics.client().atDebug().event(Level.DEBUG, site, reason, detail);
 	}
 
+	private static void debug(String site, String reason, String sentence, Supplier<@Nullable String> detail) {
+		Diagnostics.client().atDebug().report(Level.DEBUG, site, reason, sentence, detail, null);
+	}
+
 	public static void openRejected(String reason, @Nullable Target target, @Nullable BlockFace face,
 		@Nullable String targetType) {
 		if (reason.equals("preview-capacity")) limit(InventoryDiagnosticSite.CLIENT_LOCAL_PREVIEW_REQUEST,
 			InventoryOperation.PREVIEW, InventoryFailureReason.REQUEST_CAPACITY, InventoryImpact.PING_UNAVAILABLE, InventoryOutcome.REJECTED,
 			-1, -1, -1, ClientInventory.MAX_PREVIEW_CHANNELS);
-		debug("inventory/preview-open", reason,
+		debug("inventory/preview-open", reason, openRejectedSentence(reason),
 			() -> "targetType=" + targetType + " target=" + target + " face=" + face);
 	}
 
@@ -75,28 +79,32 @@ public final class ClientInventoryDiagnostics {
 	}
 
 	public static void laneDecision(long requestId, InventoryResourceKind kind, String reason, String targetType) {
-		debug("inventory/preview-lane", reason,
+		debug("inventory/preview-lane", reason, laneDecisionSentence(reason),
 			() -> "request=" + requestId + " kind=" + kind + " targetType=" + targetType);
 	}
 
 	public static void openSent(long requestId, InventoryResourceKind kind, Target target, BlockFace face) {
 		debug("inventory/preview-send", "open-sent",
+			"The client sent the inventory preview open request.",
 			() -> "request=" + requestId + " kind=" + kind + " target=" + target + " face=" + face);
 	}
 
 	public static void lanePolicy(InventoryResourceKind kind, boolean allowed, long view, int allowedTypeCount) {
 		debug("inventory/lane-policy", allowed ? "lane-allowed" : "lane-denied",
+			allowed ? "The lane policy hint allows new inventory inputs."
+				: "The lane policy hint denies new inventory inputs; existing frozen grants are unchanged.",
 			() -> "kind=" + kind + " view=" + view + " allowedTypes=" + allowedTypeCount);
 	}
 
 	public static void laneSchemaDisabled(InventoryResourceKind kind, int removedPreviews, int removedTracking) {
 		debug("inventory/lane-schema", "lane-schema-disabled",
+			"The client disabled an inventory lane with an unaccepted schema and removed its preview and tracking state.",
 			() -> "kind=" + kind + " previews=" + removedPreviews + " tracking=" + removedTracking);
 	}
 
 	public static void previewStatus(long requestId, InventoryResourceKind kind,
 		InventoryS2CPacket.Status oldStatus, InventoryS2CPacket.Status newStatus, long statusRevision) {
-		debug("inventory/preview-status", statusReason(newStatus),
+		debug("inventory/preview-status", statusReason(newStatus), previewStatusSentence(newStatus),
 			() -> "request=" + requestId + " kind=" + kind + " old=" + oldStatus
 				+ " new=" + newStatus + " revision=" + statusRevision);
 	}
@@ -104,15 +112,61 @@ public final class ClientInventoryDiagnostics {
 	public static void laneRevoked(String scope, long requestId, InventoryResourceKind kind,
 		InventoryS2CPacket.Status oldStatus, long baselineId) {
 		debug("inventory/lane-revoked", "policy-revoked",
+			"The server revoked the lane policy and the client discarded the old lane state.",
 			() -> "scope=" + scope + " request=" + requestId + " kind=" + kind
 				+ " old=" + oldStatus + " new=revoked baseline=" + baselineId);
 	}
 
 	public static void selectorContentDisabled(String reason, long requestId, long previewSession,
 		SpatialInventoryView.Status status, boolean eligible, int allowedTypeCount) {
-		debug("inventory/selector-content", reason,
+		debug("inventory/selector-content", reason, selectorDisabledSentence(reason),
 			() -> "request=" + requestId + " previewSession=" + previewSession + " status=" + status
 				+ " eligible=" + eligible + " allowedTypes=" + allowedTypeCount);
+	}
+
+	private static String openRejectedSentence(String reason) {
+		return switch (reason) {
+			case "missing-face" -> "The inventory preview request was rejected because the target face is missing.";
+			case "missing-context" -> "The inventory preview request was rejected because no captured context was available.";
+			case "committed-external-target" -> "The inventory preview request was rejected because committed external targets cannot open a new preview.";
+			case "unsupported-target" -> "The inventory preview request was rejected because this target type has no inventory preview.";
+			case "unknown-target-type" -> "The inventory preview request was rejected because the target type is not registered.";
+			case "schema-unavailable" -> "The inventory preview request was rejected because no inventory lane schema is available.";
+			case "preview-capacity" -> "The inventory preview request was rejected because the local preview capacity was reached.";
+			default -> "The inventory preview request was rejected.";
+		};
+	}
+
+	private static String laneDecisionSentence(String reason) {
+		return switch (reason) {
+			case "lane-schema-disabled" -> "The preview lane was skipped because its schema is disabled.";
+			case "lane-pending-opened" -> "The preview lane is pending while the session is already open.";
+			case "lane-pending" -> "The preview lane is pending until the inventory session is ready.";
+			default -> "The preview lane was not opened.";
+		};
+	}
+
+	private static String previewStatusSentence(InventoryS2CPacket.Status status) {
+		return switch (status) {
+			case UPDATING -> "The preview lane is still updating.";
+			case READY -> "The preview lane is ready with a complete readable result.";
+			case UNCERTAIN -> "The preview lane is uncertain because consistency is not verified.";
+			case INCOMPLETE -> "The preview lane is incomplete without full coverage.";
+			case INVALID -> "The preview lane is invalid and its data is no longer usable.";
+			case COMPONENT_TOO_LONG -> "The preview lane reported component fallback for oversized item data.";
+		};
+	}
+
+	private static String selectorDisabledSentence(String reason) {
+		return switch (reason) {
+			case "inventory-ineligible" -> "The selector disabled inventory content because the target is ineligible.";
+			case "preview-source-unavailable" -> "The selector disabled inventory content because the preview source is unavailable.";
+			case "preview-invalid" -> "The selector disabled inventory content because the preview is invalid.";
+			case "preview-unavailable" -> "The selector disabled inventory content because the preview is unavailable.";
+			case "preview-expired" -> "The selector disabled inventory content because the preview expired.";
+			case "no-allowed-types" -> "The selector disabled inventory content because this preview allows no item ping types.";
+			default -> "The selector disabled inventory content for the current preview.";
+		};
 	}
 
 	private static String statusReason(InventoryS2CPacket.Status status) {

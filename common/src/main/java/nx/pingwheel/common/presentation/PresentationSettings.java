@@ -99,7 +99,8 @@ public final class PresentationSettings {
 		if (targetTypes == null) {
 			targetTypes = new LinkedHashMap<>();
 			denyAll = true;
-			report(consumer, DiagnosticEvent.MISSING_TYPES, "missing-target-types", () -> "denying all presentation fields");
+			report(consumer, DiagnosticEvent.MISSING_TYPES, "missing-target-types",
+				() -> "The server presentation policy had no target-type map, so every presentation field is denied.");
 		}
 
 		Map<String, RuleSet> checked = new LinkedHashMap<>();
@@ -107,30 +108,35 @@ public final class PresentationSettings {
 			RuleSet rules = targetTypes.get(id);
 			if (rules == null) {
 				rules = RuleSet.denyAll();
-				report(consumer, DiagnosticEvent.MISSING_TYPE, "missing-target-type", () -> "targetType=" + id + " denying its fields");
+				report(consumer, DiagnosticEvent.MISSING_TYPE, "missing-target-type",
+					() -> "The server presentation policy omitted a target type, so all of its fields are denied; targetType=" + id + ".");
 			} else {
 				rules.validate(consumer);
 			}
 			checked.put(id, rules);
 		}
 		if (targetTypes.size() > TARGET_TYPE_IDS.size())
-			report(consumer, DiagnosticEvent.UNKNOWN_TYPES, "unknown-target-types", () -> "unknown target-type entries ignored");
+			report(consumer, DiagnosticEvent.UNKNOWN_TYPES, "unknown-target-types",
+				() -> "The server presentation policy ignored target-type entries outside the known target types.");
 		targetTypes = checked;
 
 		if (permissionLevels == null || permissionLevels.size() > MAX_OVERRIDES) {
 			denyAll = true;
 			permissionLevels = Map.of();
-			report(consumer, DiagnosticEvent.INVALID_PERMISSIONS, "invalid-permissions", () -> "denying all presentation fields");
+			report(consumer, DiagnosticEvent.INVALID_PERMISSIONS, "invalid-permissions",
+				() -> "The server presentation policy permission overrides were missing or exceeded capacity, so every presentation field is denied.");
 		} else {
 			Map<String, Integer> checkedLevels = new TreeMap<>();
 			for (var entry : permissionLevels.entrySet()) {
 				if (!validId(entry.getKey()) || entry.getValue() == null) {
 					denyAll = true;
-					report(consumer, DiagnosticEvent.INVALID_PERMISSION, "invalid-permission", () -> "override=" + entry + " denying all presentation fields");
+					report(consumer, DiagnosticEvent.INVALID_PERMISSION, "invalid-permission",
+						() -> "The server presentation policy rejected a permission override, so every presentation field is denied; override=" + entry + ".");
 					continue;
 				}
 				int level = Math.clamp(entry.getValue(), 0, 4);
-				if (level != entry.getValue()) report(consumer, DiagnosticEvent.CLAMP_PERMISSION, "clamped-permission", () -> "override=" + entry + " clamped=" + level);
+				if (level != entry.getValue()) report(consumer, DiagnosticEvent.CLAMP_PERMISSION, "clamped-permission",
+					() -> "The server presentation policy clamped a permission override to a valid level; override=" + entry + " clamped=" + level + ".");
 				checkedLevels.put(entry.getKey(), level);
 			}
 			permissionLevels = Map.copyOf(checkedLevels);
@@ -138,12 +144,14 @@ public final class PresentationSettings {
 
 		if (updateIntervals == null || updateIntervals.size() > MAX_OVERRIDES) {
 			updateIntervals = Map.of();
-			report(consumer, DiagnosticEvent.INVALID_INTERVALS, "invalid-intervals", () -> "using declared adapter intervals");
+			report(consumer, DiagnosticEvent.INVALID_INTERVALS, "invalid-intervals",
+				() -> "The server presentation policy update-interval overrides were missing or exceeded capacity, so declared adapter intervals are used instead.");
 		} else {
 			Map<String, Integer> checkedIntervals = new TreeMap<>();
 			for (var entry : updateIntervals.entrySet()) {
 				if (!validId(entry.getKey()) || entry.getValue() == null) {
-					report(consumer, DiagnosticEvent.INVALID_INTERVAL, "invalid-interval", () -> "ignored override=" + entry);
+					report(consumer, DiagnosticEvent.INVALID_INTERVAL, "invalid-interval",
+						() -> "The server presentation policy ignored an invalid update-interval override; override=" + entry + ".");
 					continue;
 				}
 				checkedIntervals.put(entry.getKey(), Math.clamp(entry.getValue(), 1, MAX_INTERVAL_TICKS));
@@ -155,8 +163,10 @@ public final class PresentationSettings {
 		int oldBudget = scanBudget;
 		minUpdateIntervalTicks = Math.clamp(minUpdateIntervalTicks, 1, MAX_INTERVAL_TICKS);
 		scanBudget = Math.clamp(scanBudget, 0, MAX_SCAN_BUDGET);
-		if (oldInterval != minUpdateIntervalTicks) report(consumer, DiagnosticEvent.CLAMP_INTERVAL, "clamped-interval", () -> "minUpdateIntervalTicks=" + minUpdateIntervalTicks);
-		if (oldBudget != scanBudget) report(consumer, DiagnosticEvent.CLAMP_BUDGET, "clamped-budget", () -> "scanBudget=" + scanBudget);
+		if (oldInterval != minUpdateIntervalTicks) report(consumer, DiagnosticEvent.CLAMP_INTERVAL, "clamped-interval",
+			() -> "The server presentation policy clamped the minimum update interval; minUpdateIntervalTicks=" + minUpdateIntervalTicks + ".");
+		if (oldBudget != scanBudget) report(consumer, DiagnosticEvent.CLAMP_BUDGET, "clamped-budget",
+			() -> "The server presentation policy clamped the scan budget; scanBudget=" + scanBudget + ".");
 
 		if (denyAll) {
 			// A global structural failure must not become allow-by-default after a
@@ -182,7 +192,8 @@ public final class PresentationSettings {
 		try {
 			return rules.policy(consumer);
 		} catch (RuntimeException ex) {
-			consumer.atDetailed().rateLimited(DiagnosticEvent.COMPILE_SETTINGS.channel).failure(Level.WARN, "presentation/policy-compile", "deny-fields", () -> "targetType=" + targetTypeId, ex);
+			consumer.atDetailed().rateLimited(DiagnosticEvent.COMPILE_SETTINGS.channel).failure(Level.WARN, "presentation/policy-compile", "deny-fields",
+				() -> "The presentation policy for this target type failed to compile, so every field for that target type is denied; targetType=" + targetTypeId + ".", ex);
 			return denyAllPolicy();
 		}
 	}
@@ -393,30 +404,35 @@ public final class PresentationSettings {
 
 			if (white == null || white.size() > MAX_SELECTORS || black == null || black.size() > MAX_SELECTORS) {
 				denyAll = true;
-				report(consumer, DiagnosticEvent.INVALID_SELECTORS, "missing-or-over-capacity", () -> "denying fields for this target type");
+				report(consumer, DiagnosticEvent.INVALID_SELECTORS, "missing-or-over-capacity",
+					() -> "The presentation rule set had missing or oversized allow and deny selectors, so every field for this target type is denied.");
 			} else {
 				for (String selector : white) {
 					if (validSelector(selector)) validWhite.add(selector);
-					else report(consumer, DiagnosticEvent.INVALID_ALLOW, "invalid-allow", () -> "ignored selector=" + selector);
+					else report(consumer, DiagnosticEvent.INVALID_ALLOW, "invalid-allow",
+						() -> "The presentation rule set ignored an invalid allow selector; selector=" + selector + ".");
 				}
 				for (String selector : black) {
 					if (validSelector(selector)) validBlack.add(selector);
 					else {
 						denyAll = true;
-						report(consumer, DiagnosticEvent.INVALID_DENY, "invalid-deny", () -> "selector=" + selector + " denying fields for this target type");
+						report(consumer, DiagnosticEvent.INVALID_DENY, "invalid-deny",
+							() -> "The presentation rule set rejected an invalid deny selector, so every field for this target type is denied; selector=" + selector + ".");
 					}
 				}
 			}
 
 			if (childBlack == null || childBlack.size() > MAX_CHILD_BLACK_REFS) {
 				denyAll = true;
-				report(consumer, DiagnosticEvent.INVALID_CHILD_LIST, "invalid-child-list", () -> "denying fields for this target type");
+				report(consumer, DiagnosticEvent.INVALID_CHILD_LIST, "invalid-child-list",
+					() -> "The presentation rule set had a missing or oversized child deny list, so every field for this target type is denied.");
 			} else {
 				Set<PresentationPropertyRef> unique = new HashSet<>();
 				for (PresentationPropertyRef ref : childBlack) {
 					if (ref == null || ref.isRoot() || !unique.add(ref)) {
 						denyAll = true;
-						report(consumer, DiagnosticEvent.INVALID_CHILD_REF, "invalid-child-reference", () -> "reference=" + ref + " denying fields for this target type");
+						report(consumer, DiagnosticEvent.INVALID_CHILD_REF, "invalid-child-reference",
+							() -> "The presentation rule set rejected an invalid child deny reference, so every field for this target type is denied; reference=" + ref + ".");
 					} else {
 						validChildBlack.add(ref);
 					}
@@ -459,7 +475,8 @@ public final class PresentationSettings {
 					failure = ex;
 				}
 			}
-			consumer.atDetailed().rateLimited(DiagnosticEvent.COMPILE_RULES.channel).failure(Level.WARN, "presentation/policy-compile", "deny-fields", () -> "white=" + white + " black=" + black + " childBlack=" + childBlack, failure);
+			consumer.atDetailed().rateLimited(DiagnosticEvent.COMPILE_RULES.channel).failure(Level.WARN, "presentation/policy-compile", "deny-fields",
+				() -> "The presentation rule set failed to compile, so every field for this target type is denied; white=" + white + " black=" + black + " childBlack=" + childBlack, failure);
 			return denyAllPolicy();
 		}
 

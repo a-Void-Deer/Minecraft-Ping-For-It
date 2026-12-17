@@ -18,7 +18,7 @@ public final class InventoryProviderLimits {
 	public static void report(ProviderLimitSite site, long required, long limit) {
 		Diagnostics.server().atDetailed().rateLimited(site.channel()).reportByProfile(Level.DEBUG,
 			"inventory-provider/" + site.code(), "limit-degraded",
-			new DiagnosticLogger.NormalSummary("Inventory provider limit reason={} required={} limit={} limitHit={}",
+			new DiagnosticLogger.NormalSummary("The inventory provider rejected a value above its limit. reason={} required={} limit={} limitHit={}",
 				new SafeDiagnosticValue[] {SafeDiagnosticValue.code(site.reason().code()),
 					SafeDiagnosticValue.number(required), SafeDiagnosticValue.number(limit), SafeDiagnosticValue.bool(true)}),
 			null, null, true);
