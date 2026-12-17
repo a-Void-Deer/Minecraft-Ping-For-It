@@ -16,7 +16,7 @@ public class ModContext {
 		ExternalBlockServerProviders.configure(HasSable);
 
 		Diagnostics.bootstrap().atNormal().site("integration-index").debug(
-			"optional integrations: distantHorizons={} sable={}",
+			"The optional integration index completed: Distant Horizons is {} and Sable is {}.",
 			nx.pingwheel.common.diagnostics.SafeDiagnosticValue.bool(HasDistantHorizons),
 			nx.pingwheel.common.diagnostics.SafeDiagnosticValue.bool(HasSable));
 

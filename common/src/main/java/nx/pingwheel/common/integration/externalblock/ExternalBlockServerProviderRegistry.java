@@ -477,20 +477,53 @@ public final class ExternalBlockServerProviderRegistry {
 	}
 
 	private static void failure(String operation, @Nullable ExternalBlockServerProvider provider, Throwable failure) {
-		Diagnostics.server().atNormal().rateLimited(Operation.channel(operation)).failure(Level.WARN, "external-block/" + operation,
-			"provider-operation-failed", () -> "provider=" + providerScope(provider) + "; operation=" + operation, failure);
+		Diagnostics.server().atNormal().rateLimited(Operation.channel(operation)).report(Level.WARN,
+			"external-block/" + operation, "provider-operation-failed", failureSentence(operation),
+			() -> "provider=" + providerScope(provider) + "; operation=" + operation, failure);
 	}
 
 	private static void nullResult(String operation, @Nullable ExternalBlockServerProvider provider) {
-		Diagnostics.server().atNormal().rateLimited(Operation.channel(operation)).event(Level.WARN,
-			"external-block/" + operation, "provider-null-result",
-			() -> "provider=" + providerScope(provider) + "; External block provider returned null");
+		Diagnostics.server().atNormal().rateLimited(Operation.channel(operation)).report(Level.WARN,
+			"external-block/" + operation, "provider-null-result", nullResultSentence(operation),
+			() -> "provider=" + providerScope(provider) + "; External block provider returned null", null);
 	}
 
 	private static void membershipFailure(ExternalBlockServerProvider provider, BlockPos position, Throwable failure) {
-		Diagnostics.server().atNormal().rateLimited(Operation.channel("membership")).failure(Level.WARN,
+		Diagnostics.server().atNormal().rateLimited(Operation.channel("membership")).report(Level.WARN,
 			"external-block/membership", "membership-unavailable",
+			"An external block provider failed while checking whether a position belongs to the target, so the membership result remains unknown.",
 			() -> "provider=" + providerScope(provider) + "; position=" + position, failure);
+	}
+
+	private static String failureSentence(String operation) {
+		return switch (operation) {
+			case "validate" -> "The external block provider failed while validating the target, so the target was rejected as invalid.";
+			case "materialize" -> "The external block provider failed while materializing the target, so the target was rejected as invalid.";
+			case "refresh" -> "The external block provider failed while refreshing the marker target, so the target was treated as invalid.";
+			case "preview-source-binding" -> "The external block provider failed while binding the preview content source, so the preview content source is unavailable.";
+			case "committed-source-binding" -> "The external block provider failed while binding the tracked content source, so the tracked content source is unavailable.";
+			case "preview-read-source" -> "The external block provider failed while resolving the preview content source, so the preview content source is unavailable.";
+			case "committed-read-source" -> "The external block provider failed while resolving the tracked content source, so the tracked content source is unavailable.";
+			case "observe-block" -> "The external block provider failed while observing the committed target, so the observation is temporarily unavailable.";
+			case "resolve-name" -> "The external block provider failed while resolving the target name, so the name is unavailable.";
+			case "observe-validation-distance" -> "The external block provider failed while recording the validation distance, so validation continued unchanged.";
+			case "release" -> "The external block provider failed while releasing a target reference, so cleanup continued without failing the operation.";
+			case "close" -> "The external block provider failed while closing its server state, so the remaining providers were still closed.";
+			default -> "The external block provider failed during this operation, so PingForIt kept its fail-soft result.";
+		};
+	}
+
+	private static String nullResultSentence(String operation) {
+		return switch (operation) {
+			case "validate" -> "The external block provider returned no validation result, so the target was rejected as invalid.";
+			case "materialize" -> "The external block provider returned no materialization result, so the target was rejected as invalid.";
+			case "refresh" -> "The external block provider returned no refresh result, so the target was treated as invalid.";
+			case "observe-block" -> "The external block provider returned no observation, so the observation is temporarily unavailable.";
+			case "resolve-name" -> "The external block provider returned no name, so the name is unavailable.";
+			case "preview-read-source" -> "The external block provider returned no preview content source, so the preview content source is unavailable.";
+			case "committed-read-source" -> "The external block provider returned no tracked content source, so the tracked content source is unavailable.";
+			default -> "The external block provider returned no result, so PingForIt kept its fail-soft result.";
+		};
 	}
 
 	@NotNullByDefault

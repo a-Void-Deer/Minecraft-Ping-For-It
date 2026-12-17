@@ -89,7 +89,8 @@ public final class InventoryWireLimitException extends IllegalArgumentException 
 	 * interval channel; other profiles do not admit this limit site.
 	 */
 	boolean report(DiagnosticLogger consumer) {
-		NormalSummary summary = new NormalSummary("bound={} reason={} requested={} limit={}",
+		NormalSummary summary = new NormalSummary(
+			"The inventory packet exceeded a wire bound, so the packet was discarded (bound={} reason={} requested={} limit={}).",
 			new SafeDiagnosticValue[] {
 				SafeDiagnosticValue.code(bound.code()),
 				SafeDiagnosticValue.code(bound.reason().code()),

@@ -116,8 +116,9 @@ public class DistantHorizonsIntegration {
 			LINK_GUARD.disable(error);
 			return false;
 		} catch (RuntimeException error) {
-			Diagnostics.client().atNormal().rateLimited(DistantHorizonsDiagnosticChannels.SCHEDULE_FAILURES).failure(Level.WARN,
+			Diagnostics.client().atNormal().rateLimited(DistantHorizonsDiagnosticChannels.SCHEDULE_FAILURES).report(Level.WARN,
 				"distanthorizons/schedule", "async-schedule-rejected",
+				"The Distant Horizons terrain trace could not be scheduled, so distant terrain was skipped and the native miss or location result is kept.",
 				() -> "rayStart=" + rayStart + " direction=" + direction, error);
 			return false;
 		}
@@ -144,8 +145,9 @@ public class DistantHorizonsIntegration {
 			if (root instanceof LinkageError linkError) {
 				LINK_GUARD.disable(linkError);
 			} else {
-				Diagnostics.client().atNormal().rateLimited(DistantHorizonsDiagnosticChannels.TRACE_FAILURES).failure(Level.WARN,
+				Diagnostics.client().atNormal().rateLimited(DistantHorizonsDiagnosticChannels.TRACE_FAILURES).report(Level.WARN,
 					"distanthorizons/trace", "async-trace-failed",
+					"The asynchronous Distant Horizons terrain trace failed, so this trace produced no distant hit.",
 					() -> "rayStart=" + rayStart + " direction=" + direction, root);
 			}
 			completion.accept(Optional.empty());
@@ -207,8 +209,10 @@ public class DistantHorizonsIntegration {
 		} catch (LinkageError error) {
 			LINK_GUARD.disable(error);
 		} catch (RuntimeException error) {
-			Diagnostics.client().atNormal().rateLimited(DistantHorizonsDiagnosticChannels.TRACE_FAILURES).failure(Level.WARN,
-				"distanthorizons/world-selection", "distant-world-unavailable", null, error);
+			Diagnostics.client().atNormal().rateLimited(DistantHorizonsDiagnosticChannels.TRACE_FAILURES).report(Level.WARN,
+				"distanthorizons/world-selection", "distant-world-unavailable",
+				"The Distant Horizons world could not be resolved for the current client level, so distant terrain tracing is skipped for this capture.",
+				null, error);
 		}
 		return null;
 	}
@@ -276,7 +280,9 @@ public class DistantHorizonsIntegration {
 			retired.cache.clear();
 		} catch (RuntimeException | LinkageError failure) {
 			Diagnostics.client().atNormal().rateLimited(DistantHorizonsDiagnosticChannels.CACHE_RETIREMENT_FAILURES)
-				.warn("distanthorizons/cache-retirement", "retired-cache-discarded", failure);
+				.report(Level.WARN, "distanthorizons/cache-retirement", "retired-cache-discarded",
+					"The retired Distant Horizons terrain cache could not be cleared; the cache is no longer active and terrain tracing continues.",
+					null, failure);
 		}
 	}
 
@@ -301,7 +307,7 @@ public class DistantHorizonsIntegration {
 			int major = DhApi.getApiMajorVersion();
 			int minor = DhApi.getApiMinorVersion();
 			int patch = DhApi.getApiPatchVersion();
-			diagnostics.info("Distant Horizons API Version: {}.{}.{}",
+			diagnostics.info("The Distant Horizons integration detected API version {}.{}.{}.",
 				SafeDiagnosticValue.number(major), SafeDiagnosticValue.number(minor), SafeDiagnosticValue.number(patch));
 		} catch (LinkageError error) {
 			LINK_GUARD.disable(error);

@@ -11,6 +11,7 @@ import nx.pingwheel.common.monitor.client.ClientMonitorState;
 import nx.pingwheel.common.network.InventoryMonitorSubscribeC2SPacket;
 import nx.pingwheel.common.platform.IPlatformNetworkService;
 import nx.pingwheel.common.platform.RouteSupport;
+import org.apache.logging.log4j.Level;
 import org.jetbrains.annotations.NotNullByDefault;
 
 /** Client-thread configuration/demand adapter. It never completes the runtime's collector. */
@@ -64,8 +65,10 @@ public final class ClientMonitorService {
 			}
 			sentRevision = state.demandRevision();
 		} catch (RuntimeException | LinkageError failure) {
-			Diagnostics.client().atDebug().rateLimited(DEMAND_FAILURES)
-				.debug("inventory-monitor/demand", "handoff-unobserved", failure);
+			Diagnostics.client().atDebug().rateLimited(DEMAND_FAILURES).report(Level.DEBUG,
+				"inventory-monitor/demand", "handoff-unobserved",
+				"The client monitor demand update could not be handed to the send path, so the local subscription state was not advanced.",
+				null, failure);
 		}
 	}
 }

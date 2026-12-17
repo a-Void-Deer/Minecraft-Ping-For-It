@@ -35,9 +35,10 @@ public record ResolvedBlockReadSource(Level level, BlockReadSource descriptor,
 		if (position == null) return false;
 		try { return memberGate.test(position); }
 		catch (RuntimeException | LinkageError unavailable) {
-			diagnostics.atNormal().rateLimited(MEMBER_FAILURES).failure(org.apache.logging.log4j.Level.WARN,
-				"external-block/member-gate", "member-access-denied", () -> "descriptor=" + descriptor
-					+ " position=" + position, unavailable);
+			diagnostics.atNormal().rateLimited(MEMBER_FAILURES).report(org.apache.logging.log4j.Level.WARN,
+				"external-block/member-gate", "member-access-denied",
+				"The external block membership gate failed while checking a block position, so the position was denied access to the read scope.",
+				() -> "descriptor=" + descriptor + " position=" + position, unavailable);
 			return false;
 		}
 	}

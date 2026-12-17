@@ -19,6 +19,7 @@ import nx.pingwheel.common.network.IPacket;
 import nx.pingwheel.common.platform.IPlatformNetworkService;
 import nx.pingwheel.common.platform.RouteSupport;
 import nx.pingwheel.common.platform.TransportHandoff;
+import org.apache.logging.log4j.Level;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 
@@ -145,8 +146,16 @@ public final class ServerMonitorService implements AutoCloseable {
 	}
 
 	private static void transportFailure(String handling, Throwable failure) {
+		String sentence = switch (handling) {
+			case "capability-unobserved" ->
+				"The server monitor transport capability could not be observed, so the capability remains unknown.";
+			case "handoff-unobserved" ->
+				"The server monitor packet could not be handed to the send path, so delivery was not confirmed.";
+			default ->
+				"The server monitor transport step failed, so its result remains unobserved.";
+		};
 		Diagnostics.server().atDebug().rateLimited(TRANSPORT_FAILURES)
-			.debug("inventory-monitor/transport", handling, failure);
+			.report(Level.DEBUG, "inventory-monitor/transport", handling, sentence, null, failure);
 	}
 
 	@NotNullByDefault
