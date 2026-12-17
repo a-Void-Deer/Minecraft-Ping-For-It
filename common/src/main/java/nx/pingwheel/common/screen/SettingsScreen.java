@@ -2383,8 +2383,10 @@ public class SettingsScreen extends OptionsSubScreen {
 		try {
 			Util.getPlatform().openFile(ClientConfig.HANDLER.getConfigPath().toFile());
 		} catch (Exception | LinkageError failure) {
-			Diagnostics.client().atNormal().failure(Level.WARN, "settings/open-client-config",
-				"open-file-unavailable", () -> "path=" + ClientConfig.HANDLER.getConfigPath(), failure);
+			Diagnostics.client().atNormal().report(Level.WARN, "settings/open-client-config",
+				"open-file-unavailable",
+				"The client could not open the client configuration file with the system file browser.",
+				() -> "path=" + ClientConfig.HANDLER.getConfigPath(), failure);
 		}
 	}
 

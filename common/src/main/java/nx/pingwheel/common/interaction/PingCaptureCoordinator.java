@@ -43,7 +43,8 @@ public final class PingCaptureCoordinator {
 	 */
 	public InteractionToken begin() {
 		InteractionToken token = activeInteraction.begin();
-		logger.debug("capture begin: token={}", token.sequence());
+		logger.debug("Target capture started for a new interaction. token={}",
+			token.sequence());
 		return token;
 	}
 
@@ -97,12 +98,12 @@ public final class PingCaptureCoordinator {
 		}
 
 		if (!activeInteraction.isCurrent(token)) {
-			logger.debug("capture reject: stale token={} kind={} dimension={}",
+			logger.debug("The client ignored a stale capture result because its token was no longer current. token={} kind={} dimension={}",
 				token.sequence(), snapshot.target().kind(), snapshot.target().dimensionId());
 			return Optional.empty();
 		}
 
-		logger.debug("capture resolve start: token={} kind={} dimension={}",
+		logger.debug("The client started resolving the captured target. token={} kind={} dimension={}",
 			token.sequence(), snapshot.target().kind(), snapshot.target().dimensionId());
 
 		ResolvedTarget resolved;
@@ -112,8 +113,9 @@ public final class PingCaptureCoordinator {
 		} catch (RuntimeException failure) {
 			// Keep the token retryable. The logger owns profile-based disclosure of
 			// the original cause; the supplied context excludes raw target identity.
-			logger.failure("capture/resolve", "resolver-failure", failure,
-				"capture reject: resolve failure token={} kind={} dimension={}",
+			logger.reportFailure("capture/resolve", "resolver-failure", failure,
+				"Target resolution failed. Capture can be retried while the token is current.",
+				"token={} kind={} dimension={}",
 				token.sequence(), snapshot.target().kind(), snapshot.target().dimensionId());
 			return Optional.empty();
 		}
@@ -128,15 +130,16 @@ public final class PingCaptureCoordinator {
 			try {
 				selectorCandidates = Optional.of(candidates.orElseThrow().finish(snapshot, resolved, targetResolver));
 			} catch (RuntimeException failure) {
-				logger.failure("capture/finalize-candidates", "finalization-failure", failure,
-					"selector capture unavailable: token={}", token.sequence());
+				logger.reportFailure("capture/finalize-candidates", "finalization-failure", failure,
+					"The client could not finalize selector candidates. Ordinary capture will continue without them.",
+					"token={}", token.sequence());
 			}
 		}
 		CapturedPingContext context =
 			new CapturedPingContext(token, resolved, ray, localGeometryMetadata, blockHitFace, selectorCandidates);
 
 		if (!activeInteraction.tryComplete(token, context)) {
-			logger.debug("capture reject: race/duplicate token={} kind={} dimension={}",
+			logger.debug("The client ignored a late or duplicate capture result. token={} kind={} dimension={}",
 				token.sequence(), snapshot.target().kind(), snapshot.target().dimensionId());
 			return Optional.empty();
 		}
@@ -144,10 +147,10 @@ public final class PingCaptureCoordinator {
 		snapshot.entityCaptureMetadata()
 			.filter(metadata -> metadata.isSpecialIdentity())
 			.ifPresent(metadata -> logger.debug(
-				"capture special entity identity: locatorStrategy={} canonicalizedMultipart={}",
+				"Special entity identity recorded for the accepted capture. locatorStrategy={} canonicalizedMultipart={}",
 				metadata.locatorStrategy(), metadata.canonicalizedMultipart()));
 
-		logger.debug("capture accepted: token={} kind={} dimension={} targetType={}",
+		logger.debug("The client accepted the capture and locked the resolved target. token={} kind={} dimension={} targetType={}",
 			token.sequence(), resolved.target().kind(), resolved.target().dimensionId(),
 			resolved.targetType().id());
 

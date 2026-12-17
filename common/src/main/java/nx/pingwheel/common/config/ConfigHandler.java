@@ -217,8 +217,10 @@ public class ConfigHandler <T extends IConfig> {
 	private SaveResult saveResult(boolean force, boolean invokeUpdate) {
 		publishProfile();
 		if (saveProtection != SaveProtection.NONE) {
-			runtime.logger().atDetailed().event(Level.DEBUG, "config-save", "protected",
-				() -> "type=" + configType.getSimpleName() + " path=" + configPath + " reason=" + saveProtection.description);
+			runtime.logger().atDetailed().report(Level.DEBUG, "config-save", "protected",
+				"The configuration save was skipped because the configuration file is protected from overwriting.",
+				() -> "type=" + configType.getSimpleName() + " path=" + configPath + " reason=" + saveProtection.description,
+				null);
 			return SaveResult.PROTECTED;
 		}
 
@@ -233,12 +235,13 @@ public class ConfigHandler <T extends IConfig> {
 			}
 			writeConfig(invokeUpdate, "", null);
 		} catch (Exception e) {
-			logFailure("save", () -> "config save failed", e);
+			logFailure("save", "PingForIt could not save the configuration file.", null, e);
 			return SaveResult.FAILED;
 		}
 
-		runtime.logger().atDetailed().info("config-save", "saved", null,
-			() -> "type=" + configType.getSimpleName() + " path=" + configPath);
+		runtime.logger().atDetailed().report(Level.INFO, "config-save", "saved",
+			"PingForIt saved the configuration file.",
+			() -> "type=" + configType.getSimpleName() + " path=" + configPath, null);
 		return SaveResult.WRITTEN;
 	}
 
@@ -340,8 +343,8 @@ public class ConfigHandler <T extends IConfig> {
 			saveProtection = SaveProtection.INVALID_FILE;
 			logRecoveryFailure(failure, "defaults-in-memory");
 			logFailure(Level.WARN, "config-io", "backup-failed-original-protected",
-				() -> "type=" + configType.getSimpleName() + " path=" + configPath
-					+ " original file preserved; defaults remain in memory",
+				"PingForIt could not back up the invalid configuration file, so the original file remains protected and PingForIt is using defaults in memory.",
+				null,
 				backup.failure());
 			return;
 		}
@@ -351,15 +354,15 @@ public class ConfigHandler <T extends IConfig> {
 			writeConfig(true, header, null);
 			saveProtection = SaveProtection.NONE;
 			logRecoveryFailure(failure, "defaults-written");
-			runtime.logger().atDetailed().info("config-recovery", "recovered", null,
-				() -> "type=" + configType.getSimpleName() + " path=" + configPath + " backup=" + backup.path());
+			runtime.logger().atDetailed().report(Level.INFO, "config-recovery", "recovered",
+				"PingForIt replaced the invalid configuration file with defaults after backing up the original.",
+				() -> "type=" + configType.getSimpleName() + " path=" + configPath + " backup=" + backup.path(), null);
 		} catch (Exception writeFailure) {
 			saveProtection = SaveProtection.INVALID_FILE;
 			logRecoveryFailure(failure, "defaults-in-memory");
 			logFailure(Level.WARN, "config-io", "reset-write-failed-backup-retained",
-				() -> "type=" + configType.getSimpleName() + " path=" + configPath
-					+ " reset file could not be written; original backup is available"
-					+ " backup=" + backup.path(),
+				"PingForIt could not write the reset configuration file; the original file remains protected and the backup is available.",
+				() -> "backup=" + backup.path(),
 				writeFailure);
 		}
 	}
@@ -579,8 +582,10 @@ public class ConfigHandler <T extends IConfig> {
 				sourceBytes);
 		}
 
-		runtime.logger().atDetailed().info("config-version", "mismatch", null,
-			() -> "type=" + configType.getSimpleName() + " path=" + configPath + " configVersion=" + configVersion + " modVersion=" + modVersion);
+		runtime.logger().atDetailed().report(Level.INFO, "config-version", "mismatch",
+			"PingForIt found that the configuration file version differs from the running mod version.",
+			() -> "type=" + configType.getSimpleName() + " path=" + configPath + " configVersion=" + configVersion + " modVersion=" + modVersion,
+			null);
 
 		if (comparison > 0) {
 			return new VersionedConfig(root, configVersion, false, true, List.of(), sourceBytes);
@@ -873,7 +878,7 @@ public class ConfigHandler <T extends IConfig> {
 
 	private void reportSecurityPolicyNormalization(String scope, int count) {
 		runtime.logger().atNormal().site("config-policy").warn(
-			"security-sensitive-shape-denied scope={} targetTypes={}",
+			"PingForIt replaced malformed security-sensitive presentation policy shapes with deny-all rules (scope={}, targetTypes={}).",
 			SafeDiagnosticValue.code(scope),
 			SafeDiagnosticValue.number(count));
 	}
@@ -1072,7 +1077,7 @@ public class ConfigHandler <T extends IConfig> {
 		publishProfile();
 		saveProtection = SaveProtection.FUTURE_VERSION;
 		runtime.logger().atNormal().site("config-future-version")
-			.event(Level.WARN, "future config protected; defaults in memory; original preserved");
+			.event(Level.WARN, "The configuration file is from a newer PingForIt version, so PingForIt is using defaults in memory (original preserved).");
 	}
 
 	private void beginMigration(VersionedConfig versionedConfig) {
@@ -1092,19 +1097,21 @@ public class ConfigHandler <T extends IConfig> {
 			writeConfig(invokeUpdate, "", confirmedMigration.root());
 		} catch (Exception failure) {
 			logFailure("migration-write",
+				"PingForIt could not write the migrated configuration to disk; the valid loaded configuration remains in memory and a later save will retry.",
 				() -> "configVersion=" + confirmedMigration.configVersion()
-					+ " modVersion=" + modVersion
-					+ "; valid loaded config retained; later save will retry",
+					+ " modVersion=" + modVersion,
 				failure);
 			return false;
 		}
 
 		pendingMigration = null;
 		publishProfile();
-		runtime.logger().atDetailed().event(Level.INFO, "config-migration", "applied",
+		runtime.logger().atDetailed().report(Level.INFO, "config-migration", "applied",
+			"PingForIt applied the configuration migration and wrote the migrated configuration file.",
 			() -> "type=" + configType.getSimpleName() + " path=" + configPath
 				+ " configVersion=" + confirmedMigration.configVersion()
-				+ " modVersion=" + modVersion + " updates=" + String.join(", ", confirmedMigration.updates()));
+				+ " modVersion=" + modVersion + " updates=" + String.join(", ", confirmedMigration.updates()),
+			null);
 		return true;
 	}
 
@@ -1114,7 +1121,8 @@ public class ConfigHandler <T extends IConfig> {
 			currentBytes = Files.readAllBytes(configPath);
 		} catch (Exception failure) {
 			logFailure("migration-source-read",
-				() -> "pending migration discarded; reloading disk state", failure);
+				"PingForIt could not read the configuration file to verify the pending migration, so it will discard the pending migration and reload the current file.",
+				null, failure);
 			return discardStalePendingMigration("the config file could not be read");
 		}
 
@@ -1126,21 +1134,25 @@ public class ConfigHandler <T extends IConfig> {
 
 	private boolean discardStalePendingMigration(String reason) {
 		pendingMigration = null;
-		runtime.logger().atDetailed().event(Level.DEBUG, "config-migration", "source-changed",
-			() -> "path=" + configPath + " reason=" + reason + "; reloading current disk state");
+		runtime.logger().atDetailed().report(Level.DEBUG, "config-migration", "source-changed",
+			"PingForIt discarded the pending configuration migration because the source file changed or could not be read, and it will reload the current file.",
+			() -> "path=" + configPath + " reason=" + reason,
+			null);
 		load();
 		return false;
 	}
 
 	private void logLoadedConfig() {
 		if (pendingMigration == null) {
-			runtime.logger().atDetailed().info("config-load", "loaded", null,
-				() -> "type=" + configType.getSimpleName() + " path=" + configPath);
+			runtime.logger().atDetailed().report(Level.INFO, "config-load", "loaded",
+				"PingForIt loaded the configuration file successfully.",
+				() -> "type=" + configType.getSimpleName() + " path=" + configPath, null);
 			return;
 		}
 
-		runtime.logger().atDetailed().event(Level.DEBUG, "config-migration", "write-pending",
-			() -> "path=" + configPath + "; loaded config in memory; migration writeback pending");
+		runtime.logger().atDetailed().report(Level.DEBUG, "config-migration", "write-pending",
+			"PingForIt loaded the migrated configuration in memory, but writing it back to disk is still pending.",
+			() -> "path=" + configPath, null);
 	}
 
 	private void writeConfig(boolean invokeUpdate, String header, @Nullable JsonElement rootToPreserve) throws Exception {
@@ -1201,7 +1213,8 @@ public class ConfigHandler <T extends IConfig> {
 			try {
 				Files.deleteIfExists(backupPath);
 			} catch (IOException cleanupFailure) {
-				runtime.logger().atDebug().failure(Level.DEBUG, "config-backup-cleanup", "cleanup-failed",
+				runtime.logger().atDebug().report(Level.DEBUG, "config-backup-cleanup", "cleanup-failed",
+					"PingForIt could not remove the incomplete backup file after a backup failure.",
 					() -> "type=" + configType.getSimpleName() + " path=" + backupPath, cleanupFailure);
 			}
 			return new BackupResult(null, failure);
@@ -1247,25 +1260,37 @@ public class ConfigHandler <T extends IConfig> {
 		return parserOrIoReason(failure);
 	}
 
-	private void logFailure(String operation, Supplier<@Nullable String> context, @Nullable Throwable failure) {
+	private void logFailure(
+		String operation,
+		String sentence,
+		@Nullable Supplier<@Nullable String> context,
+		@Nullable Throwable failure
+	) {
 		Level severity = operation.equals("load") ? Level.ERROR : Level.WARN;
-		logFailure(severity, "config-io", operation + "-failed", context, failure);
+		logFailure(severity, "config-io", operation + "-failed", sentence, context, failure);
 	}
 
 	private void logFailure(
 		Level severity,
 		String site,
 		String handling,
-		Supplier<@Nullable String> context,
-		Throwable failure
+		String sentence,
+		@Nullable Supplier<@Nullable String> context,
+		@Nullable Throwable failure
 	) {
-		runtime.logger().atNormal().failure(severity, site, handling,
-			() -> "type=" + configType.getSimpleName() + " path=" + configPath + " " + context.get(), failure);
+		runtime.logger().atNormal().report(severity, site, handling, sentence,
+			() -> {
+				String prefix = "type=" + configType.getSimpleName() + " path=" + configPath;
+				@Nullable String extra = context == null ? null : context.get();
+				return extra == null || extra.isEmpty() ? prefix : prefix + " " + extra;
+			}, failure);
 	}
 
 	private void logRecoveryFailure(Throwable failure, String handling) {
-		logFailure(Level.ERROR, "config-load", handling,
-			() -> "type=" + configType.getSimpleName() + " path=" + configPath, failure);
+		String sentence = handling.equals("defaults-written")
+			? "PingForIt could not load the configuration file, so it replaced the file with defaults."
+			: "PingForIt could not load the configuration file, so it is using defaults in memory instead.";
+		logFailure(Level.ERROR, "config-load", handling, sentence, null, failure);
 	}
 
 	private void publishProfile() {

@@ -26,6 +26,7 @@ import nx.pingwheel.common.name.AuthoritativeTargetNameResolver;
 import nx.pingwheel.common.name.TargetNameJson;
 import nx.pingwheel.common.name.TargetNameJsonCodec;
 import nx.pingwheel.common.resolve.BlockEntityClassification;
+import org.apache.logging.log4j.Level;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 
@@ -221,7 +222,8 @@ public final class MinecraftAuthoritativeTargetValidator implements Authoritativ
 
 		if (requested.locator() instanceof EntityLocator.RuntimeId) {
 			Diagnostics.server().atDebug().site("authoritative-entity-lookup").debug(
-				() -> "locatorStrategy=" + requested.locator().tag() + " outcome=" + lookup.outcome().tag());
+				() -> "Runtime entity locator lookup finished. locatorStrategy="
+					+ requested.locator().tag() + " outcome=" + lookup.outcome().tag());
 		}
 
 		if (!lookup.accepted()) {
@@ -349,8 +351,10 @@ public final class MinecraftAuthoritativeTargetValidator implements Authoritativ
 
 			return name;
 		} catch (RuntimeException failure) {
-			Diagnostics.server().atDetailed().rateLimited(NAME_FAILURE).warn("marker-target-name-resolve", "unknown-name", failure,
-				() -> "targetKind=" + normalized.kind() + " target=" + normalized);
+			Diagnostics.server().atDetailed().rateLimited(NAME_FAILURE).report(Level.WARN,
+				"marker-target-name-resolve", "unknown-name",
+				"Target display name resolution failed; the fail-safe unknown name was used.",
+				() -> "targetKind=" + normalized.kind() + " target=" + normalized, failure);
 			return FAIL_SAFE_NAME;
 		}
 	}

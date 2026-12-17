@@ -136,8 +136,10 @@ public final class ContentChatTemplate {
 		try {
 			return parse(template, Map.of(TYPE, PresentationPropertyFormatter.pingTypeDisplay(annotationType), CONTENT, content));
 		} catch (RuntimeException unavailable) {
-			Diagnostics.client().atDetailed().rateLimited(ENTRY_BUILD_FAILURE).failure(Level.WARN,
-				"chat/content-entry-build", "template", () -> "entry construction unavailable", unavailable);
+			Diagnostics.client().atDetailed().rateLimited(ENTRY_BUILD_FAILURE).report(Level.WARN,
+				"chat/content-entry-build", "template",
+				"The client could not build a content chat entry, so it will use the safe default entry template.",
+				null, unavailable);
 			return Optional.empty();
 		}
 	}
@@ -158,8 +160,10 @@ public final class ContentChatTemplate {
 			return parse(template, Map.of(AUTHOR, author, TYPE, PresentationPropertyFormatter.pingTypeDisplay(annotationType),
 				TARGET, target, CONTENT, content));
 		} catch (RuntimeException unavailable) {
-			Diagnostics.client().atDetailed().rateLimited(TEMPLATE_BUILD_FAILURE).failure(Level.WARN,
-				"chat/content-template-build", "template", () -> "message construction unavailable", unavailable);
+			Diagnostics.client().atDetailed().rateLimited(TEMPLATE_BUILD_FAILURE).report(Level.WARN,
+				"chat/content-template-build", "template",
+				"The client could not build a content chat message, so it will use the safe default template.",
+				null, unavailable);
 			return Optional.empty();
 		}
 	}
@@ -217,15 +221,19 @@ public final class ContentChatTemplate {
 			if (!present.containsAll(tokens.keySet())) return rejectedTemplate("missing-placeholder");
 			return Optional.of(message);
 		} catch (RuntimeException unavailable) {
-			Diagnostics.client().atDetailed().rateLimited(TEMPLATE_PARSE_FAILURE).failure(Level.WARN,
-				"chat/content-template-parse", "template", () -> "component construction unavailable", unavailable);
+			Diagnostics.client().atDetailed().rateLimited(TEMPLATE_PARSE_FAILURE).report(Level.WARN,
+				"chat/content-template-parse", "template",
+				"The client could not construct the content chat template components, so the template was rejected.",
+				null, unavailable);
 			return Optional.empty();
 		}
 	}
 
 	private static Optional<Component> rejectedTemplate(String reason) {
-		Diagnostics.client().atDebug().rateLimited(TEMPLATE_REJECTION).event(Level.DEBUG,
-			"chat/content-template", reason, () -> "using safe content template");
+		Diagnostics.client().atDebug().rateLimited(TEMPLATE_REJECTION).report(Level.DEBUG,
+			"chat/content-template", reason,
+			"The client rejected the malformed content chat template, so it will use the safe default content template.",
+			null, null);
 		return Optional.empty();
 	}
 

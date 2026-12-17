@@ -735,7 +735,7 @@ public class CommonClient {
 	 */
 	public void onRateLimitPolicyPacket(RateLimitPolicyS2CPacket packet) {
 		if (packet.isCorrupt()) {
-			Diagnostics.client().atNormal().event(org.apache.logging.log4j.Level.WARN, "invalid rate limit policy received; rejected");
+			Diagnostics.client().atNormal().event(org.apache.logging.log4j.Level.WARN, "The client rejected the rate-limit policy packet because it was invalid.");
 			return;
 		}
 
@@ -752,7 +752,8 @@ public class CommonClient {
 			pingRuntime.applyRateLimitPolicy(nextPolicy);
 		}
 
-		Diagnostics.client().atDetailed().info("rate-limit-policy", "changed", null, null);
+		Diagnostics.client().atDetailed().report(org.apache.logging.log4j.Level.INFO, "rate-limit-policy", "changed",
+			"The client accepted and stored the updated server rate-limit policy.", null, null);
 	}
 
 	/**
@@ -778,7 +779,7 @@ public class CommonClient {
 	 */
 	public void onServerPresentationPolicyPacket(ServerPresentationPolicyS2CPacket packet) {
 		if (packet == null || packet.isCorrupt()) {
-			Diagnostics.client().atNormal().event(org.apache.logging.log4j.Level.WARN, "invalid server presentation policy received; rejected");
+			Diagnostics.client().atNormal().event(org.apache.logging.log4j.Level.WARN, "The client rejected the server presentation policy packet because it was invalid.");
 			return;
 		}
 

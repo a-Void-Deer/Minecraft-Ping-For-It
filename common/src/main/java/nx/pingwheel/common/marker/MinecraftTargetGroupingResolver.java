@@ -13,6 +13,7 @@ import nx.pingwheel.common.diagnostics.Diagnostics;
 import nx.pingwheel.common.domain.Target;
 import nx.pingwheel.common.platform.IPlatformContextService;
 import nx.pingwheel.common.topology.VanillaDoubleChestTopology;
+import org.apache.logging.log4j.Level;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 
@@ -49,7 +50,10 @@ public final class MinecraftTargetGroupingResolver implements TargetGroupingReso
 			if (state == null || !BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString().equals(block.blockRegistryId())) return exact;
 			return TargetKey.requireCompatible(block, IPlatformContextService.INSTANCE.groupBlockTarget(level, block));
 		} catch (RuntimeException | LinkageError | AssertionError unavailable) {
-			Diagnostics.server().atNormal().rateLimited(GROUPING_FAILURE).warn("target-grouping", "exact-hit-grouping", unavailable, () -> "target=" + block);
+			Diagnostics.server().atNormal().rateLimited(GROUPING_FAILURE).report(Level.WARN,
+				"target-grouping", "exact-hit-grouping",
+				"Grouped target key resolution failed; the exact physical block key was kept as the fallback.",
+				() -> "target=" + block, unavailable);
 			return exact;
 		}
 	}

@@ -55,6 +55,8 @@ public final class PingInteractionStateMachine {
 	 * long opens the wheel.
 	 */
 	public static final long LONG_PRESS_MILLIS = 300L;
+	private static final String SUPERSEDED_LOG_TEMPLATE =
+		"An interaction superseded this token; state reset to idle without an action. token={}";
 
 	private final PingCaptureCoordinator coordinator;
 	private final ActiveInteraction activeInteraction;
@@ -310,7 +312,7 @@ public final class PingInteractionStateMachine {
 			resetMachineState();
 			throw new IllegalStateException("frozen tap token lost before completion");
 		}
-		logger.debug("frozen tap press: token={}", freshToken.sequence());
+		logger.debug("Frozen-target tap started with a fresh token. token={}", freshToken.sequence());
 		return freshToken;
 	}
 
@@ -339,7 +341,7 @@ public final class PingInteractionStateMachine {
 		this.longPressMillis = configuredHoldMillis;
 		this.selection = WheelSelection.NONE;
 		this.pressTimeMillis = physicalPressTimeMillis;
-		logger.debug("press: token={}", freshToken.sequence());
+		logger.debug("The state machine started a new press: token={}", freshToken.sequence());
 		return freshToken;
 	}
 
@@ -486,7 +488,7 @@ public final class PingInteractionStateMachine {
 
 	private void rejectSelectorRelease(SelectorReleaseRejection rejection, InteractionToken token,
 		long revision, PingInteractionPhase observedPhase) {
-		logger.debug(() -> "selector release rejected: reason=" + rejection.code()
+		logger.debug(() -> "Selector release was rejected without admitting an action. reason=" + rejection.code()
 			+ " token=" + token.sequence() + " revision=" + revision
 			+ " route=selector phase=" + observedPhase + " action=false admitted=false");
 	}
@@ -541,7 +543,7 @@ public final class PingInteractionStateMachine {
 		}
 
 		if (!activeInteraction.isCurrent(token)) {
-			logger.debug("interaction superseded: token={}", token.sequence());
+			logger.debug(SUPERSEDED_LOG_TEMPLATE, token.sequence());
 			resetMachineState();
 			return Optional.empty();
 		}
@@ -549,7 +551,7 @@ public final class PingInteractionStateMachine {
 		Optional<CapturedPingContext> capture = activeInteraction.currentContext();
 
 		if (capture.isPresent() && capture.get().token() != token) {
-			logger.debug("interaction superseded: token={}", token.sequence());
+			logger.debug(SUPERSEDED_LOG_TEMPLATE, token.sequence());
 			resetMachineState();
 			return Optional.empty();
 		}
@@ -605,7 +607,7 @@ public final class PingInteractionStateMachine {
 		long now = observeTimeValue(observedTimeMillis);
 
 		if (!activeInteraction.isCurrent(token)) {
-			logger.debug("interaction superseded: token={}", token.sequence());
+			logger.debug(SUPERSEDED_LOG_TEMPLATE, token.sequence());
 			resetMachineState();
 			return;
 		}
@@ -613,7 +615,7 @@ public final class PingInteractionStateMachine {
 		Optional<CapturedPingContext> capture = activeInteraction.currentContext();
 
 		if (capture.isPresent() && capture.get().token() != token) {
-			logger.debug("interaction superseded: token={}", token.sequence());
+			logger.debug(SUPERSEDED_LOG_TEMPLATE, token.sequence());
 			resetMachineState();
 			return;
 		}
@@ -682,7 +684,8 @@ public final class PingInteractionStateMachine {
 		if (capture.isEmpty()) {
 			if (!keyDown && !releaseObserved) {
 				releaseObserved = true;
-				logger.debug("release pending capture: token={}", token.sequence());
+				logger.debug("The key was released before capture completed; the interaction remains pending until capture arrives. token={}",
+					token.sequence());
 			}
 
 			// Wait for the capture indefinitely: no invented timeout.
@@ -718,7 +721,7 @@ public final class PingInteractionStateMachine {
 
 		if (!effective.equals(selection)) {
 			selection = effective;
-			logger.debug(() -> "wheel selection: token=" + token.sequence() + " selection=" + describe(effective));
+			logger.debug(() -> "The wheel selection changed. token=" + token.sequence() + " selection=" + describe(effective));
 		}
 
 		if (!keyDown) {
@@ -756,17 +759,17 @@ public final class PingInteractionStateMachine {
 		FrozenCancellation cancellation) {
 		if (cancellation.selected().isPresent()) {
 			PingInteractionAction.CancelMarker selected = cancellation.selected().get();
-			logger.debug("cancel selected: token={} candidateCount={} markerId={}",
+			logger.debug("Cancellation committed for the selected marker. token={} candidateCount={} markerId={}",
 				releasedToken.sequence(), cancellation.candidateCount(), selected.markerId().value());
 			return Optional.of(selected);
 		}
-		logger.debug("cancel empty: token={} candidateCount={}",
+		logger.debug("No cancellation candidate found; release produced no action. token={} candidateCount={}",
 			releasedToken.sequence(), cancellation.candidateCount());
 		return Optional.empty();
 	}
 
 	private Optional<PingInteractionAction> validatePing(CapturedPingContext context, PingType pingType) {
-		logger.debug("ping commit: token={} kind={} pingType={}",
+		logger.debug("The frozen target entered ping commit validation. token={} kind={} pingType={}",
 			context.token().sequence(), context.resolvedTarget().target().kind(), pingType.id());
 
 		TargetValidation validation = targetValidator.validate(context.resolvedTarget());
@@ -776,7 +779,7 @@ public final class PingInteractionStateMachine {
 		}
 
 		TargetGoneReason reason = validation.goneReason().orElseThrow();
-		logger.debug("target gone: token={} kind={} reason={}",
+		logger.debug("Frozen target failed validation; the release produced a target-gone action. token={} kind={} reason={}",
 			context.token().sequence(), context.resolvedTarget().target().kind(), reason);
 		return Optional.of(new PingInteractionAction.TargetGone(context, reason));
 	}
@@ -786,7 +789,8 @@ public final class PingInteractionStateMachine {
 		this.wheelPingTypes = List.copyOf(context.resolvedTarget().targetType().pingTypes());
 		this.selection = WheelSelection.NONE;
 		this.phase = PingInteractionPhase.WHEEL_OPEN;
-		logger.debug("wheel open: token={} pingTypeCount={}", token.sequence(), wheelPingTypes.size());
+		logger.debug("The wheel opened with the frozen ping type list. token={} pingTypeCount={}",
+			token.sequence(), wheelPingTypes.size());
 	}
 
 	private WheelSelection normalizeSelection(WheelSelection wheelSelection) {

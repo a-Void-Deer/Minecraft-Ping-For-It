@@ -35,6 +35,17 @@ public interface PingCaptureLogger {
 	}
 
 	/**
+	 * Emits a fixed-sentence warning with restricted scalar detail and the original
+	 * cause. The sentence is present at every profile. Implementations that only
+	 * override the original scalar failure method receive the sentence prefixed to
+	 * the detail template for compatibility.
+	 */
+	default void reportFailure(String operation, String reason, Throwable originalFailure, String sentence,
+		String message, @Nullable Object @Unmodifiable ... args) {
+		failure(operation, reason, originalFailure, sentence + " " + message, args);
+	}
+
+	/**
 	 * A logger that discards every message. Suitable for tests and for
 	 * configurations that must not touch the game logger.
 	 */
@@ -51,14 +62,22 @@ public interface PingCaptureLogger {
 	 * restricted by the shared reporter and higher profiles may reveal bounded detail.
 	 */
 	static PingCaptureLogger global() {
+		// Fixed sentences are shown at NORMAL; restricted scalar context and the
+		// original cause expand only under higher profiles.
+
 		return new PingCaptureLogger() {
 			@Override public void debug(String message, @Nullable Object @Unmodifiable ... args) {
 				Diagnostics.client().atDebug().site("capture/status").debug(() -> format(message, args));
 			}
 			@Override public void failure(String operation, String reason, Throwable originalFailure, String message,
 				@Nullable Object @Unmodifiable ... args) {
-				Diagnostics.client().atNormal().failure(Level.WARN,
-					operation, reason, () -> format(message, args), originalFailure);
+				reportFailure(operation, reason, originalFailure,
+					"A step in target capture failed.", message, args);
+			}
+			@Override public void reportFailure(String operation, String reason, Throwable originalFailure, String sentence,
+				String message, @Nullable Object @Unmodifiable ... args) {
+				Diagnostics.client().atNormal().report(Level.WARN, operation, reason, sentence,
+					() -> format(message, args), originalFailure);
 			}
 		};
 	}

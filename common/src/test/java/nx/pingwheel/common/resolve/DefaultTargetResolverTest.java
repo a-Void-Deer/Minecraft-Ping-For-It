@@ -250,8 +250,8 @@ class DefaultTargetResolverTest {
 
 		List<String> messages = logger.messages();
 
-		assertTrue(messages.stream().anyMatch(m -> m.contains("skip 'missing_type': no matcher bound")));
-		assertTrue(messages.stream().anyMatch(m -> m.contains("skip 'inactive_type': matcher inactive")));
+		assertTrue(messages.stream().anyMatch(m -> m.contains("'missing_type'") && m.contains("no matcher")));
+		assertTrue(messages.stream().anyMatch(m -> m.contains("'inactive_type'") && m.contains("matcher is inactive")));
 		assertTrue(messages.stream().anyMatch(m -> m.contains("resolved target type='entity' priority=300")));
 	}
 

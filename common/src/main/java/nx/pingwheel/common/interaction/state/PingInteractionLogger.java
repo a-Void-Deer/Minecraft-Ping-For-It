@@ -41,7 +41,9 @@ public interface PingInteractionLogger {
 	 * to the underlying logger.
 	 */
 	default void debugException(String constantContext, Throwable throwable) {
-		debug(SafeExceptionReport.singleLine(SafeExceptionReport.formatWithContext(constantContext, throwable)));
+		debug(SafeExceptionReport.singleLine(
+			"An interaction state machine operation threw an exception. "
+				+ SafeExceptionReport.formatWithContext(constantContext, throwable)));
 	}
 
 	/**
@@ -50,7 +52,7 @@ public interface PingInteractionLogger {
 	 * must never be used for target, player, identity, position, or name data.
 	 */
 	default void debugCreateThrottled(long requestId, int rateLimit, int msToRegenerate) {
-		debug("dispatch create throttled: reason=courtesy-throttled requestId={} rateLimit={} msToRegenerate={} sent=false throttled=true",
+		debug("Create dispatch was dropped by the courtesy limiter; no packet was sent. reason=courtesy-throttled requestId={} rateLimit={} msToRegenerate={} sent=false throttled=true",
 			requestId, rateLimit, msToRegenerate);
 	}
 
@@ -82,7 +84,8 @@ public interface PingInteractionLogger {
 
 			@Override
 			public void debugException(String constantContext, Throwable throwable) {
-				Diagnostics.client().atDebug().failure(Level.DEBUG, "interaction/state", "state-failure",
+				Diagnostics.client().atDebug().report(Level.DEBUG, "interaction/state", "state-failure",
+					"An interaction state machine operation threw an exception.",
 					() -> constantContext, throwable);
 			}
 		};

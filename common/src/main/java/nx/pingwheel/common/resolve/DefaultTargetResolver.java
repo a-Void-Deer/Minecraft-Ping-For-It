@@ -54,14 +54,14 @@ public final class DefaultTargetResolver implements TargetResolver {
 
 		List<TargetType> order = catalog.resolutionOrder();
 
-		logger.debug("resolve start: kind={} dimension={} candidates={}",
+		logger.debug("The resolver is checking target types in priority order. kind={} dimension={} candidates={}",
 			target.kind(), target.dimensionId(), order.size());
 
 		for (TargetType targetType : order) {
 			Optional<TargetMatcher> found = matchers.find(targetType.id());
 
 			if (found.isEmpty()) {
-				logger.debug("skip '{}': no matcher bound", targetType.id());
+				logger.debug("The resolver skipped target type '{}' because no matcher was registered.", targetType.id());
 				continue;
 			}
 
@@ -69,20 +69,22 @@ public final class DefaultTargetResolver implements TargetResolver {
 			TargetMatchResult result = matcher.evaluate(target, context);
 
 			if (result == TargetMatchResult.INACTIVE) {
-				logger.debug("skip '{}': matcher inactive", targetType.id());
+				logger.debug("The resolver skipped target type '{}' because its matcher is inactive.", targetType.id());
 				continue;
 			}
 
 			if (result == TargetMatchResult.NO_MATCH) {
-				logger.debug("no match '{}'", targetType.id());
+				logger.debug("No match for '{}'; trying the next target type.", targetType.id());
 				continue;
 			}
 
-			logger.debug("resolved target type='{}' priority={}", targetType.id(), targetType.priority());
+			logger.debug("The resolver selected the first matching target type. resolved target type='{}' priority={}",
+				targetType.id(), targetType.priority());
 			return new ResolvedTarget(target, targetType);
 		}
 
-		logger.debug("no-match invariant violated: kind={}", target.kind());
+		logger.debug("No target type matched, so resolution was rejected because a location fallback is required. kind={}",
+			target.kind());
 		throw new IllegalStateException(
 			"target resolution produced no match; a location fallback target type is required");
 	}

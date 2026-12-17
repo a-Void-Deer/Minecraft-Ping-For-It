@@ -25,6 +25,7 @@ import nx.pingwheel.common.presentation.PresentationPropertyIntent;
 import nx.pingwheel.common.presentation.PresentationPropertySelection;
 import nx.pingwheel.common.presentation.PresentationGrant;
 import nx.pingwheel.common.presentation.PresentationSection;
+import org.apache.logging.log4j.Level;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 
@@ -319,7 +320,7 @@ public final class MarkerCreationService {
 		long arrivalTick, long expiresAtTick, @Nullable List<UUID> recipients, @Nullable List<PresentationPropertyIntent> intents,
 		@Nullable PropertyAdmission admission, @Nullable ExternalBlockTransaction transaction, @Nullable DedicatedAdmission dedicated) {
 		if (owner == null || requestedTarget == null || pingTypeId == null || recipients == null || intents == null) {
-			logger.debug("create rejected: null owner, target, ping type id, or recipients");
+			logger.debug("Marker creation was rejected because one of owner, target, ping type id, recipients, or property intents was null.");
 			return MarkerCreateOutcome.rejected(MarkerRejectReason.INVALID_REQUEST);
 		}
 
@@ -327,17 +328,18 @@ public final class MarkerCreationService {
 		// materialization, admission or freeze work. The freeze map requires
 		// exactly one non-null key per audience member and must never throw here.
 		if (recipients.isEmpty() || recipients.stream().anyMatch(java.util.Objects::isNull)) {
-			logger.debug("create rejected: empty or null recipient audience");
+			logger.debug("Marker creation was rejected because the recipient audience was empty or contained a null entry.");
 			return MarkerCreateOutcome.rejected(MarkerRejectReason.INVALID_REQUEST);
 		}
 
 		if (arrivalTick < 0L || expiresAtTick <= arrivalTick) {
 			logger.debug(
-				"create rejected: invalid lifetime arrivalTick={} expiresAtTick={}", arrivalTick, expiresAtTick);
+				"Marker creation was rejected because the lifetime was invalid: arrival must not be negative and expiry must be after arrival. arrivalTick={} expiresAtTick={}",
+				arrivalTick, expiresAtTick);
 			return MarkerCreateOutcome.rejected(MarkerRejectReason.INVALID_REQUEST);
 		}
 
-		logger.debug("create start: kind={} dimension={} pingTypeId={}",
+		logger.debug("Marker creation started. kind={} dimension={} pingTypeId={}",
 			requestedTarget.kind(), requestedTarget.dimensionId(), pingTypeId);
 
 		AuthoritativeTargetValidation validation = validate(owner, requestedTarget);
@@ -345,7 +347,7 @@ public final class MarkerCreationService {
 		if (!validation.isAccepted()) {
 			MarkerRejectReason reason = validation.rejectReason().orElseThrow();
 
-			logger.debug("create rejected by validation: {}", reason);
+			logger.debug("Marker creation was rejected by authoritative validation. reason={}", reason);
 			return MarkerCreateOutcome.rejected(reason);
 		}
 
@@ -362,14 +364,14 @@ public final class MarkerCreationService {
 		Optional<PingType> found = catalog.findById(pingTypeId);
 
 		if (found.isEmpty()) {
-			logger.debug("create rejected: unknown ping type '{}'", pingTypeId);
+			logger.debug("Marker creation was rejected because the ping type is not in the catalog. pingTypeId={}", pingTypeId);
 			return MarkerCreateOutcome.rejected(MarkerRejectReason.INVALID_PING_TYPE);
 		}
 
 		PingType pingType = found.get();
 
 		if (!resolvedTarget.targetType().pingTypes().contains(pingType)) {
-			logger.debug("create rejected: ping type '{}' not allowed for target type '{}'",
+			logger.debug("Marker creation was rejected because the resolved target type does not allow the ping type. pingType={} targetType={}",
 				pingType.id(), resolvedTarget.targetType().id());
 			return MarkerCreateOutcome.rejected(MarkerRejectReason.INVALID_PING_TYPE);
 		}
@@ -433,8 +435,9 @@ public final class MarkerCreationService {
 			if (materializedTarget != null) releaseMaterialized(level, materializedTarget, transaction);
 			Target failedTarget = markerTarget;
 			String failedType = markerTargetType.id();
-			Diagnostics.server().atNormal().rateLimited(PROPERTY).failure(org.apache.logging.log4j.Level.WARN, "marker-property-admission", "reject-create",
-				() -> "create rejected: admission failed owner=" + owner + " target=" + failedTarget
+			Diagnostics.server().atNormal().rateLimited(PROPERTY).report(Level.WARN, "marker-property-admission", "reject-create",
+				"Marker creation was rejected because property admission failed; cleanup was requested for any materialized external target.",
+				() -> "owner=" + owner + " target=" + failedTarget
 					+ " targetType=" + failedType + " pingType=" + pingTypeId + " recipients=" + recipients
 					+ " intents=" + intents, failure);
 			return MarkerCreateOutcome.rejected(MarkerRejectReason.INVALID_REQUEST);
@@ -452,8 +455,9 @@ public final class MarkerCreationService {
 		} catch (RuntimeException | LinkageError failure) {
 			if (materializedTarget != null) releaseMaterialized(level, materializedTarget, transaction);
 			Target failedTarget = markerTarget;
-			Diagnostics.server().atNormal().rateLimited(GROUPING).failure(org.apache.logging.log4j.Level.WARN, "marker-create-grouping", "reject-create",
-				() -> "create rejected: target grouping failed owner=" + owner + " target=" + failedTarget, failure);
+			Diagnostics.server().atNormal().rateLimited(GROUPING).report(Level.WARN, "marker-create-grouping", "reject-create",
+				"Marker creation was rejected because target grouping failed; cleanup was requested for any materialized external target.",
+				() -> "owner=" + owner + " target=" + failedTarget, failure);
 			return MarkerCreateOutcome.rejected(MarkerRejectReason.INVALID_REQUEST);
 		}
 		if (dedicated != null) {
@@ -466,8 +470,9 @@ public final class MarkerCreationService {
 			} catch (RuntimeException | LinkageError failure) {
 				if (materializedTarget != null) releaseMaterialized(level, materializedTarget, transaction);
 				Target failedTarget = markerTarget;
-				Diagnostics.server().atNormal().rateLimited(DEDICATED).failure(org.apache.logging.log4j.Level.WARN, "marker-dedicated-admission", "reject-create",
-					() -> "create rejected: admission failed owner=" + owner + " target=" + failedTarget, failure);
+				Diagnostics.server().atNormal().rateLimited(DEDICATED).report(Level.WARN, "marker-dedicated-admission", "reject-create",
+					"Marker creation was rejected because dedicated admission threw an error; cleanup was requested for any materialized external target.",
+					() -> "owner=" + owner + " target=" + failedTarget, failure);
 				return MarkerCreateOutcome.rejected(MarkerRejectReason.INVALID_REQUEST);
 			}
 		}
@@ -496,9 +501,10 @@ public final class MarkerCreationService {
 			} catch (RuntimeException | LinkageError failure) {
 				if (materializedTarget != null) releaseMaterialized(level, materializedTarget, transaction);
 				Target failedTarget = markerTarget;
-				Diagnostics.server().atNormal().rateLimited(DEDICATED).failure(org.apache.logging.log4j.Level.WARN,
+				Diagnostics.server().atNormal().rateLimited(DEDICATED).report(Level.WARN,
 					"marker-dedicated-finalize", "reject-create",
-					() -> "create rejected: finalization failed owner=" + owner + " target=" + failedTarget, failure);
+					"Marker creation was rejected because dedicated authorization finalization threw an error; cleanup was requested for any materialized external target.",
+					() -> "owner=" + owner + " target=" + failedTarget, failure);
 				return MarkerCreateOutcome.rejected(MarkerRejectReason.INVALID_REQUEST);
 			}
 		}
@@ -522,13 +528,14 @@ public final class MarkerCreationService {
 
 			Target failedTarget = markerTarget;
 			String failedType = markerTargetType.id();
-			Diagnostics.server().atNormal().rateLimited(STORE).failure(org.apache.logging.log4j.Level.WARN, "marker-create-store", "reject-create",
-				() -> "create rejected: store contract failure owner=" + owner + " target=" + failedTarget
+			Diagnostics.server().atNormal().rateLimited(STORE).report(Level.WARN, "marker-create-store", "reject-create",
+				"Marker creation was rejected because the marker store threw an error; cleanup was requested for any materialized external target.",
+				() -> "owner=" + owner + " target=" + failedTarget
 					+ " targetType=" + failedType + " pingType=" + pingTypeId + " recipients=" + recipients
 					+ " arrivalTick=" + arrivalTick + " expiresAtTick=" + expiresAtTick, e);
 			return MarkerCreateOutcome.rejected(MarkerRejectReason.INVALID_REQUEST);
 		}
-		logger.debug("create accepted: id={} targetType={} pingType={}",
+		logger.debug("Marker creation succeeded. id={} targetType={} pingType={}",
 			creation.marker().id(), markerTargetType.id(), pingType.id());
 		return MarkerCreateOutcome.accepted(creation, markerName, admitted.sourceSeeds());
 	}
@@ -543,16 +550,18 @@ public final class MarkerCreationService {
 		try {
 			PingAuthorization frozen = contentAuthorization.freeze(target, targetTypeId, owner, List.copyOf(audience));
 			if (frozen == null || !frozen.recipients().keySet().equals(java.util.Set.copyOf(audience))) {
-				Diagnostics.server().atNormal().rateLimited(DEDICATED).event(org.apache.logging.log4j.Level.WARN,
+				Diagnostics.server().atNormal().rateLimited(DEDICATED).report(Level.WARN,
 					"marker-content-authorization", "deny-all",
-					() -> "malformed frozen authorization owner=" + owner + " targetType=" + targetTypeId);
+					"Marker content was denied to every recipient because the authorization provider returned a null or malformed grant set.",
+					() -> "owner=" + owner + " targetType=" + targetTypeId, null);
 				return PingAuthorization.denied(audience);
 			}
 			return frozen;
 		} catch (RuntimeException | LinkageError failure) {
-			Diagnostics.server().atNormal().rateLimited(DEDICATED).failure(org.apache.logging.log4j.Level.WARN,
+			Diagnostics.server().atNormal().rateLimited(DEDICATED).report(Level.WARN,
 				"marker-content-authorization", "deny-all",
-				() -> "authorization provider failed owner=" + owner + " targetType=" + targetTypeId, failure);
+				"Marker content was denied to every recipient because the authorization provider threw an error.",
+				() -> "owner=" + owner + " targetType=" + targetTypeId, failure);
 			return PingAuthorization.denied(audience);
 		}
 	}
@@ -566,7 +575,8 @@ public final class MarkerCreationService {
 			@Nullable TargetNameJson resolved = nameResolver.resolveName(owner, target);
 			return resolved == null ? fallback : resolved;
 		} catch (RuntimeException | LinkageError failure) {
-			Diagnostics.server().atDetailed().rateLimited(NAME).failure(org.apache.logging.log4j.Level.WARN, "marker-create-name-resolve", "unknown-name",
+			Diagnostics.server().atDetailed().rateLimited(NAME).report(Level.WARN, "marker-create-name-resolve", "unknown-name",
+				"The external target display name could not be resolved; the validated fallback name was kept.",
 				() -> "targetKind=" + target.kind() + " target=" + target, failure);
 			return fallback;
 		}
@@ -621,14 +631,15 @@ public final class MarkerCreationService {
 			AuthoritativeTargetValidation result = validator.validate(owner, requestedTarget);
 
 			if (result == null) {
-				logger.debug("create rejected: validator returned null");
+				logger.debug("Marker creation was rejected because the authoritative validator returned no verdict.");
 				return AuthoritativeTargetValidation.rejected(MarkerRejectReason.INVALID_REQUEST);
 			}
 
 			return result;
 		} catch (RuntimeException | LinkageError e) {
-			Diagnostics.server().atNormal().rateLimited(VALIDATE).failure(org.apache.logging.log4j.Level.WARN, "marker-create-validate", "reject-create",
-				() -> "create rejected: validator contract failure owner=" + owner + " target=" + requestedTarget, e);
+			Diagnostics.server().atNormal().rateLimited(VALIDATE).report(Level.WARN, "marker-create-validate", "reject-create",
+				"Marker creation was rejected because the authoritative validator threw an error.",
+				() -> "owner=" + owner + " target=" + requestedTarget, e);
 			return AuthoritativeTargetValidation.rejected(MarkerRejectReason.INVALID_REQUEST);
 		}
 	}
@@ -647,17 +658,18 @@ public final class MarkerCreationService {
 			ResolvedTarget resolved = resolver.resolve(target, context);
 
 			if (resolved == null) {
-				logger.debug("create rejected: resolver returned null");
+				logger.debug("Marker creation was rejected because the target resolver returned no resolved target.");
 				return Optional.empty();
 			}
 
-			logger.debug("resolved targetType={} priority={}",
+			logger.debug("Marker creation resolved the target. targetType={} priority={}",
 				resolved.targetType().id(), resolved.targetType().priority());
 
 			return Optional.of(resolved);
 		} catch (RuntimeException e) {
-			Diagnostics.server().atNormal().rateLimited(RESOLVE).failure(org.apache.logging.log4j.Level.WARN, "marker-create-resolve", "reject-create",
-				() -> "create rejected: resolver contract failure target=" + target + " matchContext=" + context, e);
+			Diagnostics.server().atNormal().rateLimited(RESOLVE).report(Level.WARN, "marker-create-resolve", "reject-create",
+				"Marker creation was rejected because the target resolver threw an error.",
+				() -> "target=" + target + " matchContext=" + context, e);
 			return Optional.empty();
 		}
 	}
