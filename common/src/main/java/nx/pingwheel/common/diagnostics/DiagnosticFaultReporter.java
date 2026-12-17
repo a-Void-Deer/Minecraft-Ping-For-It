@@ -66,7 +66,8 @@ public final class DiagnosticFaultReporter {
 			if (count > 1) state.repeats.updateAndGet(value -> add(value, count - 1));
 			String record;
 			try {
-				record = "[PingForIt diagnostic-fault] side=" + side.name() + " site=" + site
+				record = "[PingForIt diagnostic-fault] " + stageSentence(stage)
+					+ " (side=" + side.name() + " site=" + site
 					+ " stage=" + stage.name() + " kind=" + kind.name();
 				if (profile != LoggingProfile.NORMAL && failure != null) {
 					// Deliberately not SafeExceptionReport: no stack/cause/suppressed graph,
@@ -74,15 +75,30 @@ public final class DiagnosticFaultReporter {
 					record += " class=" + DiagnosticText.scalar(failure.getClass().getName(), 192)
 						+ " message=" + DiagnosticText.scalar(failure.getMessage(), 256);
 				}
+				record += ").";
 			} catch (Throwable formattingFailure) {
 				formattingFailures.updateAndGet(DiagnosticFaultReporter::increment);
 				if (!formatFallbackAttempted.compareAndSet(false, true)) return;
-				record = "[PingForIt diagnostic-fault] self-format-unavailable";
+				record = "[PingForIt diagnostic-fault] The self-fault record could not be formatted (self-format-unavailable).";
 			}
 			writer.write(record);
 		} finally {
 			reporting.remove();
 		}
+	}
+
+	private static String stageSentence(Stage stage) {
+		return switch (stage) {
+			case SETUP -> "Diagnostic reporting setup failed";
+			case ENABLED -> "Checking whether diagnostic reporting is enabled failed";
+			case CHANNEL_CLOCK -> "Reading the diagnostic channel clock failed";
+			case ADMISSION -> "Admitting a diagnostic report failed";
+			case CONTEXT -> "Collecting diagnostic context failed";
+			case ACCESSOR -> "Reading failure details for a diagnostic report failed";
+			case FORMAT -> "Formatting a diagnostic report failed";
+			case SINK -> "Writing diagnostic output failed";
+			case REENTRY -> "The logger skipped a nested report to prevent recursive logging";
+		};
 	}
 
 	/** Detached read-only observations, suitable for tests or a later summary UI. */
