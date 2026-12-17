@@ -13,7 +13,6 @@ import nx.pingwheel.common.diagnostics.LoggingProfile;
 import nx.pingwheel.common.diagnostics.SafeDiagnosticValue;
 import nx.pingwheel.common.network.UpdateChannelC2SPacket;
 import nx.pingwheel.common.platform.IPlatformNetworkService;
-import org.apache.logging.log4j.Level;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 
@@ -382,10 +381,13 @@ public class ClientConfig implements IConfig {
 
 	@Override
 	public void validate() {
-		validate((key, suppliedValue, effectiveValue) -> Diagnostics.client().atNormal().site("config/client-clamp")
-			.event(Level.WARN, "key={} supplied={} effective={}",
-				SafeDiagnosticValue.code(key), SafeDiagnosticValue.number(suppliedValue),
-				SafeDiagnosticValue.number(effectiveValue)));
+		validate((key, supplied, effective) -> logClamp(key,
+			SafeDiagnosticValue.number(supplied), SafeDiagnosticValue.number(effective)));
+	}
+
+	private static void logClamp(String key, SafeDiagnosticValue supplied, SafeDiagnosticValue effective) {
+		Diagnostics.client().atNormal().site("config/client-clamp")
+			.warn("key={} supplied={} effective={}", SafeDiagnosticValue.code(key), supplied, effective);
 	}
 
 	static String formatClampWarning(String key, int suppliedValue, int effectiveValue) {
@@ -477,11 +479,11 @@ public class ClientConfig implements IConfig {
 		wheelTargetFontSize = ClientConfigBounds.clampWheelTargetFontSize(wheelTargetFontSize);
 		warnIfChanged(warningSink, "wheelTargetFontSize", suppliedWheelTargetFontSize, wheelTargetFontSize);
 
-		setPingIconScale(pingIconScale);
-		setPingTargetTextScale(pingTargetTextScale);
-		setPingDistanceTextScale(pingDistanceTextScale);
-		setPingExtraTextScale(pingExtraTextScale);
-		setPingAuthorLabelScale(pingAuthorLabelScale);
+		pingIconScale = validateMarkerScale("pingIconScale", pingIconScale);
+		pingTargetTextScale = validateMarkerScale("pingTargetTextScale", pingTargetTextScale);
+		pingDistanceTextScale = validateMarkerScale("pingDistanceTextScale", pingDistanceTextScale);
+		pingExtraTextScale = validateMarkerScale("pingExtraTextScale", pingExtraTextScale);
+		pingAuthorLabelScale = validateMarkerScale("pingAuthorLabelScale", pingAuthorLabelScale);
 
 		configurationNoticeSize = ClientConfigBounds.clampConfigurationNoticeSize(configurationNoticeSize);
 		warnIfChanged(
@@ -533,6 +535,15 @@ public class ClientConfig implements IConfig {
 		blockDisplayWhitelist = validatedWhitelist;
 		blockShapeBlacklist = validatedBlacklist;
 		blockDisplayPolicy = BlockDisplayPolicy.compile(validatedWhitelist, validatedBlacklist);
+	}
+
+	private static BigDecimal validateMarkerScale(String key, @Nullable BigDecimal supplied) {
+		BigDecimal effective = ClientConfigBounds.clampMarkerScale(supplied);
+		// Dropping trailing zeros changes the representation, not the multiplier.
+		if (supplied != null && supplied.compareTo(effective) != 0) {
+			logClamp(key, SafeDiagnosticValue.number(supplied), SafeDiagnosticValue.number(effective));
+		}
+		return effective;
 	}
 
 	private static void warnIfChanged(
