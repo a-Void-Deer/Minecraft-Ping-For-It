@@ -317,5 +317,6 @@ public final class InventoryGesture {
 
 	public boolean sideIntent() { return beyondSharedThreshold || Math.abs(horizontalProgress) > deadzone; }
 	public boolean isBackSideFocused() { return horizontalProgress * backSign > 0 && sideIntent(); }
+	public boolean backStrokeReached() { return isBackSideFocused() && horizontalProgress * backSign >= stroke; }
 	public double horizontalTravel() { return horizontalProgress; }
 }

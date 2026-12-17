@@ -193,9 +193,12 @@ class InventoryGestureTest {
 				f.move(side * 0.5, 0);
 				assertTrue(f.gesture.sideIntent(), "16.5 px is beyond the deadzone");
 				assertEquals(InventoryGesture.Action.NONE, f.move(side * 47, 0)); // 63.5 total
-				var expected = (side > 0) == mirrored ? InventoryGesture.Action.NONE : InventoryGesture.Action.FORWARD;
-				assertEquals(expected, f.move(side * 0.5, 0),
+				boolean back = (side > 0) == mirrored;
+				assertEquals(back, f.gesture.isBackSideFocused());
+				assertFalse(f.gesture.backStrokeReached());
+				assertEquals(back ? InventoryGesture.Action.NONE : InventoryGesture.Action.FORWARD, f.move(side * 0.5, 0),
 					"the 64 px stroke is measured from the panel edge, not added to the deadzone");
+				assertEquals(back, f.gesture.backStrokeReached());
 			}
 		}
 	}
@@ -208,12 +211,14 @@ class InventoryGestureTest {
 				assertEquals(InventoryGesture.Action.NONE, f.move(side * 82, 0)); // 50 to the edge, then exactly 32
 				assertFalse(f.gesture.sideIntent());
 				assertFalse(f.gesture.isBackSideFocused());
+				assertFalse(f.gesture.backStrokeReached(), "saturation alone does not cross the inclusive deadzone");
 				f.move(0, 10);
 				assertEquals(10, f.screenY(), EPS, "Y is still admitted at the shared boundary");
 
 				assertEquals(back ? InventoryGesture.Action.NONE : InventoryGesture.Action.FORWARD, f.move(side * 0.25, 0));
 				assertTrue(f.gesture.sideIntent());
 				assertEquals(back, f.gesture.isBackSideFocused());
+				assertEquals(back, f.gesture.backStrokeReached());
 				f.move(0, 10);
 				assertEquals(10, f.screenY(), EPS, "either side freezes Y only after the strict crossing");
 				assertEquals(InventoryGesture.Action.NONE, f.move(side * 1000, 0), "outward overshoot cannot emit another action");
@@ -438,6 +443,7 @@ class InventoryGestureTest {
 		f.moveToScreenY(67.5);
 		assertFalse(f.backSample(-500, 0, 10, 100));
 		assertTrue(f.gesture.isBackSideFocused(), "raw overshoot can focus Back");
+		assertTrue(f.gesture.backStrokeReached(), "screen-edge progress can admit dwell without a physical retrace");
 		assertFalse(f.backSample(-500, 0, 50, 100));
 		assertFalse(f.backSample(0, -10, 60, 100), "raw overshoot also cannot pay the preceding stroke for a turn");
 	}

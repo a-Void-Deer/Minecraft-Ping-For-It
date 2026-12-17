@@ -356,7 +356,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		}
 		boolean backFocused = gesture.isBackSideFocused();
 		list.setBackHoverFocused(backFocused);
-		radial.alignExternalBack(backFocused);
+		radial.alignExternalBack(backFocused, gesture.backStrokeReached());
 	}
 
 	private void alignListY(double y, SpatialController.Viewport currentViewport, long nowMillis) {
@@ -401,7 +401,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 			list.setBackHoverFocused(backFocused);
 			// Raw screen-edge extrapolation is navigation progress, not a physical
 			// leave of Back. Only actual filtered X movement can release its latch.
-			if (!radial.updateExternalBack(backFocused, nowMillis, effective.x() != 0, backHit)
+			if (!radial.updateExternalBack(backFocused, gesture.backStrokeReached(), nowMillis, effective.x() != 0, backHit)
 				&& navigation == InventoryGesture.Action.FORWARD) enterItem(nowMillis);
 		} else radial.movePhysical(scalePointerDelta(deltaX), scalePointerDelta(deltaY), nowMillis);
 		synchronizeNavigation(nowMillis);
@@ -424,7 +424,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 	public void tick(long nowMillis) {
 		if (!active) return;
 		pollContent(nowMillis);
-		if (isListActive()) radial.updateExternalBack(gesture.isBackSideFocused(), nowMillis);
+		if (isListActive()) radial.updateExternalBack(gesture.isBackSideFocused(), gesture.backStrokeReached(), nowMillis, false, false);
 		else radial.tick(nowMillis);
 		synchronizeNavigation(nowMillis);
 	}
@@ -887,7 +887,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 				// rigid vector; rebase the gesture without reopening the model.
 				gesture.rebase();
 				list.setBackHoverFocused(false);
-				radial.alignExternalBack(false);
+				radial.alignExternalBack(false, false);
 				listAlignmentPending = true;
 			} else if (!listWasActive) {
 				SpatialController.Point pointer = radial.snapshot().pointer();

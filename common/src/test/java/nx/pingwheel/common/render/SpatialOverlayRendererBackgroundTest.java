@@ -412,7 +412,7 @@ class SpatialOverlayRendererBackgroundTest {
 	}
 
 	@Test
-	void radialBackKeepsBothBandsSectorGainsAndPaintsDwellProgressWithoutEverFollowing() throws ReflectiveOperationException {
+	void radialBackKeepsBothBandsSectorGainsButOnlyGrowsFromStrokeWithoutEverFollowing() throws ReflectiveOperationException {
 		RecordingWheelGraphics.bootstrap();
 		var controller = controller(true);
 		controller.movePhysical(0, -90, 1);
@@ -446,14 +446,9 @@ class SpatialOverlayRendererBackgroundTest {
 		assertRestingNode(restingBack, backPreview);
 		assertRestingNode(restingLeaf, painter.presentNode("child-leaf"));
 		assertRestingNode(breadcrumb, painter.presentNode("branch"));
-		assertEquals(.775, backPreview.node().progressCoverage(), 1.0e-12);
-		@Unmodifiable List<RecordingWheelGraphics.Vertex> previewTitle = nativeVertices(backPreview, style);
-		assertEquals(restingTitle.size(), previewTitle.size(), "no extra quad accompanies the growth");
-		assertEquals(restingTitle.subList(0, 4), previewTitle.subList(0, 4), "the resting face is unchanged");
-		assertEquals(restingTitle.subList(12, restingTitle.size()), previewTitle.subList(12, previewTitle.size()),
-			"the border and label retain their paint and alpha");
-		assertNotEquals(restingTitle.subList(4, 12), previewTitle.subList(4, 12),
-			"the renderer submits longer ends even while the title is visually resting");
+		assertNull(preview.dwellWindow());
+		assertEquals(.40, backPreview.node().progressCoverage());
+		assertEquals(restingTitle, nativeVertices(backPreview, style), "the sector hint leaves the complete Back title at rest");
 		assertEquals(links, nativeVertices(painter.presentData(SpatialOverlayRenderer.LinkPaint.class), style),
 			"the Back sector hint does not replace or dim the existing menu link");
 		assertFalse(painter.pointerHidden());
@@ -472,12 +467,35 @@ class SpatialOverlayRendererBackgroundTest {
 		assertNull(selectedBack.node().follower());
 		assertRestingNode(restingLeaf, painter.presentNode("child-leaf"));
 		assertRestingNode(breadcrumb, painter.presentNode("branch"));
-		assertEquals(.90, selectedBack.node().progressCoverage(), 1.0e-12, "crossing stroke does not restart the held Back timer");
+		assertEquals(new SpatialController.DwellWindow("child:back", 1102, 200), full.dwellWindow());
+		assertEquals(.40, selectedBack.node().progressCoverage(), "time below stroke gives no head start");
 		@Unmodifiable List<RecordingWheelGraphics.Vertex> selectedTitle = nativeVertices(selectedBack, style);
 		assertEquals(0x731A1A1A, selectedTitle.getFirst().argb(), "Back restores its own selected frame color");
 		assertFalse(painter.pointerHidden());
 		assertEquals(0, painter.connectors);
 		assertEquals(full.trail(), session.trailPoints(), "neither Back band lets a title take the trail");
+
+		controller.movePhysical(8, 0, 1152); // Still over stroke and in Back: neither follow nor restart.
+		controller.tick(1202);
+		frame(session, controller.snapshot(), painter, style, 1202_000_000L, null, viewport);
+		var growing = painter.presentNode("child:back");
+		assertRestingNode(selectedBack, growing);
+		assertEquals(.90, growing.node().progressCoverage(), 1.0e-12);
+		@Unmodifiable List<RecordingWheelGraphics.Vertex> grownTitle = nativeVertices(growing, style);
+		assertEquals(selectedTitle.size(), grownTitle.size(), "growth adds no rear frame or perimeter ink");
+		assertEquals(selectedTitle.subList(0, 4), grownTitle.subList(0, 4));
+		assertNotEquals(selectedTitle.subList(4, 12), grownTitle.subList(4, 12), "only the two line ends grow");
+		assertEquals(selectedTitle.subList(12, selectedTitle.size()), grownTitle.subList(12, grownTitle.size()));
+		assertFalse(painter.pointerHidden());
+		assertEquals(0, painter.connectors);
+
+		controller.movePhysical(-8, -10, 1203);
+		assertEquals("child:back", controller.snapshot().focusId());
+		frame(session, controller.snapshot(), painter, style, 1203_000_000L, null, viewport);
+		assertEquals(restingTitle, nativeVertices(painter.presentNode("child:back"), style), "reduced motion withdraws immediately");
+		controller.movePhysical(0, 10, 1204);
+		frame(session, controller.snapshot(), painter, style, 1204_000_000L, null, viewport);
+		assertEquals(selectedTitle, nativeVertices(painter.presentNode("child:back"), style), "re-crossing starts fresh");
 	}
 
 	@Test

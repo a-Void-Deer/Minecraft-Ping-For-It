@@ -242,8 +242,9 @@ class SpatialInventoryNavigationIntegrationTest {
 			move(sign * (distance + exterior), 0, now + 1);
 		}
 		void leaveListBySideBack() {
-			side(backSign(), settings.deadzone() + 1);
+			side(backSign(), settings.stroke() + 1);
 			assertTrue(snapshot().inventoryView().backAffordance().focused(), "Back hover precedes the return");
+			assertNotNull(snapshot().radial().dwellWindow(), "the stroke starts a dwell rather than a shortcut");
 			frame(now + settings.effectiveBackDwellMillis());
 		}
 		void settle() { frame(now + 1); frame(now + 160); }
@@ -678,7 +679,10 @@ class SpatialInventoryNavigationIntegrationTest {
 	void itemOrFluidMenuHidesListBackWithoutLosingTheRetainedWindow(boolean reduced, InventoryResourceKind kind)
 		throws ReflectiveOperationException {
 		RecordingWheelGraphics.bootstrap();
-		var f = new Fixture(640, 480, reduced, 0, 18, true);
+		var f = new Fixture(640, 480, reduced, 0, 18, true, true, 0.3, 0.7, preferences -> {
+			preferences.setStroke(64);
+			preferences.setGestureAwarenessEnabled(true);
+		});
 		f.painter.localizedInventoryLabels = true;
 		var attention = PingTypeCatalog.builtIn().findById("attention").orElseThrow();
 		var group = new SpatialSelectorSession.InventoryGroup(kind, kind.name(), Status.READY, List.of(attention), attention, false);
@@ -697,11 +701,15 @@ class SpatialInventoryNavigationIntegrationTest {
 		assertTrue(originalWindow.size() > 1, "the selected row has neighbors that must return");
 		@Unmodifiable List<Bounds> furniture = inventoryFurniture(f.painter);
 
-		// Seed visible list progress before crossing to Forward, so even a detached
-		// copy of the formerly focused title must not draw the old timer.
-		f.side(f.backSign(), f.settings.deadzone() + 1);
-		f.frame(f.now + f.settings.effectiveBackDwellMillis() / 2);
+		// The side hint is already focused, but cannot grow the title line until full stroke.
+		f.side(f.backSign(), f.settings.stroke() - 1);
+		f.frame(f.now + f.settings.effectiveBackDwellMillis());
 		assertTrue(f.snapshot().inventoryView().backAffordance().focused());
+		assertNull(f.snapshot().radial().dwellWindow());
+		assertFalse(paintsBackProgress(f.style, listBackDraws(f.painter)));
+		// Seed visible progress before crossing to Forward. A detached copy must not draw the old timer.
+		f.move(f.backSign() * 2, 0, f.now + 1);
+		f.frame(f.now + f.settings.effectiveBackDwellMillis() / 2);
 		assertTrue(paintsBackProgress(f.style, listBackDraws(f.painter)), "the active list submitted progress before entry");
 		f.side(-f.backSign(), f.settings.stroke() + 1);
 		var item = f.menu();
@@ -726,10 +734,13 @@ class SpatialInventoryNavigationIntegrationTest {
 		var back = item.choices().stream().filter(SpatialController.ChoiceView::back).findFirst().orElseThrow();
 		assertTrue(f.painter.paintedNodes.contains(back.id()), "the active resource's own radial Back title paints");
 		assertTrue(f.painter.sectors.stream().anyMatch(sector -> sector.choice().id().equals(back.id())), "its radial Back sector paints");
-		double bearing = Math.toRadians(back.startDegrees() + back.spanDegrees() / 2);
-		double distance = f.settings.deadzone() + 3;
+		double bearing = Math.toRadians(back.startDegrees() + back.spanDegrees() / 2 + 30);
+		double distance = f.settings.stroke() - 1;
 		f.moveTo(item.origin().x() + Math.sin(bearing) * distance, item.origin().y() - Math.cos(bearing) * distance, f.now + 1);
 		assertEquals(back.id(), f.snapshot().radial().focusId());
+		assertNull(f.snapshot().radial().backFreeze(), "a row push cannot protect an off-axis Back touch");
+		assertNull(f.snapshot().radial().dwellWindow(), "resource Back also requires a full stroke");
+		f.move(2 * Math.sin(bearing), -2 * Math.cos(bearing), f.now + 1);
 		long backStarted = f.now;
 		f.frame(backStarted + f.settings.effectiveBackDwellMillis() / 2);
 		@Unmodifiable List<Draw> resourceBack = f.painter.draws.stream().filter(draw -> draw.state().present()
@@ -1091,7 +1102,7 @@ class SpatialInventoryNavigationIntegrationTest {
 		f.resize(640, 360);
 		f.scroll(0.25);
 		assertEquals("k1", f.snapshot().inventory().selectedKey(), "resize does not drop the ordinary-wheel remainder");
-		f.side(f.backSign(), f.settings.deadzone() + 1);
+		f.side(f.backSign(), f.settings.stroke() + 1);
 		long started = f.now;
 		f.frame(started + f.settings.effectiveBackDwellMillis() / 2);
 		var before = f.snapshot();

@@ -40,6 +40,9 @@ public final class SpatialController {
 	private static final double RETRACE_MIN_DISTANCE = 68.0;
 	private static final double RETRACE_RATIO = 0.56;
 	private static final double RETRACE_LATERAL_LIMIT = 16.0;
+	private static final long BACK_PROTECTION_MILLIS = 500L;
+	private static final double DIRECT_BACK_SPAN_DEGREES = 30.0;
+	private static final long BACK_FREEZE_MILLIS = 5000L;
 
 	/** A point in controller space (GUI pixels for the renderer). */
 	public record Point(double x, double y) {}
@@ -206,17 +209,28 @@ public final class SpatialController {
 		/** Linear progress in {@code [0, 1]}; a zero duration reports completion from its start. */
 		public double linearProgress(long nowMillis) {
 			if (nowMillis < startMillis) return 0.0;
-			return durationMillis == 0L ? 1.0 : Math.min(1.0, (double) elapsedAt(nowMillis) / durationMillis);
+			return durationMillis == 0L ? 1.0 : Math.min(1.0, (double) elapsedSince(startMillis, nowMillis) / durationMillis);
 		}
 
 		boolean completeAt(long nowMillis) {
-			return nowMillis >= startMillis && elapsedAt(nowMillis) >= durationMillis;
+			return nowMillis >= startMillis && elapsedSince(startMillis, nowMillis) >= durationMillis;
 		}
+	}
 
-		private long elapsedAt(long nowMillis) {
-			long elapsed = nowMillis - startMillis;
-			return elapsed >= 0L ? elapsed : Long.MAX_VALUE;
+	/** One continuous freeze; progress reaching one does not itself thaw Back. */
+	public record BackFreeze(String menuId, String choiceId, long startMillis) {
+		public double linearProgress(long nowMillis) {
+			return Math.min(1.0, (double) elapsedSince(startMillis, nowMillis) / BACK_FREEZE_MILLIS);
 		}
+	}
+
+	/** A physical departure or timeout, retaining the exact instance visible before it thawed. */
+	public record BackThaw(BackFreeze freeze, long atMillis) {}
+
+	private static long elapsedSince(long startMillis, long nowMillis) {
+		if (nowMillis < startMillis) return 0L;
+		long elapsed = nowMillis - startMillis;
+		return elapsed >= 0L ? elapsed : Long.MAX_VALUE;
 	}
 
 	/**
@@ -233,6 +247,8 @@ public final class SpatialController {
 	 * it is false on external surfaces and says nothing about gesture admission.
 	 * {@code dwellWindow} is the active choice's admitted dwell interval for
 	 * presentation, or {@code null} when no active choice is waiting on dwell.
+	 * {@code backThaw} retains the latest actual thaw across frames; losing a
+	 * {@code backFreeze} to navigation or cancellation is not a thaw.
 	 */
 	public record Snapshot(
 		boolean active,
@@ -247,8 +263,19 @@ public final class SpatialController {
 		long trailEpoch,
 		long trailAlignment,
 		long trailAlignmentSequence,
-		@Nullable DwellWindow dwellWindow
+		@Nullable DwellWindow dwellWindow,
+		@Nullable BackFreeze backFreeze,
+		@Nullable BackThaw backThaw
 	) {
+		/** Compatibility form for projections without Back protection. */
+		public Snapshot(boolean active, @Nullable Point pointer, @Unmodifiable List<Point> trail, @Nullable String focusId,
+			@Unmodifiable List<MenuView> menus, double deadzone, double entryStroke,
+			boolean radialStrokeReached, long trailSequence, long trailEpoch, long trailAlignment,
+			long trailAlignmentSequence, @Nullable DwellWindow dwellWindow) {
+			this(active, pointer, trail, focusId, menus, deadzone, entryStroke, radialStrokeReached,
+				trailSequence, trailEpoch, trailAlignment, trailAlignmentSequence, dwellWindow, null, null);
+		}
+
 		/** Compatibility form for projections without a dwell window. */
 		public Snapshot(boolean active, @Nullable Point pointer, @Unmodifiable List<Point> trail, @Nullable String focusId,
 			@Unmodifiable List<MenuView> menus, double deadzone, double entryStroke,
@@ -276,6 +303,10 @@ public final class SpatialController {
 	private SpatialMenu root;
 	private final Tuning tuning;
 	private final BackHoverController backHover = new BackHoverController();
+	/** Present only until this turn-opened visit's first effective Back touch. */
+	private @Nullable Long backProtectionTurn;
+	private @Nullable BackFreeze backFreeze;
+	private @Nullable BackThaw backThaw;
 
 	private boolean active;
 	private Point pointer = new Point(0.0, 0.0);
@@ -319,6 +350,8 @@ public final class SpatialController {
 		stack.add(rootState);
 
 		backHover.start(tuning.backDwellMillis());
+		resetBackVisit();
+		backThaw = null;
 
 		setFocus(nowMillis);
 	}
@@ -385,9 +418,18 @@ public final class SpatialController {
 
 		menu.lastMovement = nowMillis;
 
+		// Protection sees the real landing before retrace. Do not install that
+		// focus yet: a forward turn still belongs to the previous choice/corner.
+		@Nullable Resolved next = focusAt(menu);
+		boolean wasFrozen = backFreeze != null;
+		if (wasFrozen) thawBackIfNeeded(menu, nowMillis, next == null || !next.canReturn());
+		@Nullable BackFreeze landingFreeze = firstBackTouch(menu, next, nowMillis);
+		// Even the departure or timeout sample cannot spend a frozen gesture.
+		boolean backGestures = !wasFrozen && landingFreeze == null && tuning.backGesturesEnabled();
+
 		// Retrace can return before a turn and uses the actual Back anchor,
 		// including the selected row of an item or fluid menu.
-		boolean retraceHit = !menu.surface && tuning.backGesturesEnabled() && stack.size() > 1
+		boolean retraceHit = !menu.surface && backGestures && stack.size() > 1
 			&& retraces(menu.origin, menu.parentOrigin, previous, pointer, retraceStart);
 		if (retraceHit && updateBack(nowMillis, true, true)) return;
 
@@ -396,7 +438,7 @@ public final class SpatialController {
 		boolean backTurn = false;
 
 		if (before != null && !before.disabled() && !before.reserved()
-			&& (before.back() ? tuning.backGesturesEnabled() : tuning.gestureAwarenessEnabled() && before.branch())
+			&& (before.back() ? backGestures : tuning.gestureAwarenessEnabled() && before.branch())
 			&& radiusBefore >= tuning.stroke()
 			&& (!menu.freshStrokeRequired || menu.traveled >= tuning.stroke())
 			&& nowMillis - menu.enteredAt >= ENTRY_MIN_ELAPSED_MILLIS) {
@@ -410,7 +452,7 @@ public final class SpatialController {
 			if (hasTurnSegment(corner, pointer)) {
 				if (turns(menu.origin, corner, pointer) && distance(menu.origin, corner) >= tuning.stroke()) {
 					if (!before.back()) {
-						enterAt(before, corner, nowMillis, !retraceHit);
+						enterByTurn(before, corner, nowMillis, !retraceHit);
 						return;
 					}
 
@@ -427,7 +469,8 @@ public final class SpatialController {
 			menu.candidateId = null;
 		}
 
-		setFocus(nowMillis);
+		applyFocus(menu, next, nowMillis);
+		applyBackFreeze(landingFreeze);
 		if (!retraceHit) updateBack(nowMillis, true, backTurn);
 	}
 
@@ -440,6 +483,7 @@ public final class SpatialController {
 			return;
 		}
 
+		thawBackIfNeeded(activeMenu(), nowMillis, false);
 		if (updateBack(nowMillis, false, false)) {
 			return;
 		}
@@ -512,7 +556,7 @@ public final class SpatialController {
 		state.enteredAt = nowMillis;
 		state.lastMovement = nowMillis;
 		stack.add(state);
-		backHover.resetDwell();
+		resetBackVisit();
 		rebaseInternal(origin, nowMillis);
 	}
 
@@ -589,7 +633,9 @@ public final class SpatialController {
 		state.focus = null;
 		state.candidate = null;
 		state.candidateId = null;
-		backHover.resetDwell();
+		// A turn may have opened the list's radial placeholder. The surface
+		// inherits neither its protection nor a synthetic departure from Back.
+		resetBackVisit();
 	}
 
 	/** GUI deltas on an external surface do not run radial dwell, turn or retrace. */
@@ -618,27 +664,19 @@ public final class SpatialController {
 	}
 
 	/** Alignment-only list focus refresh; ordinary ticks and movement advance Back dwell. */
-	public void alignExternalBack(boolean focused) {
+	public void alignExternalBack(boolean focused, boolean strokeReached) {
 		if (!active || !activeMenu().surface) return;
 		MenuState menu = activeMenu();
 		menu.externalBackFocus = focused;
-		backHover.retainFocus(backChoiceId(menu));
-	}
-
-	/** Advances an external surface's Back dwell without a physical sample. */
-	public boolean updateExternalBack(boolean focused, long nowMillis) {
-		return updateExternalBack(focused, nowMillis, false, false);
-	}
-
-	/** Only a caller-confirmed effective list movement may release the held Back block. */
-	public boolean updateExternalBack(boolean focused, long nowMillis, boolean physicalMovement) {
-		return updateExternalBack(focused, nowMillis, physicalMovement, false);
+		menu.externalBackStrokeReached = strokeReached;
+		backHover.retainFocus(backChoiceId(menu), strokeReached);
 	}
 
 	/** Shares radial Back arbitration; a legal gesture can use raw side travel but cannot release the lock. */
-	public boolean updateExternalBack(boolean focused, long nowMillis, boolean physicalMovement, boolean gestureHit) {
+	public boolean updateExternalBack(boolean focused, boolean strokeReached, long nowMillis, boolean physicalMovement,
+		boolean gestureHit) {
 		if (!active || !activeMenu().surface) return false;
-		activeMenu().externalBackFocus = focused;
+		alignExternalBack(focused, strokeReached);
 		return updateBack(nowMillis, physicalMovement, gestureHit);
 	}
 
@@ -680,10 +718,16 @@ public final class SpatialController {
 				pendingReturn = null;
 				retraceStart = pointer;
 				freshTrail();
-				backHover.resetDwell();
+				resetBackVisit();
 				break;
 			}
 			if (next != null) state.menu = next;
+		}
+		// Reflow can move the same Back away from the pointer. Only removal
+		// of the affordance itself discards its ice, without a physical thaw.
+		if (backFreeze != null && !backFreeze.choiceId().equals(availableBackId(activeMenu()))) {
+			resetBackVisit();
+			retraceStart = pointer;
 		}
 		setFocus(nowMillis);
 	}
@@ -710,7 +754,7 @@ public final class SpatialController {
 		double radius = distance(currentMenu.origin, pointer);
 
 		for (MenuState state : stack) {
-			@Nullable String focusId = state.surface && state.externalBackFocus ? externalBackId(state)
+			@Nullable String focusId = state.surface && state.externalBackFocus ? defaultBackId(state)
 				: state.focus == null ? null : state.focus.id();
 			List<ChoiceView> choices = new ArrayList<>();
 
@@ -737,7 +781,8 @@ public final class SpatialController {
 		@Nullable String focusId = menus.get(menus.size() - 1).focusId();
 		boolean radialStrokeReached = !currentMenu.surface && radius >= tuning.stroke();
 		return new Snapshot(true, pointer, List.copyOf(trail), focusId, List.copyOf(menus), tuning.deadzone(), tuning.stroke(),
-			radialStrokeReached, trailSequence, trailEpoch, trailAlignment, trailAlignmentSequence, dwellWindow(currentMenu, radius));
+			radialStrokeReached, trailSequence, trailEpoch, trailAlignment, trailAlignmentSequence,
+			dwellWindow(currentMenu, radius), backFreeze, backThaw);
 	}
 
 	private void rebaseInternal(Point point, long nowMillis) {
@@ -750,7 +795,7 @@ public final class SpatialController {
 		menu.candidateId = null;
 		menu.lastMovement = nowMillis;
 		setFocus(nowMillis);
-		if (!menu.surface) backHover.observeFocus(backChoiceId(menu), nowMillis);
+		if (!menu.surface) backHover.observeFocus(backChoiceId(menu), backDwellEligible(menu), nowMillis);
 	}
 
 	/** Explicit discontinuity plus one seed; never inferred from coincident coordinates. */
@@ -820,6 +865,8 @@ public final class SpatialController {
 		pendingReturn = null;
 		pointer = confined(new Point(0.0, 0.0));
 		backHover.end();
+		resetBackVisit();
+		backThaw = null;
 	}
 
 	private MenuState activeMenu() {
@@ -828,7 +875,11 @@ public final class SpatialController {
 
 	private void setFocus(long nowMillis) {
 		MenuState menu = activeMenu();
-		@Nullable Resolved next = focusAt(menu);
+		applyFocus(menu, focusAt(menu), nowMillis);
+		backHover.retainFocus(backChoiceId(menu), backDwellEligible(menu));
+	}
+
+	private void applyFocus(MenuState menu, @Nullable Resolved next, long nowMillis) {
 		@Nullable String currentId = menu.focus == null ? null : menu.focus.id();
 		@Nullable String nextId = next == null ? null : next.id();
 
@@ -838,7 +889,6 @@ public final class SpatialController {
 			menu.candidateId = null;
 		}
 		menu.focus = next;
-		backHover.retainFocus(backChoiceId(menu));
 	}
 
 	private @Nullable Resolved focusAt(MenuState menu) {
@@ -850,7 +900,7 @@ public final class SpatialController {
 			return null;
 		}
 
-		double bearing = Math.round(normalize(Math.toDegrees(Math.atan2(dx, -dy))) * 1.0e8) / 1.0e8;
+		double bearing = roundedDegrees(normalize(Math.toDegrees(Math.atan2(dx, -dy))));
 
 		for (Resolved choice : displayedChoices(menu)) {
 			if (containsBearing(bearing, choice.startDegrees(), choice.spanDegrees())) {
@@ -861,20 +911,78 @@ public final class SpatialController {
 		return null;
 	}
 
-	private String externalBackId(MenuState menu) {
+	private String defaultBackId(MenuState menu) {
 		return menu.menu.id() + ":back";
+	}
+
+	private @Nullable String availableBackId(MenuState menu) {
+		int index = explicitBackIndex(menu.menu.choices());
+		if (index < 0) return defaultBackId(menu);
+		SpatialMenu.Choice choice = menu.menu.choices().get(index);
+		return choice.disabled() || choice.reserved() ? null : choice.id();
 	}
 
 	private @Nullable String backChoiceId(MenuState menu) {
 		if (stack.size() < 2) return null;
-		if (menu.surface) return menu.externalBackFocus ? externalBackId(menu) : null;
+		if (menu.surface) return menu.externalBackFocus ? defaultBackId(menu) : null;
 		@Nullable Resolved focus = menu.focus;
-		return focus != null && focus.back() && !focus.disabled() && !focus.reserved() ? focus.id() : null;
+		return focus != null && focus.canReturn() ? focus.id() : null;
+	}
+
+	/** Navigation ends a visit without thawing ice or unlocking held Back. */
+	private void resetBackVisit() {
+		backHover.resetDwell();
+		backProtectionTurn = null;
+		backFreeze = null;
+	}
+
+	/** Only effective movement and the endpoint of a turn entering a child can spend this chance. */
+	private @Nullable BackFreeze firstBackTouch(MenuState menu, @Nullable Resolved next, long nowMillis) {
+		if (backProtectionTurn == null || next == null || !next.canReturn()) return null;
+		long turnMillis = backProtectionTurn;
+		backProtectionTurn = null; // A deliberate first touch spends the same one chance.
+		if (nowMillis < turnMillis || elapsedSince(turnMillis, nowMillis) > BACK_PROTECTION_MILLIS) return null;
+
+		// A narrower Back sector is entirely deliberate. Use the same angular
+		// precision as hit testing so the exact edges of the direct cone stay in.
+		if (next.spanDegrees() <= DIRECT_BACK_SPAN_DEGREES) return null;
+		double offset = turnDegrees(bearing(menu.origin, pointer), bearing(menu.origin, menu.parentOrigin));
+		if (roundedDegrees(offset) <= DIRECT_BACK_SPAN_DEGREES / 2.0) return null;
+		return new BackFreeze(menu.menu.id(), next.id(), nowMillis);
+	}
+
+	private void applyBackFreeze(@Nullable BackFreeze freeze) {
+		if (freeze == null) return;
+		backFreeze = freeze;
+		backThaw = null;
+		backHover.resetDwell();
+	}
+
+	private void thawBackIfNeeded(MenuState menu, long nowMillis, boolean physicalLeave) {
+		if (backFreeze == null) return;
+		if (!physicalLeave && elapsedSince(backFreeze.startMillis(), nowMillis) <= BACK_FREEZE_MILLIS) return;
+		backThaw = new BackThaw(backFreeze, nowMillis);
+		backFreeze = null;
+		retraceStart = pointer;
+		// A projection can have moved focus elsewhere. Do not disturb that
+		// choice's forward dwell or turn when discarding frozen Back evidence.
+		if (menu.focus != null && menu.focus.back()) {
+			menu.enteredAt = nowMillis;
+			menu.candidate = null;
+			menu.candidateId = null;
+		}
+	}
+
+	private boolean backDwellEligible(MenuState menu) {
+		if (menu.surface) return menu.externalBackStrokeReached;
+		return backFreeze == null && menu.focus != null && menu.focus.canReturn() && distance(menu.origin, pointer) >= tuning.stroke();
 	}
 
 	private boolean updateBack(long nowMillis, boolean physicalMovement, boolean gestureHit) {
+		MenuState menu = activeMenu();
 		boolean admittedGesture = gestureHit && stack.size() > 1 && tuning.backGesturesEnabled();
-		return backHover.update(backChoiceId(activeMenu()), nowMillis, physicalMovement, admittedGesture) && pop(nowMillis);
+		return backHover.update(backChoiceId(menu), backDwellEligible(menu), nowMillis, physicalMovement, admittedGesture)
+			&& pop(nowMillis);
 	}
 
 	private void maybeDwell(long nowMillis) {
@@ -882,7 +990,7 @@ public final class SpatialController {
 		@Nullable Resolved choice = menu.focus;
 		if (choice != null && choice.canEnter() && dwellAdmitted(menu, distance(menu.origin, pointer))
 			&& nowMillis - dwellStart(menu) >= tuning.dwellMillis()) {
-			enter(choice, nowMillis);
+			enterAt(choice, pointer, nowMillis);
 		}
 	}
 
@@ -911,15 +1019,19 @@ public final class SpatialController {
 			? new DwellWindow(choice.id(), dwellStart(menu), tuning.dwellMillis()) : null;
 	}
 
-	private void enter(Resolved choice, long nowMillis) {
-		enterAt(choice, pointer, nowMillis);
+	private void enterByTurn(Resolved choice, Point corner, long nowMillis, boolean mayReleaseBack) {
+		enterAt(choice, corner, nowMillis);
+		MenuState child = activeMenu();
+		backProtectionTurn = nowMillis;
+		applyBackFreeze(firstBackTouch(child, child.focus, nowMillis));
+		// A movement that opened a branch may leave Back, but does not spend a
+		// second navigation sample on the newly opened child.
+		@Nullable String backChoice = backChoiceId(child);
+		if (mayReleaseBack && backChoice == null) backHover.update(null, nowMillis, true, false);
+		else backHover.observeFocus(backChoice, backDwellEligible(child), nowMillis);
 	}
 
 	private void enterAt(Resolved choice, Point origin, long nowMillis) {
-		enterAt(choice, origin, nowMillis, false);
-	}
-
-	private void enterAt(Resolved choice, Point origin, long nowMillis, boolean mayReleaseBack) {
 		MenuState parent = activeMenu();
 		pendingReturn = null;
 		MenuState child = new MenuState(Objects.requireNonNull(choice.children()), origin, parent.origin);
@@ -930,14 +1042,9 @@ public final class SpatialController {
 		// A physical turn's segment from the corner to the pointer still belongs
 		// to this stroke. For dwell entry the two points already coincide.
 		retraceStart = origin;
-		backHover.resetDwell();
+		resetBackVisit();
 		freshTrail();
 		setFocus(nowMillis);
-		// A movement that opened a branch may leave Back, but does not spend a
-		// second navigation sample on the newly opened child.
-		@Nullable String backChoice = backChoiceId(child);
-		if (mayReleaseBack && backChoice == null) backHover.update(null, nowMillis, true, false);
-		else backHover.observeFocus(backChoice, nowMillis);
 	}
 
 	private boolean pop(long nowMillis) {
@@ -951,7 +1058,7 @@ public final class SpatialController {
 
 		stack.remove(stack.size() - 1);
 		pendingReturn = null;
-		backHover.resetDwell();
+		resetBackVisit();
 		MenuState parent = activeMenu();
 		if (userReturn) {
 			Point returnedOrigin = parent.origin;
@@ -966,6 +1073,7 @@ public final class SpatialController {
 			userReturnPlacement = new UserReturnPlacement(userReturnPlacement.sequence() + 1L,
 				new Point(total.x() + delta.x(), total.y() + delta.y()));
 			parent.externalBackFocus = false;
+			parent.externalBackStrokeReached = false;
 		}
 		retraceStart = pointer;
 		freshTrail();
@@ -985,6 +1093,13 @@ public final class SpatialController {
 		return new Point(point.x() + delta.x(), point.y() + delta.y());
 	}
 
+	private static int explicitBackIndex(@Unmodifiable List<SpatialMenu.Choice> choices) {
+		for (int index = 0; index < choices.size(); index++) {
+			if (choices.get(index).back()) return index;
+		}
+		return -1;
+	}
+
 	private List<Resolved> displayedChoices(MenuState menu) {
 		List<Resolved> resolved = new ArrayList<>();
 		if (menu.surface) return resolved;
@@ -997,19 +1112,12 @@ public final class SpatialController {
 			return resolved;
 		}
 
+		int backIndex = explicitBackIndex(menu.menu.choices());
 		List<SpatialMenu.Choice> choices = new ArrayList<>(menu.menu.choices());
-		int backIndex = -1;
-
-		for (int i = 0; i < choices.size(); i++) {
-			if (choices.get(i).back()) {
-				backIndex = i;
-				break;
-			}
-		}
 
 		if (backIndex < 0) {
 			backIndex = choices.size();
-			choices.add(SpatialMenu.Choice.back(menu.menu.id() + ":back"));
+			choices.add(SpatialMenu.Choice.back(defaultBackId(menu)));
 		}
 		int count = choices.size();
 		double span = 360.0 / count;
@@ -1130,6 +1238,10 @@ public final class SpatialController {
 		return ((degrees % 360.0) + 360.0) % 360.0;
 	}
 
+	private static double roundedDegrees(double degrees) {
+		return Math.round(degrees * 1.0e8) / 1.0e8;
+	}
+
 	private static double distance(Point a, Point b) {
 		return Math.hypot(a.x() - b.x(), a.y() - b.y());
 	}
@@ -1150,6 +1262,7 @@ public final class SpatialController {
 		boolean external;
 		boolean surface;
 		boolean externalBackFocus;
+		boolean externalBackStrokeReached;
 		/** Parent-menu choice that opened this menu; null for the root and external pushes. */
 		@Nullable String entryChoiceId;
 
@@ -1179,6 +1292,10 @@ public final class SpatialController {
 
 		boolean canEnter() {
 			return branch() && !back && !disabled && !reserved;
+		}
+
+		boolean canReturn() {
+			return back && !disabled && !reserved;
 		}
 	}
 }

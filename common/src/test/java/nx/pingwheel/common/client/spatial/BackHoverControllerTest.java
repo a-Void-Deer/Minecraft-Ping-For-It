@@ -43,6 +43,20 @@ class BackHoverControllerTest {
 	}
 
 	@Test
+	void shrinkingOnTheDeadlineCancelsOnlyDwellNotAnIndependentGesture() {
+		var controller = new BackHoverController();
+		controller.start(300);
+		assertFalse(controller.update("child:back", true, 100, true, false));
+		assertFalse(controller.update("child:back", false, 400, true, false), "the old deadline no longer applies");
+		assertNull(controller.dwellWindow());
+		assertFalse(controller.update("child:back", true, 410, true, false));
+		assertEquals(new DwellWindow("child:back", 410, 300), controller.dwellWindow());
+		assertTrue(controller.update("child:back", false, 420, true, true), "a shortcut needs no hover credit");
+		assertFalse(controller.update("parent:back", false, 430, true, false));
+		assertFalse(controller.update("parent:back", true, 440, true, true), "short Back focus did not release the lock");
+	}
+
+	@Test
 	void blockedGestureEndingOutsideBackCannotBeItsOwnPhysicalLeave() {
 		var controller = new BackHoverController();
 		controller.start(300);

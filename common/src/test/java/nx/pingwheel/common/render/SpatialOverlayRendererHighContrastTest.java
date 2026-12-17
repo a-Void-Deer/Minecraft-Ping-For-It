@@ -183,14 +183,15 @@ class SpatialOverlayRendererHighContrastTest {
 		controller.tick(800);
 		assertEquals("grandchild", controller.snapshot().menus().getLast().menuId(), "north dwell enters the grandchild");
 		settledFrame(session, controller, style, cache, 800);
-		controller.movePhysical(0, 30, 1010);
+		// Clear the stroke and keep the crosshair beyond the title's progress band.
+		controller.movePhysical(0, ENTRY_STROKE + 40, 1010);
 		controller.tick(1410);
 		assertEquals("grandchild:back", controller.snapshot().focusId());
 		SpatialController.@Nullable DwellWindow dwell = controller.snapshot().dwellWindow();
 		assertEquals(new SpatialController.DwellWindow("grandchild:back", 1010, 800), dwell);
 		var deepFrame = settledFrame(session, controller, style, cache, 1410);
 		assertActiveSubmenu(deepFrame, activeCore, 320, 310);
-		assertTrue(backCoverageAt(deepFrame, 320, 310) > rest, "the active, below-stroke Back title paints growth");
+		assertTrue(backCoverageAt(deepFrame, 320, 310) > rest, "the active, full-stroke Back title paints growth");
 
 		controller.tick(1810);
 		assertEquals("parent", controller.snapshot().menus().getLast().menuId(), "the active Back returns one level");
@@ -201,7 +202,7 @@ class SpatialOverlayRendererHighContrastTest {
 		// Return alignment alone cannot clear a held-Back block. Physically move
 		// inside the deadzone before the next independent Back focus.
 		controller.movePhysical(0, -6, 2015);
-		controller.movePhysical(-30, 6, 2020);
+		controller.movePhysical(-ENTRY_STROKE - 40, 6, 2020);
 		controller.tick(2420);
 		assertEquals("parent:back", controller.snapshot().focusId());
 		assertTrue(backCoverageAt(settledFrame(session, controller, style, cache, 2420), 250, 240) > rest,
@@ -308,7 +309,8 @@ class SpatialOverlayRendererHighContrastTest {
 		// The legacy option font and resting node scale can make "Back" less
 		// than 20 GUI pixels wide. Identify its face by its painted center, not
 		// by an assumed minimum title width.
-		var face = quads.stream().filter(q -> (q.argb() & WHITE) == 0
+		var face = quads.stream().filter(q -> ((q.argb() & WHITE) == (SpatialOverlayRenderer.NODE_BACKGROUND & WHITE)
+			|| (q.argb() & WHITE) == (SpatialOverlayRenderer.NODE_SELECTED_BACKGROUND & WHITE))
 			&& backX > q.left() && backX < q.right() && backY > q.top() && backY < q.bottom()).findFirst()
 			.orElseThrow(() -> new AssertionError("no Back title face at " + backX + "," + backY));
 		double unit = quads.stream().filter(q -> q.left() == face.left() && q.right() == face.right()

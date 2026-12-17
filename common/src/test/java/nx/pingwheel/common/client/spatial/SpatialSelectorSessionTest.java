@@ -99,13 +99,14 @@ class SpatialSelectorSessionTest {
 		assertTrue(session.snapshot().inventoryView().backAffordance().focused(), "31 is beyond the deadzone");
 		session.moveGui(-32, 0, 414);
 		assertEquals(listMenu, current(session).menuId(), "63 raw-plus-actual pixels are still below the stroke");
+		assertNull(session.snapshot().radial().dwellWindow());
 		assertPointer(session, 250, -100);
 		session.moveGui(-1, 0, 415);
-		assertEquals(listMenu, current(session).menuId(), "the old stroke threshold cannot return Back");
-		session.tick(662);
+		assertEquals(new SpatialController.DwellWindow(listMenu + ":back", 415, 250), session.snapshot().radial().dwellWindow());
+		session.tick(664);
 		assertEquals(listMenu, current(session).menuId());
-		session.tick(663);
-		assertTrue(current(session).menuId().endsWith(":content"), "the raw supplement can focus Back for its dwell");
+		session.tick(665);
+		assertTrue(current(session).menuId().endsWith(":content"), "the raw supplement can complete the stroke for Back dwell");
 	}
 
 	@ParameterizedTest @ValueSource(ints = {30, 64})
@@ -124,7 +125,7 @@ class SpatialSelectorSessionTest {
 		var pinned = session.snapshot().radial().pointer();
 		session.moveGui(-30, 0, 672);
 		assertFalse(session.snapshot().inventoryView().backAffordance().focused(), "raw edge travel does not get doubled");
-		session.moveGui(-1, 0, 673);
+		session.moveGui(-35, 0, 673); // 65 raw exterior pixels: beyond both tested strokes.
 		assertTrue(session.snapshot().inventoryView().backAffordance().focused());
 		assertEquals(pinned, session.snapshot().radial().pointer(), "neither outward sample moved the crosshair");
 		session.tick(923);
@@ -133,7 +134,7 @@ class SpatialSelectorSessionTest {
 		session.constrainPointer(new SpatialController.Viewport(1200, 201, -axis, -0.5), 930);
 		session.moveGui(1, 0, 931);
 		assertFalse(session.snapshot().inventoryView().backAffordance().focused());
-		session.moveGui(-62, 0, 932); // From axis+2 to axis-122: 32 actual exterior pixels.
+		session.moveGui(-80, 0, 932); // From axis+2 to axis-158: 68 actual exterior pixels.
 		assertTrue(session.snapshot().inventoryView().backAffordance().focused());
 		session.tick(1182);
 		assertTrue(current(session).menuId().endsWith(":content"), "effective leave and re-entry rearm one Back hover");
@@ -335,8 +336,8 @@ class SpatialSelectorSessionTest {
 				var session = openedList(hover, new Content());
 				String listMenu = current(session).menuId();
 				var trail = session.snapshot().radial().trail();
-				session.constrainPointer(new SpatialController.Viewport(401, 1, -360, -0.5), 280);
-				session.moveGui(sign * 130, 0, 281);
+				session.constrainPointer(new SpatialController.Viewport(401, 1, -360, 54.5), 280); // Outside the retrace corridor.
+				session.moveGui(sign < 0 ? -180 : 130, 0, 281); // Full Back stroke or a Forward hint only.
 				trail = session.snapshot().radial().trail();
 				session.moveGui(0, 92, 281); // same timestamp isolates raw selection travel from elapsed dwell
 				assertEquals(listMenu, current(session).menuId());
@@ -396,12 +397,13 @@ class SpatialSelectorSessionTest {
 		assertEquals(-99, session.snapshot().radial().pointer().y(), 0, "either side suppresses Y beyond the held deadzone");
 		session.moveGui(sign * 46, 0, 415); // 63 exterior pixels, one short of stroke
 		assertEquals(listMenu, current(session).menuId(), "below the stroke neither side navigates");
+		assertNull(session.snapshot().radial().dwellWindow());
 		session.moveGui(sign, 0, 416); // exactly 64, with no +1 allowance
 		if (!forward) {
 			assertEquals(listMenu, current(session).menuId(), "the stroke only navigates Forward");
-			session.tick(669);
+			session.tick(672);
 			assertEquals(listMenu, current(session).menuId(), "a live edit cannot shorten the frozen exact dwell");
-			session.tick(670); // Back first focused at 413, and the held custom duration is 257.
+			session.tick(673); // The held 257 ms starts at stroke completion, not the earlier focus at 413.
 		}
 		assertTrue(forward ? current(session).menuId().contains(":item:") : current(session).menuId().endsWith(":content"),
 			"the exact held Forward stroke or Back dwell wins despite the edited live preferences");
@@ -744,6 +746,32 @@ class SpatialSelectorSessionTest {
 		assertTrue(current(session).menuId().endsWith(":content"), "dropping focus did not erase the real residual retrace projection");
 	}
 
+	@ParameterizedTest @ValueSource(booleans = {false, true})
+	void turningIntoTheListLeavesBothOffAxisDwellAndShortRetraceUnprotected(boolean inCorridor) {
+		var target = target("ordinary", "entity_block", true);
+		var port = new Content();
+		port.next = inventory(target, 1, false, List.of(row("a", 50L)));
+		var session = new SpatialSelectorSession<>(target, Map.of(), backGestureSettings(true, false, 257), fence(target), port, GEOMETRY);
+		session.open(0);
+		enter(session, "content", 10);
+		session.moveGui(90, 0, 150);
+		session.moveGui(-40, 40, 190); // Turn into the list with the endpoint 45 degrees off the parent bearing.
+		assertTrue(session.snapshot().inventory().open(), "the turn opened the list before the entry dwell");
+		var origin = current(session).origin();
+		session.constrainPointer(new SpatialController.Viewport(1201, 201, -origin.x() - 0.5, -origin.y() - 0.5), 191);
+		if (inCorridor) session.moveGui(0, 100, 192); // From the first row's screen top to the panel midpoint.
+		session.moveGui(-145, 0, 200); // 55 exterior pixels can retrace to this nearby parent, short of the 64-pixel stroke.
+		if (!inCorridor) {
+			assertTrue(session.snapshot().inventoryView().backAffordance().focused());
+			assertNull(session.snapshot().radial().backFreeze());
+			session.moveGui(-10, 0, 210);
+			assertNotNull(session.snapshot().radial().dwellWindow());
+			session.tick(467);
+		}
+		assertTrue(current(session).menuId().endsWith(":content"));
+		assertNull(session.snapshot().radial().backThaw(), "switching to the list cannot create an ice departure");
+	}
+
 	@ParameterizedTest
 	@CsvSource({"false, false, LEFT", "false, true, RIGHT", "true, true, LEFT", "true, false, LEFT", "true, false, RIGHT"})
 	void onlyGlobalAwarenessWithoutTheExceptionAdmitsTrueRetraceAndTurn(boolean global, boolean exception,
@@ -781,18 +809,27 @@ class SpatialSelectorSessionTest {
 
 	@ParameterizedTest
 	@CsvSource({"false, false", "false, true", "true, false", "true, true"})
-	void listBackDwellOnlyNeedsSustainedFocusAndDoesNotRestartOnMovement(boolean global, boolean exception) {
+	void listBackDwellRestartsOnlyAfterWithdrawingBelowTheStroke(boolean global, boolean exception) {
 		var settings = backGestureSettings(global, exception, SpatialSelectorSettings.FOLLOW_ENTRY_DWELL_MILLIS);
 		var session = listAtOffset(settings, InventoryListModel.Side.LEFT, -55);
 		String listId = current(session).menuId();
-		session.moveGui(-115, 0, 410); // 25 exterior pixels are beyond the deadzone but far short of the stroke.
-		assertEquals(new SpatialController.DwellWindow(listId + ":back", 410, 120), session.snapshot().radial().dwellWindow());
-		session.moveGui(-4, 4, 450);
-		session.moveGui(-3, 5, 500);
-		session.tick(529);
+		session.moveGui(-115, 0, 410); // 25 exterior pixels: focused but short of the 64-pixel stroke.
+		session.tick(530);
+		assertEquals(listId + ":back", session.snapshot().radial().focusId());
+		assertNull(session.snapshot().radial().dwellWindow());
+		session.moveGui(-39, 0, 540);
+		assertEquals(new SpatialController.DwellWindow(listId + ":back", 540, 120), session.snapshot().radial().dwellWindow());
+		session.moveGui(1, 0, 560);
+		assertNull(session.snapshot().radial().dwellWindow(), "withdrawing one pixel clears the running timer");
+		session.tick(660);
+		assertTrue(session.snapshot().inventoryView().backAffordance().focused());
+		session.moveGui(-1, 0, 670);
+		session.moveGui(-4, 1, 710);
+		session.moveGui(-3, 1, 760);
+		session.tick(789);
 		assertEquals(listId, current(session).menuId());
-		session.moveGui(-1, 0, 530);
-		assertTrue(current(session).menuId().endsWith(":content"), "movement does not postpone continuous Back focus");
+		session.moveGui(-1, 0, 790);
+		assertTrue(current(session).menuId().endsWith(":content"), "movement above the stroke does not postpone the new dwell");
 	}
 
 	@ParameterizedTest
@@ -1422,6 +1459,7 @@ class SpatialSelectorSessionTest {
 		String listMenu = current(session).menuId();
 		double backSign = backSide == InventoryListModel.Side.LEFT ? -1 : 1;
 		session.moveGui(backSign * 130, 0, 290);
+		assertNull(session.snapshot().radial().dwellWindow(), "sub-stroke Back focus already suppresses row release");
 		assertEquals(listMenu, current(session).menuId(), "Back focus has not crossed the navigation exit gate");
 		assertEquals("a", session.snapshot().inventory().selectedKey());
 		assertTrue(session.snapshot().inventoryView().backAffordance().focused(), "paint focus matches release eligibility");
@@ -1481,7 +1519,7 @@ class SpatialSelectorSessionTest {
 		var session = openedList(true, new Content());
 		var list = session.snapshot().inventory();
 		double back = list.direction().back() == InventoryListModel.Side.LEFT ? -1 : 1;
-		session.moveGui(back * 130, 0, 290);
+		session.moveGui(back * 180, 0, 290);
 		session.scrollRows(2, 300); session.moveGui(0, 150, 310);
 		assertEquals(list.selectedKey(), session.snapshot().inventory().selectedKey());
 		session.tick(415);
@@ -1499,9 +1537,9 @@ class SpatialSelectorSessionTest {
 	void listBackHoverLeaveAllowsScrollingAgainWithoutHiddenRemainder() {
 		var session = openedList(true, new Content());
 		double back = session.snapshot().inventory().direction().back() == InventoryListModel.Side.LEFT ? -1 : 1;
-		session.moveGui(back * 130, 0, 290);
+		session.moveGui(back * 180, 0, 290);
 		session.scrollRows(2, 300);
-		session.moveGui(-back * 130, 0, 310);
+		session.moveGui(-back * 180, 0, 310);
 		assertFalse(session.snapshot().inventoryView().backAffordance().focused());
 		assertNull(session.snapshot().radial().dwellWindow());
 		session.scrollRows(1, 320);
@@ -1623,8 +1661,8 @@ class SpatialSelectorSessionTest {
 		assertEquals(listMenu, current(session).menuId(), "projection-only leave must not release the held item-Back latch");
 		session.moveGui(1, 0, 1100);
 		assertFalse(session.snapshot().inventoryView().backAffordance().focused(), "effective physical leave releases the list block");
-		session.moveGui(-131, 0, 1110);
-		assertEquals(axis - 130, session.snapshot().radial().pointer().x());
+		session.moveGui(-181, 0, 1110);
+		assertEquals(axis - 180, session.snapshot().radial().pointer().x());
 		assertTrue(session.snapshot().inventoryView().backAffordance().focused());
 		session.tick(1359);
 		assertEquals(listMenu, current(session).menuId());
@@ -2018,7 +2056,7 @@ class SpatialSelectorSessionTest {
 		var session = openedList(hover, backSide);
 		var before = session.snapshot().radial().pointer();
 		double backSign = backSide == InventoryListModel.Side.LEFT ? -1.0 : 1.0;
-		double travel = 130;
+		double travel = GEOMETRY.width() / 2 + session.snapshot().settings().stroke() + 1;
 		var trigger = session.snapshot().viewport().confine(new SpatialController.Point(before.x() + backSign * travel, before.y()));
 		session.moveGui(backSign * travel, 0, 290);
 		assertTrue(session.snapshot().inventoryView().backAffordance().focused(), "Back hover precedes the return");
@@ -2262,10 +2300,12 @@ class SpatialSelectorSessionTest {
 		session.updateListGeometry(new SpatialSelectorSession.ListGeometry(1, 64, 26, 22, 15, 70), 560);
 		assertEquals(before.radial(), session.snapshot().radial(), "capacity-only relayout is not physical leave input");
 		double backSign = session.snapshot().inventory().direction().back() == InventoryListModel.Side.LEFT ? -1 : 1;
-		session.moveGui(backSign * 70, 0, 570); session.tick(1000);
+		session.moveGui(backSign * 70, 0, 570); // 38 exterior pixels: below the stroke, but not a physical leave.
+		assertTrue(session.snapshot().inventoryView().backAffordance().focused());
+		session.moveGui(backSign * 60, 0, 580); session.tick(1000);
 		assertEquals(listMenu, current(session).menuId(), "entering Back while the shared block is held cannot cascade");
-		session.moveGui(-backSign * 70, 0, 1010);
-		session.moveGui(backSign * 70, 0, 1020); session.tick(1270);
+		session.moveGui(-backSign * 130, 0, 1010);
+		session.moveGui(backSign * 130, 0, 1020); session.tick(1270);
 		assertTrue(current(session).menuId().endsWith(":content"), "a deliberate physical leave/reentry still permits one return");
 	}
 
