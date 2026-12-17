@@ -178,7 +178,8 @@ public final class ClientPingRuntime {
 	 * hit is abandoned because the client level is gone or changed; never any
 	 * ids, level references, or coordinates.
 	 */
-	private static final String DISTANT_HIT_ABANDONED_LEVEL_CHANGE = "distant hit abandoned: level unavailable or changed";
+	private static final String DISTANT_HIT_ABANDONED_LEVEL_CHANGE =
+		"The asynchronous distant hit was abandoned because the client level changed or is no longer available.";
 	private static final DiagnosticChannel CONTENT_DISPLAY_FAILURE =
 		DiagnosticChannel.interval("chat-content-display", Duration.ofSeconds(10));
 	private static final DiagnosticChannel SELECTOR_CONTENT_UPDATE_FAILURE =
@@ -239,8 +240,10 @@ public final class ClientPingRuntime {
 			if (game == null || game.level == null || game.player == null) return;
 			try { game.player.displayClientMessage(message, false); }
 			catch (RuntimeException unavailable) {
-				Diagnostics.client().atNormal().rateLimited(CONTENT_DISPLAY_FAILURE).failure(Level.WARN,
-					"chat/content-display", "client", () -> "accepted content receipt display failed", unavailable);
+				Diagnostics.client().atNormal().rateLimited(CONTENT_DISPLAY_FAILURE).report(Level.WARN,
+					"chat/content-display", "client",
+					"The accepted content receipt could not be displayed in the client chat, so the receipt was not shown.",
+					() -> "accepted content receipt display failed", unavailable);
 			}
 		}
 	}
@@ -935,7 +938,7 @@ public final class ClientPingRuntime {
 	private void rejectSelectorRelease(SelectorReleaseRejection rejection, InteractionToken token,
 		@Nullable NativeSelectorContent content) {
 		long revision = content == null ? ClientInventory.NO_REQUEST : content.requestId();
-		logger.debug(() -> "selector release rejected: reason=" + rejection.code()
+		logger.debug(() -> "The client rejected the selector release before admitting it: reason=" + rejection.code()
 			+ " token=" + token.sequence() + " revision=" + revision
 			+ " route=selector action=false admitted=false");
 	}
@@ -1045,8 +1048,9 @@ public final class ClientPingRuntime {
 		if (selectorContent != null && machine.phase() != PingInteractionPhase.IDLE) {
 			try { selectorContent.tick(); }
 			catch (RuntimeException | LinkageError unavailable) {
-				Diagnostics.client().atDetailed().rateLimited(SELECTOR_CONTENT_UPDATE_FAILURE).failure(Level.WARN,
+				Diagnostics.client().atDetailed().rateLimited(SELECTOR_CONTENT_UPDATE_FAILURE).report(Level.WARN,
 					"selector-content-update", "client",
+					"The selector content preview could not be updated, so this update was skipped and the preview will be retried on a later frame.",
 					() -> "selector content update unavailable capture=" + activeInteraction.currentContext().orElse(null)
 						+ " phase=" + machine.phase() + " tick=" + localTick, unavailable);
 			}
@@ -1118,8 +1122,9 @@ public final class ClientPingRuntime {
 				if (Game == null || Game.level == null) return null;
 				try { return Component.Serializer.fromJson(json, Game.level.registryAccess()); }
 				catch (RuntimeException | LinkageError invalid) {
-					Diagnostics.client().atDetailed().rateLimited(SELECTOR_NAME_DECODE_FAILURE).failure(Level.WARN,
+					Diagnostics.client().atDetailed().rateLimited(SELECTOR_NAME_DECODE_FAILURE).report(Level.WARN,
 						"selector-content-name-decode", "client",
+						"The selector could not decode a preview target-name value, so the target-name property was omitted from this preview update.",
 						() -> "selector target name unavailable capture=" + capture + " nameJson=" + json, invalid);
 					return null;
 				}
@@ -1132,15 +1137,17 @@ public final class ClientPingRuntime {
 
 	static void reportSelectorPreviewStartFailure(InteractionToken token, PingInteractionPhase phase,
 		long tick, Throwable failure) {
-		Diagnostics.client().atNormal().rateLimited(SELECTOR_CONTENT_INIT_FAILURE).failure(Level.WARN,
+		Diagnostics.client().atNormal().rateLimited(SELECTOR_CONTENT_INIT_FAILURE).report(Level.WARN,
 			"selector-content-init", "preview-start-failed",
+			"The selector content preview failed while starting, so the error was contained and did not block the selector interaction.",
 			() -> "token=" + token.sequence() + " phase=" + phase + " tick=" + tick, failure);
 	}
 
 	static void reportSelectorProjectionUpdateSkipped(InteractionToken token,
 		SpatialSelectorSession.ContentFence fence, PingInteractionPhase phase, long tick, Throwable failure) {
-		Diagnostics.client().atNormal().rateLimited(SELECTOR_CONTENT_READ_FAILURE).failure(Level.WARN,
+		Diagnostics.client().atNormal().rateLimited(SELECTOR_CONTENT_READ_FAILURE).report(Level.WARN,
 			"selector-content-read", "projection-update-skipped",
+			"The selector could not read a content projection update, so this update was skipped and the selector kept its existing content.",
 			() -> "token=" + token.sequence() + " phase=" + phase + " tick=" + tick
 				+ " selectorSession=" + fence.selectorSession() + " requestId=" + fence.requestId()
 				+ " previewSession=" + fence.previewSession() + " candidateId=" + fence.candidateId(), failure);
@@ -1148,8 +1155,9 @@ public final class ClientPingRuntime {
 
 	static void reportSelectorPreviewCloseFailure(long token, PingInteractionPhase phase, long tick,
 		boolean hard, Throwable failure) {
-		Diagnostics.client().atNormal().rateLimited(SELECTOR_CONTENT_CLOSE_FAILURE).failure(Level.WARN,
+		Diagnostics.client().atNormal().rateLimited(SELECTOR_CONTENT_CLOSE_FAILURE).report(Level.WARN,
 			"selector-content-close", "preview-close-failed",
+			"Closing the selector content preview failed, so the close error was contained and the selector finished closing.",
 			() -> "token=" + token + " phase=" + phase + " hard=" + hard + " tick=" + tick, failure);
 	}
 
@@ -1648,8 +1656,9 @@ public final class ClientPingRuntime {
 				var display = nx.pingwheel.common.presentation.inventory.client.ClientItemDisplay.resolve(row.itemId(), row.label(), row.displayJson());
 				return new nx.pingwheel.common.render.SpatialInventoryView.RowDisplay(display.name(), display.stack());
 			} catch (RuntimeException | LinkageError unavailable) {
-				Diagnostics.client().atDetailed().rateLimited(INVENTORY_ROW_DISPLAY_FAILURE).failure(Level.WARN,
+				Diagnostics.client().atDetailed().rateLimited(INVENTORY_ROW_DISPLAY_FAILURE).report(Level.WARN,
 					"selector/inventory-row-display", "client",
+					"The selector could not resolve the display for an inventory row, so it will show a fallback label without an icon.",
 					() -> "itemId=" + row.itemId() + " label=" + row.label(), unavailable);
 				return new nx.pingwheel.common.render.SpatialInventoryView.RowDisplay(
 					row.resourceKind() == nx.pingwheel.common.presentation.inventory.InventoryResourceKind.FLUID
@@ -2052,7 +2061,7 @@ public final class ClientPingRuntime {
 		// removed, so cleanup follows final record removal rather than sync loss.
 		forgetRemovedMarkers(expired);
 
-		logger.debug(() -> "marker client lifetime ended: count=" + expired.size()
+		logger.debug(() -> "The client ended the local lifetime of expired markers: count=" + expired.size()
 			+ " ids=" + expired.stream().map(marker -> Long.toString(marker.id().value())).toList()
 			+ " tick=" + localTick);
 	}
@@ -2382,13 +2391,17 @@ public final class ClientPingRuntime {
 	}
 
 	static void reportChatTemplateLookupFailure(String pingTypeId, Throwable failure) {
-		Diagnostics.client().atNormal().rateLimited(CHAT_TEMPLATE_LOOKUP_FAILURE).failure(Level.WARN,
-			"chat/template-lookup", "legacy-template", () -> "pingType=" + pingTypeId, failure);
+		Diagnostics.client().atNormal().rateLimited(CHAT_TEMPLATE_LOOKUP_FAILURE).report(Level.WARN,
+			"chat/template-lookup", "legacy-template",
+			"Selecting the localized chat template failed, so this receipt will use the legacy chat template.",
+			() -> "pingType=" + pingTypeId, failure);
 	}
 
 	static void reportMarkerDisplayFailure(MarkerId markerId, Throwable failure) {
-		Diagnostics.client().atNormal().rateLimited(MARKER_DISPLAY_FAILURE).failure(Level.WARN,
-			"chat/marker-display", "receipt-not-displayed", () -> "markerId=" + markerId.value(), failure);
+		Diagnostics.client().atNormal().rateLimited(MARKER_DISPLAY_FAILURE).report(Level.WARN,
+			"chat/marker-display", "receipt-not-displayed",
+			"The marker receipt could not be displayed in chat, so the receipt line was skipped.",
+			() -> "markerId=" + markerId.value(), failure);
 	}
 
 	/**
@@ -2418,7 +2431,7 @@ public final class ClientPingRuntime {
 			dismissExpiredUnping(unping);
 		}
 
-		logger.debug("marker removed applied: markerId={} reason={}", markerId.value(), reason);
+		logger.debug("The client applied the marker removal: markerId={} reason={}", markerId.value(), reason);
 	}
 
 	private void forgetMarkerDisplay(MarkerId id) {
@@ -2468,7 +2481,7 @@ public final class ClientPingRuntime {
 		@Unmodifiable List<ClientMarker> superseded = markerStore.onWinnerChanged(targetKey, winnerId);
 		forgetRemovedMarkers(superseded);
 
-		logger.debug(() -> "marker winner applied: kind=" + targetKindOf(targetKey)
+		logger.debug(() -> "The client applied the marker winner change: kind=" + targetKindOf(targetKey)
 			+ " winner=" + winnerId.map(id -> Long.toString(id.value())).orElse("none"));
 	}
 
@@ -2498,17 +2511,17 @@ public final class ClientPingRuntime {
 				errorSink.showLocalError(
 					PingInteractionAction.TargetGone.TARGET_GONE_MESSAGE_KEY,
 					PingInteractionAction.TargetGone.TARGET_GONE_COLOR);
-				logger.debug("marker rejected target gone: requestId={} requestKind={}",
+				logger.debug("The marker request was rejected because the target is gone and local feedback was shown: requestId={} requestKind={}",
 					requestId, requestKind);
 			} else {
-				logger.debug("marker rejected target gone stale: requestId={} requestKind={}",
+				logger.debug("A marker request rejection for a gone target was logged as stale without showing local feedback: requestId={} requestKind={}",
 					requestId, requestKind);
 			}
 
 			return;
 		}
 
-		logger.debug("marker rejected: requestId={} requestKind={} reason={}",
+		logger.debug("The marker request was rejected: requestId={} requestKind={} reason={}",
 			requestId, requestKind, reason);
 	}
 

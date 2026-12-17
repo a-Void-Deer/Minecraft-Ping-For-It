@@ -626,7 +626,7 @@ public final class LongPressCompatibilityController {
 			// selection and its frozen cancellation context.
 			action = port.releaseOutcome().action();
 			logger.debug(
-				"long press compatibility formed: durationMillis={} thresholdMillis={} count={}",
+				"Long-press compatibility formed a wheel interaction: durationMillis={} thresholdMillis={} count={}",
 				elapsedMillis(ending.firstPressTimestamp, endTimestamp),
 				threshold,
 				ending.count);
@@ -635,7 +635,7 @@ public final class LongPressCompatibilityController {
 				port.abort();
 			}
 			logger.debug(
-				"long press compatibility abandoned: durationMillis={} thresholdMillis={} count={}",
+				"Long-press compatibility abandoned the pending candidate: durationMillis={} thresholdMillis={} count={}",
 				elapsedMillis(ending.firstPressTimestamp, endTimestamp),
 				threshold,
 				ending.count);
@@ -650,14 +650,14 @@ public final class LongPressCompatibilityController {
 
 	private void logCandidateEntry(long delta, long threshold) {
 		logger.debug(
-			"long press compatibility candidate: deltaMillis={} thresholdMillis={}",
+			"Long-press compatibility recorded a candidate press: deltaMillis={} thresholdMillis={}",
 			delta,
 			threshold);
 	}
 
 	private void logAbandoned(NormalInteraction abandoned, long threshold) {
 		logger.debug(
-			"long press compatibility abandoned: durationMillis={} thresholdMillis={} count={}",
+			"Long-press compatibility abandoned the rapid-press sequence. durationMillis={} thresholdMillis={} count={}",
 			elapsedMillis(abandoned.firstPressTimestamp, abandoned.lastPressTimestamp),
 			threshold,
 			abandoned.count);

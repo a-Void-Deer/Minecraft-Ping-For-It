@@ -39,7 +39,7 @@ public interface EntityOutlineLogger {
 	 */
 	static EntityOutlineLogger global() {
 		return (added, removed, changed, total) -> Diagnostics.client().atDebug().detail(Level.DEBUG,
-			() -> "entity outline state transition: added=%d removed=%d changed=%d total=%d"
+			() -> "The entity outline state changed with added=%d, removed=%d, changed=%d, and total=%d entries."
 				.formatted(added, removed, changed, total));
 	}
 }

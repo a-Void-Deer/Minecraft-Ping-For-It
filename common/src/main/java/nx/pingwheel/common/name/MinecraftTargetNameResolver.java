@@ -103,7 +103,7 @@ public final class MinecraftTargetNameResolver implements AuthoritativeTargetNam
 			Resolution resolution = resolve(requester, normalizedTarget);
 
 			if (resolution.component() == null) {
-				return fallback(normalizedTarget, resolution.reason().name());
+				return fallback(normalizedTarget, resolution.reason());
 			}
 
 			return TargetNameJsonCodec.encode(resolution.component(), server.registryAccess());
@@ -114,8 +114,10 @@ public final class MinecraftTargetNameResolver implements AuthoritativeTargetNam
 	}
 
 	static void reportLookupFailure(Target normalizedTarget, Throwable failure) {
-		Diagnostics.server().atNormal().rateLimited(LOOKUP_FAILURE).warn("target-name/server-lookup", "unknown-name", failure,
-			() -> "kind=" + normalizedTarget.kind() + "; using unknown name");
+		Diagnostics.server().atNormal().rateLimited(LOOKUP_FAILURE).report(Level.WARN,
+			"target-name/server-lookup", "unknown-name",
+			"The server could not resolve the target's display name, so it will use the unknown target name.",
+			() -> "kind=" + normalizedTarget.kind() + "; using unknown name", failure);
 	}
 
 	private Resolution resolve(UUID requester, Target normalizedTarget) {
@@ -226,9 +228,25 @@ public final class MinecraftTargetNameResolver implements AuthoritativeTargetNam
 	 * Emits the single safe debug record for a fallback: target kind and the
 	 * reason class only. Never names, JSON, UUIDs, positions, or registry ids.
 	 */
-	private TargetNameJson fallback(Target target, String reasonClass) {
-		Diagnostics.server().atDebug().rateLimited(LOOKUP_ABSENT).event(Level.DEBUG, "target-name/server-lookup", "unknown-name",
-			() -> "reason=" + reasonClass + " kind=" + target.kind());
+	private TargetNameJson fallback(Target target, FallbackReason reason) {
+		Diagnostics.server().atDebug().rateLimited(LOOKUP_ABSENT).report(Level.DEBUG,
+			"target-name/server-lookup", "unknown-name", fallbackSentence(reason),
+			() -> "reason=" + reason.name() + " kind=" + target.kind(), null);
 		return TargetNameJsonCodec.UNKNOWN;
+	}
+
+	private static String fallbackSentence(FallbackReason reason) {
+		return switch (reason) {
+			case REQUESTER_UNAVAILABLE ->
+				"The server could not resolve the target's display name because the requester is not online, so it will use the unknown target name.";
+			case DIMENSION_MISMATCH ->
+				"The server could not resolve the target's display name because the target is in a different dimension, so it will use the unknown target name.";
+			case ENTITY_UNAVAILABLE ->
+				"The server could not resolve the target's display name because the live entity is unavailable, so it will use the unknown target name.";
+			case BLOCK_UNAVAILABLE ->
+				"The server could not resolve the target's display name because the live block target or external provider is unavailable, so it will use the unknown target name.";
+			case BLOCK_TYPE_CHANGED ->
+				"The server could not resolve the target's display name because the live block no longer matches the target block type, so it will use the unknown target name.";
+		};
 	}
 }

@@ -109,8 +109,10 @@ public final class LevelRendererOutlineRequest {
 			method.invoke(target);
 			return true;
 		} catch (Exception | LinkageError | AssertionError failure) {
-			Diagnostics.client().atNormal().rateLimited(REQUEST_FAILURES).failure(Level.WARN, "entity-outline-effect-request",
-				"outline-request-failed", () -> "entity outline effect request failed; method=" + method.getName()
+			Diagnostics.client().atNormal().rateLimited(REQUEST_FAILURES).report(Level.WARN, "entity-outline-effect-request",
+				"outline-request-failed",
+				"Calling the optional entity outline effect hook failed, so this frame will rely on the vanilla outline gate instead.",
+				() -> "entity outline effect request failed; method=" + method.getName()
 					+ "; target=" + target.getClass().getName(),
 				failure);
 			return false;

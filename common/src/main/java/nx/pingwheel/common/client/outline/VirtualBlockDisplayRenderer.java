@@ -227,7 +227,7 @@ public final class VirtualBlockDisplayRenderer {
 
 		if (!frameFailures.isEmpty()) {
 			Diagnostics.client().atDebug().detail(Level.DEBUG,
-				() -> "block outline model pass: %d attempts failed across %d block types; fallback eligibility retained"
+				() -> "The block outline model pass recorded %d failed attempts across %d block types, so the VoxelShape fallback remains eligible for those subjects."
 					.formatted(frameFailures.values().stream().mapToInt(Integer::intValue).sum(), frameFailures.size()));
 		}
 	}
@@ -567,8 +567,10 @@ public final class VirtualBlockDisplayRenderer {
 			try {
 				claims = adapter.handles(context);
 			} catch (Exception | LinkageError | AssertionError failure) {
-				Diagnostics.client().atNormal().rateLimited(MODEL_CLAIM_FAILURES).failure(Level.WARN, "world-aware-model-handles",
-					"adapter-probe-failed", () -> "adapter=" + adapterId(adapter) + "; context=" + context, failure);
+				Diagnostics.client().atNormal().rateLimited(MODEL_CLAIM_FAILURES).report(Level.WARN, "world-aware-model-handles",
+					"adapter-probe-failed",
+					"The world-aware block model adapter failed while checking whether it handles the target, so the renderer skipped this adapter and continues with later adapters.",
+					() -> "adapter=" + adapterId(adapter) + "; context=" + context, failure);
 				continue;
 			}
 
@@ -821,7 +823,8 @@ public final class VirtualBlockDisplayRenderer {
 		} catch (Exception | LinkageError | AssertionError throwable) {
 			if (!displayCreationWarned && Diagnostics.client().atNormal().isEnabled(Level.ERROR)) {
 				displayCreationWarned = true;
-				Diagnostics.client().atNormal().failure(Level.ERROR, "virtual-display-create", "display-creation-fallback",
+				Diagnostics.client().atNormal().report(Level.ERROR, "virtual-display-create", "display-creation-fallback",
+					"Creating the virtual block display failed, so this block-display attempt produced no geometry and the VoxelShape fallback remains eligible.",
 					() -> "unable to create virtual block display; stage=display-creation; class="
 						+ Display.BlockDisplay.class.getName(),
 					throwable);
@@ -879,7 +882,8 @@ public final class VirtualBlockDisplayRenderer {
 		frameFailures.merge(registryId, 1, Integer::sum);
 
 		if (Diagnostics.client().atNormal().isEnabled(Level.ERROR) && warnOnceRegistryIds.add(registryId)) {
-			Diagnostics.client().atNormal().failure(Level.ERROR, "block-outline-model/source-render-failed", "fallback-eligible",
+			Diagnostics.client().atNormal().report(Level.ERROR, "block-outline-model/source-render-failed", "fallback-eligible",
+				"The block outline model source failed while rendering the target subject, so this source did not count as rendered and the VoxelShape fallback remains eligible.",
 				() -> failureMessage(
 					registryId, position, blockState, targetKey, sourceTarget,
 					route, stage, throwable, adapterId == null ? null : adapterId.get()),

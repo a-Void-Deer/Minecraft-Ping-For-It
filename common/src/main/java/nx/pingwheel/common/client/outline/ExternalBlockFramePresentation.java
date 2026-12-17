@@ -103,8 +103,9 @@ public final class ExternalBlockFramePresentation {
 			try {
 				shape = state.getShape(view, subject.blockPos(), context);
 			} catch (Exception | LinkageError | AssertionError failure) {
-				Diagnostics.client().atNormal().rateLimited(SHAPE_FAILURES).failure(Level.WARN,
+				Diagnostics.client().atNormal().rateLimited(SHAPE_FAILURES).report(Level.WARN,
 					"block-outline/external-shape", "shape-unavailable",
+					"Reading an external block's fallback shape failed, so the subject was skipped and no fallback outline was emitted for it.",
 					() -> "target=" + spec.blockKey() + "; subject=" + subject.subjectId(), failure);
 				continue;
 			}

@@ -121,7 +121,7 @@ public final class WheelMouseCapture {
 		// Vanilla already cleared mouseGrabbed and centered xpos/ypos. Its position
 		// request resets virtual coordinates, but staying DISABLED never frees the physical cursor.
 		mouse.applyCursorMode(CURSOR_MODE_DISABLED, x, y);
-		owner.logger.debug("wheel cursor disabled");
+		owner.logger.debug("The wheel capture kept the native cursor disabled so the selector can own pointer input.");
 	}
 
 	/** Nested ordinary vanilla releases must not inherit the outer selector's redirect scope. */
@@ -186,7 +186,7 @@ public final class WheelMouseCapture {
 			}
 			if (version == ownershipVersion && (mouse.grabbed() || mouse.screenOpen() || !mouse.focused()
 				|| !nativeOwned || mouse.window() != ownedWindow || mouse.cursorMode() != CURSOR_MODE_DISABLED)) endOwnership(mouse, true);
-			logger.debug("wheel mouse released");
+			logger.debug("The wheel capture released the mouse grab so the selector can use the free cursor.");
 		} else if (!nativeOwned && !acquisitionSuppressed && mouse.window() != 0L && mouse.cursorMode() == CURSOR_MODE_NORMAL) {
 			ownedWindow = mouse.window();
 			nativeOwned = true;
@@ -198,7 +198,7 @@ public final class WheelMouseCapture {
 			});
 			if (version == ownershipVersion && (mouse.grabbed() || mouse.screenOpen() || !mouse.focused()
 				|| mouse.window() != ownedWindow || mouse.cursorMode() != CURSOR_MODE_DISABLED)) endOwnership(mouse, true);
-			logger.debug("wheel cursor disabled");
+			logger.debug("The wheel capture disabled the native cursor for the open selector.");
 		}
 	}
 
@@ -255,7 +255,7 @@ public final class WheelMouseCapture {
 			if (reclaim && version == ownershipVersion && mouse.window() == window && mouse.focused()
 				&& !mouse.screenOpen() && !mouse.grabbed() && mouse.cursorMode() == CURSOR_MODE_NORMAL) {
 				vanillaCapture(Action.GRAB, mouse::grab);
-				logger.debug("wheel mouse regrabbed");
+				logger.debug("The wheel capture restored the vanilla mouse grab after selector ownership ended.");
 			}
 		});
 	}

@@ -39,7 +39,7 @@ public interface BlockOutlineLogger {
 	 */
 	static BlockOutlineLogger global() {
 		return (added, removed, changed, total) -> Diagnostics.client().atDebug().detail(Level.DEBUG,
-			() -> "block outline state transition: added=%d removed=%d changed=%d total=%d"
+			() -> "The block outline state changed with added=%d, removed=%d, changed=%d, and total=%d entries."
 				.formatted(added, removed, changed, total));
 	}
 }

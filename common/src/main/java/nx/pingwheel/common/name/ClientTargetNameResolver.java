@@ -94,8 +94,10 @@ public final class ClientTargetNameResolver {
 					.orElseGet(TargetNameComposer::unknown);
 			};
 		} catch (RuntimeException unavailable) {
-			nx.pingwheel.common.diagnostics.Diagnostics.client().atNormal().rateLimited(LOOKUP_FAILURE).warn("target-name/client-lookup", "unknown-name", unavailable,
-				() -> "kind=" + target.kind() + "; using unknown name");
+			nx.pingwheel.common.diagnostics.Diagnostics.client().atNormal().rateLimited(LOOKUP_FAILURE).report(
+				org.apache.logging.log4j.Level.WARN, "target-name/client-lookup", "unknown-name",
+				"The client could not resolve the target's display name, so it will display the unknown target name instead.",
+				() -> "kind=" + target.kind() + "; using unknown name", unavailable);
 			return TargetNameComposer.unknown();
 		}
 	}
