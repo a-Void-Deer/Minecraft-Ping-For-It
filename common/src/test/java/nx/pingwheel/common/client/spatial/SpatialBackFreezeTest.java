@@ -121,6 +121,22 @@ class SpatialBackFreezeTest {
 	}
 
 	@Test
+	void eighthPixelLandingJustOutsideTheDirectConeFreezesBeforeRetrace() {
+		var intents = SpatialMenu.of("child", Choice.leaf("a", "a", "a"), Choice.leaf("b", "b", "b"), Choice.leaf("c", "c", "c"));
+		var root = SpatialMenu.of("root", Choice.branch("intent", "intent", intents).withSector(270, 55));
+		var controller = new SpatialController(root, new SpatialController.Tuning(10, 32, 200, false, 300, true));
+		controller.start(0);
+		controller.movePhysical(-45.25, -12.125, 10);
+		controller.movePhysical(0, -12, 100);
+		assertEquals(new Point(-45.25, -12.125), controller.snapshot().menus().getLast().origin());
+		// In eighths, the parent and tip vectors (362,97) and (265,153) give
+		// cross/dot = 29681/110771 > tan(15 degrees) = 2 - sqrt(3), despite rounding to 15.00000000.
+		controller.movePhysical(33.125, 31.125, 110);
+		assertEquals(0, controller.userReturnPlacement().sequence());
+		frozen(controller, 110);
+	}
+
+	@Test
 	void deliberateSubStrokeLandingSpendsTheOnlyChanceEvenIfBackIsReenteredOffAxis() {
 		var controller = turned(-20, 0);
 		assertEquals("child:back", controller.snapshot().focusId());

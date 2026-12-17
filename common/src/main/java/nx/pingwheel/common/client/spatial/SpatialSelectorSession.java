@@ -320,7 +320,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 			settings.dwellMillis(), settings.backGestureAwarenessDisabled(), settings.effectiveBackDwellMillis(),
 			settings.trailLength(), settings.gestureAwarenessEnabled());
 		gesture = new InventoryGesture(list, tuning.deadzone(), tuning.stroke(), tuning.backGesturesEnabled());
-		radial = new SpatialController(buildRoot(), tuning);
+		radial = new SpatialController(buildRoot(), tuning, inventoryMenu);
 	}
 
 	public boolean open(long nowMillis) {

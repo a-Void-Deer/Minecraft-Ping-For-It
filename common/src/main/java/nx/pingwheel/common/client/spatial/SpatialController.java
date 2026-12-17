@@ -302,6 +302,7 @@ public final class SpatialController {
 
 	private SpatialMenu root;
 	private final Tuning tuning;
+	private final @Nullable String externalSurfaceId;
 	private final BackHoverController backHover = new BackHoverController();
 	/** Present only until this turn-opened visit's first effective Back touch. */
 	private @Nullable Long backProtectionTurn;
@@ -323,8 +324,14 @@ public final class SpatialController {
 	private UserReturnPlacement userReturnPlacement = new UserReturnPlacement(0L, new Point(0.0, 0.0));
 
 	public SpatialController(SpatialMenu root, Tuning tuning) {
+		this(root, tuning, null);
+	}
+
+	/** The caller may designate a branch whose child is a placeholder for an external surface. */
+	SpatialController(SpatialMenu root, Tuning tuning, @Nullable String externalSurfaceId) {
 		this.root = Objects.requireNonNull(root, "root");
 		this.tuning = Objects.requireNonNull(tuning, "tuning");
+		this.externalSurfaceId = externalSurfaceId;
 
 		for (SpatialMenu.Choice choice : root.choices()) {
 			if (!choice.hasSector()) {
@@ -943,11 +950,11 @@ public final class SpatialController {
 		backProtectionTurn = null; // A deliberate first touch spends the same one chance.
 		if (nowMillis < turnMillis || elapsedSince(turnMillis, nowMillis) > BACK_PROTECTION_MILLIS) return null;
 
-		// A narrower Back sector is entirely deliberate. Use the same angular
-		// precision as hit testing so the exact edges of the direct cone stay in.
+		// A narrower Back sector is entirely deliberate. Sector hit-test rounding
+		// must not widen the direct cone once Back has actually been hit.
 		if (next.spanDegrees() <= DIRECT_BACK_SPAN_DEGREES) return null;
 		double offset = turnDegrees(bearing(menu.origin, pointer), bearing(menu.origin, menu.parentOrigin));
-		if (roundedDegrees(offset) <= DIRECT_BACK_SPAN_DEGREES / 2.0) return null;
+		if (offset <= DIRECT_BACK_SPAN_DEGREES / 2.0) return null;
 		return new BackFreeze(menu.menu.id(), next.id(), nowMillis);
 	}
 
@@ -1022,8 +1029,11 @@ public final class SpatialController {
 	private void enterByTurn(Resolved choice, Point corner, long nowMillis, boolean mayReleaseBack) {
 		enterAt(choice, corner, nowMillis);
 		MenuState child = activeMenu();
-		backProtectionTurn = nowMillis;
-		applyBackFreeze(firstBackTouch(child, child.focus, nowMillis));
+		// A temporary radial placeholder must not replace the last genuine thaw.
+		if (!child.menu.id().equals(externalSurfaceId)) {
+			backProtectionTurn = nowMillis;
+			applyBackFreeze(firstBackTouch(child, child.focus, nowMillis));
+		}
 		// A movement that opened a branch may leave Back, but does not spend a
 		// second navigation sample on the newly opened child.
 		@Nullable String backChoice = backChoiceId(child);

@@ -746,6 +746,36 @@ class SpatialSelectorSessionTest {
 		assertTrue(current(session).menuId().endsWith(":content"), "dropping focus did not erase the real residual retrace projection");
 	}
 
+	@ParameterizedTest @ValueSource(ints = {0, 40})
+	void turningIntoTheListPreservesTheRealDetailsThawEvenOnAnOffAxisLanding(int down) {
+		var target = target("ordinary", "entity_block", true);
+		var port = new Content();
+		port.next = inventory(target, 1, false, List.of(row("a", 50L)));
+		var settings = new SpatialSelectorSettings();
+		settings.setStroke(40);
+		settings.setDeadzone(10);
+		settings.setDwellMillis(120);
+		settings.setVirtualPointerSensitivity(BigDecimal.ONE);
+		settings.setGestureAwarenessEnabled(true);
+		settings.setBackGestureAwarenessDisabled(false);
+		var session = new SpatialSelectorSession<>(target, Map.of(), settings.snapshot(), fence(target), port, GEOMETRY);
+		session.open(0);
+		session.moveGui(60, -60, 10);
+		session.moveGui(0, 20, 100);
+		@Nullable var ice = session.snapshot().radial().backFreeze();
+		assertNotNull(ice, "the turn landed on Details Back");
+		session.moveGui(90, -20, 200);
+		@Nullable var thaw = session.snapshot().radial().backThaw();
+		assertNotNull(thaw);
+		assertSame(ice, thaw.freeze());
+
+		session.moveGui(-40, down, 240);
+		var opened = session.snapshot();
+		assertTrue(opened.inventory().open());
+		assertNull(opened.radial().backFreeze());
+		assertSame(thaw, opened.radial().backThaw(), "the list turn must not swallow a pending Details shatter");
+	}
+
 	@ParameterizedTest @ValueSource(booleans = {false, true})
 	void turningIntoTheListLeavesBothOffAxisDwellAndShortRetraceUnprotected(boolean inCorridor) {
 		var target = target("ordinary", "entity_block", true);

@@ -203,6 +203,50 @@ class InventoryGestureTest {
 		}
 	}
 
+	@Test void splitNativeThirdsReachTheSameVisibleBackStrokeOnEitherSide() {
+		for (boolean mirrored : List.of(false, true)) {
+			double sign = mirrored ? 1 : -1;
+			// 1203 native pixels map to 401 GUI pixels. The last stream splits before and after the edge.
+			for (@Unmodifiable List<Integer> stream : List.of(List.of(462), List.of(461, 462), List.of(1, 273, 462))) {
+				var f = new Fixture(3, false, mirrored, 24, 64);
+				f.viewport = new SpatialController.Viewport(401, 101, -360.5, 17);
+				f.controller.constrainPointer(f.viewport, 0);
+				f.controller.alignExternalPointer(360, f.pointer().y(), 0);
+				f.left = 270; f.right = 450;
+				int previous = 0;
+				for (int x : stream) {
+					f.move(sign * (x - previous) / 3.0, 0);
+					previous = x;
+					if (x < 462) assertFalse(f.gesture.backStrokeReached());
+				}
+				assertEquals(mirrored ? 514 : 206, f.pointer().x());
+				assertTrue(f.gesture.backStrokeReached(), "the same physical endpoint must admit dwell: " + stream);
+				f.move(-sign * Math.ulp(f.pointer().x()), 0);
+				assertTrue(f.gesture.isBackSideFocused());
+				assertFalse(f.gesture.backStrokeReached(), "the first reverse sample withdraws dwell");
+			}
+		}
+	}
+
+	@Test void aVisibleBackEndpointCannotCreditAlignmentRelayoutOrDiscardedOvershoot() {
+		var shifted = new Fixture(3, false, false, 24, 64);
+		shifted.move(-110, 0); // 60 exterior pixels.
+		shifted.controller.alignExternalPointer(-113, shifted.pointer().y(), 1);
+		var resized = new Fixture(3, false, false, 24, 64);
+		resized.move(-110, 0);
+		resized.left = -47;
+		var capped = new Fixture(3, false, false, 24, 64);
+		capped.move(-117, 0); // 67 exterior pixels, capped at 64.
+		capped.move(4, 0);
+		for (var f : List.of(shifted, resized, capped)) {
+			f.move(-1, 0);
+			assertEquals(64, f.left - f.pointer().x());
+			assertFalse(f.gesture.backStrokeReached(), "only 61 exterior pixels are credited");
+			f.move(-3, 0);
+			assertTrue(f.gesture.backStrokeReached());
+		}
+	}
+
 	@Test void sharedThresholdAdmitsOnlyActualCrossingAndDiscardsOvershootEvenIfTheListDoesNotNavigate() {
 		for (boolean mirrored : List.of(false, true)) {
 			for (double side : new double[] {-1, 1}) {
