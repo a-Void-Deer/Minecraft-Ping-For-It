@@ -203,9 +203,9 @@ public final class ClientConfigBounds {
 		return Math.clamp(value, MIN_CONFIGURATION_NOTICE_SIZE, MAX_CONFIGURATION_NOTICE_SIZE);
 	}
 
-	/** Missing or null values gain the shared default; interior values stay exact. */
-	public static BigDecimal clampMarkerScale(@Nullable BigDecimal value) {
-		if (value == null) return ConfigDefaults.Client.MARKER_SCALE;
+	/** Missing or null values gain the owning field's default; interior values stay exact. */
+	public static BigDecimal clampMarkerScale(@Nullable BigDecimal value, BigDecimal defaultValue) {
+		if (value == null) return defaultValue;
 		if (value.compareTo(MIN_MARKER_SCALE) < 0) return MIN_MARKER_SCALE;
 		if (value.compareTo(MAX_MARKER_SCALE) > 0) return MAX_MARKER_SCALE;
 		BigDecimal stripped = value.stripTrailingZeros();
