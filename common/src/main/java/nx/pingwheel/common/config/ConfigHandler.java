@@ -640,9 +640,14 @@ public class ConfigHandler <T extends IConfig> {
 		}
 
 		if (configType == ClientConfig.class) {
-			boolean changed = removeKeys(root, REMOVED_CLIENT_PRESENTATION_KEYS);
-			changed |= normalizeLegacyDirectionIndicatorPosition(root);
-			changed |= normalizeLegacyClientPingSize(root);
+			List<String> updates = new ArrayList<>();
+			for (String key : REMOVED_CLIENT_PRESENTATION_KEYS) {
+				if (root.remove(key) != null) updates.add("removed obsolete " + key);
+			}
+			@Nullable String directionUpdate = normalizeLegacyDirectionIndicatorPosition(root);
+			if (directionUpdate != null) updates.add(directionUpdate);
+			@Nullable String pingSizeUpdate = normalizeLegacyClientPingSize(root);
+			if (pingSizeUpdate != null) updates.add(pingSizeUpdate);
 			// Reconcile only an explicit conflicting pair, through the same guarded
 			// writeback as other normalization. Future/protected files never reach it.
 			if (isTrue(root.get("longPressCompatibilityMode")) && root.has("spatialSelector")
@@ -650,7 +655,7 @@ public class ConfigHandler <T extends IConfig> {
 				JsonObject selector = root.getAsJsonObject("spatialSelector");
 				if (isTrue(selector.get("gestureSkipHoldEnabled"))) {
 					selector.addProperty("gestureSkipHoldEnabled", false);
-					changed = true;
+					updates.add("spatialSelector.gestureSkipHoldEnabled disabled under longPressCompatibilityMode");
 				}
 			}
 			// Compatibility mode owns a real zero angle, not a display-only mask.
@@ -659,19 +664,14 @@ public class ConfigHandler <T extends IConfig> {
 			// string that the typed double reader accepts (including "NaN") is
 			// normalized too; an undecodable value stays for typed recovery.
 			if (isTrue(root.get("longPressCompatibilityMode"))) {
-				JsonElement angle = root.get("doubleClickDangerAngleDegrees");
-				if (angle == null || angle.isJsonNull()) {
+				@Nullable JsonElement angle = root.get("doubleClickDangerAngleDegrees");
+				@Nullable Double decoded = decodedDouble(angle);
+				if (angle == null || angle.isJsonNull() || (decoded != null && decoded != 0.0)) {
 					root.addProperty("doubleClickDangerAngleDegrees", 0.0);
-					changed = true;
-				} else {
-					Double decoded = decodedDouble(angle);
-					if (decoded != null && (Double.isNaN(decoded) || decoded != 0.0)) {
-						root.addProperty("doubleClickDangerAngleDegrees", 0.0);
-						changed = true;
-					}
+					updates.add("doubleClickDangerAngleDegrees set to zero under longPressCompatibilityMode");
 				}
 			}
-			return changed ? "client: obsolete policy or conflicting press preference normalized" : null;
+			return updates.isEmpty() ? null : "client: " + String.join("; ", updates);
 		}
 
 		return null;
@@ -686,13 +686,13 @@ public class ConfigHandler <T extends IConfig> {
 	 * invalid-type errors, so malformed legacy data still reaches invalid-file
 	 * recovery rather than being silently coerced.
 	 */
-	private boolean normalizeLegacyDirectionIndicatorPosition(JsonObject root) {
+	private @Nullable String normalizeLegacyDirectionIndicatorPosition(JsonObject root) {
 		@Nullable JsonElement legacy = root.get(LEGACY_DIRECTION_INDICATOR_VISIBLE_KEY);
-		if (legacy == null) return false;
+		if (legacy == null) return null;
 
 		if (root.has(DIRECTION_INDICATOR_POSITION_KEY)) {
 			root.remove(LEGACY_DIRECTION_INDICATOR_VISIBLE_KEY);
-			return true;
+			return "obsolete directionIndicatorVisible removed; directionIndicatorPosition retained";
 		}
 
 		// The old default was visible, so an absent/null value becomes SCREEN_EDGE.
@@ -702,14 +702,17 @@ public class ConfigHandler <T extends IConfig> {
 			: DirectionIndicatorPosition.SCREEN_EDGE;
 		root.addProperty(DIRECTION_INDICATOR_POSITION_KEY, position.name());
 		root.remove(LEGACY_DIRECTION_INDICATOR_VISIBLE_KEY);
-		return true;
+		return "directionIndicatorVisible migrated to directionIndicatorPosition";
 	}
 
 	/** Convert the raw percentage before validation, without applying the retired percent bounds. */
-	private static boolean normalizeLegacyClientPingSize(JsonObject root) {
+	private static @Nullable String normalizeLegacyClientPingSize(JsonObject root) {
 		@Nullable JsonElement legacy = root.remove(LEGACY_CLIENT_PING_SIZE_KEY);
-		if (legacy == null) return false;
-		if (root.keySet().containsAll(CLIENT_MARKER_SCALE_KEYS)) return true;
+		if (legacy == null) return null;
+		@Unmodifiable List<String> missing = CLIENT_MARKER_SCALE_KEYS.stream().filter(key -> !root.has(key)).toList();
+		if (missing.isEmpty()) {
+			return "obsolete pingSize removed; all marker scale keys already present";
+		}
 
 		JsonElement multiplier = legacy;
 		if (legacy.isJsonPrimitive() && !legacy.getAsJsonPrimitive().isBoolean()) {
@@ -720,10 +723,9 @@ public class ConfigHandler <T extends IConfig> {
 				// Let typed loading handle malformed input or clamp an underflowing decimal.
 			}
 		}
-		for (String key : CLIENT_MARKER_SCALE_KEYS) {
-			if (!root.has(key)) root.add(key, multiplier);
-		}
-		return true;
+		for (String key : missing) root.add(key, multiplier);
+		return (legacy.isJsonNull() ? "removed null pingSize; defaulted " : "converted pingSize percentage to ")
+			+ String.join(", ", missing);
 	}
 
 	/** Only the former memory scalar is accepted; other IntLimit fields still require objects. */
@@ -749,7 +751,7 @@ public class ConfigHandler <T extends IConfig> {
 	 * uses its numeric value, while a string uses {@link Double#parseDouble}.
 	 * Returns null when the value cannot be decoded as a double.
 	 */
-	private static Double decodedDouble(JsonElement value) {
+	private static @Nullable Double decodedDouble(@Nullable JsonElement value) {
 		if (value == null || !value.isJsonPrimitive()) return null;
 		var primitive = value.getAsJsonPrimitive();
 		if (primitive.isNumber()) {
@@ -1099,7 +1101,7 @@ public class ConfigHandler <T extends IConfig> {
 
 		pendingMigration = null;
 		publishProfile();
-		runtime.logger().atDetailed().info("config-migration", "applied", null,
+		runtime.logger().atDetailed().event(Level.INFO, "config-migration", "applied",
 			() -> "type=" + configType.getSimpleName() + " path=" + configPath
 				+ " configVersion=" + confirmedMigration.configVersion()
 				+ " modVersion=" + modVersion + " updates=" + String.join(", ", confirmedMigration.updates()));
