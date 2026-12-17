@@ -45,8 +45,8 @@ public final class ClientTargetNameDecoder {
 
 		/** Reports a decode failure without attaching an unbounded logger throwable. */
 		default void debugException(MarkerId markerId, Throwable failure) {
-			debug(SafeExceptionReport.formatWithContext("target name decode failed: markerId="
-				+ markerId.value(), failure));
+			debug(SafeExceptionReport.singleLine(SafeExceptionReport.formatWithContext(
+				"target name decode failed: markerId=" + markerId.value(), failure)));
 		}
 
 		/**

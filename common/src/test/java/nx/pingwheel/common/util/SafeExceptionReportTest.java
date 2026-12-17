@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -206,6 +207,17 @@ class SafeExceptionReportTest {
 		assertTrue(report.contains("first\\nsecond\\tend\\u0000 literal=\\\\n"));
 		assertFalse(report.contains("first\nsecond"));
 		assertTrue(report.contains("\n    at provider.Reader"));
+	}
+
+	@Test
+	void singleLineFlattensLineBreakSequencesAndDropsTrailingBreak() {
+		String flattened = SafeExceptionReport.singleLine(
+			"alpha\r\nbeta\rgamma\ndelta\u2028epsilon\u2029zeta\n");
+
+		assertFalse(Pattern.compile("\\R").matcher(flattened).find());
+		assertTrue(flattened.startsWith("alpha"));
+		assertTrue(flattened.contains("beta") && flattened.contains("delta"));
+		assertTrue(flattened.endsWith("zeta"), "A trailing line break leaves no trailing separator");
 	}
 
 	@Test

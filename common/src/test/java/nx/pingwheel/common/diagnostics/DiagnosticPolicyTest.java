@@ -18,11 +18,14 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 @NotNullByDefault
 class DiagnosticPolicyTest {
+	private static final Pattern LINE_BREAK = Pattern.compile("\\R");
+
 	@Test
 	void reentryStorageIsAbsentUntilARealReentryAndDetachesWithoutCopying() {
 		DiagnosticLogger.Attempt attempt = new DiagnosticLogger.Attempt();
@@ -49,15 +52,56 @@ class DiagnosticPolicyTest {
 				Diagnostics.setProfile(DiagnosticSide.CLIENT, effective);
 				for (LoggingProfile minimum : LoggingProfile.values()) {
 					DiagnosticLogger logger = select(Diagnostics.client(), minimum);
-					for (Level level : List.of(Level.DEBUG, Level.INFO, Level.WARN, Level.ERROR)) {
+					for (Level level : List.of(Level.TRACE, Level.DEBUG, Level.INFO, Level.WARN, Level.ERROR)) {
 						int before = fixture.sink.events.size();
 						assertEquals(effective.includes(minimum), logger.isEnabled(level));
 						logger.event(level, "stable status");
 						assertEquals(before + (effective.includes(minimum) ? 1 : 0), fixture.sink.events.size());
-						if (effective.includes(minimum)) assertEquals(level, fixture.sink.events.getLast().level);
+						if (effective.includes(minimum)) {
+							Event event = fixture.sink.events.getLast();
+							assertEquals(level, event.level);
+							assertTrue(event.text.contains("stable status"));
+							if (List.of(Level.TRACE, Level.DEBUG, Level.INFO).contains(level)) assertSingleLine(event.text);
+						}
 					}
 				}
 			}
+		}
+	}
+
+	@Test
+	void severityControlsFullDisclosureLineLayoutAndKeepsExceptionEvidence() {
+		try (Fixture fixture = new Fixture()) {
+			Throwable failure = lineBreakFailure();
+			String context = lineBreakContext();
+			for (LoggingProfile profile : List.of(LoggingProfile.DEEP, LoggingProfile.DEBUG)) {
+				Diagnostics.setProfile(DiagnosticSide.CLIENT, profile);
+				for (Level level : List.of(Level.TRACE, Level.DEBUG, Level.INFO, Level.WARN, Level.ERROR)) {
+					int before = fixture.sink.events.size();
+					Diagnostics.client().atNormal().failure(level, "line-failure", "fallback",
+						() -> context, failure);
+					assertEquals(before + 1, fixture.sink.events.size(), "One report submission per call");
+					Event event = fixture.sink.events.getLast();
+					assertEquals(level, event.level, "The profile must not alter backend severity");
+					assertLineBreakEvidence(event);
+					if (List.of(Level.TRACE, Level.DEBUG, Level.INFO).contains(level)) {
+						assertSingleLine(event.text);
+					} else {
+						assertTrue(event.text.contains("\n    at provider.Top.topFrame"),
+							"WARN and above keep structural line breaks in exception reports");
+					}
+				}
+			}
+			Diagnostics.setProfile(DiagnosticSide.CLIENT, LoggingProfile.DEEP);
+			int beforeLarge = fixture.sink.events.size();
+			Diagnostics.client().atNormal().failure(Level.DEBUG, "line-large", "fallback",
+				() -> "y".repeat(30_000), new RuntimeException("x".repeat(30_000)));
+			assertEquals(beforeLarge + 1, fixture.sink.events.size(), "One report submission per call");
+			Event large = fixture.sink.events.getLast();
+			assertEquals(Level.DEBUG, large.level);
+			assertSingleLine(large.text);
+			assertTrue(large.text.length() <= SafeExceptionReport.MAX_CHARACTERS);
+			assertTrue(large.text.contains("truncated"));
 		}
 	}
 
@@ -727,6 +771,46 @@ class DiagnosticPolicyTest {
 	private static DiagnosticLogger.NormalSummary summary(String template,
 		SafeDiagnosticValue @Unmodifiable ... values) {
 		return new DiagnosticLogger.NormalSummary(template, values);
+	}
+
+	private static void assertSingleLine(String text) {
+		assertFalse(LINE_BREAK.matcher(text).find(), () -> "Physical line break in: " + text);
+	}
+
+	private static void assertLineBreakEvidence(Event event) {
+		assertTrue(event.text.contains("side=CLIENT"));
+		assertTrue(event.text.contains("site=line-failure"));
+		assertTrue(event.text.contains("handling=fallback"));
+		assertTrue(event.text.contains("context\\r\\nfirst\\u2028second\\u2029third\\u0085fourth\\n"));
+		assertTrue(event.text.contains(IllegalArgumentException.class.getName()));
+		assertTrue(event.text.contains("top\\rmessage\\nwith\\u2028separators\\tend\\u0000"));
+		assertTrue(event.text.contains(IllegalStateException.class.getName()));
+		assertTrue(event.text.contains("cause-message\\r\\nline\\n\\u2028cause-tail\\n"));
+		assertTrue(event.text.contains("suppressed-message\\u2029end-token"));
+		assertTrue(event.text.contains("provider.Top.topFrame (Top.java:11)"));
+	}
+
+	private static Throwable lineBreakFailure() {
+		IllegalStateException cause = new IllegalStateException(
+			"cause-message\r\nline\n\u2028cause-tail\n");
+		cause.setStackTrace(new StackTraceElement @Unmodifiable [] {
+			new StackTraceElement("provider.Cause", "causeFrame", "Cause.java", 22)
+		});
+		RuntimeException suppressed = new RuntimeException("suppressed-message\u2029end-token");
+		suppressed.setStackTrace(new StackTraceElement @Unmodifiable [] {
+			new StackTraceElement("provider.Suppressed", "close", "Close.java", 33)
+		});
+		IllegalArgumentException top = new IllegalArgumentException(
+			"top\rmessage\nwith\u2028separators\tend" + (char) 0, cause);
+		top.setStackTrace(new StackTraceElement @Unmodifiable [] {
+			new StackTraceElement("provider.Top", "topFrame", "Top.java", 11)
+		});
+		top.addSuppressed(suppressed);
+		return top;
+	}
+
+	private static String lineBreakContext() {
+		return "context\r\nfirst\u2028second\u2029third" + (char) 0x85 + "fourth\n";
 	}
 
 	private static Throwable hostile(AtomicInteger reads) {

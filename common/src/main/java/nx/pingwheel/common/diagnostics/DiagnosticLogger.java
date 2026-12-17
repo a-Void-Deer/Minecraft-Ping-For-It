@@ -216,6 +216,7 @@ public final class DiagnosticLogger {
 				+ (channel == null ? "" : bypassedInterval
 					? " channel=" + channel.name() + " bypass=debug-every-occurrence"
 					: " channel=" + channel.name() + " suppressed=" + suppressed);
+			boolean multiline = severity.isMoreSpecificThan(Level.WARN);
 			String body;
 			stage = DiagnosticFaultReporter.Stage.FORMAT;
 			@Nullable String summary = normalSummary == null ? null
@@ -242,11 +243,14 @@ public final class DiagnosticLogger {
 				if (failure == null) {
 					body = DiagnosticText.scalar(combined, SafeExceptionReport.MAX_CONTEXT_CHARACTERS);
 				} else {
-					body = Diagnostics.formatter().format(combined, failure, (accessor, accessorFailure) ->
+					String report = Diagnostics.formatter().format(combined, failure, (accessor, accessorFailure) ->
 						Diagnostics.faults().report(side, site, DiagnosticFaultReporter.Stage.ACCESSOR, effective, accessorFailure));
+					body = multiline ? report : SafeExceptionReport.singleLine(report);
 				}
 			}
-			String message = DiagnosticText.bounded(header + "\n" + body, SafeExceptionReport.MAX_CHARACTERS);
+			String message = DiagnosticText.bounded(
+				header + (multiline ? "\n" : SafeExceptionReport.SINGLE_LINE_SEPARATOR) + body,
+				SafeExceptionReport.MAX_CHARACTERS);
 			stage = DiagnosticFaultReporter.Stage.SINK;
 			backend.log(side, severity, message);
 			return true;

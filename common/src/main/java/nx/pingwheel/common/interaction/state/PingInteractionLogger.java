@@ -41,7 +41,7 @@ public interface PingInteractionLogger {
 	 * to the underlying logger.
 	 */
 	default void debugException(String constantContext, Throwable throwable) {
-		debug(SafeExceptionReport.formatWithContext(constantContext, throwable));
+		debug(SafeExceptionReport.singleLine(SafeExceptionReport.formatWithContext(constantContext, throwable)));
 	}
 
 	/**
