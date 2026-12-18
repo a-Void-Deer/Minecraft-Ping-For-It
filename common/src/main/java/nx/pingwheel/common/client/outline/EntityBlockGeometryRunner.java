@@ -9,6 +9,7 @@ import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import java.util.function.Supplier;
 
+import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 import nx.pingwheel.common.client.outline.BlockOutlineDiagnostics.Subject;
@@ -49,6 +50,7 @@ public final class EntityBlockGeometryRunner {
 	}
 
 	/** Only built-ins supply finer-grained evidence. Optional adapters keep their original context and API. */
+	@NotNullByDefault
 	record BuiltIn(String id, BiFunction<EntityBlockGeometryContext, @Nullable Subject,
 		EntityBlockGeometryOutcome> renderer) implements EntityBlockGeometrySource {
 		@Override public EntityBlockGeometryOutcome attempt(EntityBlockGeometryContext context) {

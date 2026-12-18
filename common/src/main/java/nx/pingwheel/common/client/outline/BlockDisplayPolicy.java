@@ -7,6 +7,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.state.BlockState;
 import nx.pingwheel.common.config.ConfigDefaults;
+import org.jetbrains.annotations.NotNullByDefault;
 
 import static nx.pingwheel.common.client.outline.BlockModelOutlineRoute.TARGET_TYPE_BLOCK;
 import static nx.pingwheel.common.client.outline.BlockModelOutlineRoute.TARGET_TYPE_ENTITY_BLOCK;
@@ -17,6 +18,7 @@ import static nx.pingwheel.common.client.outline.BlockModelOutlineRoute.TARGET_T
  * during a render frame.
  */
 public final class BlockDisplayPolicy {
+	@NotNullByDefault
 	enum Decision { ELIGIBLE, UNSUPPORTED_TYPE, HAS_BLOCK_ENTITY, NOT_ENTITY_BLOCK, NOT_MODEL, WHITELIST_MISS, BLACKLIST_MATCH }
 	private final BlockDisplayWhitelist whitelist;
 	private final BlockDisplayWhitelist blacklist;
