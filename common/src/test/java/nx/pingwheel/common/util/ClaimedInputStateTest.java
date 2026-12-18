@@ -36,4 +36,19 @@ class ClaimedInputStateTest {
 		assertFalse(state.observe("old", false));
 		assertFalse(state.isArmed());
 	}
+
+	@Test
+	void interruptedKeyDoesNotBlockARebindingAndLifecycleResetDropsTheFence() {
+		var state = new ClaimedInputState<String>();
+		assertTrue(state.tryArm("old"));
+		state.interrupt();
+		assertFalse(state.tryArm("old"));
+		assertTrue(state.tryArm("new"));
+		assertFalse(state.observe("old", false));
+		assertTrue(state.observe("new", false));
+		assertTrue(state.tryArm("new"));
+		state.interrupt();
+		state.reset();
+		assertTrue(state.tryArm("new"));
+	}
 }
