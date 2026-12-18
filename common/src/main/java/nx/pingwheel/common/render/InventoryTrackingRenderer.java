@@ -2,6 +2,8 @@ package nx.pingwheel.common.render;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
+import net.minecraft.client.gui.Font;
 import net.minecraft.network.chat.Component;
 import net.minecraft.client.gui.GuiGraphics;
 import nx.pingwheel.common.config.ClientConfig;
@@ -100,35 +102,86 @@ public final class InventoryTrackingRenderer {
 	private static String shorten(String text, int limit) {
 		return text.length() <= limit ? text : limit <= 0 ? "" : text.substring(0, limit - 1) + "…";
 	}
-	public static void draw(GuiGraphics graphics, List<MarkerLines> markers) {
-		if (markers.isEmpty()) return;
-		var layout = new MarkerHudLayout(ClientConfig.HANDLER.getConfig(), Game.font);
-		try (var batch = new MarkerHudBatch(graphics, CrosshairIndicatorBatch::submitMesh,
-			CrosshairIndicatorBatch.NATIVE_DEPTH)) {
-			DrawContext context = new DrawContext(graphics, DrawContext::renderGuiItemModel, Game.getWindow().getGuiScale(), batch);
-			for (var marker : markers) {
-				batch.beginSlot();
-				drawMarker(context, marker, layout);
-			}
-			batch.submit();
+	@NotNullByDefault
+	private static final class DrawAttempt {
+		String stage = "batch";
+	}
+
+	@NotNullByDefault
+	private interface PoseScope extends AutoCloseable {
+		@Override void close();
+	}
+
+	public static void draw(GuiGraphics graphics, @Unmodifiable List<MarkerLines> markers) {
+		if (markers.isEmpty()) {
+			InventoryTrackingDiagnostics.layoutFinished(false);
+			return;
 		}
+		final MarkerHudLayout layout;
+		final double framebufferScale;
+		String stage = "config";
+		try {
+			var config = ClientConfig.HANDLER.getConfig();
+			stage = "font";
+			Font font = Objects.requireNonNull(Game.font);
+			stage = "window";
+			framebufferScale = Game.getWindow().getGuiScale();
+			stage = "layout";
+			layout = new MarkerHudLayout(config, font);
+		} catch (RuntimeException | LinkageError | AssertionError failure) {
+			InventoryTrackingDiagnostics.layoutFailed(stage, failure);
+			return;
+		}
+		draw(graphics, markers, layout, framebufferScale, CrosshairIndicatorBatch::submitMesh, CrosshairIndicatorBatch.NATIVE_DEPTH);
+	}
+
+	/** The batch owns implicit drains as well as the final submission. */
+	static void draw(GuiGraphics graphics, @Unmodifiable List<MarkerLines> markers, MarkerHudLayout layout,
+		double framebufferScale, CrosshairIndicatorBatch.MeshSubmitter submitMesh, CrosshairIndicatorBatch.DepthAccess depth) {
+		var attempt = new DrawAttempt();
+		var draw = new MarkerHudDraw(submitMesh, DrawContext::renderGuiItemModel);
+		try (var batch = new MarkerHudBatch(graphics, draw, depth)) {
+			var context = new DrawContext(graphics, draw, framebufferScale, batch);
+			for (var marker : markers) {
+				attempt.stage = "batch-submit";
+				batch.beginSlot();
+				drawMarker(context, marker, layout, attempt);
+			}
+			attempt.stage = "batch-submit";
+			batch.submit();
+			attempt.stage = "cleanup";
+		} catch (RuntimeException | LinkageError | AssertionError failure) {
+			InventoryTrackingDiagnostics.drawFailed(draw.stage == MarkerHudDraw.Stage.SUBMIT ? "batch-submit" : attempt.stage, failure);
+			throw failure;
+		}
+		InventoryTrackingDiagnostics.layoutFinished(true);
 	}
 
 	static void drawMarker(DrawContext context, MarkerLines marker, MarkerHudLayout layout) {
+		drawMarker(context, marker, layout, new DrawAttempt());
+	}
+
+	private static void drawMarker(DrawContext context, MarkerLines marker, MarkerHudLayout layout, DrawAttempt attempt) {
+		attempt.stage = "marker";
 		var pose = context.getMatrices();
 		pose.pushPose();
-		try {
+		try (PoseScope pop = pose::popPose) {
+			attempt.stage = "transform";
 			pose.translate(marker.x(), marker.y(), 0);
 			pose.scale(marker.distanceFactor(), marker.distanceFactor(), 1);
+			attempt.stage = "marker";
 			float above = layout.iconHalfHeight(layout.icon(marker.hasItemIcon()), marker.distanceFactor(),
 				context.framebufferScale, layout.distanceTextScale);
 			int index = MarkerHudLayout.PRESENTATION_ROWS;
 			for (var line : marker.lines()) {
+				attempt.stage = "label";
 				Component text = text(line);
 				int color = line.grey() ? 0xFF7A7A7A : PingTypeCatalog.builtIn().findById(line.pingType() == null ? "" : line.pingType())
 					.map(type -> 0xFF000000 | type.outlineColor()).orElse(RenderColorPolicy.targetTextColor());
+				attempt.stage = "label-draw";
 				context.renderLabel(layout.font, text, layout.extraY(index++) - above, layout.extraTextScale, null, color);
 			}
-		} finally { pose.popPose(); }
+			attempt.stage = "cleanup";
+		}
 	}
 }

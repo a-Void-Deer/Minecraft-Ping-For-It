@@ -1,0 +1,183 @@
+package nx.pingwheel.common.render;
+
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import net.minecraft.client.StringSplitter;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.network.chat.FormattedText;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.FormattedCharSequence;
+import nx.pingwheel.common.CommonClient;
+import nx.pingwheel.common.config.ClientConfig;
+import nx.pingwheel.common.diagnostics.LoggingProfile;
+import nx.pingwheel.common.testing.DiagnosticLogCapture;
+import org.apache.logging.log4j.Level;
+import org.jetbrains.annotations.NotNullByDefault;
+import org.jetbrains.annotations.Nullable;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.lwjgl.opengl.GL11;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+@NotNullByDefault
+class InventoryTrackingRendererDiagnosticsTest {
+	private static final ResourceLocation PAGE = ResourceLocation.fromNamespaceAndPath("pingforit", "tracking_diagnostics_font");
+
+	@BeforeAll static void bootstrap() { RecordingWheelGraphics.bootstrap(); }
+
+	@Test
+	void missingDrawInputsSkipTheBatchAndOnlyACompletedDrawReportsRecovery() throws Exception {
+		var graphics = new RecordingWheelGraphics();
+		var depth = new Depth();
+		var marker = marker();
+		@Nullable var previousGame = CommonClient.Game;
+		CommonClient.Game = null;
+		try (var logs = new DiagnosticLogCapture(LoggingProfile.DEEP)) {
+			InventoryTrackingRenderer.draw(graphics, List.of(marker));
+			assertEquals(0, graphics.flushCalls());
+			assertTrue(graphics.pose().clear());
+			assertEquals(1, logs.events().size());
+			assertEquals(Level.WARN, logs.operation("handling=layout-skipped").getFirst().getLevel());
+			InventoryTrackingDiagnostics.framePrepared();
+			assertEquals(1, logs.events().size(), "world-frame preparation is not a HUD layout retry");
+			for (int i = 0; i < 2; i++) {
+				InventoryTrackingRenderer.draw(graphics, List.of(marker), layout(), 1.0, (type, mesh, tint) -> {}, depth);
+			}
+			assertEquals(2, depth.restores);
+			assertEquals(1, logs.operation("handling=recovered").size());
+			assertEquals(2, logs.events().size());
+		} finally {
+			CommonClient.Game = previousGame;
+			InventoryTrackingDiagnostics.unavailable();
+		}
+	}
+
+	@Test
+	void batchSubmitFailureIsReportedOnceAndPropagatesTheOriginalFailure() throws Exception {
+		var marker = marker();
+		for (LoggingProfile profile : List.of(LoggingProfile.NORMAL, LoggingProfile.DEEP)) {
+			var graphics = new RecordingWheelGraphics();
+			var depth = new Depth();
+			var submissions = new AtomicInteger();
+			var failure = new IllegalStateException("private-batch-message");
+			try (var logs = new DiagnosticLogCapture(profile)) {
+				var thrown = assertThrows(IllegalStateException.class, () -> InventoryTrackingRenderer.draw(
+					graphics, List.of(marker), layout(), 1.0, (type, mesh, tint) -> {
+						submissions.incrementAndGet();
+						throw failure;
+					}, depth));
+				assertSame(failure, thrown);
+				assertEquals(1, submissions.get(), "a failed batch is not submitted again during cleanup");
+				assertEquals(1, logs.events().size());
+				var event = logs.operation("site=inventory-tracking/draw").getFirst();
+				assertEquals(Level.ERROR, event.getLevel());
+				var text = event.getMessage().getFormattedMessage();
+				assertTrue(text.contains("handling=batch-submit"), text);
+				assertEquals(profile != LoggingProfile.NORMAL, text.contains("private-batch-message"), text);
+				assertEquals(profile != LoggingProfile.NORMAL, text.contains("stage=batch-submit"), text);
+				assertFalse(text.contains("Stone"), "the diagnostic never lists ordinary items");
+				if (profile == LoggingProfile.NORMAL) assertTrue(text.contains("failure=invalid-state"), text);
+				assertNull(event.getThrown());
+				assertTrue(graphics.pose().clear());
+				assertEquals(1, depth.restores);
+			}
+		}
+	}
+
+	@Test
+	void cleanupFailureIsReportedOnceWithCleanupStageAndPropagatesUnwrapped() throws Exception {
+		var marker = marker();
+		var graphics = new RecordingWheelGraphics();
+		var failure = new IllegalStateException("private-cleanup-message");
+		var depth = new Depth();
+		depth.restoreFailure = failure;
+		var submissions = new AtomicInteger();
+		depth.observeSubmissions = submissions;
+		try (var logs = new DiagnosticLogCapture(LoggingProfile.DEEP)) {
+			var thrown = assertThrows(IllegalStateException.class, () -> InventoryTrackingRenderer.draw(
+				graphics, List.of(marker), layout(), 1.0,
+				(type, mesh, tint) -> submissions.incrementAndGet(), depth));
+			assertSame(failure, thrown);
+			assertEquals(depth.submissionsAtRestore, submissions.get(), "cleanup never replays queued geometry");
+			assertTrue(submissions.get() > 0, "geometry was submitted before cleanup failed");
+			assertEquals(1, depth.restores);
+			assertEquals(1, logs.events().size());
+			var event = logs.operation("site=inventory-tracking/draw").getFirst();
+			assertEquals(Level.ERROR, event.getLevel());
+			var text = event.getMessage().getFormattedMessage();
+			assertTrue(text.contains("handling=cleanup"), text);
+			assertTrue(text.contains("stage=cleanup"), text);
+			assertTrue(text.contains("private-cleanup-message"), text);
+			assertTrue(graphics.pose().clear());
+		}
+	}
+
+	@Test
+	void emptyHudDoesNotTouchGameOrLog() throws Exception {
+		@Nullable var previousGame = CommonClient.Game;
+		CommonClient.Game = null;
+		try (var logs = new DiagnosticLogCapture()) {
+			assertDoesNotThrow(() -> InventoryTrackingRenderer.draw(new RecordingWheelGraphics(), List.of()));
+			assertTrue(logs.events().isEmpty());
+		} finally {
+			CommonClient.Game = previousGame;
+		}
+	}
+
+	private static InventoryTrackingRenderer.MarkerLines marker() {
+		return new InventoryTrackingRenderer.MarkerLines(10, 20, 1f, false, List.of(
+			new InventoryTrackingRenderer.Line("Stone", 8L, null, null, null, false)));
+	}
+
+	private static MarkerHudLayout layout() { return new MarkerHudLayout(new ClientConfig(), new TestFont()); }
+
+	@NotNullByDefault
+	private static final class TestFont extends Font {
+		private final StringSplitter splitter = new StringSplitter((codePoint, style) -> 6);
+
+		private TestFont() { super(id -> { throw new AssertionError("no glyph rasterization"); }, false); }
+
+		@Override public StringSplitter getSplitter() { return splitter; }
+		@Override public int width(FormattedText text) { return 10; }
+		@Override public int width(FormattedCharSequence text) { return 10; }
+
+		@Override
+		public int drawInBatch(FormattedCharSequence text, float x, float y, int color, boolean shadow,
+			org.joml.Matrix4f pose, MultiBufferSource buffers, DisplayMode mode, int background, int light) {
+			var vertices = buffers.getBuffer(RenderType.text(PAGE));
+			float right = x + 10f, bottom = y + 9f;
+			vertices.addVertex(pose, x, y, 0f).setColor(color).setUv(0f, 0f).setUv2(light & 0xFFFF, light >>> 16);
+			vertices.addVertex(pose, x, bottom, 0f).setColor(color).setUv(0f, 1f).setUv2(light & 0xFFFF, light >>> 16);
+			vertices.addVertex(pose, right, bottom, 0f).setColor(color).setUv(1f, 1f).setUv2(light & 0xFFFF, light >>> 16);
+			vertices.addVertex(pose, right, y, 0f).setColor(color).setUv(1f, 0f).setUv2(light & 0xFFFF, light >>> 16);
+			return (int)right;
+		}
+	}
+
+	@NotNullByDefault
+	private static final class Depth implements CrosshairIndicatorBatch.DepthAccess {
+		boolean enabled;
+		boolean write = true;
+		int function = GL11.GL_LEQUAL;
+		int restores;
+		int submissionsAtRestore = -1;
+		@Nullable AtomicInteger observeSubmissions;
+		@Nullable IllegalStateException restoreFailure;
+
+		@Override public boolean enabled() { return enabled; }
+		@Override public int function() { return function; }
+		@Override public boolean writeEnabled() { return write; }
+		@Override public void write(boolean value) { write = value; }
+		@Override public void restore(boolean previousEnabled, int previousFunction) {
+			restores++;
+			if (observeSubmissions != null) submissionsAtRestore = observeSubmissions.get();
+			if (restoreFailure != null) throw restoreFailure;
+			enabled = previousEnabled;
+			function = previousFunction;
+		}
+	}
+}

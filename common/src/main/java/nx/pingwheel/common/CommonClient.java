@@ -50,6 +50,7 @@ import nx.pingwheel.common.monitor.client.MonitorDisplayModel;
 import nx.pingwheel.common.monitor.client.MonitorLayoutState;
 import nx.pingwheel.common.monitor.integration.ClientMonitorService;
 import nx.pingwheel.common.render.InventoryMonitorHud;
+import nx.pingwheel.common.render.InventoryMonitorHudDiagnostics;
 import nx.pingwheel.common.network.PresentationS2CPacket;
 import nx.pingwheel.common.network.RateLimitPolicyS2CPacket;
 import nx.pingwheel.common.network.ServerConfigSnapshotS2CPacket;
@@ -671,30 +672,62 @@ public class CommonClient {
 
 	private static void prepareMonitorView() {
 		if (pingRuntime == null || Game == null) {
-			monitorPrepared = InventoryMonitorHud.Prepared.EMPTY; MONITOR_LAYOUT.reset(); return;
+			monitorPrepared = InventoryMonitorHud.Prepared.EMPTY;
+			MONITOR_LAYOUT.reset();
+			InventoryMonitorHudDiagnostics.reset();
+			return;
 		}
-		if (Game.font == null) {
-			monitorPrepared = InventoryMonitorHud.Prepared.EMPTY; MONITOR_LAYOUT.invalidatePrepared(); return;
+		@Nullable var font = Game.font;
+		if (font == null) {
+			monitorPrepared = InventoryMonitorHud.Prepared.EMPTY;
+			MONITOR_LAYOUT.invalidatePrepared();
+			InventoryMonitorHudDiagnostics.reset();
+			return;
 		}
-		var state = pingRuntime.monitor();
-		int width = Game.getWindow().getGuiScaledWidth();
-		int height = Game.getWindow().getGuiScaledHeight();
-		if (monitorViewport.width() != width || monitorViewport.height() != height) {
-			monitorViewport = new InventoryMonitorHud.Viewport(width, height);
+		String stage = "monitor";
+		long generation = -1;
+		try {
+			var state = pingRuntime.monitor();
+			generation = state.connectionGeneration();
+			var view = state.view();
+			stage = "viewport";
+			var window = Game.getWindow();
+			int width = window.getGuiScaledWidth();
+			int height = window.getGuiScaledHeight();
+			if (monitorViewport.width() != width || monitorViewport.height() != height) {
+				monitorViewport = new InventoryMonitorHud.Viewport(width, height);
+			}
+			stage = "language";
+			var language = net.minecraft.locale.Language.getInstance();
+			// LanguageManager installs a fresh Language on every resource reload, even
+			// when the locale code is unchanged. Font options can change glyph metrics
+			// on the same Font instance without changing that Language identity.
+			stage = "layout";
+			int maximumWidth = InventoryMonitorHud.availableTextWidth(width);
+			boolean rebuild = MONITOR_LAYOUT.update(view, generation, maximumWidth, font, language,
+				Game.options.forceUnicodeFont().get(), Game.options.japaneseGlyphVariants().get());
+			if (!view.enabled()) {
+				monitorPrepared = InventoryMonitorHud.Prepared.EMPTY;
+				InventoryMonitorHudDiagnostics.reset();
+				return;
+			}
+			if (!rebuild) return;
+			stage = "fit";
+			var fitted = MonitorDisplayModel.prepare(view, MonitorHudLabels.DEFAULT)
+				.fit(maximumWidth, font.getSplitter(), MONITOR_LAYOUT.reservations());
+			stage = "prepare";
+			var prepared = InventoryMonitorHud.prepare(fitted.model(), font);
+			stage = "commit";
+			MONITOR_LAYOUT.commit(fitted.nextReservations());
+			monitorPrepared = prepared;
+		} catch (RuntimeException | LinkageError | AssertionError failure) {
+			monitorPrepared = InventoryMonitorHud.Prepared.EMPTY;
+			MONITOR_LAYOUT.invalidatePrepared();
+			InventoryMonitorHudDiagnostics.prepareFailed(generation, stage, failure);
+			return;
 		}
-		var language = net.minecraft.locale.Language.getInstance();
-		// LanguageManager installs a fresh Language on every resource reload, even
-		// when the locale code is unchanged. Font options can change glyph metrics
-		// on the same Font instance without changing that Language identity.
-		int maximumWidth = InventoryMonitorHud.availableTextWidth(width);
-		boolean rebuild = MONITOR_LAYOUT.update(state.view(), state.connectionGeneration(), maximumWidth, Game.font, language,
-			Game.options.forceUnicodeFont().get(), Game.options.japaneseGlyphVariants().get());
-		if (!state.enabled()) { monitorPrepared = InventoryMonitorHud.Prepared.EMPTY; return; }
-		if (!rebuild) return;
-		var fitted = MonitorDisplayModel.prepare(state.view(), MonitorHudLabels.DEFAULT)
-			.fit(maximumWidth, Game.font.getSplitter(), MONITOR_LAYOUT.reservations());
-		monitorPrepared = InventoryMonitorHud.prepare(fitted.model(), Game.font);
-		MONITOR_LAYOUT.commit(fitted.nextReservations());
+		if (monitorPrepared == InventoryMonitorHud.Prepared.EMPTY) InventoryMonitorHudDiagnostics.reset();
+		else InventoryMonitorHudDiagnostics.prepared(generation);
 	}
 
 	/** Captured before loader enqueue, together with its original transport identity. */

@@ -100,6 +100,8 @@ import nx.pingwheel.common.monitor.client.ClientMonitorState;
 import nx.pingwheel.common.monitor.client.ClientMonitorCollector;
 import nx.pingwheel.common.monitor.MonitorSchema.Lane;
 import nx.pingwheel.common.monitor.MonitorSchema.Phase;
+import nx.pingwheel.common.render.InventoryTrackingDiagnostics;
+import nx.pingwheel.common.render.InventoryTrackingRenderer;
 import nx.pingwheel.common.render.SpatialOverlayRenderer;
 import nx.pingwheel.common.render.SpatialInventoryView;
 import nx.pingwheel.common.render.WheelLayoutFailure;
@@ -308,7 +310,7 @@ public final class ClientPingRuntime {
 	private boolean abortingScreenTransition;
 	private Object observedWorldIdentity;
 	private Object observedScreenIdentity;
-	private List<nx.pingwheel.common.render.InventoryTrackingRenderer.MarkerLines> trackingPaint = List.of();
+	private @Unmodifiable List<InventoryTrackingRenderer.MarkerLines> trackingPaint = List.of();
 	private ClientMonitorState monitor = new ClientMonitorState();
 
 	/** P6 owns final client-profile configuration and the separate monitor transport. */
@@ -684,6 +686,7 @@ public final class ClientPingRuntime {
 	 * it applies the existing discontinuity abort without closing the session.
 	 */
 	public void onClientLevelChanged() {
+		clearTrackingPaint();
 		observeInteractionLifecycle();
 	}
 
@@ -742,7 +745,7 @@ public final class ClientPingRuntime {
 		MarkerOverlayState.INSTANCE.clear();
 		observedWorldIdentity = null;
 		observedScreenIdentity = null;
-		trackingPaint = List.of();
+		clearTrackingPaint();
 		observedDimension = null;
 		monitor.configure(false, monitor.selected());
 		monitor.resetConnection();
@@ -1575,32 +1578,68 @@ public final class ClientPingRuntime {
 		try { prepareInventoryTrackingUnmeasured(frame); }
 		finally { if (measuring) collector.end(Lane.TRACKING, Phase.PREPARE); }
 	}
+	private void clearTrackingPaint() {
+		trackingPaint = List.of();
+		InventoryTrackingDiagnostics.unavailable();
+	}
 	private void prepareInventoryTrackingUnmeasured(nx.pingwheel.common.render.WorldRenderContext frame) {
-		if (inventory == null || Game == null || Game.level == null) { trackingPaint = List.of(); return; }
-		String dimension = Game.level.dimension().location().toString();
-		var lines = new java.util.ArrayList<nx.pingwheel.common.render.InventoryTrackingRenderer.MarkerLines>();
-		for (var marker : markerStore.hudRenderMarkers()) {
-			if (!dimension.equals(marker.target().dimensionId())) continue;
-			var entries = nx.pingwheel.common.render.InventoryTrackingRenderer.lines(inventory.tracking(marker.id()));
-			if (entries.isEmpty()) continue;
-			MarkerOverlayState.@Nullable MarkerPresentation sample = MarkerOverlayState.INSTANCE
-				.lookupPresentation(marker.id(), marker.target(), dimension).orElse(null);
-			WorldVector point = sample != null ? sample.position()
-				: candidatePosition(marker, dimension, ClientPingRuntime::liveMarkerEntityPosition);
-			Vec3 position = new Vec3(point.x(), point.y(), point.z());
-			var screen = nx.pingwheel.common.math.MathUtils.worldToScreen(position, frame.modelViewMatrix, frame.projectionMatrix);
-			if (screen == null || screen.isBehindCamera()) continue;
-			double distance = frame.camera.getPosition().distanceTo(position);
-			lines.add(new nx.pingwheel.common.render.InventoryTrackingRenderer.MarkerLines(
-				screen.x, screen.y, MarkerView.distanceFactor(distance), sample != null && sample.hasItemIcon(), entries));
+		// Neither a failed lookup nor a reentrant draw can see the preceding frame.
+		trackingPaint = List.of();
+		if (inventory == null || Game == null || Game.level == null) {
+			InventoryTrackingDiagnostics.unavailable();
+			return;
 		}
-		trackingPaint = List.copyOf(lines);
+		String stage = "setup";
+		boolean markerFailed = false;
+		try {
+			String dimension = Game.level.dimension().location().toString();
+			var lines = new java.util.ArrayList<InventoryTrackingRenderer.MarkerLines>();
+			stage = "iterate";
+			for (var marker : markerStore.hudRenderMarkers()) {
+				if (!dimension.equals(marker.target().dimensionId())) continue;
+				var id = marker.id();
+				String markerStage = "lines";
+				try {
+					@Unmodifiable List<InventoryTrackingRenderer.Line> entries = InventoryTrackingRenderer.lines(inventory.tracking(id));
+					if (entries.isEmpty()) {
+						InventoryTrackingDiagnostics.markerUnavailable(id.value());
+						continue;
+					}
+					markerStage = "presentation";
+					MarkerOverlayState.@Nullable MarkerPresentation sample = MarkerOverlayState.INSTANCE
+						.lookupPresentation(id, marker.target(), dimension).orElse(null);
+					markerStage = "position";
+					WorldVector point = sample != null ? sample.position()
+						: candidatePosition(marker, dimension, ClientPingRuntime::liveMarkerEntityPosition);
+					Vec3 position = new Vec3(point.x(), point.y(), point.z());
+					markerStage = "projection";
+					@Nullable var screen = nx.pingwheel.common.math.MathUtils.worldToScreen(position, frame.modelViewMatrix, frame.projectionMatrix);
+					if (screen == null || screen.isBehindCamera()) continue;
+					markerStage = "distance";
+					double distance = frame.camera.getPosition().distanceTo(position);
+					lines.add(new InventoryTrackingRenderer.MarkerLines(
+						screen.x, screen.y, MarkerView.distanceFactor(distance), sample != null && sample.hasItemIcon(), entries));
+				} catch (RuntimeException | LinkageError | AssertionError failure) {
+					markerFailed = true;
+					InventoryTrackingDiagnostics.markerPrepareFailed(id.value(), markerStage, failure);
+					continue;
+				}
+				InventoryTrackingDiagnostics.markerPrepared(id.value());
+			}
+			stage = "publish";
+			trackingPaint = List.copyOf(lines);
+		} catch (RuntimeException | LinkageError | AssertionError failure) {
+			InventoryTrackingDiagnostics.framePrepareFailed(stage, failure);
+			return;
+		}
+		if (!trackingPaint.isEmpty()) InventoryTrackingDiagnostics.framePrepared();
+		else if (!markerFailed) InventoryTrackingDiagnostics.unavailable();
 	}
 	public void drawInventoryTracking(GuiGraphics graphics) {
 		ClientMonitorCollector collector = monitor.collector();
 		boolean measuring = collector.enabled();
 		if (measuring) collector.begin(Lane.TRACKING, Phase.DRAW);
-		try { nx.pingwheel.common.render.InventoryTrackingRenderer.draw(graphics, trackingPaint); }
+		try { InventoryTrackingRenderer.draw(graphics, trackingPaint); }
 		finally { if (measuring) collector.end(Lane.TRACKING, Phase.DRAW); }
 	}
 	public void onPresentationPreview(PresentationPreviewS2CPacket packet) {
@@ -2338,6 +2377,7 @@ public final class ClientPingRuntime {
 	private @Nullable ClientInventory inventory;
 	public void inventory(@Nullable ClientInventory inventory) {
 		if (this.inventory != null && this.inventory != inventory) {
+			clearTrackingPaint();
 			this.inventory.monitor(null);
 			this.inventory.trackingFailureSink(ignored -> {});
 		}
@@ -2667,6 +2707,7 @@ public final class ClientPingRuntime {
 		contentChat.cancel(id);
 		nameStore.onRemoved(id);
 		presentation.evict(id);
+		InventoryTrackingDiagnostics.markerUnavailable(id.value());
 		if (inventory != null) inventory.markerRemoved(id);
 	}
 
