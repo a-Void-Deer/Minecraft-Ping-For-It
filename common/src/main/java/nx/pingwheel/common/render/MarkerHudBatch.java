@@ -148,6 +148,10 @@ final class MarkerHudBatch implements MarkerPrimitives, AutoCloseable {
 					}
 				}
 			}
+		} catch (RuntimeException | LinkageError | AssertionError failure) {
+			// Automatic drains can run inside another marker's label or before its item.
+			if (submit instanceof MarkerHudDraw draw) draw.stage = MarkerHudDraw.Stage.SUBMIT;
+			throw failure;
 		} finally {
 			for (var layer : layers) {
 				for (var lane : layer.values()) for (var mesh : lane.parts) mesh.close();

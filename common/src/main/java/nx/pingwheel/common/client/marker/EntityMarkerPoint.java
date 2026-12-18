@@ -45,12 +45,20 @@ public final class EntityMarkerPoint {
 		return forLiveEntity(entity, tickDelta, SableClientEntityFrames::render);
 	}
 
+	static @Nullable Vec3 forMarker(Entity entity, float tickDelta, MarkerView view) {
+		return forLiveEntity(entity, tickDelta, SableClientEntityFrames::render, view);
+	}
+
 	/**
 	 * Render-frame seam kept package-private so tests exercise the production
 	 * interpolation, projection and height arithmetic without loading an
 	 * optional Sable render pose.
 	 */
 	static @Nullable Vec3 forLiveEntity(Entity entity, float tickDelta, RenderFrame renderFrame) {
+		return forLiveEntity(entity, tickDelta, renderFrame, null);
+	}
+
+	static @Nullable Vec3 forLiveEntity(Entity entity, float tickDelta, RenderFrame renderFrame, @Nullable MarkerView view) {
 		Objects.requireNonNull(entity, "entity");
 		Objects.requireNonNull(renderFrame, "renderFrame");
 
@@ -58,11 +66,13 @@ public final class EntityMarkerPoint {
 
 		try {
 			resolution = Objects.requireNonNull(renderFrame.render(entity, tickDelta), "renderFrame");
-		} catch (RuntimeException | LinkageError unavailable) {
+		} catch (RuntimeException | LinkageError | AssertionError unavailable) {
+			MarkerDisplayFailure.PARENT.report(unavailable, () -> context(view, tickDelta));
 			return null;
 		}
 
 		if (resolution.status() == EntityFrameResolution.Status.UNAVAILABLE) {
+			if (view != null) view.pointStatus("frame-unavailable");
 			return null;
 		}
 
@@ -72,10 +82,17 @@ public final class EntityMarkerPoint {
 				? nativeBase
 				: resolution.frame().orElseThrow().toWorld(nativeBase);
 			Vec3 point = topCenter(worldBase, entity.getBoundingBox().getYsize());
-			return finite(point) ? point : null;
-		} catch (RuntimeException unavailable) {
+			boolean valid = finite(point);
+			if (view != null) view.pointStatus(valid ? null : "nonfinite-point");
+			return valid ? point : null;
+		} catch (RuntimeException | LinkageError | AssertionError unavailable) {
+			MarkerDisplayFailure.POINT.report(unavailable, () -> context(view, tickDelta) + " frame=" + resolution.status());
 			return null;
 		}
+	}
+
+	private static String context(@Nullable MarkerView view, float tickDelta) {
+		return (view == null ? "sample=live" : view.diagnosticContext()) + " partialTick=" + tickDelta;
 	}
 
 	private static boolean finite(Vec3 position) {

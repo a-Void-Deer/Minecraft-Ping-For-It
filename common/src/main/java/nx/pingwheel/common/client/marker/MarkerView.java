@@ -5,14 +5,19 @@ import java.util.Optional;
 import java.util.List;
 
 import lombok.Getter;
+import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.Vec3;
 import nx.pingwheel.common.config.ClientConfig;
 import nx.pingwheel.common.core.GameContext;
+import nx.pingwheel.common.diagnostics.DiagnosticSide;
+import nx.pingwheel.common.diagnostics.Diagnostics;
+import nx.pingwheel.common.diagnostics.LoggingProfile;
 import nx.pingwheel.common.domain.PingTypeCatalog;
 import nx.pingwheel.common.domain.Target;
 import nx.pingwheel.common.integration.sable.client.SableClientProvider;
@@ -23,7 +28,9 @@ import nx.pingwheel.common.name.TargetNameComposer;
 import nx.pingwheel.common.render.WorldRenderContext;
 import nx.pingwheel.common.presentation.client.PresentationView;
 import nx.pingwheel.common.presentation.PresentationValue;
+import org.apache.logging.log4j.Level;
 import org.jetbrains.annotations.Nullable;
+import org.jetbrains.annotations.Unmodifiable;
 
 import static nx.pingwheel.common.CommonClient.Game;
 
@@ -103,7 +110,13 @@ public final class MarkerView {
 
 	private Vec3 pos;
 	private boolean hasPresentationPosition;
+	private boolean hasRetainedEntityPosition;
 	private final EntityMarkerPositionTracker entityPositionTracker = new EntityMarkerPositionTracker();
+	private @Nullable String unknownPingType;
+	private @Nullable String unavailableItem;
+	private @Nullable String itemReason;
+	private @Nullable String pointReason;
+	private @Nullable String displayedItem;
 
 	/**
 	 * The displayed target name, decoded from the authoritative name store by
@@ -111,7 +124,7 @@ public final class MarkerView {
 	 */
 	private Component targetName = TargetNameComposer.unknown();
 	private PresentationView presentation = PresentationView.empty();
-	private List<String> presentationLabels = List.of();
+	private @Unmodifiable List<String> presentationLabels = List.of();
 
 	MarkerView(ClientMarker marker) {
 		this.marker = Objects.requireNonNull(marker, "marker");
@@ -125,6 +138,17 @@ public final class MarkerView {
 	 */
 	Optional<Vec3> presentationPosition() {
 		return this.hasPresentationPosition ? Optional.of(this.pos) : Optional.empty();
+	}
+
+	/** Cancellation can use the last completed entity point even when this frame has no HUD sample. */
+	Optional<Vec3> lastPosition() {
+		return hasRetainedEntityPosition ? Optional.of(pos) : presentationPosition();
+	}
+
+	/** Only for admitted detail suppliers. Never query the world or the registry for context. */
+	public String diagnosticContext() {
+		return "marker=" + marker.id().value() + " type=" + marker.pingTypeId() + " targetType=" + marker.targetTypeId() + " target=" + marker.target()
+			+ " owner=" + marker.owner() + (displayedItem == null ? "" : " item=" + displayedItem);
 	}
 
 	/**
@@ -155,12 +179,21 @@ public final class MarkerView {
 
 		if (!sameEntityIdentity(this.marker.target(), marker.target())) {
 			this.entityPositionTracker.reset();
+			this.hasRetainedEntityPosition = false;
+			this.pointReason = null;
+			this.unavailableItem = this.itemReason = null;
+			this.pos = anchorPosition(marker.anchor());
 		}
 
 		this.marker = marker;
+		discardFrame();
+	}
+
+	void discardFrame() {
 		this.playerInfo = null;
 		this.itemStack = null;
-		this.pos = anchorPosition(marker.anchor());
+		this.displayedItem = null;
+		this.screenPos = null;
 		this.hasPresentationPosition = false;
 	}
 
@@ -184,7 +217,7 @@ public final class MarkerView {
 		return presentation;
 	}
 
-	public List<String> getPresentationLabels() {
+	public @Unmodifiable List<String> getPresentationLabels() {
 		return presentationLabels;
 	}
 
@@ -201,42 +234,24 @@ public final class MarkerView {
 		final var config = ClientConfig.HANDLER.getConfig();
 
 		final var anchor = anchorPosition(this.marker.anchor());
-		this.pos = anchor;
+		Vec3 position = anchor;
 		this.itemStack = null;
 
-		final var connection = Game.getConnection();
-		this.playerInfo = connection != null ? connection.getPlayerInfo(this.marker.owner()) : null;
+		try {
+			@Nullable ClientPacketListener connection = Game.getConnection();
+			this.playerInfo = connection != null ? connection.getPlayerInfo(this.marker.owner()) : null;
+		} catch (RuntimeException | LinkageError | AssertionError failure) {
+			this.playerInfo = null;
+			MarkerDisplayFailure.OWNER.report(failure, this::diagnosticContext);
+		}
 
 		final var target = this.marker.target();
 
 		if (target instanceof Target.EntityTarget entityTarget) {
-			final var entity = GameContext.getEntityForRender(entityTarget.locator());
-			@Nullable Vec3 livePosition = null;
-
-			if (entity != null && !entity.isRemoved()) {
-				livePosition = EntityMarkerPoint.forLiveEntity(entity, ctx.tickDelta);
-			}
-			// Dynamic icon semantics must come from the authorized projection, never
-			// from the locally visible ItemEntity (which may have newer/denied data).
-			if (config.isItemIconVisible()
-				&& presentation.field("minecraft:basic", "minecraft:item.icon") instanceof PresentationValue.Flag flag
-				&& flag.value()
-				&& presentation.field("minecraft:basic", "minecraft:item.id") instanceof PresentationValue.Text itemId) {
-				ResourceLocation id = ResourceLocation.tryParse(itemId.value());
-				if (id != null && BuiltInRegistries.ITEM.containsKey(id)) {
-					int count = 1;
-					if (presentation.field("minecraft:basic", "minecraft:item.count") instanceof PresentationValue.NumberValue amount) {
-						count = (int) Math.clamp(amount.value(), 1, 64);
-					}
-					this.itemStack = new ItemStack(BuiltInRegistries.ITEM.get(id), count);
-				}
-			}
-
-			this.pos = toVec3(this.entityPositionTracker.resolve(
-				toPosition(anchor),
-				livePosition == null ? null : toPosition(livePosition)));
+			position = entityPosition(anchor, livePoint(entityTarget, ctx.tickDelta));
+			this.itemStack = itemIcon(config.isItemIconVisible());
 		} else if (target instanceof Target.ExternalBlockTarget external) {
-			this.pos = resolveExternalPosition(
+			position = resolveExternalPosition(
 				anchor,
 				SableClientProvider.resolvePosition(Game.level, external, ctx.tickDelta));
 			this.entityPositionTracker.reset();
@@ -244,10 +259,93 @@ public final class MarkerView {
 			this.entityPositionTracker.reset();
 		}
 
-		this.screenPos = MathUtils.worldToScreen(this.pos, ctx.modelViewMatrix, ctx.projectionMatrix);
-		this.distance = ctx.camera.getPosition().distanceTo(this.pos);
-		this.distanceFactor = distanceFactor(this.distance);
+		completeUpdate(position, MathUtils.worldToScreen(position, ctx.modelViewMatrix, ctx.projectionMatrix),
+			ctx.camera.getPosition().distanceTo(position));
+	}
+
+	void completeUpdate(Vec3 position, ScreenPos screen, double distance) {
+		this.pos = position;
+		this.screenPos = screen;
+		this.distance = distance;
+		this.distanceFactor = distanceFactor(distance);
+		this.hasRetainedEntityPosition = marker.target() instanceof Target.EntityTarget;
 		this.hasPresentationPosition = true;
+	}
+
+	private @Nullable Vec3 livePoint(Target.EntityTarget target, float partialTick) {
+		try {
+			@Nullable Entity entity = GameContext.getEntityForRender(target.locator());
+			if (entity == null || entity.isRemoved()) {
+				pointStatus(entity == null ? "entity-absent" : "entity-removed");
+				return null;
+			}
+			return EntityMarkerPoint.forMarker(entity, partialTick, this);
+		} catch (RuntimeException | LinkageError | AssertionError failure) {
+			MarkerDisplayFailure.LOOKUP.report(failure, this::diagnosticContext);
+			return null;
+		}
+	}
+
+	Vec3 entityPosition(Vec3 anchor, @Nullable Vec3 livePosition) {
+		return toVec3(entityPositionTracker.resolve(toPosition(anchor), livePosition == null ? null : toPosition(livePosition)));
+	}
+
+	void pointStatus(@Nullable String reason) {
+		if (Objects.equals(pointReason, reason)) return;
+		boolean reported = detailed() && Diagnostics.client().atDetailed().report(Level.DEBUG, "marker-hud/entity",
+			reason == null ? "recovered" : reason, reason == null
+				? "The marker has a trusted live entity point again."
+				: "No trusted live entity point is available. The marker will use its last live point or its anchor.",
+			() -> diagnosticContext() + " previous=" + pointReason, null);
+		if (reported || reason == null) pointReason = reason;
+	}
+
+	/** Never substitute a local item entity for missing or unauthorized presentation fields. */
+	@Nullable ItemStack itemIcon(boolean visible) {
+		displayedItem = null;
+		if (!visible || !(presentation.field("minecraft:basic", "minecraft:item.icon") instanceof PresentationValue.Flag flag)
+			|| !flag.value() || !(presentation.field("minecraft:basic", "minecraft:item.id") instanceof PresentationValue.Text itemId)) {
+			unavailableItem = itemReason = null;
+			return null;
+		}
+		try {
+			@Nullable ResourceLocation id = ResourceLocation.tryParse(itemId.value());
+			if (id == null || !BuiltInRegistries.ITEM.containsKey(id)) {
+				itemStatus(itemId.value(), id == null ? "malformed-id" : "unknown-id");
+				return null;
+			}
+			int count = 1;
+			if (presentation.field("minecraft:basic", "minecraft:item.count") instanceof PresentationValue.NumberValue amount) {
+				count = (int) Math.clamp(amount.value(), 1, 64);
+			}
+			var stack = new ItemStack(BuiltInRegistries.ITEM.get(id), count);
+			// An empty native stack still reserves the same slot but paints neither a model nor a plate.
+			itemStatus(itemId.value(), stack.isEmpty() ? "empty-stack" : null);
+			displayedItem = itemId.value();
+			return stack;
+		} catch (RuntimeException | LinkageError | AssertionError failure) {
+			MarkerDisplayFailure.ITEM.report(failure, () -> diagnosticContext() + " item=" + itemId.value());
+			return null;
+		}
+	}
+
+	private void itemStatus(String item, @Nullable String reason) {
+		if (Objects.equals(itemReason, reason) && (reason == null || item.equals(unavailableItem))) return;
+		boolean reported = detailed() && Diagnostics.client().atDetailed().report(Level.DEBUG, "marker-hud/item",
+			reason == null ? "recovered" : reason, switch (reason) {
+				case null -> "The authorized item icon is available again.";
+				case "empty-stack" -> "The authorized item stack is empty. The HUD will omit its model and backplate.";
+				default -> "The authorized item ID could not be resolved. The HUD will use the ordinary marker icon.";
+			},
+			() -> diagnosticContext() + " item=" + item + " previous=" + itemReason, null);
+		if (reported || reason == null) {
+			itemReason = reason;
+			unavailableItem = reason == null ? null : item;
+		}
+	}
+
+	private static boolean detailed() {
+		return Diagnostics.profile(DiagnosticSide.CLIENT) != LoggingProfile.NORMAL;
 	}
 
 	/**
@@ -271,9 +369,20 @@ public final class MarkerView {
 	 * built-in catalog; white when the ping type id is unknown.
 	 */
 	public int getPingColor() {
-		return BUILT_IN_PING_TYPES.findById(this.marker.pingTypeId())
-			.map(pingType -> 0xFF000000 | pingType.outlineColor())
-			.orElse(WHITE);
+		var type = BUILT_IN_PING_TYPES.findById(marker.pingTypeId());
+		if (type.isEmpty()) {
+			if (!marker.pingTypeId().equals(unknownPingType) && detailed() && Diagnostics.client().atDetailed().report(Level.DEBUG,
+				"marker-hud/color", "unknown-type", "The Ping Type is unknown. The HUD will use white for this marker.",
+				this::diagnosticContext, null)) unknownPingType = marker.pingTypeId();
+			return WHITE;
+		}
+		if (unknownPingType != null) {
+			Diagnostics.client().atDetailed().report(Level.DEBUG, "marker-hud/color", "recovered",
+				"The marker has a known Ping Type again and will use its catalog color.",
+				() -> diagnosticContext() + " previous=" + unknownPingType, null);
+			unknownPingType = null;
+		}
+		return 0xFF000000 | type.get().outlineColor();
 	}
 
 	/**

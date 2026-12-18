@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.BiConsumer;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.RegistryAccess;
@@ -23,8 +24,10 @@ import nx.pingwheel.common.name.TargetNameComposer;
 import nx.pingwheel.common.name.TargetNameJson;
 import nx.pingwheel.common.render.WorldRenderContext;
 import nx.pingwheel.common.presentation.client.ClientPresentation;
+import nx.pingwheel.common.presentation.client.PresentationView;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
+import org.jetbrains.annotations.Unmodifiable;
 
 import static nx.pingwheel.common.CommonClient.Game;
 
@@ -61,9 +64,8 @@ import static nx.pingwheel.common.CommonClient.Game;
  *
  * <p>Calling {@link #prepare} with a missing world or a {@code null} store or
  * name store (for example after leaving the server) clears every cached view.
- * No logging happens here at all: the store and the client runtime already own
- * all mutation logging, so nothing in this class can produce per-frame log
- * spam.
+ * Preparation errors invalidate only the affected frame or view, not the
+ * underlying records or the last trusted entity points.
  *
  * <p>Thread safety: main-thread-confined, same as the {@link ClientMarkerStore}
  * it mirrors. Concurrent access is unsupported.
@@ -74,7 +76,8 @@ public final class MarkerOverlayState {
 
 	private final Map<MarkerId, MarkerView> views = new LinkedHashMap<>();
 	private final Map<MarkerId, TargetNameJson> appliedNames = new LinkedHashMap<>();
-	private List<MarkerView> renderViews = List.of();
+	private @Unmodifiable List<MarkerView> renderViews = List.of();
+	private boolean frameReady;
 
 	private MarkerOverlayState() {}
 
@@ -100,17 +103,38 @@ public final class MarkerOverlayState {
 		@Nullable ClientTargetNameStore nameStore,
 		@Nullable ClientPresentation presentation
 	) {
-		Minecraft game = Game;
+		prepare(ctx, store, nameStore, presentation, () -> {});
+	}
 
-		if (ctx == null || store == null || nameStore == null || game == null || game.level == null) {
-			clear();
-			return;
+	/** Refresh is part of preparation: a failed refresh must not publish the previous frame. */
+	public void prepare(@Nullable WorldRenderContext ctx, @Nullable ClientMarkerStore store,
+		@Nullable ClientTargetNameStore nameStore, @Nullable ClientPresentation presentation, Runnable refreshNames) {
+		renderViews = List.of();
+		frameReady = false;
+		try {
+			refreshNames.run();
+			@Nullable Minecraft game = Game;
+			if (ctx == null || store == null || nameStore == null || game == null || game.level == null) {
+				clear();
+				return;
+			}
+			prepareViews(store, nameStore, game.level.registryAccess(), game.level.dimension().location().toString(), (id, view) -> {
+				var projection = presentation == null ? PresentationView.empty() : presentation.view(id);
+				view.replacePresentation(projection);
+				view.replacePresentationLabels(presentation == null ? List.of() : presentation.labels(projection));
+				view.update(ctx);
+			});
+		} catch (RuntimeException | LinkageError | AssertionError failure) {
+			MarkerDisplayFailure.FRAME.report(failure, () -> "cachedViews=" + views.size());
 		}
+	}
 
+	void prepareViews(ClientMarkerStore store, ClientTargetNameStore nameStore, RegistryAccess registryAccess,
+		String currentDimension, BiConsumer<MarkerId, MarkerView> update) {
 		// The store retains hidden synchronized records and stale records for
 		// packet/lifecycle handling. Only records inside their independent
 		// display lifetime belong in the visual cache.
-		List<ClientMarker> markers = store.renderMarkers();
+		@Unmodifiable List<ClientMarker> markers = store.renderMarkers();
 		SyncPlan plan = syncPlan(views.keySet(), markers);
 
 		Map<MarkerId, ClientMarker> markersById = new LinkedHashMap<>();
@@ -121,33 +145,18 @@ public final class MarkerOverlayState {
 
 		for (MarkerId id : plan.toRemove()) {
 			views.remove(id);
+			appliedNames.remove(id);
 		}
 
 		for (MarkerId id : plan.toAdd()) {
-			views.put(id, new MarkerView(markersById.get(id)));
-		}
-
-		for (MarkerId id : plan.toReplace()) {
-			views.get(id).replacePayload(markersById.get(id));
-		}
-
-		syncNames(game.level.registryAccess(), nameStore);
-
-		String currentDimension = game.level.dimension().location().toString();
-
-		for (Map.Entry<MarkerId, MarkerView> entry : views.entrySet()) {
-			MarkerView view = entry.getValue();
-			if (view.getDimension().equals(currentDimension)) {
-				var projection = presentation == null
-					? nx.pingwheel.common.presentation.client.PresentationView.empty()
-					: presentation.view(entry.getKey());
-				view.replacePresentation(projection);
-				view.replacePresentationLabels(presentation == null ? List.of() : presentation.labels(projection));
-				view.update(ctx);
+			try {
+				views.put(id, new MarkerView(markersById.get(id)));
+			} catch (RuntimeException | LinkageError | AssertionError failure) {
+				MarkerDisplayFailure.VIEW.report(failure, () -> "marker=" + id.value() + " stage=create");
 			}
 		}
 
-		// The HUD draws at most one view per canonical target. Every view above
+		// The HUD draws at most one view per canonical target. Every view
 		// stays cached so names and presentation positions survive a selection
 		// change; only the store's selection is exported for this frame.
 		Set<MarkerId> hudIds = new HashSet<>();
@@ -159,14 +168,23 @@ public final class MarkerOverlayState {
 		List<MarkerView> sorted = new ArrayList<>();
 
 		for (Map.Entry<MarkerId, MarkerView> entry : views.entrySet()) {
-			if (hudIds.contains(entry.getKey())) {
-				sorted.add(entry.getValue());
+			MarkerId id = entry.getKey();
+			MarkerView view = entry.getValue();
+			try {
+				if (plan.toReplace().contains(id)) view.replacePayload(markersById.get(id));
+				syncName(id, view, registryAccess, nameStore);
+				if (view.getDimension().equals(currentDimension)) update.accept(id, view);
+				if (hudIds.contains(id)) sorted.add(view);
+			} catch (RuntimeException | LinkageError | AssertionError failure) {
+				view.discardFrame();
+				MarkerDisplayFailure.VIEW.report(failure, view::diagnosticContext);
 			}
 		}
 
 		sorted.sort((left, right) -> Double.compare(right.getDistance(), left.getDistance()));
 
 		renderViews = List.copyOf(sorted);
+		frameReady = true;
 	}
 
 	/**
@@ -181,31 +199,20 @@ public final class MarkerOverlayState {
 	 * the single authority for it. Views whose marker disappeared are
 	 * forgotten, mirroring the marker-id-driven removal.
 	 */
-	private void syncNames(RegistryAccess registryAccess, ClientTargetNameStore nameStore) {
-		appliedNames.keySet().removeIf(id -> !views.containsKey(id));
-
-		for (Map.Entry<MarkerId, MarkerView> entry : views.entrySet()) {
-			MarkerId id = entry.getKey();
-			TargetNameJson current = nameStore.find(id).orElse(null);
-
-			if (Objects.equals(current, appliedNames.get(id))) {
-				continue;
-			}
-
-			appliedNames.put(id, current);
-
-			if (current != null) {
-				entry.getValue().replaceTargetName(ClientTargetNameDecoder.decode(id, current, registryAccess));
-			} else {
-				entry.getValue().replaceTargetName(TargetNameComposer.unknown());
-			}
-		}
+	private void syncName(MarkerId id, MarkerView view, RegistryAccess registryAccess, ClientTargetNameStore nameStore) {
+		@Nullable TargetNameJson current = nameStore.find(id).orElse(null);
+		if (Objects.equals(current, appliedNames.get(id))) return;
+		view.replaceTargetName(current != null ? ClientTargetNameDecoder.decode(id, current, registryAccess)
+			: TargetNameComposer.unknown());
+		// A failed decode/application must be retried rather than marked as applied.
+		if (current == null) appliedNames.remove(id);
+		else appliedNames.put(id, current);
 	}
 
 	/**
 	 * The immutable render list for this frame, sorted by descending distance.
 	 */
-	public List<MarkerView> renderViews() {
+	public @Unmodifiable List<MarkerView> renderViews() {
 		return renderViews;
 	}
 
@@ -224,7 +231,11 @@ public final class MarkerOverlayState {
 		Target expectedTarget,
 		String expectedDimension
 	) {
-		return lookupPresentation(markerId, expectedTarget, expectedDimension).map(MarkerPresentation::position);
+		@Nullable MarkerView view = views.get(Objects.requireNonNull(markerId, "markerId"));
+		Objects.requireNonNull(expectedTarget, "expectedTarget");
+		Objects.requireNonNull(expectedDimension, "expectedDimension");
+		if (view == null || !view.matchesTarget(expectedTarget, expectedDimension)) return Optional.empty();
+		return view.lastPosition().map(point -> new WorldVector(point.x, point.y, point.z));
 	}
 
 	/** The completed frame's position and icon availability, without exposing the view or its mutable stack. */
@@ -238,7 +249,7 @@ public final class MarkerOverlayState {
 
 		@Nullable MarkerView view = views.get(markerId);
 
-		if (view == null) {
+		if (!frameReady || view == null) {
 			return Optional.empty();
 		}
 
@@ -271,6 +282,7 @@ public final class MarkerOverlayState {
 	 * Drops every cached view and the render list.
 	 */
 	public void clear() {
+		frameReady = false;
 		views.clear();
 		appliedNames.clear();
 		renderViews = List.of();

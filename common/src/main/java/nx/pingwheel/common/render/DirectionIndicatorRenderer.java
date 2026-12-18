@@ -61,13 +61,20 @@ public class DirectionIndicatorRenderer {
 		@Nullable CrosshairIndicatorBatch batch) {
 		final var companionScale = frame.iconScale() * ping.getDistanceFactor();
 		final @Nullable ItemStack itemStack = ping.getItemStack();
-		final var icon = DrawContext.selectPingIcon(itemStack, frame.drawItemIcon(), frame.drawItemBackplate());
-		final @Nullable DirectionIndicatorGeometry.Layout layout = DirectionIndicatorGeometry.layoutIfRequired(
-			frame.position(), screenPos, frame.viewport(), frame.clip(), frame.radius(), companionScale, frame.iconScale(), icon,
-			frame.framebufferScale());
-		if (layout == null) {
+		final DrawContext.PingIcon icon;
+		final @Nullable DirectionIndicatorGeometry.Layout layout;
+		final int pingColor;
+		try {
+			icon = DrawContext.selectPingIcon(itemStack, frame.drawItemIcon(), frame.drawItemBackplate());
+			layout = DirectionIndicatorGeometry.layoutIfRequired(frame.position(), screenPos, frame.viewport(),
+				frame.clip(), frame.radius(), companionScale, frame.iconScale(), icon, frame.framebufferScale());
+			if (layout == null) return;
+			pingColor = RenderColorPolicy.markerColor(ping.getPingColor());
+		} catch (RuntimeException | LinkageError | AssertionError failure) {
+			MarkerHudDraw.Preparation.POINTER.failed(failure, () -> ping.diagnosticContext() + " mode=" + frame.position());
 			return;
 		}
+		// Opening a clip can flush host geometry. Nothing after this point is a local layout failure.
 		if (batch != null) {
 			batch.begin();
 		}
@@ -80,8 +87,6 @@ public class DirectionIndicatorRenderer {
 		m.pushPose();
 		{
 			m.translate(anchor.x, anchor.y, 0f);
-
-			final var pingColor = RenderColorPolicy.markerColor(ping.getPingColor());
 
 			if (Float.isFinite(iconOffset)) {
 				m.pushPose();

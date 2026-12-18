@@ -326,12 +326,12 @@ public class CommonClient {
 
 	public void onRenderWorld(WorldRenderContext ctx) {
 		GameContext.beginRenderEntityLookupFrame();
-		if (pingRuntime != null) pingRuntime.refreshPresentationDisplay();
 		MarkerOverlayState.INSTANCE.prepare(
 			ctx,
 			pingRuntime == null ? null : pingRuntime.store(),
 			pingRuntime == null ? null : pingRuntime.nameStore(),
-			pingRuntime == null ? null : pingRuntime.presentation());
+			pingRuntime == null ? null : pingRuntime.presentation(),
+			() -> { if (pingRuntime != null) pingRuntime.refreshPresentationDisplay(); });
 		if (pingRuntime != null) pingRuntime.prepareInventoryTracking(ctx);
 		prepareEntityOutlines();
 		prepareBlockOutlines();
