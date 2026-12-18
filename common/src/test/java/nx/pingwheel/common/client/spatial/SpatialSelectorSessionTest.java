@@ -1430,16 +1430,15 @@ class SpatialSelectorSessionTest {
 			session.updateContent(inventoryProjection(target, 2, Status.READY, false, List.of(aChanged, bChanged)), 310);
 			var rows = siteMessages(logs, "selector/inventory-row");
 			assertEquals(2, rows.size());
-			assertTrue(rows.getFirst().contains("handling=degraded"));
-			assertTrue(rows.getFirst().contains("resource=ITEM"));
-			assertTrue(rows.getFirst().contains("key=a"));
-			assertTrue(rows.getFirst().contains("itemId=minecraft:stone"));
-			assertTrue(rows.getFirst().contains("displayData=absent"));
-			assertTrue(rows.getFirst().contains("display=no-icon"));
-			assertTrue(rows.get(1).contains("key=b"));
-			assertTrue(rows.get(1).contains("itemId=absent"));
-			assertTrue(rows.get(1).contains("displayData=present"));
-			assertTrue(rows.get(1).contains("display=no-icon"));
+			for (String message : rows) {
+				assertTrue(message.contains("handling=degraded"));
+				assertTrue(message.contains("resource=ITEM"));
+				assertTrue(message.contains("display=no-icon"));
+			}
+			assertTrue(rows.stream().anyMatch(message -> message.contains("key=a ")
+				&& message.contains("itemId=minecraft:stone") && message.contains("displayData=absent")));
+			assertTrue(rows.stream().anyMatch(message -> message.contains("key=b ")
+				&& message.contains("itemId=absent") && message.contains("displayData=present")));
 
 			session.prepareInventoryGeometry(view -> GEOMETRY, projection, 311);
 			session.tick(312);
