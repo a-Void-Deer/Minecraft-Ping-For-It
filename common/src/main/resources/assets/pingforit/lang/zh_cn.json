@@ -226,6 +226,7 @@
 	"pingforit.chat.request.template.override": "{playerName}: {pingType} {targetName}",
 	"pingforit.chat.local_error.prefix": "[ping for it] ",
 	"pingforit.chat.target_gone": "目标消失或死亡",
+	"pingforit.chat.wheel_failure": "轮盘因 %s 无法显示，模组可能不稳定（查看日志了解详情）。",
 
 	"pingforit.ping_type.attention": "注意",
 	"pingforit.ping_type.attention.phrase": "注意",

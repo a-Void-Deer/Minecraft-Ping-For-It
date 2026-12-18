@@ -225,6 +225,7 @@
 	"pingforit.chat.request.template.override": "{playerName} {pingType} : {targetName}",
 	"pingforit.chat.local_error.prefix": "[ping for it] ",
 	"pingforit.chat.target_gone": "Cible disparue ou morte",
+	"pingforit.chat.wheel_failure": "La roue n'a pas pu s'afficher à cause de %s. Le mod est peut-être instable (consultez le journal pour plus de détails).",
 
 	"pingforit.ping_type.attention": "Attention",
 	"pingforit.ping_type.attention.phrase": "ATTENTION",
