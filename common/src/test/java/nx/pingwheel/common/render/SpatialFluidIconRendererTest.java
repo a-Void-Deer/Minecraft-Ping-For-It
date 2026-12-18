@@ -12,11 +12,10 @@ import net.minecraft.server.Bootstrap;
 import net.minecraft.server.packs.resources.ResourceMetadata;
 import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.material.Fluids;
-import nx.pingwheel.common.platform.client.IPlatformFluidRenderService;
-import nx.pingwheel.common.platform.client.FluidSprites;
-import nx.pingwheel.common.diagnostics.DiagnosticChannel;
 import nx.pingwheel.common.diagnostics.LoggingProfile;
 import nx.pingwheel.common.integration.IntegrationDiagnosticCapture;
+import nx.pingwheel.common.platform.client.FluidSprites;
+import nx.pingwheel.common.platform.client.IPlatformFluidRenderService;
 import org.apache.logging.log4j.Level;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
@@ -33,38 +32,48 @@ import static org.junit.jupiter.api.Assertions.*;
 class SpatialFluidIconRendererTest {
 	@BeforeAll static void bootstrap() { SharedConstants.tryDetectVersion(); Bootstrap.bootStrap(); }
 	@TempDir java.nio.file.Path directory;
+	private final SpatialFluidIconRenderer renderer = new SpatialFluidIconRenderer();
 
 	@Test void productionDiscoveryFailureIsReportedOnlyAfterTheRendererSelectsTextOnly() throws Exception {
 		var descriptor = directory.resolve("native-sprite-provider");
 		java.nio.file.Files.writeString(descriptor, NativeSprites.class.getName() + "\n");
 		for (LoggingProfile profile : LoggingProfile.values()) {
 			try (var discovery = new FreshDiscovery(descriptor.toUri().toURL());
-				var channels = new FailureChannels();
 				var capture = new IntegrationDiagnosticCapture(Level.ALL, profile);
 				var contents = contents("test:discovery-recovery")) {
+				var renderer = new SpatialFluidIconRenderer();
 				var graphics = allocate(RecordingGraphics.class);
 				var original = new CountingFailure("discovery original cause");
 				NativeSprites.discoveryFailure = original; NativeSprites.constructors = NativeSprites.calls = 0;
 				try {
-					SpatialFluidIconRenderer.draw(graphics, Fluids.EMPTY, 0, 0, 1, 1, graphics::record);
+					renderer.draw(graphics, Fluids.EMPTY, "test:non-placeable", 0, 0, 1, 1, graphics::record);
 					assertNull(graphics.painted); assertEquals(1, discovery.loader.scans);
 					assertEquals(1, NativeSprites.constructors); assertEquals(0, NativeSprites.calls);
 					assertEquals(1, capture.events().size());
 					String message = capture.events().getFirst().getMessage().getFormattedMessage();
 					assertTrue(message.contains("handling=text-only"));
+					assertEquals(profile != LoggingProfile.NORMAL, message.contains("native=failed; legacy=not-attempted-air"));
 					assertEquals(profile != LoggingProfile.NORMAL, message.contains("discovery original cause"));
 					if (profile == LoggingProfile.NORMAL) assertEquals(0, original.reads);
 					original.reads = 0;
-					SpatialFluidIconRenderer.draw(graphics, Fluids.EMPTY, 0, 0, 1, 1, graphics::record);
+					renderer.draw(graphics, Fluids.EMPTY, "test:non-placeable", 0, 0, 1, 1, graphics::record);
 					assertEquals(2, discovery.loader.scans); assertEquals(2, NativeSprites.constructors);
 					assertEquals(0, NativeSprites.calls); assertEquals(1, capture.events().size()); assertEquals(0, original.reads);
 					NativeSprites.discoveryFailure = null; NativeSprites.sprite = new Sprite(contents);
-					SpatialFluidIconRenderer.draw(graphics, Fluids.EMPTY, 0, 0, 1, 1, graphics::record);
+					renderer.draw(graphics, Fluids.EMPTY, "test:non-placeable", 0, 0, 1, 1, graphics::record);
 					assertSame(NativeSprites.sprite, graphics.painted);
-					SpatialFluidIconRenderer.draw(graphics, Fluids.EMPTY, 0, 0, 1, 1, graphics::record);
+					renderer.draw(graphics, Fluids.EMPTY, "test:non-placeable", 0, 0, 1, 1, graphics::record);
 					assertEquals(3, discovery.loader.scans, "only the recovered service is cached, never a discovery failure");
 					assertEquals(3, NativeSprites.constructors); assertEquals(2, NativeSprites.calls);
-					assertEquals(1, capture.events().size()); assertEquals(0, original.reads);
+					assertEquals(profile == LoggingProfile.NORMAL ? 1 : 2, capture.events().size());
+					if (profile != LoggingProfile.NORMAL) {
+						assertEquals(Level.DEBUG, capture.events().getLast().getLevel());
+						String recovery = capture.events().getLast().getMessage().getFormattedMessage();
+						assertTrue(recovery.contains("resolution=native-sprite"));
+						assertTrue(recovery.contains("change=recovered"));
+						assertTrue(recovery.contains("previous=failed/not-attempted-air/text-only"));
+					}
+					assertEquals(0, original.reads);
 				} finally { NativeSprites.discoveryFailure = null; NativeSprites.sprite = null; }
 			}
 		}
@@ -73,9 +82,9 @@ class SpatialFluidIconRendererTest {
 	@Test void productionNativePortFailureReachesOneConsumerReportWithoutExtraLookupAndThenRecovers() throws Exception {
 		for (LoggingProfile profile : LoggingProfile.values()) {
 			for (String failureKind : List.of("runtime", "linkage", "service")) {
-				try (var channels = new FailureChannels();
-					var capture = new IntegrationDiagnosticCapture(Level.ALL, profile);
+				try (var capture = new IntegrationDiagnosticCapture(Level.ALL, profile);
 					var contents = contents("test:port-recovery")) {
+					var renderer = new SpatialFluidIconRenderer();
 					var graphics = allocate(RecordingGraphics.class);
 					var original = new CountingFailure("native port original");
 					NativeSprites.calls = 0;
@@ -85,7 +94,7 @@ class SpatialFluidIconRendererTest {
 						default -> original;
 					};
 					try {
-						SpatialFluidIconRenderer.draw(graphics, Fluids.EMPTY, 0, 0, 1, 1, graphics::record);
+						renderer.draw(graphics, Fluids.EMPTY, "test:non-placeable", 0, 0, 1, 1, graphics::record);
 						assertNull(graphics.painted); assertEquals(1, NativeSprites.calls);
 						assertEquals(1, capture.events().size(), "only the renderer consumes and reports the native failure");
 						assertEquals(Level.WARN, capture.events().getFirst().getLevel());
@@ -94,99 +103,197 @@ class SpatialFluidIconRendererTest {
 						assertEquals(profile != LoggingProfile.NORMAL, message.contains("native port original"));
 						if (profile == LoggingProfile.NORMAL) assertEquals(0, original.reads);
 						original.reads = 0;
-						SpatialFluidIconRenderer.draw(graphics, Fluids.EMPTY, 0, 0, 1, 1, graphics::record);
+						renderer.draw(graphics, Fluids.EMPTY, "test:non-placeable", 0, 0, 1, 1, graphics::record);
 						assertEquals(2, NativeSprites.calls); assertEquals(1, capture.events().size()); assertEquals(0, original.reads);
 						NativeSprites.failure = null; NativeSprites.sprite = new Sprite(contents);
-						SpatialFluidIconRenderer.draw(graphics, Fluids.EMPTY, 0, 0, 1, 1, graphics::record);
+						renderer.draw(graphics, Fluids.EMPTY, "test:non-placeable", 0, 0, 1, 1, graphics::record);
 						assertSame(NativeSprites.sprite, graphics.painted); assertEquals(3, NativeSprites.calls);
-						assertEquals(1, capture.events().size());
+						assertEquals(profile == LoggingProfile.NORMAL ? 1 : 2, capture.events().size());
+						assertEquals(0, original.reads);
 					} finally { NativeSprites.failure = null; NativeSprites.sprite = null; }
 				}
 			}
 		}
 	}
 
-	@Test void unusableNativePortSpritesRemainQuietAndTryLegacyOnlyOnce() throws Exception {
-		try (var channels = new FailureChannels();
-			var capture = new IntegrationDiagnosticCapture(Level.ALL, LoggingProfile.DEBUG);
-			var missing = contents("minecraft:missingno"); var valid = contents("test:valid")) {
-			var legacy = new Sprite(valid);
-			for (@Nullable TextureAtlasSprite sprite : new @Nullable TextureAtlasSprite @Unmodifiable [] {
-				null, new Sprite(missing), new Sprite(ResourceLocation.parse("test:wrong_atlas"), valid)
-			}) {
-				AtomicInteger nativeReads = new AtomicInteger();
-				AtomicInteger legacyReads = new AtomicInteger();
-				assertSame(legacy, SpatialFluidIconRenderer.resolve(Fluids.WATER,
-					fluid -> FluidSprites.lookupStillSprite(fluid, requested -> { nativeReads.incrementAndGet(); return sprite; }),
-					state -> { legacyReads.incrementAndGet(); return legacy; }));
-				assertEquals(1, nativeReads.get()); assertEquals(1, legacyReads.get());
-			}
-			assertTrue(capture.events().isEmpty(), "ordinary unsupported or missing sprites are not native exceptions");
+	@Test void onlyReportedFailuresCanRecoverAndNativeSelectionDoesNotProveDrawing() throws Exception {
+		try (var capture = new IntegrationDiagnosticCapture(Level.ALL, LoggingProfile.DEEP);
+			var contents = contents("test:recovery")) {
+			var graphics = allocate(RecordingGraphics.class);
+			var sprite = new Sprite(contents);
+			var failure = new IllegalStateException("native");
+			assertSame(sprite, resolve(Fluids.WATER, fluid -> { throw failure; }, state -> sprite));
+			assertEquals(1, capture.events().size(), "an exceptional replacement has only its WARN");
+			assertSame(sprite, resolve(Fluids.WATER, fluid -> sprite, state -> null));
+			assertEquals(2, capture.events().size());
+			assertTrue(capture.events().getLast().getMessage().getFormattedMessage().contains("previous=failed/used/legacy-sprite"));
+			// The same channel suppresses this second lookup failure; a disabled backend skips the draw failure.
+			assertSame(sprite, resolve(Fluids.WATER, fluid -> { throw failure; }, state -> sprite));
+			NativeSprites.sprite = sprite;
+			try {
+				capture.level(Level.OFF);
+				renderer.draw(graphics, Fluids.WATER, "test:other", 0, 0, 1, 1, (gui, value, x, y, r, g, b, a) -> failure);
+				capture.level(Level.ALL);
+				renderer.draw(graphics, Fluids.WATER, "test:row-fluid", 0, 0, 1, 1, graphics::record);
+				renderer.draw(graphics, Fluids.WATER, "test:other", 0, 0, 1, 1, graphics::record);
+				assertSame(sprite, graphics.painted);
+				assertEquals(2, capture.events().size(), "unreported failures have no recovery events");
+			} finally { NativeSprites.sprite = null; }
 		}
 	}
 
-	@Test void nativePortKeepsLegacyReplacementHandlingAndOriginalCauseWithoutReportingUpstream() throws Exception {
-		try (var channels = new FailureChannels();
-			var capture = new IntegrationDiagnosticCapture(Level.ALL, LoggingProfile.DEEP);
+	@Test void missingAndUnusableSpritesAreDistinctEvenWhenBothSelectLegacy() {
+		try (var capture = new IntegrationDiagnosticCapture(Level.ALL, LoggingProfile.DEBUG);
+			var missing = contents("minecraft:missingno"); var valid = contents("test:valid")) {
+			var legacy = new Sprite(valid);
+			AtomicInteger nativeReads = new AtomicInteger();
+			AtomicInteger legacyReads = new AtomicInteger();
+			for (@Nullable TextureAtlasSprite sprite : new @Nullable TextureAtlasSprite @Unmodifiable [] {
+				null, new Sprite(missing), new Sprite(ResourceLocation.parse("test:wrong_atlas"), valid)
+			}) {
+				assertSame(legacy, resolve(Fluids.WATER, fluid -> { nativeReads.incrementAndGet(); return sprite; },
+					state -> { legacyReads.incrementAndGet(); return legacy; }));
+			}
+			assertEquals(3, nativeReads.get()); assertEquals(3, legacyReads.get());
+			assertEquals(2, capture.events().size(), "two unusable sprites have the same fallback reason");
+			assertEquals(Level.DEBUG, capture.events().getFirst().getLevel());
+			assertTrue(capture.events().getFirst().getMessage().getFormattedMessage().contains("native=missing"));
+			assertTrue(capture.events().getLast().getMessage().getFormattedMessage().contains("native=unusable"));
+		}
+	}
+
+	@Test void oversizedRepeatingListDoesNotEvictAndReportTheSameRowsEachFrame() throws Exception {
+		try (var capture = new IntegrationDiagnosticCapture(Level.ALL, LoggingProfile.DEEP);
+			var valid = contents("test:recovery")) {
+			var graphics = allocate(RecordingGraphics.class);
+			int limit = SpatialFluidIconDiagnostics.MAX_TRACKED_FLUIDS;
+			for (int frame = 0; frame < 3; frame++) {
+				for (int index = 0; index < limit + 5; index++) {
+					renderer.draw(graphics, Fluids.EMPTY, "test:fluid-" + index, 0, 0, 1, 1, graphics::record);
+				}
+				assertEquals(limit, capture.events().size());
+			}
+			NativeSprites.sprite = new Sprite(valid);
+			try { renderer.draw(graphics, Fluids.EMPTY, "test:fluid-0", 0, 0, 1, 1, graphics::record); }
+			finally { NativeSprites.sprite = null; }
+			assertTrue(capture.events().getLast().getMessage().getFormattedMessage().contains("change=recovered"));
+			renderer.draw(graphics, Fluids.EMPTY, "test:new", 0, 0, 1, 1, graphics::record);
+			assertEquals(limit + 2, capture.events().size(), "recovery frees a slot for a new ID");
+		}
+	}
+
+	@Test void ordinaryResolutionReportsFirstChangeAndRecoveryOnlyWhenEnabled() {
+		try (var capture = new IntegrationDiagnosticCapture(Level.OFF, LoggingProfile.DEEP);
+			var missing = contents("minecraft:missingno"); var valid = contents("test:ordinary")) {
+			var legacy = new Sprite(valid);
+			var unusable = new Sprite(missing);
+			assertSame(legacy, resolve(Fluids.WATER, fluid -> unusable, state -> legacy));
+			capture.level(Level.ALL);
+			assertSame(legacy, resolve(Fluids.WATER, fluid -> unusable, state -> legacy));
+			assertEquals(1, capture.events().size());
+			String first = capture.events().getFirst().getMessage().getFormattedMessage();
+			assertTrue(first.contains("fluid=test:row-fluid"));
+			assertTrue(first.contains("change=first"));
+			assertTrue(first.contains("native=unusable"));
+			assertTrue(first.contains("legacy=used"));
+			assertTrue(first.contains("resolution=legacy-sprite"));
+			assertNull(resolve(Fluids.WATER, fluid -> null, state -> null));
+			assertNull(resolve(Fluids.WATER, fluid -> null, state -> null));
+			assertEquals(2, capture.events().size());
+			String changed = capture.events().getLast().getMessage().getFormattedMessage();
+			assertTrue(changed.contains("change=changed"));
+			assertTrue(changed.contains("native=missing"));
+			assertTrue(changed.contains("legacy=missing"));
+			assertTrue(changed.contains("resolution=text-only"));
+			assertTrue(changed.contains("previous=unusable/used/legacy-sprite"));
+			assertNull(resolve(Fluids.EMPTY, null, state -> {
+				throw new AssertionError("AIR legacy must not be looked up");
+			}));
+			String air = capture.events().getLast().getMessage().getFormattedMessage();
+			assertTrue(air.contains("native=unavailable; legacy=not-attempted-air"));
+			for (int frame = 0; frame < 2; frame++) {
+				assertSame(legacy, resolve(Fluids.WATER, fluid -> legacy, state -> {
+					throw new AssertionError("native success needs no legacy lookup");
+				}));
+			}
+			assertEquals(4, capture.events().size());
+			String recovered = capture.events().getLast().getMessage().getFormattedMessage();
+			assertTrue(recovered.contains("change=recovered"));
+			assertTrue(recovered.contains("resolution=native-sprite"));
+			assertNull(resolve(Fluids.WATER, fluid -> null, state -> null));
+			assertEquals(5, capture.events().size());
+			assertTrue(capture.events().getLast().getMessage().getFormattedMessage().contains("change=first"));
+		}
+	}
+
+	@Test void nativePortKeepsLegacyReplacementHandlingAndOriginalCauseWithoutReportingUpstream() {
+		try (var capture = new IntegrationDiagnosticCapture(Level.ALL, LoggingProfile.DEEP);
 			var contents = contents("test:port-legacy")) {
 			AtomicInteger nativeReads = new AtomicInteger();
 			AtomicInteger legacyReads = new AtomicInteger();
 			var original = new IllegalStateException("native port cause");
 			var legacy = new Sprite(contents);
-			assertSame(legacy, SpatialFluidIconRenderer.resolve(Fluids.WATER,
-				fluid -> FluidSprites.lookupStillSprite(fluid, requested -> { nativeReads.incrementAndGet(); throw original; }),
+			assertSame(legacy, resolve(Fluids.WATER, fluid -> { nativeReads.incrementAndGet(); throw original; },
 				state -> { legacyReads.incrementAndGet(); return legacy; }));
 			assertEquals(1, nativeReads.get()); assertEquals(1, legacyReads.get()); assertEquals(1, capture.events().size());
 			String message = capture.events().getFirst().getMessage().getFormattedMessage();
 			assertTrue(message.contains("handling=legacy-sprite")); assertTrue(message.contains("native port cause"));
+			assertTrue(message.contains("native=failed; legacy=used; resolution=legacy-sprite"));
+			assertNull(resolve(Fluids.WATER, fluid -> null, state -> { throw new IllegalStateException("legacy only"); }));
+			assertEquals(2, capture.events().size());
+			String terminal = capture.events().getLast().getMessage().getFormattedMessage();
+			assertTrue(terminal.contains("native=missing; legacy=lookup-failed; resolution=text-only"));
+			assertTrue(terminal.contains("legacy only"));
 		}
 	}
 
 	@Test void ordinaryAbsenceIsQuietButExceptionalTextOnlyAndDrawFailureHaveIndependentNormalSummaries() throws Exception {
-		try (var channels = new FailureChannels();
-			var capture = new IntegrationDiagnosticCapture(Level.ALL, LoggingProfile.NORMAL);
+		try (var capture = new IntegrationDiagnosticCapture(Level.ALL, LoggingProfile.NORMAL);
 			var contents = contents("test:diagnostic")) {
 			var sprite = new Sprite(contents);
 			var graphics = allocate(RecordingGraphics.class);
 			AtomicInteger lookups = new AtomicInteger();
 			var nativeFailure = new CountingFailure("private native");
 			var legacyFailure = new CountingFailure("private legacy");
-			assertNull(SpatialFluidIconRenderer.resolve(Fluids.WATER, fluid -> null, state -> null));
+			assertNull(resolve(Fluids.WATER, fluid -> null, state -> null));
+			assertSame(sprite, resolve(Fluids.WATER, fluid -> null, state -> sprite));
 			assertTrue(capture.events().isEmpty());
-			SpatialFluidIconRenderer.NativeSprite broken = fluid -> { lookups.incrementAndGet(); throw nativeFailure; };
-			assertSame(sprite, SpatialFluidIconRenderer.resolve(Fluids.WATER, broken, state -> sprite));
-			assertNull(SpatialFluidIconRenderer.resolve(Fluids.WATER, broken, state -> { throw legacyFailure; }));
+			IPlatformFluidRenderService broken = fluid -> { lookups.incrementAndGet(); throw nativeFailure; };
+			assertSame(sprite, resolve(Fluids.WATER, broken, state -> sprite));
+			assertNull(resolve(Fluids.WATER, broken, state -> { throw legacyFailure; }));
 			assertEquals(2, capture.events().size(), "a legacy replacement must not hide a later terminal text-only failure");
 			assertTrue(capture.events().getFirst().getMessage().getFormattedMessage().contains("handling=legacy-sprite"));
 			assertTrue(capture.events().getLast().getMessage().getFormattedMessage().contains("handling=text-only"));
 			var drawFailure = new CountingFailure("private draw");
-			SpatialFluidIconRenderer.draw(graphics, Fluids.WATER, 1234, 5678, .6f, .2f,
-				(gui, value, x, y, r, g, b, alpha) -> { throw drawFailure; }, broken, state -> sprite);
+			NativeSprites.sprite = sprite;
+			try {
+				renderer.draw(graphics, Fluids.WATER, "test:row-fluid", 1234, 5678, .6f, .2f,
+					(gui, value, x, y, r, g, b, alpha) -> drawFailure);
+				renderer.draw(graphics, Fluids.WATER, "test:row-fluid", 0, 0, 1, 1, graphics::record);
+			} finally { NativeSprites.sprite = null; }
 			assertEquals(3, capture.events().size(), "resolution degradation cannot consume draw-failure admission");
 			assertEquals(List.of(Level.WARN, Level.WARN, Level.ERROR), capture.events().stream().map(event -> event.getLevel()).toList());
 			assertTrue(capture.events().getLast().getMessage().getFormattedMessage().contains("draw-failed"));
 			assertEquals(0, nativeFailure.reads + legacyFailure.reads + drawFailure.reads);
 			assertTrue(capture.events().stream().noneMatch(event -> {
 				String message = event.getMessage().getFormattedMessage();
-				return message.contains("private") || message.contains("1234") || message.contains("5678");
+				return message.contains("private") || message.contains("test:row-fluid") || message.contains("1234") || message.contains("5678");
 			}));
-			SpatialFluidIconRenderer.draw(graphics, Fluids.WATER, 0, 0, 1, 1, graphics::record, fluid -> sprite,
-				state -> { throw new AssertionError("native recovery needs no legacy lookup"); });
 			assertSame(sprite, graphics.painted);
-			assertEquals(3, lookups.get(), "diagnostics cannot repeat a lookup");
+			assertEquals(2, lookups.get(), "diagnostics cannot repeat a lookup");
 		}
 	}
 
-	@Test void deepResolutionRetainsBothOriginalCausesAndSuppressedOrDisabledReportsReadNeitherAgain() throws Exception {
-		try (var channels = new FailureChannels();
-			var capture = new IntegrationDiagnosticCapture(Level.ALL, LoggingProfile.DEEP)) {
+	@Test void deepResolutionRetainsBothOriginalCausesAndSuppressedOrDisabledReportsReadNeitherAgain() {
+		try (var capture = new IntegrationDiagnosticCapture(Level.ALL, LoggingProfile.DEEP)) {
 			var nativeFailure = new CountingFailure("native original");
 			var legacyFailure = new CountingFailure("legacy original");
 			for (int attempt = 0; attempt < 2; attempt++) {
-				assertNull(SpatialFluidIconRenderer.resolve(Fluids.WATER, fluid -> { throw nativeFailure; }, state -> { throw legacyFailure; }));
+				assertNull(resolve(Fluids.WATER, fluid -> { throw nativeFailure; }, state -> { throw legacyFailure; }));
 				if (attempt == 0) {
 					String message = capture.events().getFirst().getMessage().getFormattedMessage();
 					assertTrue(message.contains("native original")); assertTrue(message.contains("legacy original"));
+					assertTrue(message.contains("native=failed; legacy=lookup-failed; resolution=text-only"));
 					assertNull(capture.events().getFirst().getThrown());
 					nativeFailure.reads = legacyFailure.reads = 0;
 				}
@@ -194,7 +301,7 @@ class SpatialFluidIconRendererTest {
 			assertEquals(1, capture.events().size());
 			assertEquals(0, nativeFailure.reads + legacyFailure.reads);
 			capture.level(Level.OFF);
-			SpatialFluidIconRenderer.resolve(Fluids.WATER, fluid -> { throw nativeFailure; }, state -> { throw legacyFailure; });
+			resolve(Fluids.WATER, fluid -> { throw nativeFailure; }, state -> { throw legacyFailure; });
 			assertEquals(0, nativeFailure.reads + legacyFailure.reads);
 			assertEquals(0, nativeFailure.getSuppressed().length, "the original exceptions are never mutated");
 			assertEquals(0, legacyFailure.getSuppressed().length);
@@ -208,26 +315,26 @@ class SpatialFluidIconRendererTest {
 			var graphics = allocate(RecordingGraphics.class);
 			NativeSprites.sprite = sprite; NativeSprites.calls = 0;
 			try {
-				SpatialFluidIconRenderer.draw(graphics, Fluids.EMPTY, 4, 7, .65f, .37f, graphics::record);
+				renderer.draw(graphics, Fluids.EMPTY, "test:tea", 4, 7, .65f, .37f, graphics::record);
 				assertEquals(1, NativeSprites.calls, "legacy AIR cannot bypass the native base-fluid renderer");
 				assertSame(sprite, graphics.painted); assertEquals(.37f, graphics.alpha); assertEquals(.65f, graphics.red);
 			} finally { NativeSprites.sprite = null; }
 		}
 	}
-	@Test void nullMissingWrongAtlasAndThrowingNativeRoutesTryOnlyNonAirLegacyThenTextOnly() throws Exception {
+	@Test void nullMissingWrongAtlasAndThrowingNativeRoutesTryOnlyNonAirLegacyThenTextOnly() {
 		try (var valid = contents("test:legacy"); var missing = contents("minecraft:missingno")) {
 			var legacy = new Sprite(valid);
-			for (SpatialFluidIconRenderer.NativeSprite nativeRoute : new SpatialFluidIconRenderer.NativeSprite[] {
+			for (IPlatformFluidRenderService nativeRoute : new IPlatformFluidRenderService @Unmodifiable [] {
 				fluid -> null, fluid -> new Sprite(missing), fluid -> new Sprite(ResourceLocation.parse("test:wrong_atlas"), valid),
 				fluid -> { throw new IllegalStateException("native"); }, fluid -> { throw new NoClassDefFoundError("native"); },
 				fluid -> { throw new java.util.ServiceConfigurationError("native"); }
 			}) {
 				int[] attempts = {0};
-				assertSame(legacy, SpatialFluidIconRenderer.resolve(Fluids.WATER, nativeRoute, state -> { attempts[0]++; assertFalse(state.isAir()); return legacy; }));
+				assertSame(legacy, resolve(Fluids.WATER, nativeRoute, state -> { attempts[0]++; assertFalse(state.isAir()); return legacy; }));
 				assertEquals(1, attempts[0]);
-				assertNull(SpatialFluidIconRenderer.resolve(Fluids.EMPTY, nativeRoute, state -> { throw new AssertionError("AIR fallback"); }));
-				assertNull(SpatialFluidIconRenderer.resolve(Fluids.WATER, nativeRoute, state -> new Sprite(missing)));
-				assertNull(SpatialFluidIconRenderer.resolve(Fluids.WATER, nativeRoute, state -> { throw new IllegalStateException("legacy"); }));
+				assertNull(resolve(Fluids.EMPTY, nativeRoute, state -> { throw new AssertionError("AIR fallback"); }));
+				assertNull(resolve(Fluids.WATER, nativeRoute, state -> new Sprite(missing)));
+				assertNull(resolve(Fluids.WATER, nativeRoute, state -> { throw new IllegalStateException("legacy"); }));
 			}
 			assertFalse(FluidSprites.usable(new Sprite(missing)), "a non-null atlas lookup can still be Minecraft's missing sprite");
 		}
@@ -237,16 +344,17 @@ class SpatialFluidIconRendererTest {
 			var first = new Sprite(oldContents); var replacement = new Sprite(newContents);
 			var graphics = allocate(RecordingGraphics.class); NativeSprites.calls = 0;
 			try {
-				NativeSprites.sprite = null; SpatialFluidIconRenderer.draw(graphics, Fluids.EMPTY, 0, 0, 1, 1, graphics::record); assertNull(graphics.painted);
-				NativeSprites.sprite = first; SpatialFluidIconRenderer.draw(graphics, Fluids.EMPTY, 0, 0, 1, 1, graphics::record); assertSame(first, graphics.painted);
-				NativeSprites.sprite = replacement; SpatialFluidIconRenderer.draw(graphics, Fluids.EMPTY, 0, 0, 1, 1, graphics::record); assertSame(replacement, graphics.painted);
+				NativeSprites.sprite = null; renderer.draw(graphics, Fluids.EMPTY, "test:fluid", 0, 0, 1, 1, graphics::record); assertNull(graphics.painted);
+				NativeSprites.sprite = first; renderer.draw(graphics, Fluids.EMPTY, "test:fluid", 0, 0, 1, 1, graphics::record); assertSame(first, graphics.painted);
+				NativeSprites.sprite = replacement; renderer.draw(graphics, Fluids.EMPTY, "test:fluid", 0, 0, 1, 1, graphics::record); assertSame(replacement, graphics.painted);
 				assertEquals(3, NativeSprites.calls);
-				SpatialFluidIconRenderer.draw(graphics, null, 0, 0, 1, 1); SpatialFluidIconRenderer.draw(graphics, Fluids.EMPTY, 0, 0, 1, 0);
+				SpatialFluidIconRenderer.draw(graphics, null, null, 0, 0, 1, 1);
+				SpatialFluidIconRenderer.draw(graphics, Fluids.EMPTY, "test:fluid", 0, 0, 1, 0);
 				assertEquals(3, NativeSprites.calls, "hidden icon has no native callback");
 			} finally { NativeSprites.sprite = null; }
 		}
 	}
-	@Test void waterKeepsExistingTintAndFailedSubmissionLeavesTextOnlyThenRecovers() throws Exception {
+	@Test void waterKeepsExistingTintAndTransitionAlpha() throws Exception {
 		var holder = Fluids.WATER.builtInRegistryHolder();
 		var tags = holder.getClass().getDeclaredField("tags"); tags.setAccessible(true);
 		@Nullable Object previousTags = tags.get(holder);
@@ -255,16 +363,18 @@ class SpatialFluidIconRendererTest {
 			var graphics = allocate(RecordingGraphics.class);
 			NativeSprites.sprite = new Sprite(contents);
 			try {
-				SpatialFluidIconRenderer.draw(graphics, Fluids.WATER, 2, 3, .65f, .05f, (gui, sprite, x, y, r, g, b, a) -> {
-					throw new IllegalStateException("submission unavailable");
-				});
-				assertNull(graphics.painted);
-				SpatialFluidIconRenderer.draw(graphics, Fluids.WATER, 2, 3, .65f, .05f, graphics::record);
+				renderer.draw(graphics, Fluids.WATER, "minecraft:water", 2, 3, .65f, .05f, graphics::record);
 				assertSame(NativeSprites.sprite, graphics.painted);
 				assertEquals(63 / 255f * .65f, graphics.red);
 				assertEquals(.05f, graphics.alpha);
 			} finally { NativeSprites.sprite = null; }
 		} finally { tags.set(holder, previousTags); }
+	}
+
+	private @Nullable TextureAtlasSprite resolve(Fluid fluid, @Nullable IPlatformFluidRenderService service,
+		SpatialFluidIconRenderer.LegacySprite legacy) {
+		return renderer.resolve(fluid, fluid == Fluids.EMPTY ? "test:non-placeable" : "test:row-fluid",
+			requested -> FluidSprites.lookupStillSpriteOutcome(requested, service), legacy).sprite();
 	}
 
 	private static SpriteContents contents(String id) {
@@ -310,27 +420,6 @@ class SpatialFluidIconRendererTest {
 		}
 	}
 
-	/** Scope just this renderer's interval histories without changing production cadence. */
-	@NotNullByDefault
-	private static final class FailureChannels implements AutoCloseable {
-		private final List<SavedField> saved = new java.util.ArrayList<>();
-		private FailureChannels() throws Exception {
-			for (var ownerField : SpatialFluidIconRenderer.class.getDeclaredFields()) {
-				if (ownerField.getType() != DiagnosticChannel.class) continue;
-				ownerField.setAccessible(true);
-				Object channel = java.util.Objects.requireNonNull(ownerField.get(null));
-				var sideField = DiagnosticChannel.class.getDeclaredField("client"); sideField.setAccessible(true);
-				Object state = java.util.Objects.requireNonNull(sideField.get(channel));
-				for (var field : state.getClass().getDeclaredFields()) {
-					field.setAccessible(true); saved.add(new SavedField(state, field, field.get(state)));
-					if (field.getType() == boolean.class) field.setBoolean(state, false); else field.setLong(state, 0L);
-				}
-			}
-		}
-		@Override public void close() throws Exception { for (var field : saved) field.field().set(field.owner(), field.value()); }
-	}
-	@NotNullByDefault
-	private record SavedField(Object owner, java.lang.reflect.Field field, @Nullable Object value) {}
 	@NotNullByDefault
 	private static final class Sprite extends TextureAtlasSprite {
 		private Sprite(SpriteContents contents) { super(TextureAtlas.LOCATION_BLOCKS, contents, 16, 16, 0, 0); }
@@ -359,8 +448,9 @@ class SpatialFluidIconRendererTest {
 		private @Nullable TextureAtlasSprite painted;
 		private float red, alpha;
 		private RecordingGraphics() { super(null, null); }
-		private void record(GuiGraphics graphics, TextureAtlasSprite sprite, int x, int y, float red, float green, float blue, float alpha) {
+		private @Nullable Throwable record(GuiGraphics graphics, TextureAtlasSprite sprite, int x, int y, float red, float green, float blue, float alpha) {
 			this.painted = sprite; this.red = red; this.alpha = alpha;
+			return null;
 		}
 	}
 	@SuppressWarnings("unchecked")

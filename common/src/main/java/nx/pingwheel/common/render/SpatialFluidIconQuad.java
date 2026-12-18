@@ -2,6 +2,7 @@ package nx.pingwheel.common.render;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.ServiceConfigurationError;
 
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.shaders.ProgramManager;
@@ -21,6 +22,7 @@ import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.resources.ResourceLocation;
+import nx.pingwheel.common.render.WheelRenderAttempt.Cleanup;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
@@ -41,31 +43,56 @@ final class SpatialFluidIconQuad {
 	static @Nullable ShaderInstance shader() { return GameRenderer.getRendertypeEntityTranslucentEmissiveShader(); }
 	static VertexFormat format() { return DefaultVertexFormat.NEW_ENTITY; }
 
-	static void draw(GuiGraphics graphics, TextureAtlasSprite sprite, int x, int y,
+	static @Nullable Throwable draw(GuiGraphics graphics, TextureAtlasSprite sprite, int x, int y,
 		float red, float green, float blue, float alpha) {
-		draw(graphics, sprite, x, y, red, green, blue, alpha, new NativePass());
+		return draw(graphics, sprite, x, y, red, green, blue, alpha, new NativePass());
 	}
 
-	/** The actual buffer/flush/restore lifecycle; the port replaces only GL work. */
-	static void draw(GuiGraphics graphics, TextureAtlasSprite sprite, int x, int y,
+	/** Return a private icon failure only after every resource and the caller's state were restored. */
+	static @Nullable Throwable draw(GuiGraphics graphics, TextureAtlasSprite sprite, int x, int y,
 		float red, float green, float blue, float alpha, Pass pass) {
-		if (alpha <= 0) return;
-		Runnable restore = pass.capture();
-		try {
+		if (alpha <= 0) return null;
+		var isolation = new Isolation();
+		try (Cleanup state = isolation.guard(pass.capture())) {
 			// Capture before flush: GuiGraphics.flush itself enables depth testing.
 			graphics.flush();
-			try (var storage = new ByteBufferBuilder(4 * format().getVertexSize())) {
+			var pose = graphics.pose().last().pose();
+			isolation.privateWork = true;
+			var storage = new ByteBufferBuilder(4 * format().getVertexSize());
+			try (Cleanup buffer = isolation.guard(storage::close)) {
 				var vertices = new BufferBuilder(storage, VertexFormat.Mode.QUADS, format());
-				emit(vertices, graphics.pose().last().pose(), sprite, x, y, red, green, blue);
-				try (var mesh = vertices.buildOrThrow()) {
-					ShaderInstance shader = Objects.requireNonNull(shader(), "fluid GUI shader unavailable");
-					Runnable restoreUniforms = captureUniforms(shader);
-					try { pass.submit(shader, sprite.atlasLocation(), mesh, () -> configureShader(shader, alpha)); }
-					finally { restoreUniforms.run(); }
+				emit(vertices, pose, sprite, x, y, red, green, blue);
+				var mesh = vertices.buildOrThrow();
+				try (Cleanup release = isolation.guard(mesh::close)) {
+					var shader = Objects.requireNonNull(shader(), "fluid GUI shader unavailable");
+					var atlas = sprite.atlasLocation();
+					isolation.privateWork = false;
+					try (Cleanup uniforms = isolation.guard(captureUniforms(shader));
+						Cleanup clear = isolation.guard(() -> pass.clear(shader))) {
+						isolation.privateWork = true;
+						pass.submit(shader, atlas, mesh, () -> configureShader(shader, alpha));
+					}
 				}
 			}
-		} finally {
-			restore.run();
+		} catch (RuntimeException | LinkageError | ServiceConfigurationError failure) {
+			if (!isolation.privateWork) throw failure;
+			return failure;
+		}
+		return null;
+	}
+
+	/** A failed close vetoes recovery even if the primary exception has suppression disabled. */
+	@NotNullByDefault
+	private static final class Isolation {
+		boolean privateWork;
+
+		Cleanup guard(Cleanup cleanup) {
+			return () -> {
+				boolean previous = privateWork;
+				privateWork = false;
+				cleanup.close();
+				privateWork = previous;
+			};
 		}
 	}
 
@@ -94,7 +121,7 @@ final class SpatialFluidIconQuad {
 		shader.safeGetUniform("FogEnd").set(Float.MAX_VALUE);
 	}
 
-	static Runnable captureUniforms(ShaderInstance shader) {
+	static Cleanup captureUniforms(ShaderInstance shader) {
 		@Unmodifiable List<UniformValue> values = List.of(new UniformValue(shader.COLOR_MODULATOR),
 			new UniformValue(shader.LIGHT0_DIRECTION), new UniformValue(shader.LIGHT1_DIRECTION),
 			new UniformValue(shader.FOG_START), new UniformValue(shader.FOG_END));
@@ -115,41 +142,39 @@ final class SpatialFluidIconQuad {
 
 	@NotNullByDefault
 	interface Pass {
-		Runnable capture();
+		Cleanup capture();
 		void submit(ShaderInstance shader, ResourceLocation atlas, MeshData mesh, Runnable configure);
+		void clear(ShaderInstance shader);
 	}
 
 	@NotNullByDefault
 	private static final class NativePass implements Pass {
-		@Override public Runnable capture() { return captureState(NATIVE_STATE); }
+		@Override public Cleanup capture() { return captureState(NATIVE_STATE); }
+		@Override public void clear(ShaderInstance shader) { shader.clear(); }
 
 		@Override public void submit(ShaderInstance shader, ResourceLocation atlas, MeshData mesh, Runnable configure) {
-			try {
-				var game = Minecraft.getInstance();
-				game.gameRenderer.overlayTexture().setupOverlayColor();
-				RenderSystem.enableBlend();
-				RenderSystem.blendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA,
-					GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA);
-				RenderSystem.disableDepthTest();
-				RenderSystem.depthMask(false);
-				RenderSystem.disableCull();
-				// Use the host's immediate NEW_ENTITY VBO, never the GUI or item buffer source.
-				var buffer = format().getImmediateDrawVertexBuffer();
-				buffer.bind();
-				buffer.upload(mesh);
-				shader.setDefaultUniforms(VertexFormat.Mode.QUADS, RenderSystem.getModelViewMatrix(),
-					RenderSystem.getProjectionMatrix(), game.getWindow());
-				shader.setSampler("Sampler0", game.getTextureManager().getTexture(atlas).getId());
-				configure.run();
-				shader.apply();
-				buffer.draw();
-			} finally {
-				shader.clear();
-			}
+			var game = Minecraft.getInstance();
+			game.gameRenderer.overlayTexture().setupOverlayColor();
+			RenderSystem.enableBlend();
+			RenderSystem.blendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA,
+				GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA);
+			RenderSystem.disableDepthTest();
+			RenderSystem.depthMask(false);
+			RenderSystem.disableCull();
+			// Use the host's immediate NEW_ENTITY VBO, never the GUI or item buffer source.
+			var buffer = format().getImmediateDrawVertexBuffer();
+			buffer.bind();
+			buffer.upload(mesh);
+			shader.setDefaultUniforms(VertexFormat.Mode.QUADS, RenderSystem.getModelViewMatrix(),
+				RenderSystem.getProjectionMatrix(), game.getWindow());
+			shader.setSampler("Sampler0", game.getTextureManager().getTexture(atlas).getId());
+			configure.run();
+			shader.apply();
+			buffer.draw();
 		}
 	}
 
-	static Runnable captureState(StateAccess state) { return new State(state)::restore; }
+	static Cleanup captureState(StateAccess state) { return new State(state)::restore; }
 
 	/** Host state seam tests the actual snapshot/restoration without a GL context. */
 	@NotNullByDefault
@@ -226,41 +251,39 @@ final class SpatialFluidIconQuad {
 			depthFunction = host.integer(GL11.GL_DEPTH_FUNC); program = host.integer(GL20.GL_CURRENT_PROGRAM);
 			vertexArray = host.integer(GL30.GL_VERTEX_ARRAY_BINDING); vertexBuffer = host.integer(GL15.GL_ARRAY_BUFFER_BINDING);
 			activeTexture = host.integer(GL13.GL_ACTIVE_TEXTURE);
-			try {
+			try (Cleanup active = () -> host.activeTexture(activeTexture)) {
 				for (int slot = 0; slot < textures.length; slot++) {
 					host.activeTexture(GL13.GL_TEXTURE0 + slot);
 					textures[slot] = host.integer(GL11.GL_TEXTURE_BINDING_2D);
 					shaderTextures[slot] = host.shaderTexture(slot);
 				}
-			} finally { host.activeTexture(activeTexture); }
+			}
 		}
 
 		void restore() {
-			try {
+			try (Cleanup raster = this::restoreRasterState;
+				Cleanup tint = () -> host.color(color);
+				Cleanup selected = () -> host.shader(shader);
+				Cleanup programBinding = () -> host.program(program);
+				Cleanup active = () -> host.activeTexture(activeTexture)) {
 				host.invalidateBuffers();
 				host.bindVertexArray(vertexArray);
 				host.bindArrayBuffer(vertexBuffer);
-				try {
-					for (int slot = 0; slot < textures.length; slot++) {
-						host.shaderTexture(slot, shaderTextures[slot]);
-						host.activeTexture(GL13.GL_TEXTURE0 + slot);
-						host.texture(textures[slot]);
-					}
-				} finally { host.activeTexture(activeTexture); }
-			} finally {
-				try { host.program(program); host.shader(shader); }
-				finally {
-					try { host.color(color); }
-					finally {
-						host.depthFunction(depthFunction);
-						host.depthMask(depthMask);
-						host.enabled(GL11.GL_DEPTH_TEST, depth);
-						host.blend(sourceRgb, destinationRgb, sourceAlpha, destinationAlpha);
-						host.enabled(GL11.GL_BLEND, blend);
-						host.enabled(GL11.GL_CULL_FACE, cull);
-					}
+				for (int slot = 0; slot < textures.length; slot++) {
+					host.shaderTexture(slot, shaderTextures[slot]);
+					host.activeTexture(GL13.GL_TEXTURE0 + slot);
+					host.texture(textures[slot]);
 				}
 			}
+		}
+
+		private void restoreRasterState() {
+			host.depthFunction(depthFunction);
+			host.depthMask(depthMask);
+			host.enabled(GL11.GL_DEPTH_TEST, depth);
+			host.blend(sourceRgb, destinationRgb, sourceAlpha, destinationAlpha);
+			host.enabled(GL11.GL_BLEND, blend);
+			host.enabled(GL11.GL_CULL_FACE, cull);
 		}
 	}
 }

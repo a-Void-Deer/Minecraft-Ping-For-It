@@ -2105,7 +2105,7 @@ public final class SpatialOverlayRenderer {
 			if (fluid != null) {
 				if (iconAlpha > 0.0f) {
 					batch.beforeForeign();
-					SpatialFluidIconRenderer.draw(batch.graphics(), fluid, (int) textLeft, -ITEM_ICON_SIZE / 2,
+					SpatialFluidIconRenderer.draw(batch.graphics(), fluid, row.itemId(), (int) textLeft, -ITEM_ICON_SIZE / 2,
 						paint.grey() ? 0.65f : 1f, iconAlpha);
 				}
 				textLeft += ITEM_ICON_SIZE + 3.0;
