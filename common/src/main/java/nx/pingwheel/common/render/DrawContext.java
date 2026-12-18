@@ -17,6 +17,7 @@ import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Objects;
+import java.util.function.Consumer;
 
 import static nx.pingwheel.common.resource.ResourceConstants.PING_TEXTURE_ID;
 import static nx.pingwheel.common.resource.ResourceReloadListener.hasCustomTexture;
@@ -66,6 +67,11 @@ public class DrawContext {
 	}
 
 	void renderLabel(Font font, Component text, float y, float scale, @Nullable PlayerInfo player, int color) {
+		renderLabel(font, text, y, scale, player, color, null);
+	}
+
+	void renderLabel(Font font, Component text, float y, float scale, @Nullable PlayerInfo player, int color,
+		@Nullable Consumer<Throwable> onMeasureFailure) {
 		int extraWidth = player != null ? 10 : 0;
 		final int width;
 		final @Nullable FormattedCharSequence ordered;
@@ -73,6 +79,10 @@ public class DrawContext {
 			width = font.width(text) + extraWidth;
 			ordered = hudBatch == null ? null : text.getVisualOrderText();
 		} catch (RuntimeException | LinkageError | AssertionError failure) {
+			if (onMeasureFailure != null) {
+				onMeasureFailure.accept(failure);
+				return;
+			}
 			if (!(markerItemPainter instanceof MarkerHudDraw draw) || draw.view == null) throw failure;
 			MarkerHudDraw.Preparation.LABEL.failed(failure, () -> draw.view.diagnosticContext() + " rowY=" + y);
 			return;

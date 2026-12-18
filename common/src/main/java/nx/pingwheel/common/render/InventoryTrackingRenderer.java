@@ -172,14 +172,24 @@ public final class InventoryTrackingRenderer {
 			attempt.stage = "marker";
 			float above = layout.iconHalfHeight(layout.icon(marker.hasItemIcon()), marker.distanceFactor(),
 				context.framebufferScale, layout.distanceTextScale);
-			int index = MarkerHudLayout.PRESENTATION_ROWS;
+			int index = 0;
 			for (var line : marker.lines()) {
-				attempt.stage = "label";
-				Component text = text(line);
-				int color = line.grey() ? 0xFF7A7A7A : PingTypeCatalog.builtIn().findById(line.pingType() == null ? "" : line.pingType())
-					.map(type -> 0xFF000000 | type.outlineColor()).orElse(RenderColorPolicy.targetTextColor());
+				int row = index++;
+				final Component text;
+				final int color;
+				String stage = "component";
+				try {
+					text = text(line);
+					stage = "color";
+					color = line.grey() ? 0xFF7A7A7A : PingTypeCatalog.builtIn().findById(line.pingType() == null ? "" : line.pingType())
+						.map(type -> 0xFF000000 | type.outlineColor()).orElse(RenderColorPolicy.targetTextColor());
+				} catch (RuntimeException | LinkageError | AssertionError failure) {
+					InventoryTrackingDiagnostics.labelFailed(row, stage, failure);
+					continue;
+				}
 				attempt.stage = "label-draw";
-				context.renderLabel(layout.font, text, layout.extraY(index++) - above, layout.extraTextScale, null, color);
+				context.renderLabel(layout.font, text, layout.extraY(MarkerHudLayout.PRESENTATION_ROWS + row) - above,
+					layout.extraTextScale, null, color, failure -> InventoryTrackingDiagnostics.labelFailed(row, "measure", failure));
 			}
 			attempt.stage = "cleanup";
 		}

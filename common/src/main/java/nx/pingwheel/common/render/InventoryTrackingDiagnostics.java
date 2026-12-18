@@ -19,6 +19,8 @@ public final class InventoryTrackingDiagnostics {
 		DiagnosticChannel.interval("inventory-tracking/prepare-frame", Duration.ofSeconds(10));
 	private static final DiagnosticChannel LAYOUT_FAILURES =
 		DiagnosticChannel.interval("inventory-tracking/layout", Duration.ofSeconds(10));
+	private static final DiagnosticChannel LABEL_FAILURES =
+		DiagnosticChannel.interval("inventory-tracking/label", Duration.ofSeconds(10));
 	private static final LinkedHashMap<Long, String> FAILED_MARKERS = new LinkedHashMap<>();
 	private static @Nullable String failedFrameStage;
 	private static @Nullable String failedLayoutStage;
@@ -69,6 +71,13 @@ public final class InventoryTrackingDiagnostics {
 			"inventory-tracking/layout", "layout-skipped",
 			"The client could not lay out the inventory tracking HUD. It will skip this frame and retry next frame.",
 			() -> "stage=" + stage, failure)) failedLayoutStage = stage;
+	}
+
+	static void labelFailed(int row, String stage, Throwable failure) {
+		Diagnostics.client().atNormal().rateLimited(LABEL_FAILURES).report(Level.WARN,
+			"inventory-tracking/label", "row-omitted",
+			"The client could not prepare an inventory tracking label. The HUD will leave its row blank this frame.",
+			() -> "row=" + row + "; stage=" + stage, failure);
 	}
 
 	static void layoutFinished(boolean drawn) {

@@ -1,5 +1,6 @@
 package nx.pingwheel.common.render;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -28,6 +29,40 @@ class InventoryTrackingRendererDiagnosticsTest {
 	private static final ResourceLocation PAGE = ResourceLocation.fromNamespaceAndPath("pingforit", "tracking_diagnostics_font");
 
 	@BeforeAll static void bootstrap() { RecordingWheelGraphics.bootstrap(); }
+
+	@Test
+	void failedWidthLeavesTheRowBlankWithoutRemeasuringOrMovingFollowingRows() throws Exception {
+		var graphics = new RecordingWheelGraphics();
+		var font = new TestFont();
+		var layout = new MarkerHudLayout(new ClientConfig(), font);
+		var marker = new InventoryTrackingRenderer.MarkerLines(10, 120, 1f, false, List.of(
+			new InventoryTrackingRenderer.Line("First", null, null, null, null, false),
+			new InventoryTrackingRenderer.Line("Middle", null, null, null, null, false),
+			new InventoryTrackingRenderer.Line("Last", null, null, null, null, false)));
+		InventoryTrackingRenderer.draw(graphics, List.of(marker), layout, 1.0, (type, mesh, tint) -> {}, new Depth());
+		assertEquals(3, font.rowPositions.size());
+		float first = font.rowPositions.getFirst(), last = font.rowPositions.getLast();
+		font.failMiddle = true;
+		try (var logs = new DiagnosticLogCapture(LoggingProfile.DEEP)) {
+			for (int frame = 0; frame < 2; frame++) {
+				font.measured.clear();
+				font.rowPositions.clear();
+				var backgroundVertices = new AtomicInteger();
+				InventoryTrackingRenderer.draw(graphics, List.of(marker), layout, 1.0, (type, mesh, tint) -> {
+					if (type == RenderType.gui()) backgroundVertices.addAndGet(mesh.drawState().vertexCount());
+				}, new Depth());
+				assertEquals(List.of("First", "Middle", "Last"), font.measured);
+				assertEquals(List.of(first, last), font.rowPositions);
+				assertEquals(2 * 4, backgroundVertices.get(), "only the two surviving rows have backings");
+				assertTrue(graphics.pose().clear());
+			}
+			assertEquals(1, logs.events().size(), "the repeated measurement failure is rate-limited");
+			var event = logs.operation("handling=row-omitted").getFirst();
+			assertEquals(Level.WARN, event.getLevel());
+			var text = event.getMessage().getFormattedMessage();
+			assertTrue(text.contains("stage=measure") && text.contains("private-width"), text);
+		}
+	}
 
 	@Test
 	void missingDrawInputsSkipTheBatchAndOnlyACompletedDrawReportsRecovery() throws Exception {
@@ -138,16 +173,25 @@ class InventoryTrackingRendererDiagnosticsTest {
 	@NotNullByDefault
 	private static final class TestFont extends Font {
 		private final StringSplitter splitter = new StringSplitter((codePoint, style) -> 6);
+		private final List<String> measured = new ArrayList<>();
+		private final List<Float> rowPositions = new ArrayList<>();
+		private boolean failMiddle;
 
 		private TestFont() { super(id -> { throw new AssertionError("no glyph rasterization"); }, false); }
 
 		@Override public StringSplitter getSplitter() { return splitter; }
-		@Override public int width(FormattedText text) { return 10; }
+		@Override public int width(FormattedText text) {
+			String value = text.getString();
+			measured.add(value);
+			if (failMiddle && value.equals("Middle")) throw new IllegalStateException("private-width");
+			return 10;
+		}
 		@Override public int width(FormattedCharSequence text) { return 10; }
 
 		@Override
 		public int drawInBatch(FormattedCharSequence text, float x, float y, int color, boolean shadow,
 			org.joml.Matrix4f pose, MultiBufferSource buffers, DisplayMode mode, int background, int light) {
+			rowPositions.add(pose.m31());
 			var vertices = buffers.getBuffer(RenderType.text(PAGE));
 			float right = x + 10f, bottom = y + 9f;
 			vertices.addVertex(pose, x, y, 0f).setColor(color).setUv(0f, 0f).setUv2(light & 0xFFFF, light >>> 16);
