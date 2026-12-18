@@ -18,6 +18,13 @@ logger levels, the emergency writer over the real standard-error descriptor,
 and the public explicit-side and `Global` routes. Fixtures use recording sinks,
 a test appender, an injected output stream and a child JVM.
 
+`DiagnosticPolicyTest` checks complete messages from `TRACE` through `ERROR`
+across disclosure profiles. The exception fixture checks single-line output
+below `WARN`, structured stack frames at higher severities, escaped scalar
+separators and retained cause and suppressed exception details. Separate
+fixtures check that the caller's explanation precedes optional evidence and
+survives an unavailable detail supplier or a profile change during admission.
+
 ## Optional failure diagnostics
 
 `IntegrationFailureDiagnosticsTest` covers once-only integration disable, the

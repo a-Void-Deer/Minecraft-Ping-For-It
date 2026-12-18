@@ -20,6 +20,17 @@ When applicable, a report must make the following distinguishable:
 
 Omit inapplicable evidence and never invent explanations unsupported by the execution.
 
+### Readable report wording
+
+Read the message without its parameters or stack trace. Can a reader tell what
+happened and why it matters?
+
+- **Readable:** `The outline source could not render the target. The renderer will try the next source. (reason=render-exception)`
+- **Avoid:** `fail: render reason=render-exception next=true`
+
+Describe a recovery action only when the operation actually chose it. Keep
+parameters and exception detail within the effective disclosure profile.
+
 ### Preserve decisions, not just symptoms
 
 - Do not replace a known rejection reason with a generic failure message.
@@ -57,44 +68,48 @@ These examples use business facts already owned by the enclosing operation.
 ```java
 // The template and codes belong to this subsystem's finite vocabulary.
 Diagnostics.client().atNormal().error(
-    "Target render failed fallback={} reason={}",
+    "The target could not be rendered. The renderer selected the {} fallback (reason={}).",
     SafeDiagnosticValue.code("VoxelShape"),
     SafeDiagnosticValue.code("render-exception"));
 ```
 
-`atNormal()` sets minimum `NORMAL`. The fixed template interpolates only explicit
-`SafeDiagnosticValue` scalars. `code` checks shape and length, not meaning: pass
-a finite caller allowlist, not provider text, names, UUIDs, paths or source
-frames; `number` can still be a coordinate or identity.
+`atNormal()` sets minimum `NORMAL`. The template states the operation, outcome
+and reason in prose, with the scalar values as evidence. It interpolates only
+explicit `SafeDiagnosticValue` scalars. `code` checks shape and length, not
+meaning: pass a finite caller allowlist, not provider text, names, UUIDs, paths
+or source frames; `number` can still be a coordinate or identity.
 
 ### A consumed failure with lazy detail
 
 ```java
 // requestId, pingType and recipients are existing business facts.
-Diagnostics.server().atNormal().failure(Level.WARN, "marker-create", "store-rejected",
+Diagnostics.server().atNormal().report(Level.WARN, "marker-create", "store-rejected",
+    "The server could not create the marker because the store rejected it.",
     () -> "request=" + requestId + " kind=" + pingType.id() + " recipients=" + recipients,
     failure);
 ```
 
-At `NORMAL` this emits side, site and handling plus a bounded failure-class token. Under `DEEP`/`DEBUG` the
-same report adds permitted context and the bounded original graph. Prefer the shorthand `warn(site, handling,
-failure[, detail])` and its `debug`/`info`/`error` equivalents. generic `failure`
-takes detail before the throwable.
+Use `report` for a fixed, audited explanation with a site and handling code.
+At `NORMAL` the reader sees the sentence, the codes and a bounded failure-class
+token. `DEEP` and `DEBUG` add permitted context and the bounded original
+exception graph to the same report. Pass `null` for the final argument when
+the event has no exception.
 
 ### A DEEP- or DEBUG-only diagnostic
 
 ```java
-Diagnostics.client().atDebug().event(Level.DEBUG,
+Diagnostics.client().atDebug().report(Level.DEBUG,
     "target-name/decode", "malformed-json",
-    () -> "payloadBytes=" + payload.length() + " locale=" + locale);
+    "The target name was malformed, so the client will display the unknown name.",
+    () -> "payloadBytes=" + payload.length() + " locale=" + locale, null);
 ```
 
 `.atDebug()` sets minimum `DEBUG`, so this is skipped at `NORMAL` and `DEEP`
-before its supplier runs. The site/reason form puts the controlled reason in the
-envelope and expands lazy detail only when effective disclosure permits. For
-context with no stable failure, use `.atDetailed().detail(Level.DEBUG, () -> ...)`.
+before its supplier runs. A detail-only message can use
+`.atDetailed().detail(Level.DEBUG, () -> ...)` when the supplier provides the
+whole explanation.
 Do not use `.atNormal().detail(...)` or `.atNormal().warn(() -> ...)` for an error
-that must appear in `NORMAL`; use a site/handling event or failure instead.
+that must appear in `NORMAL`; use `report` or a safe template instead.
 
 ## Choose each dimension independently
 
@@ -114,7 +129,9 @@ another. The effective profile controls the detail shown by each minimum:
 | `DEBUG` | emits with `DEBUG` detail | emits with `DEBUG` detail | emits with `DEBUG` detail |
 
 Keep severity tied to the domain outcome. Do not raise `WARN` or `ERROR` for
-visibility, because `NORMAL` already carries the assigned level.
+visibility, because `NORMAL` already carries the assigned level. Leave
+[message layout](../docs/architecture/logging.md#profiles-and-disclosure) to
+the logger: line breaks in templates and detail values are escaped.
 
 ## Correct overloads
 
@@ -123,13 +140,16 @@ Selections are immutable; use the returned logger. `.site(...)` and
 
 | Use | Signature |
 | --- | --- |
+| Fixed explanation with optional evidence | `report(Level, String site, String handling, String sentence, @Nullable Supplier<@Nullable String> detail, @Nullable Throwable failure)` |
+| Summary with safe scalars and profile-specific detail | `reportByProfile(Level, String site, String handling, @Nullable NormalSummary summary, @Nullable ProfileDetail detail, @Nullable Throwable failure[, boolean everyOccurrenceAtDebug])` |
 | Fixed template event with safe scalars | `debug`/`info`/`warn`/`error(String template, SafeDiagnosticValue... values)` |
 | Lazy high-detail text only | `debug`/`info`/`warn`/`error(Supplier<@Nullable String> detail)` or `detail(Level, Supplier<@Nullable String>)` |
-| Failure summary or summary plus lazy detail | `debug`/`info`/`warn`/`error(String site, String handling, @Nullable Throwable failure[, @Nullable Supplier<@Nullable String> detail])` |
-| Generic failure | `failure(Level, String site, String handling, @Nullable Supplier<@Nullable String> detail, @Nullable Throwable failure)` |
-| Site/reason event plus lazy detail | `event(Level, String site, String reason, @Nullable Supplier<@Nullable String> detail)` |
 | Generic template event | `event(Level, String template, SafeDiagnosticValue... values)` |
-| Existing inventory gate | `domainBeforeBackend(Level, String site, Supplier<@Nullable DomainReport>)` |
+| Existing inventory gate | `domainBeforeBackend(Level, String site, String sentence, Supplier<@Nullable DomainReport> admission)` |
+
+The older `failure` and site/reason `event` overloads and the severity
+shorthands taking a site and handling code have no sentence argument. Their
+lazy detail cannot explain an outcome at `NORMAL`.
 
 `isEnabled(Level)` is only a hint: it checks minimum eligibility and the backend
 level, does not consume channel admission or evaluate suppliers, and cannot
@@ -146,12 +166,12 @@ supplier, or use a statement block that collects only after admission:
 ```java
 // Wrong: describeGraph(...) runs before the logger can discard the report.
 String summary = describeGraph(visibleRoot);
-Diagnostics.client().atNormal().failure(Level.WARN, "inventory/read", "source-failed",
-    () -> summary, failure);
+Diagnostics.client().atNormal().report(Level.WARN, "inventory/read", "source-failed",
+    "The client could not read the inventory source.", () -> summary, failure);
 
 // Right: collection starts only if this report is eligible and admitted.
-Diagnostics.client().atNormal().failure(Level.WARN, "inventory/read", "source-failed",
-    () -> describeGraph(visibleRoot), failure);
+Diagnostics.client().atNormal().report(Level.WARN, "inventory/read", "source-failed",
+    "The client could not read the inventory source.", () -> describeGraph(visibleRoot), failure);
 ```
 
 Mandatory
@@ -173,8 +193,9 @@ final class PresentationApplyDiagnostics {
         DiagnosticChannel.interval("presentation/apply", Duration.ofSeconds(10));
 
     static void applyFailed(DiagnosticLogger logger, long revision, Throwable failure) {
-        logger.atNormal().rateLimited(APPLY_FAILURES).failure(Level.WARN,
+        logger.atNormal().rateLimited(APPLY_FAILURES).report(Level.WARN,
             "presentation/apply", "apply-failed",
+            "The client could not apply the presentation snapshot.",
             () -> "revision=" + revision, failure);
     }
 }
@@ -219,8 +240,9 @@ failures. Use `Diagnostics.faults().report(side, controlledSite, stage, profile,
 @Nullable Throwable failure)` only in a pure helper that owns its own catch or
 sink. Pass a stable site, a `DiagnosticFaultReporter.Stage` (`SETUP`, `ENABLED`,
 `CHANNEL_CLOCK`, `ADMISSION`, `CONTEXT`, `ACCESSOR`, `FORMAT`, `SINK`, `REENTRY`)
-and the `Diagnostics.profile(side)` snapshot. Business failures use `failure`, never
-here; one throwable must not use both routes; run sinks after releasing monitors.
+and the `Diagnostics.profile(side)` snapshot. Report business failures through
+the ordinary logger. Use only one route per throwable and run sinks after
+releasing monitors.
 
 Self-fault output is a separate best-effort record over the standard-error file
 descriptor; it does not use the main logger and is not guaranteed to appear in

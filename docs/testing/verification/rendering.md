@@ -19,7 +19,8 @@ the UTF-8 byte bound.
 
 `ClientTargetNameDecoderTest` and `TargetNameDiagnosticsTest` cover client
 target-name decoding and the injected entity-name lookup, including fallback and
-disclosure behavior.
+disclosure behavior. The decoder test captures `DEBUG` output for a malformed
+name and checks for one bounded line with the marker ID and source frame.
 
 `OutlineDiagnosticsTest` and `BlockPresentationResolverTest` cover outline
 source, registry and resolver diagnostics.
