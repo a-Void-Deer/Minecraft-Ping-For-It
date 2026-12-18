@@ -30,7 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Stock GuiGraphics fill, text and managed lifecycle; only terminal buffers and clip changes are recorded. */
 @NotNullByDefault
-final class RecordingWheelGraphics extends GuiGraphics {
+public final class RecordingWheelGraphics extends GuiGraphics {
 
 	@NotNullByDefault record Vertex(float x, float y, float z, int argb) {}
 	@NotNullByDefault record Clip(int left, int top, int right, int bottom) {}
@@ -40,13 +40,16 @@ final class RecordingWheelGraphics extends GuiGraphics {
 
 	private final RecordingBuffers buffers;
 	private int flushCalls;
+	private int scissorRestores;
+	private @Nullable RuntimeException scissorRestoreFailure;
 
 	static void bootstrap() {
 		SharedConstants.tryDetectVersion();
 		Bootstrap.bootStrap();
 	}
 
-	RecordingWheelGraphics() throws ReflectiveOperationException { this(new RecordingBuffers()); }
+	public RecordingWheelGraphics() throws ReflectiveOperationException { this(new RecordingBuffers()); }
+	public static Font markerFont() { return new MarkerFont(); }
 
 	private RecordingWheelGraphics(RecordingBuffers buffers) throws ReflectiveOperationException {
 		super(headlessMinecraft(), buffers);
@@ -80,7 +83,10 @@ final class RecordingWheelGraphics extends GuiGraphics {
 		return buffers.events.stream().filter(Batch.class::isInstance).map(Batch.class::cast).toList();
 	}
 
-	void failWhenSubmitting(int argb) { buffers.failingColor = argb; }
+	public void failWhenSubmitting(int argb) { buffers.failingColor = argb; }
+	void failWhenRestoringScissor(RuntimeException failure) { scissorRestoreFailure = failure; }
+	int scissorRestores() { return scissorRestores; }
+	int pendingGlyphs() { return buffers.foreign.pending.size(); }
 
 	@Override public int guiWidth() { return 640; }
 	@Override public int guiHeight() { return 360; }
@@ -92,7 +98,7 @@ final class RecordingWheelGraphics extends GuiGraphics {
 		buffers.endBatch();
 	}
 
-	// These terminal clip events are used in unmanaged scenes; real GL clip state belongs to the GPU check.
+	// Record clip calls, not their GL or implicit managed flush effects.
 	@Override public void enableScissor(int left, int top, int right, int bottom) {
 		assertNull(buffers.clip, "the fixture only uses non-nested clips");
 		buffers.clip = new Clip(left, top, right, bottom);
@@ -100,6 +106,8 @@ final class RecordingWheelGraphics extends GuiGraphics {
 	}
 
 	@Override public void disableScissor() {
+		scissorRestores++;
+		if (scissorRestoreFailure != null) throw scissorRestoreFailure;
 		buffers.clip = null;
 		buffers.events.add(new ClipChange(null));
 	}

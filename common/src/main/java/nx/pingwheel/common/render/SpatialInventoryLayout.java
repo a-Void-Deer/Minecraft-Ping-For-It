@@ -7,6 +7,7 @@ import java.util.function.ToIntFunction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FormattedText;
 import nx.pingwheel.common.config.SpatialSelectorSettings;
+import org.jetbrains.annotations.Nullable;
 
 /** Pure GUI-space geometry. No independently chosen viewport or row ordering. */
 public record SpatialInventoryLayout(int first, int count, double centerX, double centerY,
@@ -66,9 +67,29 @@ public record SpatialInventoryLayout(int first, int count, double centerX, doubl
 			SpatialSelectorSettings.DEFAULT_INVENTORY_MAX_HEIGHT_FRACTION.doubleValue(), widths);
 	}
 
-	public static Metrics measure(SpatialInventoryView view, double guiWidth, double guiHeight,
+	public static Metrics measure(@Nullable SpatialInventoryView view, double guiWidth, double guiHeight,
 		int fontLineHeight, double textScale, double maxWidthFraction, double maxHeightFraction,
 		ToIntFunction<FormattedText> widths) {
+		return measure(view, guiWidth, guiHeight, fontLineHeight, textScale, maxWidthFraction, maxHeightFraction, widths, null);
+	}
+
+	/** The input port can remeasure inside navigation. Identify only the row actually being measured. */
+	public static Metrics measureForInput(SpatialInventoryView view, double guiWidth, double guiHeight,
+		int fontLineHeight, double textScale, double maxWidthFraction, double maxHeightFraction,
+		ToIntFunction<FormattedText> widths) {
+		var measurement = new WheelRenderAttempt();
+		try {
+			return measure(view, guiWidth, guiHeight, fontLineHeight, textScale, maxWidthFraction, maxHeightFraction, widths, measurement);
+		} catch (RuntimeException | LinkageError | AssertionError failure) {
+			measurement.failed(failure);
+			throw failure;
+		}
+	}
+
+	static Metrics measure(@Nullable SpatialInventoryView view, double guiWidth, double guiHeight,
+		int fontLineHeight, double textScale, double maxWidthFraction, double maxHeightFraction,
+		ToIntFunction<FormattedText> widths, @Nullable WheelRenderAttempt attempt) {
+		if (attempt != null) attempt.plan(WheelRenderAttempt.Stage.INVENTORY_LAYOUT);
 		double naturalWidth = 0.0;
 		if (view != null) {
 			if (!view.resourceGroups().isEmpty()) naturalWidth = widths.applyAsInt(view.groupSummary()) * textScale + 80;
@@ -78,10 +99,11 @@ public record SpatialInventoryLayout(int first, int count, double centerX, doubl
 			if (view.forwardAvailable() || view.retainedRowKey() != null)
 				naturalWidth = Math.max(naturalWidth, 16.0 + 2.0 * widths.applyAsInt(Component.translatable("pingforit.spatial.inventory.forward")) * textScale);
 			for (int index = 0; index < total; index++) {
+				var row = view.rows().get(index);
+				if (attempt != null) attempt.row = row;
 				naturalWidth = Math.max(naturalWidth,
 					8.0 + widths.applyAsInt(Component.literal((index + 1) + " / " + total)) * textScale);
-				var row = view.rows().get(index);
-				var display = row.display();
+				SpatialInventoryView.@Nullable RowDisplay display = row.display();
 				Component name = display == null ? Component.translatable(row.label()) : display.name();
 				double icon = display != null && display.hasIcon() ? ITEM_ICON_SIZE + 3.0 : 0.0;
 				double quantity = widths.applyAsInt(quantity(row)) * textScale;
@@ -93,6 +115,7 @@ public record SpatialInventoryLayout(int first, int count, double centerX, doubl
 					content = Math.max(content, widths.applyAsInt(Component.translatable(row.quality().translationKey())) * textScale);
 				naturalWidth = Math.max(naturalWidth, 9.0 + icon + content);
 			}
+			if (attempt != null) attempt.row = null;
 		}
 		int groupLines = view == null || view.resourceGroups().isEmpty() ? 2 : 1 + view.resourceGroups().size();
 		return measure(guiWidth, guiHeight, fontLineHeight, textScale, maxWidthFraction, maxHeightFraction, naturalWidth,

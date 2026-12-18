@@ -67,6 +67,7 @@ import nx.pingwheel.common.interaction.state.InteractionTimeSource;
 import nx.pingwheel.common.interaction.state.PingInteractionPhase;
 import nx.pingwheel.common.render.OverlayRenderer;
 import nx.pingwheel.common.render.SelectionToggleNoticeRenderer;
+import nx.pingwheel.common.render.SpatialOverlayRenderer;
 import nx.pingwheel.common.render.WorldRenderContext;
 import nx.pingwheel.common.screen.SettingsScreen;
 import nx.pingwheel.common.util.InputUtils;
@@ -626,7 +627,7 @@ public class CommonClient {
 		OverlayRenderer.draw(guiGraphics, tickDelta);
 		if (pingRuntime != null) {
 			pingRuntime.drawInventoryTracking(guiGraphics);
-			pingRuntime.drawSelector(guiGraphics);
+			pingRuntime.drawSelector(guiGraphics, SpatialOverlayRenderer.FrameEntry.UNMANAGED_HUD_HEAD);
 		}
 	}
 

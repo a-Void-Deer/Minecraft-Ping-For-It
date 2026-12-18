@@ -19,6 +19,8 @@ import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -204,6 +206,30 @@ class SpatialItemIconRendererTest {
 			() -> events.add("flush"), () -> { events.add("dispose"); throw new IllegalStateException(); },
 			() -> events.add("restore")));
 		assertEquals(List.of("render", "flush", "dispose", "restore"), events);
+	}
+
+	@ParameterizedTest @ValueSource(strings = {"item-render", "item-flush", "item-dispose", "item-restore"})
+	void itemPassKeepsTheFirstFailureAndItsStageEvenWhenCleanupAlsoFails(String stage) {
+		var first = new IllegalStateException(stage);
+		var events = new ArrayList<String>();
+		var attempt = new WheelRenderAttempt();
+		var thrown = assertThrows(IllegalStateException.class, () -> SpatialItemIconRenderer.runPass(attempt,
+			() -> { events.add("render"); if (stage.equals("item-render")) throw first; },
+			() -> { events.add("flush"); if (stage.equals("item-flush")) throw first; },
+			() -> {
+				events.add("dispose");
+				if (stage.equals("item-dispose")) throw first;
+				if (!stage.equals("item-restore")) throw new IllegalArgumentException("also-dispose");
+			}, () -> {
+				events.add("restore");
+				if (stage.equals("item-restore")) throw first;
+				throw new IllegalArgumentException("also-restore");
+			}));
+		assertSame(first, thrown);
+		assertEquals(stage, attempt.stage.code);
+		assertEquals(stage.equals("item-render") ? List.of("render", "dispose", "restore")
+			: List.of("render", "flush", "dispose", "restore"), events);
+		assertEquals(stage.equals("item-restore") ? 0 : stage.equals("item-dispose") ? 1 : 2, thrown.getSuppressed().length);
 	}
 
 	private static final class RecordingState implements SpatialItemIconRenderer.StateAccess {

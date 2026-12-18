@@ -18,6 +18,8 @@ final class WheelQuadBatch implements SpatialOverlayRenderer.FillPainter {
 	}
 
 	private final GuiGraphics graphics;
+	private final SpatialOverlayRenderer.FrameEntry entry;
+	final WheelRenderAttempt attempt = new WheelRenderAttempt();
 	private final Matrix4f tailPose = new Matrix4f();
 	private final Vector3f position = new Vector3f();
 	private State state = State.UNKNOWN;
@@ -25,7 +27,12 @@ final class WheelQuadBatch implements SpatialOverlayRenderer.FillPainter {
 	private int tailLeft, tailTop, tailRight, tailBottom, tailArgb;
 
 	WheelQuadBatch(GuiGraphics graphics) {
+		this(graphics, SpatialOverlayRenderer.FrameEntry.UNKNOWN);
+	}
+
+	WheelQuadBatch(GuiGraphics graphics, SpatialOverlayRenderer.FrameEntry entry) {
 		this.graphics = graphics;
+		this.entry = entry;
 	}
 
 	GuiGraphics graphics() {
@@ -37,7 +44,7 @@ final class WheelQuadBatch implements SpatialOverlayRenderer.FillPainter {
 		if (state == State.UNKNOWN) {
 			// In unmanaged mode the first fill drains any caller-owned fixed queues
 			// after this quad, not after the rest of the wheel's quads.
-			graphics.fill(left, top, right, bottom, argb);
+			submitFill(left, top, right, bottom, argb);
 			state = State.UNMANAGED_DRAINED;
 			return;
 		}
@@ -62,13 +69,28 @@ final class WheelQuadBatch implements SpatialOverlayRenderer.FillPainter {
 		state = State.UNMANAGED_DRAINED;
 	}
 
+	void restoreClipAfterTextFailure(Throwable failure) {
+		// disableScissor flushes managed buffers. Batch state cannot certify the host mode.
+		if (entry != SpatialOverlayRenderer.FrameEntry.UNMANAGED_HUD_HEAD) return;
+		try {
+			graphics.disableScissor();
+		} catch (RuntimeException | Error cleanup) {
+			if (cleanup != failure) failure.addSuppressed(cleanup);
+		}
+	}
+
 	void hardFlush() {
 		// Native fill/text may leave managed work queued; only our hard flush certifies both modes.
 		if (state == State.DRAINED) return;
 		if (state == State.ORDINARY) emitTail();
 		state = State.UNKNOWN;
 		consumer = null;
-		graphics.flush();
+		try {
+			graphics.flush();
+		} catch (RuntimeException | Error failure) {
+			attempt.submitting();
+			throw failure;
+		}
 		state = State.DRAINED;
 	}
 
@@ -82,12 +104,19 @@ final class WheelQuadBatch implements SpatialOverlayRenderer.FillPainter {
 		var pose = graphics.pose();
 		boolean replace = !pose.last().pose().equals(tailPose);
 		if (replace) pose.pushPose();
-		try {
+		try (WheelRenderAttempt.@Nullable Cleanup pop = replace ? pose::popPose : null) {
 			if (replace) pose.last().pose().set(tailPose);
-			graphics.fill(tailLeft, tailTop, tailRight, tailBottom, tailArgb);
+			submitFill(tailLeft, tailTop, tailRight, tailBottom, tailArgb);
 			state = State.UNMANAGED_DRAINED;
-		} finally {
-			if (replace) pose.popPose();
+		}
+	}
+
+	private void submitFill(int left, int top, int right, int bottom, int argb) {
+		try {
+			graphics.fill(left, top, right, bottom, argb);
+		} catch (RuntimeException | Error failure) {
+			attempt.submitting();
+			throw failure;
 		}
 	}
 
@@ -108,6 +137,7 @@ final class WheelQuadBatch implements SpatialOverlayRenderer.FillPainter {
 			consumer = vertices;
 		} catch (RuntimeException | Error failure) {
 			// A partially written quad is not a tail that can be retried.
+			attempt.submitting();
 			consumer = null;
 			state = State.UNKNOWN;
 			throw failure;
