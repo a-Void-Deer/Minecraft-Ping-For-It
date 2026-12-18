@@ -5,6 +5,8 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
+import nx.pingwheel.common.client.outline.EntityOutlineDiagnostics.Outcome;
+import nx.pingwheel.common.client.outline.EntityOutlineDiagnostics.Trace;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -58,63 +60,58 @@ public final class EntityOutlineRunner {
 	 *         but at least one failed; {@link EntityBlockGeometryOutcome#EMPTY}
 	 *         when every handled source was empty or none handled the entity.
 	 */
+	@SuppressWarnings("removal") // ThreadDeath must bypass reporting just like VM failures.
 	public EntityBlockGeometryOutcome run(EntityOutlineContext context) {
 		Objects.requireNonNull(context, "context");
+		EntityOutlineSpec spec = context.spec();
+		@Nullable Trace trace = EntityOutlineDiagnostics.INSTANCE.beginOptional(spec);
+		EntityBlockGeometryOutcome result = EntityBlockGeometryOutcome.EMPTY;
+		boolean anyHandled = false;
+		for (EntityOutlineSourceRegistry.Entry entry : registry.entries()) {
+			boolean claimed = false;
+			@Nullable EntityBlockGeometryOutcome outcome;
+			try {
+				claimed = entry.source().handles(context.entity());
+				outcome = claimed ? entry.source().attempt(context) : null;
+			} catch (Exception | LinkageError | AssertionError failure) {
+				if (!claimed) {
+					warnOnce("handles:" + entry.id(), OutlineDiagnostics.Category.HANDLES,
+						() -> "entity outline source handles() failed; id=" + entry.id() + "; spec=" + spec, failure);
+					if (trace != null) trace.source(entry.id(), "HANDLES_FAILED");
+					continue;
+				}
+				warnOnce("attempt:" + entry.id(), OutlineDiagnostics.Category.ATTEMPT,
+					() -> "entity outline source attempt failed; id=" + entry.id() + "; spec=" + spec, failure);
+				outcome = EntityBlockGeometryOutcome.FAILED;
+			} catch (Error failure) {
+				if (failure instanceof VirtualMachineError || failure instanceof ThreadDeath) throw failure;
+				EntityOutlineDiagnostics.aborted(claimed ? "attempt" : "handles", spec.locator(), entry.id(), failure);
+				throw failure;
+			}
 
-		boolean anyFailed = false;
-		for (EntityOutlineSource source : registry.snapshot()) {
-			if (!handlesSafely(source, context)) {
+			if (!claimed) {
+				if (trace != null) trace.source(entry.id(), "SKIPPED");
 				continue;
 			}
 
-			EntityBlockGeometryOutcome outcome = attemptSafely(source, context);
-			if (outcome == EntityBlockGeometryOutcome.RENDERED) {
-				return EntityBlockGeometryOutcome.RENDERED;
-			}
-			if (outcome == EntityBlockGeometryOutcome.FAILED) {
-				anyFailed = true;
-			}
-		}
-
-		return anyFailed ? EntityBlockGeometryOutcome.FAILED : EntityBlockGeometryOutcome.EMPTY;
-	}
-
-	private boolean handlesSafely(EntityOutlineSource source, EntityOutlineContext context) {
-		try {
-			return source.handles(context.entity());
-		} catch (Exception | LinkageError | AssertionError failure) {
-			String sourceId = safeSourceId(source);
-			warnOnce(
-				"handles:" + sourceId, OutlineDiagnostics.Category.HANDLES,
-				() -> "entity outline source handles() failed; id=" + sourceId
-					+ "; category=handles; context=" + context,
-				failure);
-			return false;
-		}
-	}
-
-	private EntityBlockGeometryOutcome attemptSafely(
-		EntityOutlineSource source,
-		EntityOutlineContext context
-	) {
-		try {
-			@Nullable EntityBlockGeometryOutcome outcome = source.attempt(context);
+			anyHandled = true;
 			if (outcome == null) {
-				String sourceId = safeSourceId(source);
-				warnOnce("null-outcome:" + sourceId, OutlineDiagnostics.Category.NULL_OUTCOME,
-					() -> "entity outline source returned null; id=" + sourceId + "; context=" + context, null);
-				return EntityBlockGeometryOutcome.FAILED;
+				warnOnce("null-outcome:" + entry.id(), OutlineDiagnostics.Category.NULL_OUTCOME,
+					() -> "entity outline source returned null; id=" + entry.id() + "; spec=" + spec, null);
+				outcome = EntityBlockGeometryOutcome.FAILED;
 			}
-			return outcome;
-		} catch (Exception | LinkageError | AssertionError failure) {
-			String sourceId = safeSourceId(source);
-			warnOnce(
-					"attempt:" + sourceId, OutlineDiagnostics.Category.ATTEMPT,
-				() -> "entity outline source attempt failed; id=" + sourceId
-					+ "; category=attempt; context=" + context,
-				failure);
-			return EntityBlockGeometryOutcome.FAILED;
+			if (trace != null) trace.source(entry.id(), outcome.name());
+			if (outcome != EntityBlockGeometryOutcome.EMPTY) result = outcome;
+			if (outcome == EntityBlockGeometryOutcome.RENDERED) break;
 		}
+		if (trace != null) {
+			trace.finish(spec, switch (result) {
+				case RENDERED -> Outcome.RENDERED;
+				case FAILED -> Outcome.FAILED;
+				case EMPTY -> anyHandled ? Outcome.EMPTY : Outcome.UNCLAIMED;
+			});
+		}
+		return result;
 	}
 
 	/**
@@ -136,18 +133,4 @@ public final class EntityOutlineRunner {
 		}
 	}
 
-	private String safeSourceId(EntityOutlineSource source) {
-		try {
-			@Nullable String id = EntityBlockGeometrySourceIds.validate(source.id());
-			if (id == null) {
-				warnOnce("invalid-id:" + source.getClass().getName(), OutlineDiagnostics.Category.INVALID_ID,
-					() -> "entity outline source has invalid id; class=" + source.getClass().getName(), null);
-			}
-			return id == null ? EntityBlockGeometrySourceIds.INVALID : id;
-		} catch (Exception | LinkageError | AssertionError failure) {
-			warnOnce("source-id:" + source.getClass().getName(), OutlineDiagnostics.Category.SOURCE_ID,
-				() -> "entity outline source id failed; class=" + source.getClass().getName(), failure);
-			return EntityBlockGeometrySourceIds.UNAVAILABLE;
-		}
-	}
 }

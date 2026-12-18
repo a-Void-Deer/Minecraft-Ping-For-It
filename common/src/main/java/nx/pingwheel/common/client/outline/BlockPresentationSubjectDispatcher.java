@@ -31,6 +31,16 @@ final class BlockPresentationSubjectDispatcher {
 		Consumer<BlockRenderSubject> recordSuccess,
 		SubjectGeometryRenderer geometryRenderer
 	) {
+		dispatch(presentation, isLiveAndCurrent, recordSuccess, geometryRenderer, null);
+	}
+
+	static void dispatch(
+		BlockPresentation presentation,
+		Predicate<BlockRenderSubject> isLiveAndCurrent,
+		Consumer<BlockRenderSubject> recordSuccess,
+		SubjectGeometryRenderer geometryRenderer,
+		@Nullable BlockOutlineDiagnostics.Target target
+	) {
 		Objects.requireNonNull(presentation, "presentation");
 		Objects.requireNonNull(isLiveAndCurrent, "isLiveAndCurrent");
 		Objects.requireNonNull(recordSuccess, "recordSuccess");
@@ -43,8 +53,13 @@ final class BlockPresentationSubjectDispatcher {
 				continue;
 			}
 
+			@Nullable var trace = target == null ? null : target.subject(subject);
 			if (coverageTracker != null && coverageTracker.covers(subject.subjectId())) {
 				recordSuccess.accept(subject);
+				if (trace != null) {
+					trace.model = "covered-by-owner-source";
+					trace.success = true;
+				}
 				continue;
 			}
 
@@ -53,6 +68,7 @@ final class BlockPresentationSubjectDispatcher {
 				: coverageTracker.outcomeObserverIfRequired(subject.subjectId());
 			if (geometryRenderer.render(subject, outcomeObserver)) {
 				recordSuccess.accept(subject);
+				if (trace != null) trace.success = true;
 			}
 		}
 	}

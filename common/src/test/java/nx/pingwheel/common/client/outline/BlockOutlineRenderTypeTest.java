@@ -82,7 +82,8 @@ class BlockOutlineRenderTypeTest {
 		assertEquals(
 			"(Lcom/mojang/blaze3d/vertex/PoseStack;"
 				+ "Lcom/mojang/blaze3d/vertex/VertexConsumer;"
-				+ "Lnet/minecraft/world/phys/shapes/VoxelShape;DDDI)V",
+				+ "Lnet/minecraft/world/phys/shapes/VoxelShape;DDDI"
+				+ "Lnx/pingwheel/common/client/outline/BlockOutlineDiagnostics$Subject;)V",
 			rendererCalls.get(renderEdgesIndex).descriptor());
 
 		List<MethodCall> renderEdgesCalls = methodInvocations(
@@ -152,11 +153,11 @@ class BlockOutlineRenderTypeTest {
 		assertTrue(
 			blockOutlinesIndex > consumeIndex,
 			"post-world GameRenderer hook must render only after it consumes the frame");
-		assertTrue(
-			invocationIndex(
-				methodInvocations("nx.pingwheel.common.CommonClient", "renderBlockOutlines"),
-				"nx/pingwheel/common/client/outline/BlockOutlineFrameState",
-				"renderWithFrame") >= 0,
+		List<LambdaBinding> lateDraw = lambdaBindings("nx.pingwheel.common.CommonClient", "renderBlockOutlines",
+			"Ljava/lang/Runnable;");
+		assertTrue(lateDraw.stream().anyMatch(draw -> invocationIndex(
+			methodInvocations("nx.pingwheel.common.CommonClient", draw.implementation().name()),
+			"nx/pingwheel/common/client/outline/BlockOutlineFrameState", "renderWithFrame") >= 0),
 			"late VoxelShape batch must execute inside the captured transform scope");
 
 		List<Object> injectionValues = annotationValues(
@@ -237,7 +238,8 @@ class BlockOutlineRenderTypeTest {
 			"dispatch",
 			"(Lnx/pingwheel/common/client/outline/BlockPresentation;"
 				+ "Ljava/util/function/Predicate;Ljava/util/function/Consumer;"
-				+ "Lnx/pingwheel/common/client/outline/BlockPresentationSubjectDispatcher$SubjectGeometryRenderer;)V");
+				+ "Lnx/pingwheel/common/client/outline/BlockPresentationSubjectDispatcher$SubjectGeometryRenderer;"
+				+ "Lnx/pingwheel/common/client/outline/BlockOutlineDiagnostics$Target;)V");
 		assertTrue(dispatchIndex >= 0,
 			"renderPresentationSubjects must pass its live predicate and callbacks to the dispatcher");
 		assertEquals(-1, invocationIndex(
@@ -254,11 +256,13 @@ class BlockOutlineRenderTypeTest {
 			"renderPresentationSubjects must bind exactly one Predicate for dispatcher validation");
 		LambdaBinding validationBinding = predicateBindings.get(0);
 		assertEquals(
-			"(Lnet/minecraft/client/multiplayer/ClientLevel;)Ljava/util/function/Predicate;",
+			"(Lnet/minecraft/client/multiplayer/ClientLevel;"
+				+ "Lnx/pingwheel/common/client/outline/BlockOutlineDiagnostics$Target;)Ljava/util/function/Predicate;",
 			validationBinding.callSiteDescriptor());
 		assertEquals(virtualRenderer, validationBinding.implementation().owner());
 		assertEquals(
 			"(Lnet/minecraft/client/multiplayer/ClientLevel;"
+				+ "Lnx/pingwheel/common/client/outline/BlockOutlineDiagnostics$Target;"
 				+ "Lnx/pingwheel/common/client/outline/BlockRenderSubject;)Z",
 			validationBinding.implementation().descriptor());
 		assertTrue(invocationIndex(
@@ -268,7 +272,8 @@ class BlockOutlineRenderTypeTest {
 			"nx/pingwheel/common/client/outline/BlockPresentationSubjectValidation",
 			"isLoadedAndCurrent",
 			"(Lnet/minecraft/client/multiplayer/ClientLevel;"
-				+ "Lnx/pingwheel/common/client/outline/BlockRenderSubject;)Z") >= 0,
+				+ "Lnx/pingwheel/common/client/outline/BlockRenderSubject;"
+				+ "Lnx/pingwheel/common/client/outline/BlockOutlineDiagnostics$Subject;Z)Z") >= 0,
 			"the Predicate actually bound by renderPresentationSubjects must perform live subject validation");
 
 		List<MethodCall> dispatcherCalls = methodInvocations(

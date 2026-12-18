@@ -5,7 +5,10 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.GameRenderer;
 import nx.pingwheel.common.CommonClient;
+import nx.pingwheel.common.client.outline.BlockModelOutlineState;
+import nx.pingwheel.common.client.outline.BlockOutlineDiagnostics;
 import nx.pingwheel.common.client.outline.BlockOutlineFrameState;
+import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -73,9 +76,10 @@ public abstract class GameRendererMixin {
 			shift = At.Shift.AFTER),
 		require = 1)
 	private void pingforit$renderBlockOutlines(DeltaTracker deltaTracker, CallbackInfo callbackInfo) {
-		BlockOutlineFrameState.FrameTransform frame = BlockOutlineFrameState.INSTANCE.consume();
+		@Nullable BlockOutlineFrameState.FrameTransform frame = BlockOutlineFrameState.INSTANCE.consume();
 
 		if (frame == null) {
+			BlockModelOutlineState.INSTANCE.diagnostics().finish(BlockOutlineDiagnostics.Late.NO_FRAME);
 			return;
 		}
 

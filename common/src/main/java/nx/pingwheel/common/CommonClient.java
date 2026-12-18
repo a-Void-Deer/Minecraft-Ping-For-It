@@ -18,6 +18,7 @@ import nx.pingwheel.common.client.SelectionToggleNoticeState;
 import nx.pingwheel.common.client.rate.ClientRateLimitPolicy;
 import nx.pingwheel.common.client.marker.MarkerOverlayState;
 import nx.pingwheel.common.client.outline.BlockModelOutlineState;
+import nx.pingwheel.common.client.outline.BlockOutlineDiagnostics;
 import nx.pingwheel.common.client.outline.BlockOutlineFrameState;
 import nx.pingwheel.common.client.outline.BlockOutlineLogger;
 import nx.pingwheel.common.client.outline.BlockOutlineRenderer;
@@ -25,6 +26,7 @@ import nx.pingwheel.common.client.outline.BlockOutlineRenderType;
 import nx.pingwheel.common.client.outline.BlockOutlineState;
 import nx.pingwheel.common.client.outline.EntityBlockGeometryOutcome;
 import nx.pingwheel.common.client.outline.EntityOutlineContext;
+import nx.pingwheel.common.client.outline.EntityOutlineDiagnostics;
 import nx.pingwheel.common.client.outline.EntityOutlineFrameState;
 import nx.pingwheel.common.client.outline.EntityOutlineLocatorResolver;
 import nx.pingwheel.common.client.outline.EntityOutlineLogger;
@@ -197,6 +199,7 @@ public class CommonClient {
 	 */
 	public void onClientLevelChanged() {
 		BlockModelOutlineState.INSTANCE.clear();
+		EntityOutlineDiagnostics.INSTANCE.clear();
 		GameContext.clearRenderEntityLookupCache();
 		VirtualBlockDisplayRenderer.INSTANCE.clear();
 
@@ -448,15 +451,23 @@ public class CommonClient {
 		float builtInPartialTick,
 		float flywheelPartialTick
 	) {
-		Minecraft game = Game;
+		@Nullable Minecraft game = Game;
+		BlockOutlineDiagnostics trace = BlockModelOutlineState.INSTANCE.diagnostics();
 
 		if (game == null || game.level == null) {
+			trace.models(BlockOutlineDiagnostics.Models.NO_LEVEL);
 			return;
 		}
 
-		VirtualBlockDisplayRenderer.INSTANCE.render(
-			game.level, camera, builtInPartialTick, flywheelPartialTick,
-			BlockModelOutlineState.INSTANCE);
+		trace.models(BlockOutlineDiagnostics.Models.ENTERED);
+		try {
+			VirtualBlockDisplayRenderer.INSTANCE.render(
+				game.level, camera, builtInPartialTick, flywheelPartialTick,
+				BlockModelOutlineState.INSTANCE);
+		} catch (RuntimeException | LinkageError | AssertionError failure) {
+			trace.failed(BlockOutlineDiagnostics.Failure.MODEL, failure);
+			throw failure;
+		}
 	}
 
 	/**
@@ -476,8 +487,9 @@ public class CommonClient {
 	 * emitted so the combined post-process handoff runs the entity-outline
 	 * effect.
 	 */
-	public void renderEntityOutlines(Camera camera, float partialTick, OutlineBufferSource outlineBuffer) {
-		Minecraft game = Game;
+	@SuppressWarnings("removal") // ThreadDeath must bypass reporting just like VM failures.
+	public void renderEntityOutlines(Camera camera, float partialTick, @Nullable OutlineBufferSource outlineBuffer) {
+		@Nullable Minecraft game = Game;
 
 		if (game == null || game.level == null || outlineBuffer == null
 			|| !EntityOutlineState.INSTANCE.hasOutlines()) {
@@ -491,9 +503,21 @@ public class CommonClient {
 
 		for (Map.Entry<EntityLocator, EntityOutlineSpec> entry
 			: EntityOutlineState.INSTANCE.snapshot().entrySet()) {
-			Entity entity = EntityOutlineLocatorResolver.resolve(entry.getKey(), GameContext::getEntityForRender);
+			@Nullable Entity entity;
+			try {
+				entity = EntityOutlineLocatorResolver.resolve(entry.getKey(), GameContext::getEntityForRender);
+			} catch (RuntimeException | LinkageError | AssertionError failure) {
+				// No source has seen this target or written its geometry yet.
+				EntityOutlineDiagnostics.lookupFailed(entry.getValue(), failure);
+				continue;
+			} catch (Error failure) {
+				if (failure instanceof VirtualMachineError || failure instanceof ThreadDeath) throw failure;
+				EntityOutlineDiagnostics.lookupAborted(entry.getValue(), failure);
+				throw failure;
+			}
 
 			if (entity == null) {
+				EntityOutlineDiagnostics.INSTANCE.optionalUnresolved(entry.getValue());
 				continue;
 			}
 
@@ -570,28 +594,31 @@ public class CommonClient {
 	public void renderBlockOutlines(
 		Camera camera,
 		MultiBufferSource.BufferSource bufferSource,
-		BlockOutlineFrameState.FrameTransform frame
+		@Nullable BlockOutlineFrameState.FrameTransform frame
 	) {
-		Minecraft game = Game;
+		@Nullable Minecraft game = Game;
+		BlockOutlineDiagnostics trace = BlockModelOutlineState.INSTANCE.diagnostics();
 
 		if (game == null || game.level == null || frame == null) {
+			trace.finish(frame == null ? BlockOutlineDiagnostics.Late.NO_FRAME : BlockOutlineDiagnostics.Late.NO_LEVEL);
 			return;
 		}
 
 		if (!BlockOutlineState.INSTANCE.hasOutlines()) {
+			trace.finish(BlockOutlineDiagnostics.Late.NO_SELECTION);
 			return;
 		}
 
-		if (BlockModelOutlineState.INSTANCE.allCoveredByModels()) {
-			return;
-		}
-
-		BlockOutlineFrameState.renderWithFrame(frame, () -> {
-			VertexConsumer lines = bufferSource.getBuffer(BlockOutlineRenderType.BLOCK_OUTLINE);
-			BlockOutlineRenderer.render(
-				game.level, camera, frame.cameraPosition(), lines,
-				BlockModelOutlineState.INSTANCE);
-			bufferSource.endBatch(BlockOutlineRenderType.BLOCK_OUTLINE);
+		trace.runLate(() -> {
+			if (!BlockModelOutlineState.INSTANCE.allCoveredByModels()) {
+				BlockOutlineFrameState.renderWithFrame(frame, () -> {
+					VertexConsumer lines = bufferSource.getBuffer(BlockOutlineRenderType.BLOCK_OUTLINE);
+					BlockOutlineRenderer.render(
+						game.level, camera, frame.cameraPosition(), lines,
+						BlockModelOutlineState.INSTANCE);
+					trace.submit(() -> bufferSource.endBatch(BlockOutlineRenderType.BLOCK_OUTLINE));
+				});
+			}
 		});
 	}
 

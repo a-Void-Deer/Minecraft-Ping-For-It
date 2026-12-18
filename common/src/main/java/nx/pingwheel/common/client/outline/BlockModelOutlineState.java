@@ -14,7 +14,10 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 
 import nx.pingwheel.common.client.outline.ExternalBlockFramePresentation.SuccessKey;
+import nx.pingwheel.common.diagnostics.DiagnosticChannel;
+import nx.pingwheel.common.diagnostics.Diagnostics;
 import nx.pingwheel.common.integration.sable.client.SableClientProvider;
+import org.apache.logging.log4j.Level;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 
@@ -48,7 +51,10 @@ public final class BlockModelOutlineState {
 	 */
 
 	public static final BlockModelOutlineState INSTANCE = new BlockModelOutlineState();
+	private static final DiagnosticChannel SOURCE_FAILURES = DiagnosticChannel.interval(
+		"block-outline/ordinary-presentation", java.time.Duration.ofSeconds(10));
 
+	private final BlockOutlineDiagnostics diagnostics = new BlockOutlineDiagnostics();
 	private final Set<BlockPresentationSuccessKey> successAccumulator = new LinkedHashSet<>();
 	private final Set<SuccessKey> externalSuccessAccumulator = new LinkedHashSet<>();
 	private @Nullable @Unmodifiable Set<BlockPresentationSuccessKey> successSnapshot = Set.of();
@@ -60,12 +66,19 @@ public final class BlockModelOutlineState {
 
 	private BlockModelOutlineState() {}
 
+	public BlockOutlineDiagnostics diagnostics() { return diagnostics; }
+
 	/**
 	 * Starts a fresh frame: the presentation and success snapshots are empty
 	 * until frame preparation and the model pass repopulate them. Called before
 	 * the model pass on every world render frame.
 	 */
 	public void beginFrame() {
+		diagnostics.beginFrame();
+		resetFrame();
+	}
+
+	private void resetFrame() {
 		frameId++;
 		successAccumulator.clear();
 		externalSuccessAccumulator.clear();
@@ -140,9 +153,14 @@ public final class BlockModelOutlineState {
 	public void preparePresentations(ClientLevel level, BlockOutlineState outlineState, float renderPartialTick) {
 		Objects.requireNonNull(level, "level");
 		Objects.requireNonNull(outlineState, "outlineState");
-		preparePresentations(outlineState.snapshot().values(), outlineState.externalSnapshot().values(),
-			sourceSpec -> resolveOrdinary(level, sourceSpec),
-			spec -> SableClientProvider.resolveFramePresentation(level, spec, renderPartialTick));
+		try {
+			preparePresentations(outlineState.snapshot().values(), outlineState.externalSnapshot().values(),
+				sourceSpec -> resolveOrdinary(level, sourceSpec),
+				spec -> SableClientProvider.resolveFramePresentation(level, spec, renderPartialTick));
+		} catch (RuntimeException | LinkageError | AssertionError failure) {
+			diagnostics.failed(BlockOutlineDiagnostics.Failure.PREPARE, failure);
+			throw failure;
+		}
 	}
 
 	/**
@@ -159,11 +177,30 @@ public final class BlockModelOutlineState {
 
 		List<BlockPresentation> nextOrdinary = new ArrayList<>(ordinarySpecs.size());
 		for (BlockOutlineSpec sourceSpec : ordinarySpecs) {
-			nextOrdinary.add(ordinaryResolver.apply(sourceSpec));
+			@Nullable var trace = diagnostics.select(sourceSpec);
+			BlockPresentation presentation;
+			try {
+				presentation = ordinaryResolver.apply(sourceSpec);
+			} catch (RuntimeException | LinkageError failure) {
+				if (trace != null) trace.resolution = "source-resolution-failed";
+				Diagnostics.client().atNormal().rateLimited(SOURCE_FAILURES).report(Level.WARN,
+					"block-outline/ordinary-presentation", "target-skipped",
+					"The renderer could not resolve this block's presentation and skipped its outline for this frame.",
+					() -> "target=" + sourceSpec.blockKey() + "; marker=" + sourceSpec.markerId().value(), failure);
+				presentation = new BlockPresentation(sourceSpec, List.of());
+			}
+			nextOrdinary.add(presentation);
+			if (trace != null) trace.resolved(presentation);
 		}
 		List<ExternalBlockFramePresentation> nextExternal = new ArrayList<>(externalSpecs.size());
 		for (ExternalBlockOutlineSpec spec : externalSpecs) {
-			externalResolver.apply(spec).ifPresent(nextExternal::add);
+			@Nullable var trace = diagnostics.select(spec);
+			Optional<ExternalBlockFramePresentation> resolved = externalResolver.apply(spec);
+			resolved.ifPresent(nextExternal::add);
+			if (trace != null) {
+				if (resolved.isPresent()) trace.resolved(resolved.get().presentation());
+				else trace.resolution = "no-external-frame";
+			}
 		}
 
 		presentations = List.copyOf(nextOrdinary);
@@ -171,10 +208,14 @@ public final class BlockModelOutlineState {
 		presentationsPrepared = true;
 	}
 
-	private static BlockPresentation resolveOrdinary(ClientLevel level, BlockOutlineSpec sourceSpec) {
+	private BlockPresentation resolveOrdinary(ClientLevel level, BlockOutlineSpec sourceSpec) {
 		BlockPos sourcePos = new BlockPos(sourceSpec.blockKey().x(), sourceSpec.blockKey().y(), sourceSpec.blockKey().z());
-		return level.hasChunkAt(sourcePos) ? BlockPresentationResolverRegistry.INSTANCE.resolve(level, sourceSpec)
-			: new BlockPresentation(sourceSpec, List.of());
+		@Nullable var trace = diagnostics.target(sourceSpec.blockKey());
+		if (!level.hasChunkAt(sourcePos)) {
+			if (trace != null) trace.resolution = "source-chunk-unloaded";
+			return new BlockPresentation(sourceSpec, List.of());
+		}
+		return BlockPresentationResolverRegistry.INSTANCE.resolve(new BlockPresentationContext(level, sourceSpec), trace);
 	}
 
 	/** The immutable ordinary presentation snapshot for the current frame. */
@@ -223,6 +264,7 @@ public final class BlockModelOutlineState {
 	 * non-empty subjects must then reach the late native-shape pass.
 	 */
 	public void clearSuccesses() {
+		diagnostics.resetSuccesses();
 		successAccumulator.clear();
 		externalSuccessAccumulator.clear();
 		successSnapshot = Set.of();
@@ -249,6 +291,7 @@ public final class BlockModelOutlineState {
 	 * server); the next frame starts fresh via {@link #beginFrame()}.
 	 */
 	public void clear() {
-		beginFrame();
+		diagnostics.clear();
+		resetFrame();
 	}
 }

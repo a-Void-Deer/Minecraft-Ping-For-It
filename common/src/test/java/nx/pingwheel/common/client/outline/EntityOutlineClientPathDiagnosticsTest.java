@@ -1,0 +1,167 @@
+package nx.pingwheel.common.client.outline;
+
+import java.util.List;
+
+import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.OutlineBufferSource;
+import net.minecraft.world.entity.Entity;
+import nx.pingwheel.common.CommonClient;
+import nx.pingwheel.common.client.outline.EntityOutlineDiagnosticsTest.CountingSource;
+import nx.pingwheel.common.core.GameContext;
+import nx.pingwheel.common.diagnostics.LoggingProfile;
+import nx.pingwheel.common.integration.IntegrationDiagnosticCapture;
+import nx.pingwheel.common.topology.DoubleChestFixture;
+import org.apache.logging.log4j.Level;
+import org.jetbrains.annotations.NotNullByDefault;
+import org.jetbrains.annotations.Nullable;
+import org.jetbrains.annotations.Unmodifiable;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import static nx.pingwheel.common.client.outline.EntityOutlineDiagnosticsTest.message;
+import static nx.pingwheel.common.client.outline.EntityOutlineDiagnosticsTest.select;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+@NotNullByDefault
+class EntityOutlineClientPathDiagnosticsTest {
+	private final @Nullable Minecraft previousGame = CommonClient.Game;
+	private final World world = DoubleChestFixture.allocate(World.class);
+	private final Entity entity = TestEntitySupport.newEntity();
+	private final Camera camera = new Camera();
+	private final OutlineBufferSource buffer = DoubleChestFixture.allocate(OutlineBufferSource.class);
+	private final CountingSource source = new CountingSource("mod:client-path", EntityBlockGeometryOutcome.EMPTY);
+
+	@BeforeAll
+	static void bootstrap() { TestEntitySupport.bootStrap(); }
+
+	@BeforeEach
+	void setUp() {
+		Minecraft game = DoubleChestFixture.allocate(Minecraft.class);
+		world.entities = List.of(entity);
+		game.level = world;
+		CommonClient.Game = game;
+		select(5, entity.getUUID());
+	}
+
+	@AfterEach
+	void clear() {
+		CommonClient.Game = previousGame;
+		GameContext.clearRenderEntityLookupCache();
+		EntityOutlineState.INSTANCE.clear();
+		EntityOutlineFrameState.INSTANCE.clear();
+	}
+
+	@Test
+	void emptyRegistrySkipsLookupAndLiveTargetsAreRetriedAfterAMiss() {
+		try (var capture = new IntegrationDiagnosticCapture(Level.ALL)) {
+			renderPass();
+			assertEquals(0, world.scans);
+			assertEquals(0, world.idLookups);
+			assertTrue(capture.events().isEmpty());
+			try (var registration = EntityOutlineSourceRegistry.INSTANCE.register(source)) {
+				renderPass();
+				renderPass();
+				assertEquals(1, world.scans, "the second pass reuses the warm positive");
+				assertEquals(2, source.attempts);
+				assertEquals(1, capture.events().size());
+				assertTrue(message(capture, 0).contains("outcome=EMPTY"));
+				assertFalse(EntityOutlineFrameState.INSTANCE.emitted());
+
+				world.entities = List.of();
+				renderPass();
+				renderPass();
+				assertEquals(2, source.probes);
+				assertEquals(2, capture.events().size());
+				assertTrue(message(capture, 1).contains("outcome=UNRESOLVED"));
+				assertTrue(message(capture, 1).contains("sources=[]"));
+
+				world.entities = List.of(entity);
+				source.result = EntityBlockGeometryOutcome.RENDERED;
+				renderPass();
+				assertTrue(EntityOutlineFrameState.INSTANCE.emitted());
+				assertEquals(3, source.attempts);
+				assertTrue(message(capture, 2).contains("transition=RECOVERY"));
+				assertTrue(message(capture, 2).contains("mod:client-path=RENDERED"));
+
+				select(6, entity.getUUID());
+				renderPass();
+				assertEquals(4, capture.events().size());
+				assertTrue(message(capture, 3).contains("markerId=6"));
+				assertTrue(message(capture, 3).contains("transition=FIRST"));
+				assertEquals(1, source.idReads);
+				CommonClient.INSTANCE.onClientLevelChanged();
+				assertEquals(0, EntityOutlineDiagnostics.INSTANCE.trackedTargetCount());
+				assertTrue(EntityOutlineState.INSTANCE.hasOutlines(), "a world change is not a disconnect");
+			}
+		}
+	}
+
+	@Test
+	void aRecoverableLookupFailureSkipsOnlyThatTargetAndRetriesNextFrame() {
+		Entity second = TestEntitySupport.newEntity();
+		world.entities = List.of(entity, second);
+		select(5, entity.getUUID(), second.getUUID());
+		world.nextFailure = new AssertionError("private-lookup");
+		try (var registration = EntityOutlineSourceRegistry.INSTANCE.register(source);
+			 var capture = new IntegrationDiagnosticCapture(Level.ALL, LoggingProfile.NORMAL)) {
+			renderPass();
+			assertEquals(1, source.attempts);
+			renderPass();
+			assertEquals(3, source.attempts);
+			assertEquals(1, capture.events().size());
+			assertEquals(Level.WARN, capture.events().getFirst().getLevel());
+			assertFalse(message(capture, 0).contains("private-lookup"));
+		}
+	}
+
+	@Test
+	void anUnsafeLookupErrorIsReportedOnceAndPropagatesWithoutTryingSources() {
+		Error error = new Error("private-lookup");
+		world.nextFailure = error;
+		try (var registration = EntityOutlineSourceRegistry.INSTANCE.register(source);
+			 var capture = new IntegrationDiagnosticCapture(Level.ALL, LoggingProfile.NORMAL)) {
+			assertSame(error, assertThrows(Error.class, this::renderPass));
+			assertEquals(0, source.probes);
+			assertEquals(1, capture.events().size());
+			assertEquals(Level.ERROR, capture.events().getFirst().getLevel());
+			assertFalse(message(capture, 0).contains("private-lookup"));
+		}
+	}
+
+	private void renderPass() {
+		EntityOutlineFrameState.INSTANCE.beginFrame();
+		GameContext.beginRenderEntityLookupFrame();
+		CommonClient.INSTANCE.renderEntityOutlines(camera, 0.25F, buffer);
+	}
+
+	@NotNullByDefault
+	private static final class World extends ClientLevel {
+		private @Unmodifiable List<Entity> entities = List.of();
+		private @Nullable Error nextFailure;
+		private int scans, idLookups;
+
+		private World() { super(null, null, null, null, 0, 0, null, null, false, 0); }
+
+		@Override public @Unmodifiable Iterable<Entity> entitiesForRendering() {
+			scans++;
+			@Nullable Error failure = nextFailure;
+			nextFailure = null;
+			if (failure != null) throw failure;
+			return entities;
+		}
+
+		@Override public @Nullable Entity getEntity(int id) {
+			idLookups++;
+			for (Entity entity : entities) if (entity.getId() == id) return entity;
+			return null;
+		}
+	}
+}

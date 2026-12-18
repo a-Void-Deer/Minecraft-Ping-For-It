@@ -13,7 +13,10 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
+import nx.pingwheel.common.diagnostics.DiagnosticChannel;
+import nx.pingwheel.common.diagnostics.Diagnostics;
 import nx.pingwheel.common.marker.TargetKey;
+import org.apache.logging.log4j.Level;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 
@@ -44,6 +47,8 @@ import org.jetbrains.annotations.Unmodifiable;
  * vanilla {@code lines()} batch is never touched.
  */
 public final class BlockOutlineRenderer {
+	private static final DiagnosticChannel SHAPE_FAILURES = DiagnosticChannel.interval(
+		"block-outline/ordinary-shape", java.time.Duration.ofSeconds(10));
 
 	private BlockOutlineRenderer() {}
 
@@ -75,15 +80,18 @@ public final class BlockOutlineRenderer {
 		for (BlockPresentation presentation : frameState.presentations()) {
 			BlockOutlineSpec spec = presentation.sourceSpec();
 			TargetKey.BlockKey blockKey = spec.blockKey();
+			@Nullable var target = frameState.diagnostics().target(blockKey);
 
 			if (!blockKey.dimensionId().equals(dimensionId)) {
+				if (target != null) target.skip("dimension-mismatch", false);
 				continue;
 			}
 
 			for (BlockRenderSubject subject : presentation.renderSubjects()) {
 				BlockPos pos = subject.blockPos();
 
-				if (!BlockPresentationSubjectValidation.isLoadedAndCurrent(level, subject)) {
+				@Nullable var trace = target == null ? null : target.subject(subject);
+				if (!BlockPresentationSubjectValidation.isLoadedAndCurrent(level, subject, trace, false)) {
 					continue;
 				}
 
@@ -96,29 +104,43 @@ public final class BlockOutlineRenderer {
 					continue;
 				}
 
-				@Nullable VoxelShape shape = blockState.getShape(level, pos, collisionContext);
-
-				if (shape == null || shape.isEmpty()) {
+				@Nullable VoxelShape shape;
+				try {
+					shape = blockState.getShape(level, pos, collisionContext);
+					if (shape == null || shape.isEmpty()) {
+						if (trace != null) trace.shape = shape == null ? "null-shape" : "empty-shape";
+						continue;
+					}
+				} catch (RuntimeException | LinkageError failure) {
+					if (trace != null) trace.shape = "shape-read-failed";
+					Diagnostics.client().atNormal().rateLimited(SHAPE_FAILURES).report(Level.WARN,
+						"block-outline/ordinary-shape", "shape-unavailable",
+						"Reading the native block shape failed. The renderer skipped this subject's fallback for this frame.",
+						() -> "target=" + blockKey + "; subject=" + subject.subjectId() + "; position=" + pos, failure);
 					continue;
 				}
 
 				poseStack.pushPose();
-				poseStack.translate(
-					pos.getX() - cameraPosition.x,
-					pos.getY() - cameraPosition.y,
-					pos.getZ() - cameraPosition.z);
-
-				VoxelShapeRenderUtil.renderEdges(
-					poseStack, lines, shape, 0.0, 0.0, 0.0, spec.argbColor());
-
-				poseStack.popPose();
+				try {
+					poseStack.translate(
+						pos.getX() - cameraPosition.x,
+						pos.getY() - cameraPosition.y,
+						pos.getZ() - cameraPosition.z);
+					VoxelShapeRenderUtil.renderEdges(
+						poseStack, lines, shape, 0.0, 0.0, 0.0, spec.argbColor(), trace);
+				} finally {
+					poseStack.popPose();
+				}
 			}
 		}
 
 		@Unmodifiable Set<ExternalBlockFramePresentation.SuccessKey> externalSuccesses = frameState.externalSuccessKeys();
 		for (ExternalBlockFramePresentation presentation : frameState.externalPresentations()) {
+			@Nullable var target = frameState.diagnostics().target(presentation.spec().blockKey());
 			if (presentation.isFor(level, dimensionId)) {
-				renderExternal(presentation, externalSuccesses, collisionContext, cameraPosition, lines);
+				renderExternal(presentation, externalSuccesses, collisionContext, cameraPosition, lines, target);
+			} else if (target != null) {
+				target.skip("external-frame-mismatch", false);
 			}
 		}
 	}
@@ -126,8 +148,14 @@ public final class BlockOutlineRenderer {
 	static void renderExternal(ExternalBlockFramePresentation presentation,
 		Set<ExternalBlockFramePresentation.SuccessKey> succeeded, CollisionContext context,
 		Vec3 cameraPosition, VertexConsumer lines) {
-		presentation.visitFallbackShapes(succeeded, context, (subject, shape) ->
+		renderExternal(presentation, succeeded, context, cameraPosition, lines, null);
+	}
+
+	private static void renderExternal(ExternalBlockFramePresentation presentation,
+		Set<ExternalBlockFramePresentation.SuccessKey> succeeded, CollisionContext context,
+		Vec3 cameraPosition, VertexConsumer lines, @Nullable BlockOutlineDiagnostics.Target target) {
+		presentation.visitFallbackShapes(succeeded, context, target, (subject, shape) ->
 			VoxelShapeRenderUtil.renderEdges(presentation.subjectPose(subject, cameraPosition), lines, shape,
-				0.0, 0.0, 0.0, presentation.spec().argbColor()));
+				0.0, 0.0, 0.0, presentation.spec().argbColor(), target == null ? null : target.subject(subject)));
 	}
 }

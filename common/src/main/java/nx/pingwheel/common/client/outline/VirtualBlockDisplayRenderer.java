@@ -1,9 +1,7 @@
 package nx.pingwheel.common.client.outline;
 
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.BiConsumer;
@@ -108,9 +106,8 @@ import org.jetbrains.annotations.Nullable;
  * caught — application, linkage, and assertion failures are quarantined —
  * while resource and JVM errors ({@code OutOfMemoryError},
  * {@code StackOverflowError}, {@code InternalError}/{@code VirtualMachineError},
- * {@code ThreadDeath}) propagate. Logging is aggregated per frame (debug)
- * and at most once per
- * block registry id (warn); never per-frame per-block spam. Diagnostics may
+ * {@code ThreadDeath}) propagate. Source failure reports remain gated by block
+ * registry id; detailed route reports follow subject transitions. Diagnostics may
  * include complete target/component and exception details. No world, team,
  * scoreboard, or global glowing state is ever
  * mutated; optional-mod block entity classes are never referenced directly.
@@ -118,7 +115,10 @@ import org.jetbrains.annotations.Nullable;
 public final class VirtualBlockDisplayRenderer {
 	private static final DiagnosticChannel MODEL_CLAIM_FAILURES = DiagnosticChannel.interval(
 		"block-outline/model-claim", java.time.Duration.ofSeconds(10));
+	private static final DiagnosticChannel POLICY_FAILURES = DiagnosticChannel.interval(
+		"block-outline/ordinary-policy", java.time.Duration.ofSeconds(10));
 	enum FailureRoute {
+		POLICY("native glow policy"),
 		BLOCK_ENTITY("block entity"),
 		ENTITY_BLOCK("entity-block"),
 		BLOCK_DISPLAY("block display");
@@ -147,9 +147,6 @@ public final class VirtualBlockDisplayRenderer {
 	/** Registry ids already warned about this session; bounded by distinct failing blocks. */
 	private final Set<String> warnOnceRegistryIds = new HashSet<>();
 
-	/** Per-frame aggregate failure counts by block registry id (debug logged only). */
-	private final Map<String, Integer> frameFailures = new LinkedHashMap<>();
-
 	private boolean displayCreationWarned;
 	private @Nullable Display.BlockDisplay cachedDisplay;
 	private final EntityBlockGeometryRunner entityBlockGeometryRunner;
@@ -159,10 +156,10 @@ public final class VirtualBlockDisplayRenderer {
 		// the optional/modded registry.
 		this.entityBlockGeometryRunner = new EntityBlockGeometryRunner(
 			EntityBlockGeometrySourceRegistry.INSTANCE,
-			EntityBlockGeometrySource.of(
+			new EntityBlockGeometryRunner.BuiltIn(
 				EntityBlockGeometryRunner.BLOCK_ENTITY_RENDERER_SOURCE_ID,
 				this::renderBlockEntity),
-			EntityBlockGeometrySource.of(
+			new EntityBlockGeometryRunner.BuiltIn(
 				EntityBlockGeometryRunner.BAKED_MODEL_SOURCE_ID,
 				this::renderBakedModel));
 	}
@@ -189,8 +186,6 @@ public final class VirtualBlockDisplayRenderer {
 		Objects.requireNonNull(camera, "camera");
 		Objects.requireNonNull(frameState, "frameState");
 
-		frameFailures.clear();
-
 		String dimensionId = level.dimension().location().toString();
 		Vec3 cameraPosition = camera.getPosition();
 		Minecraft minecraft = Minecraft.getInstance();
@@ -202,6 +197,8 @@ public final class VirtualBlockDisplayRenderer {
 			TargetKey.BlockKey blockKey = spec.blockKey();
 
 			if (!blockKey.dimensionId().equals(dimensionId)) {
+				@Nullable var target = frameState.diagnostics().target(blockKey);
+				if (target != null) target.skip("dimension-mismatch", true);
 				continue;
 			}
 
@@ -219,16 +216,15 @@ public final class VirtualBlockDisplayRenderer {
 		}
 
 		for (ExternalBlockFramePresentation presentation : frameState.externalPresentations()) {
-			if (!presentation.isFor(level, dimensionId)) continue;
+			@Nullable var target = frameState.diagnostics().target(presentation.spec().blockKey());
+			if (!presentation.isFor(level, dimensionId)) {
+				if (target != null) target.skip("external-frame-mismatch", true);
+				continue;
+			}
 			presentation.dispatchModels(frameState, (subject, outcomeObserver) -> renderExternalSubject(
 				presentation, subject, level, cameraPosition, builtInPartialTick, flywheelPartialTick,
-				entityDispatcher, blockEntityDispatcher, frameState.frameId(), outcomeObserver));
-		}
-
-		if (!frameFailures.isEmpty()) {
-			Diagnostics.client().atDebug().detail(Level.DEBUG,
-				() -> "The block outline model pass recorded %d failed attempts across %d block types, so the VoxelShape fallback remains eligible for those subjects."
-					.formatted(frameFailures.values().stream().mapToInt(Integer::intValue).sum(), frameFailures.size()));
+				entityDispatcher, blockEntityDispatcher, frameState.frameId(), outcomeObserver,
+				target == null ? null : target.subject(subject)));
 		}
 	}
 
@@ -244,9 +240,11 @@ public final class VirtualBlockDisplayRenderer {
 		TargetKey.BlockKey blockKey,
 		BlockModelOutlineState frameState
 	) {
+		@Nullable var target = frameState.diagnostics().target(blockKey);
 		BlockPresentationSubjectDispatcher.dispatch(
 				presentation,
-				subject -> BlockPresentationSubjectValidation.isLoadedAndCurrent(level, subject),
+				subject -> BlockPresentationSubjectValidation.isLoadedAndCurrent(level, subject,
+					target == null ? null : target.subject(subject), true),
 				subject -> frameState.addSuccess(subject.successKey(spec)),
 				(subject, outcomeObserver) -> renderOrdinarySubject(
 					level,
@@ -258,7 +256,8 @@ public final class VirtualBlockDisplayRenderer {
 					builtInPartialTick,
 					flywheelPartialTick,
 					blockKey,
-					outcomeObserver));
+					outcomeObserver,
+					target == null ? null : target.subject(subject)), target);
 	}
 
 	/**
@@ -280,7 +279,8 @@ public final class VirtualBlockDisplayRenderer {
 		float flywheelPartialTick,
 		String renderTargetTypeId,
 		TargetKey.BlockKey targetKey,
-		@Nullable BiConsumer<String, EntityBlockGeometryOutcome> outcomeObserver
+		@Nullable BiConsumer<String, EntityBlockGeometryOutcome> outcomeObserver,
+		@Nullable BlockOutlineDiagnostics.Subject trace
 	) {
 		// Read the live local mode for every entity-block render attempt. It is
 		// intentionally absent from the ordinary `block` route above and is not
@@ -304,9 +304,7 @@ public final class VirtualBlockDisplayRenderer {
 				renderTargetTypeId,
 				BlockModelOutlineState.INSTANCE.frameId(),
 				null);
-		return outcomeObserver == null
-			? entityBlockGeometryRunner.run(mode, contextFactory)
-			: entityBlockGeometryRunner.run(mode, contextFactory, outcomeObserver);
+		return entityBlockGeometryRunner.run(mode, contextFactory, outcomeObserver, trace);
 	}
 
 	private boolean renderOrdinarySubject(
@@ -319,7 +317,8 @@ public final class VirtualBlockDisplayRenderer {
 		float builtInPartialTick,
 		float flywheelPartialTick,
 		TargetKey.BlockKey blockKey,
-		@Nullable BiConsumer<String, EntityBlockGeometryOutcome> outcomeObserver
+		@Nullable BiConsumer<String, EntityBlockGeometryOutcome> outcomeObserver,
+		@Nullable BlockOutlineDiagnostics.Subject trace
 	) {
 		BlockPos pos = subject.blockPos();
 		BlockState blockState = subject.blockState();
@@ -328,23 +327,43 @@ public final class VirtualBlockDisplayRenderer {
 		// paths. This frame only evaluates the current subject state against it;
 		// no configured string is reparsed here. The subject target type, rather
 		// than the source type, controls the route.
-		boolean nativeGlowMatches = ClientConfig.HANDLER.getConfig()
-			.getBlockDisplayPolicy()
-			.shouldUseNativeGlow(subject.renderTargetTypeId(), blockState);
+		BlockModelOutlineRoute route;
+		try {
+			route = route(ClientConfig.HANDLER.getConfig().getBlockDisplayPolicy(), subject, false, trace);
+		} catch (RuntimeException | LinkageError failure) {
+			if (trace != null) trace.model = "policy-failed";
+			Diagnostics.client().atNormal().rateLimited(POLICY_FAILURES).report(Level.WARN,
+				"block-outline/ordinary-policy", "fallback-eligible",
+				"The renderer could not evaluate the native glow policy. This subject remains eligible for shape fallback.",
+				() -> "target=" + blockKey + "; subject=" + subject.subjectId(), failure);
+			return false;
+		}
 
-		return switch (BlockModelOutlineRoute.route(
-			subject.renderTargetTypeId(), nativeGlowMatches)) {
+		return switch (route) {
 			case ENTITY_BLOCK -> renderEntityBlock(
 				level, pos, blockState, spec, blockEntityDispatcher, entityDispatcher,
 				cameraPosition, builtInPartialTick, flywheelPartialTick,
-				subject.renderTargetTypeId(), blockKey, outcomeObserver);
+				subject.renderTargetTypeId(), blockKey, outcomeObserver, trace);
 			case BLOCK_DISPLAY -> renderBlockDisplay(
 				level, pos, blockState, entityDispatcher,
 				cameraPosition, builtInPartialTick,
-				spec.argbColor(), subject.expectedBlockRegistryId(), blockKey)
+				spec.argbColor(), subject.expectedBlockRegistryId(), blockKey, trace)
 				== EntityBlockGeometryOutcome.RENDERED;
 			case VOXEL -> false;
 		};
+	}
+
+	static BlockModelOutlineRoute route(BlockDisplayPolicy policy, BlockRenderSubject subject, boolean external,
+		@Nullable BlockOutlineDiagnostics.Subject trace) {
+		String type = subject.renderTargetTypeId();
+		BlockDisplayPolicy.Decision decision = policy.decision(type, subject.blockState());
+		boolean eligible = decision == BlockDisplayPolicy.Decision.ELIGIBLE;
+		BlockModelOutlineRoute route = external
+			? BlockModelOutlineRoute.routeExternal(type, eligible, subject.blockState().getRenderShape() == RenderShape.MODEL)
+			: BlockModelOutlineRoute.route(type, eligible);
+		if (trace != null) trace.model = !eligible ? decision.name()
+			: route == BlockModelOutlineRoute.VOXEL ? "NOT_MODEL" : route.name();
+		return route;
 	}
 
 	/**
@@ -361,21 +380,17 @@ public final class VirtualBlockDisplayRenderer {
 		EntityRenderDispatcher entityDispatcher,
 		BlockEntityRenderDispatcher blockEntityDispatcher,
 		long frameId,
-		@Nullable BiConsumer<String, EntityBlockGeometryOutcome> outcomeObserver
+		@Nullable BiConsumer<String, EntityBlockGeometryOutcome> outcomeObserver,
+		@Nullable BlockOutlineDiagnostics.Subject trace
 	) {
 		ExternalBlockOutlineSpec spec = presentation.spec();
 		BlockPos pos = subject.blockPos();
 		BlockState blockState = subject.blockState();
 		String renderType = subject.renderTargetTypeId();
-		FailureRoute failureRoute = FailureRoute.BLOCK_DISPLAY;
+		FailureRoute failureRoute = FailureRoute.POLICY;
 		FailureStage failureStage = FailureStage.RENDER;
 		try {
-			boolean nativeGlowMatches = ClientConfig.HANDLER.getConfig()
-				.getBlockDisplayPolicy()
-				.shouldUseNativeGlow(renderType, blockState);
-			BlockModelOutlineRoute route = BlockModelOutlineRoute.routeExternal(
-				renderType, nativeGlowMatches,
-				blockState.getRenderShape() == RenderShape.MODEL);
+			BlockModelOutlineRoute route = route(ClientConfig.HANDLER.getConfig().getBlockDisplayPolicy(), subject, true, trace);
 
 			if (route == BlockModelOutlineRoute.ENTITY_BLOCK) {
 				failureRoute = FailureRoute.ENTITY_BLOCK;
@@ -405,9 +420,7 @@ public final class VirtualBlockDisplayRenderer {
 						presentation.transform(),
 						view);
 				};
-				return outcomeObserver == null
-					? entityBlockGeometryRunner.run(mode, contextFactory)
-					: entityBlockGeometryRunner.run(mode, contextFactory, outcomeObserver);
+				return entityBlockGeometryRunner.run(mode, contextFactory, outcomeObserver, trace);
 			}
 
 			if (route != BlockModelOutlineRoute.BLOCK_DISPLAY) {
@@ -417,6 +430,7 @@ public final class VirtualBlockDisplayRenderer {
 			// Ordinary provider-owned blocks retain the existing virtual display
 			// route. The entity_block runner's baked source owns its own display
 			// attempt, so entity_block never reaches this branch.
+			failureRoute = FailureRoute.BLOCK_DISPLAY;
 			return renderBlockDisplay(
 				level,
 				pos,
@@ -427,6 +441,7 @@ public final class VirtualBlockDisplayRenderer {
 				spec.argbColor(),
 				subject.expectedBlockRegistryId(),
 				spec.blockKey(),
+				trace,
 				() -> {
 					Vec3 modelOffset = blockState.getOffset(presentation.view(), pos);
 					PoseStack poseStack = presentation.transform().createPoseStack(pos, cameraPosition, modelOffset);
@@ -434,6 +449,7 @@ public final class VirtualBlockDisplayRenderer {
 						poseStack, 0.0D, 0.0D, 0.0D, blockState.getSeed(pos));
 				}) == EntityBlockGeometryOutcome.RENDERED;
 		} catch (Exception | LinkageError | AssertionError failure) {
+			if (trace != null) trace.model = failureStage == FailureStage.GEOMETRY_RUNNER ? "runner-failed" : "route-failed";
 			recordFailure(
 				subject.expectedBlockRegistryId(),
 				pos,
@@ -453,9 +469,10 @@ public final class VirtualBlockDisplayRenderer {
 	 * once on success. Returns the honest source outcome so the runner can
 	 * distinguish empty geometry from a failed attempt.
 	 */
-	private EntityBlockGeometryOutcome renderBlockEntity(EntityBlockGeometryContext context) {
+	EntityBlockGeometryOutcome renderBlockEntity(EntityBlockGeometryContext context,
+		@Nullable BlockOutlineDiagnostics.Subject trace) {
 		FailureStage stage = FailureStage.RENDER;
-		PoseStack poseStack = null;
+		@Nullable PoseStack poseStack = null;
 		boolean posePushed = false;
 
 		// The whole attempt lives on its own transient buffer: a failure at
@@ -463,20 +480,20 @@ public final class VirtualBlockDisplayRenderer {
 		// with the builder instead of corrupting a shared vanilla buffer that
 		// some other code path will later flush.
 		try {
-			BlockEntity blockEntity = context.blockEntity();
-			BlockPos pos = context.blockPos();
-			BlockState blockState = context.blockState();
-			BlockEntityRenderDispatcher dispatcher = context.blockEntityRenderDispatcher();
+			@Nullable BlockEntity blockEntity = context.blockEntity();
+			@Nullable BlockPos pos = context.blockPos();
+			@Nullable BlockState blockState = context.blockState();
+			@Nullable BlockEntityRenderDispatcher dispatcher = context.blockEntityRenderDispatcher();
 
-			if (blockEntity == null || pos == null || blockState == null || dispatcher == null
-				|| !blockEntity.getType().isValid(blockState)) {
-				return EntityBlockGeometryOutcome.EMPTY;
-			}
+			if (blockEntity == null) return empty(trace, "no-block-entity");
+			if (pos == null || blockState == null) return empty(trace, "no-block-state-or-position");
+			if (dispatcher == null) return empty(trace, "no-dispatcher");
+			if (!blockEntity.getType().isValid(blockState)) return empty(trace, "invalid-block-entity-type");
 
-			BlockEntityRenderer<BlockEntity> renderer = dispatcher.getRenderer(blockEntity);
+			@Nullable BlockEntityRenderer<BlockEntity> renderer = dispatcher.getRenderer(blockEntity);
 
 			if (renderer == null) {
-				return EntityBlockGeometryOutcome.EMPTY;
+				return empty(trace, "no-renderer");
 			}
 
 			if (context.transform() == null) {
@@ -504,7 +521,7 @@ public final class VirtualBlockDisplayRenderer {
 				EntityBlockGeometryOutcome outcome =
 					EntityBlockGeometryOutcome.fromEmittedVertices(buffer.vertexCount());
 				if (outcome != EntityBlockGeometryOutcome.RENDERED) {
-					return outcome;
+					return empty(trace, "zero-vertices");
 				}
 
 				stage = FailureStage.FLUSH;
@@ -512,6 +529,7 @@ public final class VirtualBlockDisplayRenderer {
 				return outcome;
 			}
 		} catch (Exception | LinkageError | AssertionError throwable) {
+			if (trace != null) trace.sourceReason = stage.label;
 			recordFailure(
 				failureRegistryId(context), context.blockPos(), context.blockState(),
 				context.targetKey(), context.blockEntity(), FailureRoute.BLOCK_ENTITY, stage, throwable);
@@ -523,14 +541,17 @@ public final class VirtualBlockDisplayRenderer {
 		}
 	}
 
-	private EntityBlockGeometryOutcome renderBakedModel(EntityBlockGeometryContext context) {
-		if (context.blockState() == null
-			|| context.blockState().getRenderShape() != RenderShape.MODEL) {
-			return EntityBlockGeometryOutcome.EMPTY;
-		}
+	private static EntityBlockGeometryOutcome empty(@Nullable BlockOutlineDiagnostics.Subject trace, String reason) {
+		if (trace != null) trace.sourceReason = reason;
+		return EntityBlockGeometryOutcome.EMPTY;
+	}
 
-		return applyWorldAwareBakedModelOutcome(
-			renderWorldAwareBakedModel(context));
+	EntityBlockGeometryOutcome renderBakedModel(EntityBlockGeometryContext context,
+		@Nullable BlockOutlineDiagnostics.Subject trace) {
+		if (context.blockState() == null) return empty(trace, "no-block-state");
+		if (context.blockState().getRenderShape() != RenderShape.MODEL) return empty(trace, "not-model");
+
+		return applyWorldAwareBakedModelOutcome(renderWorldAwareBakedModel(context, trace));
 	}
 
 	/**
@@ -540,12 +561,12 @@ public final class VirtualBlockDisplayRenderer {
 	 * world-aware model equivalent.
 	 */
 	private WorldAwareBlockModelOutlineOutcome renderWorldAwareBakedModel(
-		EntityBlockGeometryContext context
+		EntityBlockGeometryContext context, @Nullable BlockOutlineDiagnostics.Subject trace
 	) {
 		return attemptWorldAwareBakedModel(
 			WorldAwareBlockModelOutlineAdapterRegistry.INSTANCE.snapshot(),
 			context,
-			adapter -> renderClaimedWorldAwareBakedModel(adapter, context));
+			adapter -> renderClaimedWorldAwareBakedModel(adapter, context, trace), trace);
 	}
 
 	/**
@@ -558,6 +579,15 @@ public final class VirtualBlockDisplayRenderer {
 		EntityBlockGeometryContext context,
 		Function<WorldAwareBlockModelOutlineAdapter, WorldAwareBlockModelOutlineOutcome> claimedAttempt
 	) {
+		return attemptWorldAwareBakedModel(adapters, context, claimedAttempt, null);
+	}
+
+	static WorldAwareBlockModelOutlineOutcome attemptWorldAwareBakedModel(
+		List<WorldAwareBlockModelOutlineAdapter> adapters,
+		EntityBlockGeometryContext context,
+		Function<WorldAwareBlockModelOutlineAdapter, WorldAwareBlockModelOutlineOutcome> claimedAttempt,
+		@Nullable BlockOutlineDiagnostics.Subject trace
+	) {
 		Objects.requireNonNull(adapters, "adapters");
 		Objects.requireNonNull(context, "context");
 		Objects.requireNonNull(claimedAttempt, "claimedAttempt");
@@ -567,6 +597,7 @@ public final class VirtualBlockDisplayRenderer {
 			try {
 				claims = adapter.handles(context);
 			} catch (Exception | LinkageError | AssertionError failure) {
+				if (trace != null) trace.adapterProbeFailures++;
 				Diagnostics.client().atNormal().rateLimited(MODEL_CLAIM_FAILURES).report(Level.WARN, "world-aware-model-handles",
 					"adapter-probe-failed",
 					"The world-aware block model adapter failed while checking whether it handles the target, so the renderer skipped this adapter and continues with later adapters.",
@@ -578,10 +609,13 @@ public final class VirtualBlockDisplayRenderer {
 				continue;
 			}
 
-			return Objects.requireNonNull(
+			WorldAwareBlockModelOutlineOutcome outcome = Objects.requireNonNull(
 				claimedAttempt.apply(adapter), "claimedAttempt result");
+			if (trace != null && outcome == WorldAwareBlockModelOutlineOutcome.EMPTY) trace.sourceReason = "zero-vertices";
+			return outcome;
 		}
 
+		if (trace != null) trace.sourceReason = adapters.isEmpty() ? "no-adapters" : "no-claim";
 		return WorldAwareBlockModelOutlineOutcome.UNHANDLED;
 	}
 
@@ -592,7 +626,7 @@ public final class VirtualBlockDisplayRenderer {
 	 */
 	private WorldAwareBlockModelOutlineOutcome renderClaimedWorldAwareBakedModel(
 		WorldAwareBlockModelOutlineAdapter adapter,
-		EntityBlockGeometryContext context
+		EntityBlockGeometryContext context, @Nullable BlockOutlineDiagnostics.Subject trace
 	) {
 		FailureStage stage = FailureStage.RENDER;
 		try (ByteBufferBuilder builder = new ByteBufferBuilder(RenderType.TRANSIENT_BUFFER_SIZE)) {
@@ -611,6 +645,7 @@ public final class VirtualBlockDisplayRenderer {
 			localSource.endBatch();
 			return outcome;
 		} catch (Exception | LinkageError | AssertionError failure) {
+			if (trace != null) trace.sourceReason = stage.label;
 			recordWorldAwareFailure(adapter, context, stage, failure);
 			return WorldAwareBlockModelOutlineOutcome.FAILED;
 		}
@@ -658,7 +693,8 @@ public final class VirtualBlockDisplayRenderer {
 		float partialTick,
 		int argbColor,
 		String failureRegistryId,
-		TargetKey.BlockKey targetKey
+		TargetKey.BlockKey targetKey,
+		@Nullable BlockOutlineDiagnostics.Subject trace
 	) {
 		return renderBlockDisplay(
 			level,
@@ -670,6 +706,7 @@ public final class VirtualBlockDisplayRenderer {
 			argbColor,
 			failureRegistryId,
 			targetKey,
+			trace,
 			() -> {
 				Vec3 renderPosition = BlockDisplayPlacement.cameraRelative(
 					pos, cameraPosition, blockState.getOffset(level, pos));
@@ -692,22 +729,24 @@ public final class VirtualBlockDisplayRenderer {
 		int argbColor,
 		String failureRegistryId,
 		TargetKey targetKey,
+		@Nullable BlockOutlineDiagnostics.Subject trace,
 		Supplier<BlockDisplayRenderArguments> argumentsSupplier
 	) {
 		if (dispatcher == null) {
-			return EntityBlockGeometryOutcome.EMPTY;
+			return displayOutcome(trace, EntityBlockGeometryOutcome.EMPTY, "no-dispatcher");
 		}
 
 		Objects.requireNonNull(packedLightSupplier, "packedLightSupplier");
 		Objects.requireNonNull(argumentsSupplier, "argumentsSupplier");
 
-		Display.BlockDisplay display = displayFor(level);
+		@Nullable Display.BlockDisplay display = displayFor(level);
 
 		if (display == null) {
-			return EntityBlockGeometryOutcome.EMPTY;
+			return displayOutcome(trace, EntityBlockGeometryOutcome.EMPTY, "display-creation-failed");
 		}
 
 		FailureStage stage = FailureStage.RENDER;
+		EntityBlockGeometryOutcome outcome;
 
 		// The whole attempt lives on its own transient buffer: a failure at
 		// any point — even after an incomplete vertex — is discarded together
@@ -778,15 +817,11 @@ public final class VirtualBlockDisplayRenderer {
 				}
 			}
 
-			EntityBlockGeometryOutcome outcome =
-				EntityBlockGeometryOutcome.fromEmittedVertices(buffer.vertexCount());
-			if (outcome != EntityBlockGeometryOutcome.RENDERED) {
-				return outcome;
+			outcome = EntityBlockGeometryOutcome.fromEmittedVertices(buffer.vertexCount());
+			if (outcome == EntityBlockGeometryOutcome.RENDERED) {
+				stage = FailureStage.FLUSH;
+				localSource.endBatch();
 			}
-
-			stage = FailureStage.FLUSH;
-			localSource.endBatch();
-			return outcome;
 		} catch (Exception | LinkageError | AssertionError throwable) {
 			// Setup and render share one fail-soft path. A partially mutated
 			// virtual display must never be reused: drop the cache so the next
@@ -795,8 +830,18 @@ public final class VirtualBlockDisplayRenderer {
 			recordFailure(
 				failureRegistryId, pos, blockState, targetKey, Display.BlockDisplay.class,
 				FailureRoute.BLOCK_DISPLAY, stage, throwable);
-			return EntityBlockGeometryOutcome.FAILED;
+			return displayOutcome(trace, EntityBlockGeometryOutcome.FAILED, stage.label);
 		}
+		return displayOutcome(trace, outcome, outcome == EntityBlockGeometryOutcome.EMPTY ? "zero-vertices" : null);
+	}
+
+	private static EntityBlockGeometryOutcome displayOutcome(@Nullable BlockOutlineDiagnostics.Subject trace,
+		EntityBlockGeometryOutcome outcome, @Nullable String reason) {
+		if (trace != null) {
+			trace.sourceReason = reason;
+			trace.source("block-display", outcome);
+		}
+		return outcome;
 	}
 
 	private record BlockDisplayRenderArguments(
@@ -845,8 +890,7 @@ public final class VirtualBlockDisplayRenderer {
 	}
 
 	/**
-	 * Records a fail-soft model-outline attempt failure: one aggregate count
-	 * for the frame's debug log, and a single session-level warn per block
+	 * Records a fail-soft model-outline attempt failure once per block
 	 * registry id (the id keys the warn-once bookkeeping only). The lazily
 	 * preformatted message includes the complete target, registry, position,
 	 * source/block class, failure stage ({@code render}, {@code geometry-runner},
@@ -879,8 +923,6 @@ public final class VirtualBlockDisplayRenderer {
 		Throwable throwable,
 		@Nullable Supplier<String> adapterId
 	) {
-		frameFailures.merge(registryId, 1, Integer::sum);
-
 		if (Diagnostics.client().atNormal().isEnabled(Level.ERROR) && warnOnceRegistryIds.add(registryId)) {
 			Diagnostics.client().atNormal().report(Level.ERROR, "block-outline-model/source-render-failed", "fallback-eligible",
 				"The block outline model source failed while rendering the target subject, so this source did not count as rendered and the VoxelShape fallback remains eligible.",
