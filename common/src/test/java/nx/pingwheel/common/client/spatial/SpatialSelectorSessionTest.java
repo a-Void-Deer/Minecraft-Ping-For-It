@@ -8,6 +8,11 @@ import java.util.UUID;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
+import net.minecraft.SharedConstants;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.Bootstrap;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import org.apache.logging.log4j.Level;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
@@ -34,6 +39,7 @@ import nx.pingwheel.common.interaction.candidate.CaptureEquivalenceKey;
 import nx.pingwheel.common.presentation.PresentationPropertyRef;
 import nx.pingwheel.common.presentation.PresentationValue;
 import nx.pingwheel.common.presentation.inventory.InventoryResourceKind;
+import nx.pingwheel.common.render.SpatialInventoryView;
 import nx.pingwheel.common.render.SpatialInventoryView.Status;
 import nx.pingwheel.common.testing.DiagnosticLogCapture;
 
@@ -1393,6 +1399,75 @@ class SpatialSelectorSessionTest {
 			assertTrue(rows.get(4).contains("key=no-item"));
 			assertTrue(rows.get(4).contains("itemId=absent"));
 			assertEquals(1, siteMessages(logs, "selector/inventory-list").size());
+		}
+	}
+
+	@Test
+	void deepInventoryDisplayIconlessRowsReportFirstChangeAndRecoveryOnlyFromProjectedDisplays() {
+		SharedConstants.tryDetectVersion();
+		Bootstrap.bootStrap();
+		var target = target("ordinary", "entity_block", true);
+		Content port = new Content();
+		var a = diagnosticRow("a", 5L, "minecraft:stone", Status.READY, "label a", null);
+		var b = diagnosticRow("b", 7L, null, Status.READY, "label b", "{\"b\":1}");
+		port.next = inventoryProjection(target, 1, Status.READY, false, List.of(a, b));
+		try (var logs = new DiagnosticLogCapture(LoggingProfile.DEEP)) {
+			var session = listSession(target, port);
+			assertTrue(siteMessages(logs, "selector/inventory-row").isEmpty(), "unprojected rows are not reported");
+
+			session.prepareInventoryGeometry(view -> GEOMETRY, row -> null, 300);
+			assertTrue(siteMessages(logs, "selector/inventory-row").isEmpty(),
+				"a null display result is still unknown and is not reported as iconless");
+			boolean[] restored = {false};
+			java.util.function.Function<SpatialInventoryView.Row, SpatialInventoryView.RowDisplay> projection = row -> {
+				if (restored[0] && "b".equals(row.key()))
+					return new SpatialInventoryView.RowDisplay(Component.literal("b icon"), new ItemStack(Items.STONE));
+				return new SpatialInventoryView.RowDisplay(Component.literal("text only"));
+			};
+			session.prepareInventoryGeometry(view -> GEOMETRY, projection, 301);
+			var aChanged = diagnosticRow("a", 5L, "minecraft:stone", Status.READY, "label a changed", null);
+			var bChanged = diagnosticRow("b", 7L, null, Status.READY, "label b", "{\"b\":2}");
+			session.updateContent(inventoryProjection(target, 2, Status.READY, false, List.of(aChanged, bChanged)), 310);
+			var rows = siteMessages(logs, "selector/inventory-row");
+			assertEquals(2, rows.size());
+			assertTrue(rows.getFirst().contains("handling=degraded"));
+			assertTrue(rows.getFirst().contains("resource=ITEM"));
+			assertTrue(rows.getFirst().contains("key=a"));
+			assertTrue(rows.getFirst().contains("itemId=minecraft:stone"));
+			assertTrue(rows.getFirst().contains("displayData=absent"));
+			assertTrue(rows.getFirst().contains("display=no-icon"));
+			assertTrue(rows.get(1).contains("key=b"));
+			assertTrue(rows.get(1).contains("itemId=absent"));
+			assertTrue(rows.get(1).contains("displayData=present"));
+			assertTrue(rows.get(1).contains("display=no-icon"));
+
+			session.prepareInventoryGeometry(view -> GEOMETRY, projection, 311);
+			session.tick(312);
+			session.updateContent(inventoryProjection(target, 3, Status.READY, false, List.of(
+				diagnosticRow("a", 50L, "minecraft:stone", Status.READY, "label a changed", null),
+				diagnosticRow("b", 70L, null, Status.READY, "label b", "{\"b\":2}"))), 320);
+			assertEquals(2, siteMessages(logs, "selector/inventory-row").size(),
+				"frames, layout refreshes, quantity updates and unchanged cache refills stay silent");
+
+			restored[0] = true;
+			session.updateContent(inventoryProjection(target, 4, Status.READY, false, List.of(
+				diagnosticRow("a", 50L, "minecraft:stone", Status.READY, "label a changed", null),
+				diagnosticRow("b", 70L, null, Status.READY, "label b changed", "{\"b\":3}"))), 330);
+			rows = siteMessages(logs, "selector/inventory-row");
+			assertEquals(3, rows.size());
+			assertTrue(rows.get(2).contains("handling=recovered"));
+			assertTrue(rows.get(2).contains("key=b"));
+			assertTrue(rows.get(2).contains("display=icon"));
+			assertTrue(rows.get(2).contains("previousDisplay=no-icon"));
+			assertFalse(rows.get(2).contains("key=a"), "the still-iconless row is not reported as recovered");
+
+			session.updateContent(inventoryProjection(target, 5, Status.READY, true, List.of(
+				diagnosticRow("b", 70L, null, Status.READY, "label b changed", "{\"b\":3}"))), 340);
+			assertEquals(3, siteMessages(logs, "selector/inventory-row").size(),
+				"dropping an iconless row is cleanup, not recovery");
+			session.abort();
+			assertEquals(3, siteMessages(logs, "selector/inventory-row").size(),
+				"leaving the list clears state without recovery reports");
 		}
 	}
 

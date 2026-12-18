@@ -916,7 +916,10 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		if (list.isOpen()) {
 			if (inventoryProjectionDirty) {
 				inventoryProjectionDirty = false;
-				inventoryDiagnostics.observe(fence, list.status(), list.size(), preview, rows);
+				inventoryDiagnostics.observe(fence, list.status(), list.size(), preview, rows, key -> {
+					@Nullable PreparedDisplay cached = displays.get(key);
+					return cached == null ? null : cached.display();
+				});
 			}
 		} else {
 			inventoryDiagnostics.clear(); inventoryProjectionDirty = false;
@@ -974,6 +977,8 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 				|| !prepared.label().equals(row.label()) || !Objects.equals(prepared.json(), row.displayJson()))) {
 				prepared = new PreparedDisplay(row.itemId(), row.label(), row.displayJson(), displayProjection.apply(paint));
 				displays.put(row.key(), prepared);
+				SpatialInventoryView.@Nullable RowDisplay display = prepared.display();
+				if (display != null && active && list.isOpen()) inventoryDiagnostics.observeDisplay(row, display);
 			}
 			paintRows.add(new SpatialInventoryView.Row(row.resourceKind(), row.key(), row.label(), row.count(), row.itemId(), row.displayJson(),
 				row.quality(), outline, prepared == null ? null : prepared.display()));
