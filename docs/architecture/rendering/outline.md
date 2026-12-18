@@ -130,6 +130,23 @@ from a subject whose sources are empty. The replacement and same-registry
 live-state presentation consequences are owned by
 [the target model](../identity/target_model.md).
 
+## Outline outcome diagnostics
+
+For a selected block target, [rendering diagnostics](../logging.md#profiles-and-disclosure)
+distinguish the decision to skip native glow, the outcomes of attempted sources,
+coverage by another subject and the late native-shape result. An eligible
+fallback is not a completed one. A native-glow result discarded because the outline
+effect is unavailable cannot establish final coverage. A shape contributes
+geometry only when the native edge traversal emits it; submission is a separate
+observation made after the batch completes.
+
+For entities, distinguish an unavailable pipeline, an unresolved target, the
+ordinary glow decision and optional source outcomes. A recoverable failure to
+locate a selected entity before an optional attempt skips that target for this
+pass; the lookup can be retried on a later frame. Choosing a vanilla route does
+not prove that vanilla emitted geometry.
+Neither rendering decision nor submission establishes on-screen visibility.
+
 ## VoxelShape GPU render invariant
 
 Whenever the VoxelShape route is selected, including fallback from an eligible

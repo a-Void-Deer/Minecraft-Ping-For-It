@@ -55,8 +55,22 @@ Structured fields and exception details support that explanation.
 
 Report at the boundary that consumes the failure, while the original exception
 is available. Do not duplicate the same failure at each forwarding layer.
+If a [client render failure](security.md#isolation-and-resource-lifetime) must
+escape to Minecraft, the owning mod pass reports it once at `ERROR` and
+propagates the original failure. A later report about a distinct outcome, such
+as the final outline route, describes what happened without reporting the
+source exception again.
 An exception-free event has a stable reason and scalar context, not a fabricated
 exception or a null-exception report.
+
+Common outline, marker HUD and selector outcome reports use `DEBUG` severity
+from `DEEP` onward for ordinary route decisions, fallbacks and recoveries.
+Report the first relevant observation and changes in cause or outcome rather
+than repeating an unchanged observation every frame.
+These observations use facts already obtained by the operation. They do not
+authorize another lookup, traversal or draw. A failure in a shared batch is
+attributed to its submission stage, not to whichever target happened to trigger
+the flush.
 
 `NORMAL` detail consists only of fixed, audited material: a stable caller-owned
 site and handling code, a caller-controlled template with scalar values from a

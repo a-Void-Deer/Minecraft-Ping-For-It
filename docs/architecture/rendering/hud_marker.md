@@ -21,6 +21,22 @@ so the HUD does not substitute a locally observed item entity. Item-icon
 visibility and its optional backplate are separate local
 [client preferences](../../config/client.md#sound-reach-and-local-presentation).
 
+## Display failures
+
+An unavailable authorized item icon can fall back to the ordinary marker.
+Failure to prepare a portrait, a label or a direction indicator omits only
+that element where possible. If an entire view cannot be prepared, the HUD
+omits it for that frame without promoting a different winner. A failed frame
+refresh publishes no previous frame in its place. The next frame can retry;
+the [last trusted entity position](../markers/client-state.md#live-entity-display-position)
+remains available for the same target.
+
+An unreadable arrow mask falls back to a transparent mask. Shader publication
+failures propagate to the resource reload owner, and an unavailable shader
+means the arrow mesh is skipped. Drawing failures follow the
+[rendering isolation boundary](../security.md#isolation-and-resource-lifetime)
+and the [batch cleanup rules](hud_batching.md#private-ordered-queue).
+
 ## Painted forms
 
 | Form | Body or fill | Outline or backplate |

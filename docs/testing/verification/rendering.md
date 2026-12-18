@@ -24,6 +24,13 @@ name and checks for one bounded line with the marker ID and source frame.
 
 `OutlineDiagnosticsTest` and `BlockPresentationResolverTest` cover outline
 source, registry and resolver diagnostics.
+`BlockOutlineDiagnosticsTest` checks decisions across native-glow attempts,
+multipart coverage, discarded successes and the late edge pass. It distinguishes
+an empty shape, a failed read, a partial write and a failed submission, and
+checks that diagnostic limits do not limit rendering. `EntityOutlineDiagnosticsTest`,
+`EntityOutlineClientPathDiagnosticsTest` and `EntityOutlineRenderPathDiagnosticsTest`
+exercise ordinary route selection, optional-source results and recovery through
+headless entity fixtures. These observations do not measure visible pixels.
 
 ## Direction-indicator placement
 
@@ -72,6 +79,12 @@ use a recording font, not rasterized text.
 to position inventory tracking rows. The position and item-icon availability
 come from the same prepared view. A different target, a dimension mismatch
 or a replaced payload cannot reuse that information.
+
+`MarkerHudPreparationTest` and `EntityMarkerPointTest` exercise failed view
+preparation, a failed frame refresh, retained entity positions, item and color
+fallbacks and recovery. `CrosshairIndicatorBatchTest` distinguishes failures of
+native drawing and shared mesh submission, including the propagated exception
+and the single diagnostic at the owning boundary.
 
 ## Marker HUD batching and submission
 
@@ -160,6 +173,13 @@ item backplates and clipping across window sizes and GUI Scales still
 require the
 [direction-indicator scenario](manual-integration.md#direction-indicator).
 
+## Selection toggle notice
+
+`SelectionToggleNoticeRendererDiagnosticsTest` distinguishes a skipped
+preparation from failures in blend setup, text drawing and cleanup. It checks
+that a second failure during cleanup does not replace the original exception
+or cause a second report.
+
 ## Container presentation subjects
 
 `VanillaChestPresentationTest` exercises the production loaded-state chest
@@ -195,8 +215,11 @@ view split.
 ## Base-fluid icon presentation
 
 `SpatialFluidIconRendererTest` records production draw dispatch through a
-recording sink, covering sprite fallback, diagnostics and lookup recovery.
-Resource replacement is simulated.
+recording sink. It checks the native and legacy sprite decisions, text-only
+fallback, repeated observations beyond the history bound and recovery.
+`SpatialFluidIconQuadTest` injects failures in the host flush, private draw and
+state restoration, including a failed cleanup after a failed draw. Resource
+replacement and graphics state are simulated.
 `FluidSpritesTest` covers native, linkage and service configuration failures
 without a negative cache.
 
@@ -208,6 +231,14 @@ submission state through a CPU oracle and fake GL-state seams. Its boosted-fade
 case keeps the native texture alpha bound while only the composed fade changes.
 
 ## Selector overlay layout and frame rendering
+
+`SpatialWheelFailureTest` injects failures before painting, during node and
+inventory-row drawing and at batch boundaries. It checks that item copy and
+model lookup failures can be isolated, drawing errors keep the original
+exception, and an interrupted frame cannot acknowledge a choice. The clipped
+text cases compare the known unmanaged HUD entry with managed and unknown
+calls, checking that cleanup never submits a partial glyph or retries a failed
+clip close.
 
 `SpatialOverlayRendererTimingTest`, `SpatialOverlayTransitionsTest`,
 `WheelOverlayRendererLayoutTest`, `SpatialOverlayRendererStyleTest`,
@@ -286,7 +317,9 @@ circle and omitting its entry-stroke circle, and cache reuse.
 inventory layout, row display and text submission with supplied font metrics.
 `SpatialItemIconRendererTest` covers the item and glint path: opacity changes
 only the composed fade, the row tint and RGB stay unchanged, and a boost cannot
-brighten the base texture or glint beyond full strength.
+brighten the base texture or glint beyond full strength. Its failure cases
+check the order of submission, disposal and state restoration, including
+when cleanup also fails.
 
 `SpatialInventoryBackTest`, `SpatialInventoryClearanceTest` and
 `SpatialInventoryNavigationIntegrationTest` cover Back navigation, clearance

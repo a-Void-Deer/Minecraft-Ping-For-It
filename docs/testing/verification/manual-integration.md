@@ -11,6 +11,24 @@
    - Move focus between entries and inspect the visible titles. Look for clipped
    or unreadable text, untranslated keys, or unintended fallback text.
 
+### Rendering diagnostics and wheel interruption
+
+1. With client logging set to `DEEP`, ping a multipart block, then switch
+   between native-glow attempts and shape-only rendering where applicable.
+   Compare the reported [outline outcomes](../../architecture/rendering/outline.md#outline-outcome-diagnostics)
+   with the actual glow and edges. Keep the camera steady to check that stable
+   decisions do not repeat every frame.
+2. Open a container's inventory list with an unusable item or fluid icon.
+   Check the affected row's text, quantity and selection. Restore the resource
+   and check that the icon returns. Check for a corresponding change in the log
+   and no wheel interruption notice.
+3. In a development client, inject a recoverable layout exception while the
+   wheel is active. Hold the key through a keyboard repeat, then release it.
+   Check mouse control and the absence of an unintended ping. Remove the
+   fault and open the wheel again. Repeat the fault after reconnecting and
+   after restarting the game to check the
+   [localized notice and its lifetime](../../UI/ping-feedback.md#wheel-interruption).
+
 ### Settings
 
 1. On both macOS and Linux, use a live Minecraft client with an integrated or dedicated server and permission to edit server settings. In the focused game window, repeat these steps for both [logging rows](../../UI/settings-screen.md#logging-profile-controls):

@@ -117,6 +117,14 @@ zero versus unknown, status/grey state and bounded localized lines. Its eight
 locale fixtures include quantities above double precision and `Long.MAX_VALUE`.
 This is CPU text evidence; see [rendering verification](rendering.md).
 
+`InventoryTrackingPreparationDiagnosticsTest` checks that a failed marker
+does not suppress its neighbors and a failed frame does not reuse previous
+annotations. It also covers recovery and diagnostic disclosure.
+`InventoryTrackingRendererDiagnosticsTest` checks that a failed width
+measurement leaves the affected row blank without moving the next row. It
+also injects submission and cleanup failures and checks that each is reported
+once with the original exception.
+
 ## Logical container quotas and scan sharing
 
 - `CompositeTargetQuotaTest` and `DoubleChestGroupingSafetyTest`: opposite hits
@@ -432,6 +440,11 @@ across eight bundled resources. `InventoryMonitorHudTest`,
 `InventoryMonitorHudAbiTest` locate painter/layout/cache and hook ABI; loader
 transformer smoke exercises bytecode. Painter tests use a computed viewport and
 top-left row placement.
+
+`InventoryMonitorPreparationDiagnosticsTest` checks invalidation after failed
+layout and recovery on retry. `InventoryMonitorHudDiagnosticsTest` exercises
+text, flush and scissor cleanup failures, including a second failure during
+cleanup. A recording painter supplies the graphics boundary.
 
 ### Stable semantic HUD wrapping coverage
 

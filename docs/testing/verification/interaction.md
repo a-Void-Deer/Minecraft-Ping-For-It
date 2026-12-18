@@ -176,6 +176,15 @@ is [wheel interaction](../../architecture/picking/wheel.md#mouse-ownership).
 frozen into the native paint style at press, with an edited preference observed
 on the next hold.
 
+The runtime fixture injects wheel measurement and presentation failures.
+It checks release after interruption, replacement of an interaction during a
+callback, scroll ownership during a failed frame read, inventory stay-open,
+virtual holds and recovery on a later press. `ClaimedInputStateTest` checks
+that repeats of an interrupted key cannot rearm the hold and that a new key
+can still take ownership after a rebind.
+Exit animation failure and a local row display fallback exercise the distinction
+between discarding optional work and aborting an active interaction.
+
 ## Inventory list gestures and navigation
 
 `InventoryGestureTest`, `InventoryListModelTest` and `SpatialSelectorSessionTest`
@@ -201,6 +210,11 @@ perpendicular turns whose approach is split or batched.
 item/fluid packets through the production
 content bridge. `SpatialInventoryNavigationIntegrationTest` provides the headless
 session and frame-painting fixture for list navigation and painted rows.
+
+`SpatialSelectorSessionTest` checks list entry, empty and degraded states,
+row-quality changes, text-only display projections and recovery across
+logging profiles. Count-only updates, scrolling and stable frames exercise
+suppression without disclosing healthy rows or the contents of display payloads.
 
 The sensitivity cases in `SpatialSelectorSessionTest` distinguish
 raw fractional wheel rows and signed unlock travel from scaled pointer Y, and
