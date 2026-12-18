@@ -176,9 +176,15 @@ final class CrosshairIndicatorBatch implements MarkerPrimitives, AutoCloseable {
 		// at the same Z the arrow is still drawn after its icon.
 		pendingBounds.clear();
 		boundsIncomplete = false;
-		if (solid != null) solid.submit(submit);
-		if (icons != null) for (var lane : icons.values()) lane.submit(submit);
-		if (arrows != null) for (var lane : arrows.values()) lane.submit(submit);
+		try {
+			if (solid != null) solid.submit(submit);
+			if (icons != null) for (var lane : icons.values()) lane.submit(submit);
+			if (arrows != null) for (var lane : arrows.values()) lane.submit(submit);
+		} catch (RuntimeException | LinkageError | AssertionError failure) {
+			// A plate can trigger a shared lane build before the mesh callback runs.
+			if (submit instanceof MarkerHudDraw draw) draw.stage = MarkerHudDraw.Stage.SUBMIT;
+			throw failure;
+		}
 	}
 
 	@Override

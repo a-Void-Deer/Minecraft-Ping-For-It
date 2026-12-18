@@ -114,6 +114,16 @@ final class MarkerHudBatch implements MarkerPrimitives, AutoCloseable {
 		if (run == null) return;
 		var current = run;
 		run = null;
+		try {
+			finishRun(current);
+		} catch (RuntimeException | LinkageError | AssertionError failure) {
+			// Building and indexing a pending run belong to the queue, not the triggering painter.
+			if (submit instanceof MarkerHudDraw draw) draw.stage = MarkerHudDraw.Stage.SUBMIT;
+			throw failure;
+		}
+	}
+
+	private void finishRun(Run current) {
 		@Nullable MeshData mesh = current.vertices.build();
 		if (mesh == null) return;
 		var state = mesh.drawState();

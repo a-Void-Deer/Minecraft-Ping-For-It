@@ -737,7 +737,33 @@ class CrosshairIndicatorBatchTest {
 			assertTrue(graphics.pose().clear());
 			assertEquals(2, logs.operation("site=marker-hud/").size());
 			assertEquals(org.apache.logging.log4j.Level.WARN, logs.operation("font-width-sentinel").getFirst().getLevel());
-			assertEquals(org.apache.logging.log4j.Level.ERROR, logs.operation("glyph-emission-sentinel").getFirst().getLevel());
+			var event = logs.operation("glyph-emission-sentinel").getFirst();
+			assertEquals(org.apache.logging.log4j.Level.ERROR, event.getLevel());
+			assertTrue(event.getMessage().getFormattedMessage().contains("handling=marker"));
+			assertTrue(event.getMessage().getFormattedMessage().contains("marker=19"));
+		}
+	}
+
+	@Test
+	void labelRunIndexingFailureBeforeMeshSubmissionDoesNotBlameTheMarker() throws Exception {
+		var graphics = new RecordingGraphics();
+		var view = marker(19, DIMENSION, new ScreenPos(200, 120, 1));
+		var font = new LabelFont();
+		var failure = new IllegalStateException("tile-viewport-sentinel");
+		graphics.viewportFailure = failure;
+		try (var logs = new DiagnosticLogCapture(LoggingProfile.DEEP)) {
+			var thrown = assertThrows(IllegalStateException.class, () -> OverlayRenderer.draw(graphics, List.of(view),
+				DIMENSION, null, (ctx, marker) -> ctx.renderLabel(font, Component.literal("test"), 0, 1, null, 0xFFFFFFFF),
+				graphics::mesh, graphics));
+			assertSame(failure, thrown);
+			assertEquals(1, font.text.size(), "font emission returned before the queue indexed the label background");
+			assertTrue(graphics.submissions.isEmpty());
+			assertEquals(0, graphics.flushCount());
+			assertTrue(graphics.pose().clear());
+			assertEquals(1, logs.operation("site=marker-hud/").size());
+			var report = logs.operation("tile-viewport-sentinel").getFirst().getMessage().getFormattedMessage();
+			assertTrue(report.contains("handling=batch-submit"));
+			assertFalse(report.contains("marker=19"));
 		}
 	}
 
@@ -1219,6 +1245,7 @@ class CrosshairIndicatorBatchTest {
 		private final List<PainterCall> painterCalls = new ArrayList<>();
 		private final boolean useNativeItem;
 		private Failure failure = Failure.NONE;
+		private @Nullable IllegalStateException viewportFailure;
 		private boolean failItemDraw;
 		private boolean depthEnabled;
 		private boolean depthWrite = true;
@@ -1248,7 +1275,10 @@ class CrosshairIndicatorBatchTest {
 			OverlayRenderer.draw(this, views, DIMENSION, frame, this::marker, this::mesh, this, this::paintItem);
 		}
 
-		@Override public int guiWidth() { return 400; }
+		@Override public int guiWidth() {
+			if (viewportFailure != null) throw viewportFailure;
+			return 400;
+		}
 		@Override public int guiHeight() { return 240; }
 
 		void drawThroughMarkers(@Unmodifiable List<MarkerView> views, @Nullable DirectionIndicatorRenderer.Frame frame) {
