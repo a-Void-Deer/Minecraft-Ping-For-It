@@ -1,13 +1,17 @@
 package nx.pingwheel.common.core;
 
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.ExperienceOrb;
 
 import nx.pingwheel.common.domain.EntityLocator;
+import nx.pingwheel.common.mixin.ClientLevelEntityAccessor;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
 
 import static nx.pingwheel.common.CommonClient.Game;
 
@@ -17,12 +21,18 @@ public class GameContext {
 	private static final RenderEntityLookupCache<ClientLevel, Entity> RENDER_ENTITY_LOOKUP_CACHE =
 		new RenderEntityLookupCache<>(new RenderEntityLookupCache.Access<>() {
 			@Override
+			public @Nullable Function<UUID, @Nullable Entity> nativeLookup(ClientLevel world) {
+				return world instanceof ClientLevelEntityAccessor accessor
+					? uuid -> accessor.pingforit$getEntities().get(uuid) : null;
+			}
+
+			@Override
 			public Iterable<Entity> entitiesForRendering(ClientLevel world) {
 				return world.entitiesForRendering();
 			}
 
 			@Override
-			public Entity getById(ClientLevel world, int id) {
+			public @Nullable Entity getById(ClientLevel world, int id) {
 				return world.getEntity(id);
 			}
 
@@ -80,9 +90,14 @@ public class GameContext {
 		};
 	}
 
+	private static @Nullable ClientLevel renderLevel() {
+		@Nullable Minecraft game = Game;
+		return game == null ? null : game.level;
+	}
+
 	/** Starts the independent render-world-pass UUID lookup epoch. */
 	public static void beginRenderEntityLookupFrame() {
-		RENDER_ENTITY_LOOKUP_CACHE.beginFrame(Game == null ? null : Game.level);
+		RENDER_ENTITY_LOOKUP_CACHE.beginFrame(renderLevel());
 	}
 
 	/** Drops all render-only cached world and entity references. */
@@ -94,27 +109,24 @@ public class GameContext {
 	 * Resolves an entity for a render consumer. UUID locators share the current
 	 * render-pass cache; runtime-ID experience-orb lookup remains direct.
 	 */
-	public static Entity getEntityForRender(EntityLocator locator) {
-		if (Game == null || Game.level == null || locator == null) {
+	public static @Nullable Entity getEntityForRender(@Nullable EntityLocator locator) {
+		@Nullable ClientLevel level = renderLevel();
+		if (level == null || locator == null) {
 			return null;
 		}
 
 		return switch (locator) {
-			case EntityLocator.UUID uuid -> getEntityForRender(uuid.value());
+			case EntityLocator.UUID uuid -> RENDER_ENTITY_LOOKUP_CACHE.findUuid(level, uuid.value());
 			case EntityLocator.RuntimeId runtimeId -> {
-				Entity entity = Game.level.getEntity(runtimeId.value());
+				@Nullable Entity entity = level.getEntity(runtimeId.value());
 				yield entity instanceof ExperienceOrb ? entity : null;
 			}
 		};
 	}
 
 	/** Resolves a UUID for a render consumer through the current pass cache. */
-	public static Entity getEntityForRender(UUID uuid) {
-		if (Game == null || Game.level == null) {
-			return null;
-		}
-
-		return RENDER_ENTITY_LOOKUP_CACHE.findUuid(Game.level, uuid);
+	public static @Nullable Entity getEntityForRender(@Nullable UUID uuid) {
+		return RENDER_ENTITY_LOOKUP_CACHE.findUuid(renderLevel(), uuid);
 	}
 
 	public static Optional<String> getCurrentServerIp() {

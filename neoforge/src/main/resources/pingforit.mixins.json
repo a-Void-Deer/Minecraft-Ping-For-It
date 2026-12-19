@@ -36,6 +36,7 @@
 	],
 	"client": [
 		"ClientLevelPreviewAccessor",
+		"ClientLevelEntityAccessor",
 		"BlockStatePredictionPreviewAccessor",
 		"KeyMappingMixin",
 		"KeyboardHandlerMixin",

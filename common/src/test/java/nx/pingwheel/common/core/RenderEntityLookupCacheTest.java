@@ -5,6 +5,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
 
 import nx.pingwheel.common.integration.IntegrationDiagnosticCapture;
 import org.apache.logging.log4j.Level;
@@ -25,6 +26,70 @@ class RenderEntityLookupCacheTest {
 	private static final UUID ENTITY_B = new UUID(0L, 2L);
 	private static final UUID ENTITY_C = new UUID(0L, 3L);
 	private static final UUID MISSING = new UUID(0L, 4L);
+
+	@Test
+	void nativeHitsCheckOnlyRemovalUntilTheNextPassRevalidatesUuidAndId() {
+		FakeWorld world = new FakeWorld("minecraft:overworld");
+		FakeEntity a = new FakeEntity(1, ENTITY_A);
+		FakeEntity b = new FakeEntity(2, ENTITY_B);
+		FakeEntity removed = new FakeEntity(3, ENTITY_C);
+		world.spawn(a);
+		world.spawn(b);
+		world.spawn(removed);
+		world.nativeLookup = Map.of(ENTITY_A, a, ENTITY_B, b, ENTITY_C, removed)::get;
+		var cache = newCache();
+		cache.beginFrame(world);
+		assertSame(a, cache.findUuid(world, ENTITY_A));
+		assertSame(b, cache.findUuid(world, ENTITY_B));
+		assertEquals(0, removed.validationTouches, "unrequested entities are untouched");
+		assertSame(removed, cache.findUuid(world, ENTITY_C));
+
+		a.uuid = MISSING;
+		world.replace(b, new FakeEntity(2, ENTITY_B));
+		removed.removed = true;
+		assertSame(a, cache.findUuid(world, ENTITY_A));
+		assertSame(b, cache.findUuid(world, ENTITY_B));
+		assertNull(cache.findUuid(world, ENTITY_C));
+		assertEquals(1, a.uuidReads);
+		assertEquals(1, b.uuidReads);
+		assertEquals(3, world.liveIdLookups);
+
+		cache.beginFrame(world);
+		assertNull(cache.findUuid(world, ENTITY_A));
+		assertNull(cache.findUuid(world, ENTITY_B), "do not scan for the replacement");
+		assertNull(cache.findUuid(world, ENTITY_C));
+		assertNull(cache.findUuid(world, MISSING), "do not scan for the mutated UUID");
+		assertEquals(2, a.uuidReads);
+		assertEquals(2, b.uuidReads);
+		assertEquals(4, world.liveIdLookups);
+		assertEquals(0, world.renderableScans);
+	}
+
+	@Test
+	void nativeValidationFailureBelongsToTheFirstCallerAndDoesNotPoisonOtherKeys() {
+		FakeWorld world = new FakeWorld("minecraft:overworld");
+		FakeEntity broken = new FakeEntity(1, ENTITY_A);
+		FakeEntity other = new FakeEntity(2, ENTITY_B);
+		world.spawn(broken);
+		world.spawn(other);
+		world.nativeLookup = Map.of(ENTITY_A, broken, ENTITY_B, other)::get;
+		var failure = new LinkageError();
+		broken.uuidProbe = () -> { throw failure; };
+		var cache = newCache();
+		try (var capture = new IntegrationDiagnosticCapture(Level.ALL)) {
+			cache.beginFrame(world);
+			assertSame(failure, assertThrows(LinkageError.class, () -> cache.findUuid(world, ENTITY_A)));
+			broken.uuidProbe = null;
+			assertNull(cache.findUuid(world, ENTITY_A));
+			assertSame(other, cache.findUuid(world, ENTITY_B));
+			assertEquals(1, broken.uuidReads);
+			cache.beginFrame(world);
+			assertSame(broken, cache.findUuid(world, ENTITY_A));
+			assertEquals(2, broken.uuidReads);
+			assertEquals(0, world.renderableScans);
+			assertTrue(capture.events().isEmpty());
+		}
+	}
 
 	@Test
 	void idleRenderPassesDoNotScanRenderableEntities() {
@@ -245,8 +310,10 @@ class RenderEntityLookupCacheTest {
 
 		entity.removed = true;
 		world.unload(entity);
+		entity.resetValidationTouches();
 
 		assertNull(cache.findUuid(world, ENTITY_A));
+		assertEquals(1, entity.validationTouches, "do not validate the same rejected scan candidate twice");
 		assertEquals(1, world.renderableScans);
 	}
 
@@ -393,6 +460,11 @@ class RenderEntityLookupCacheTest {
 	private static RenderEntityLookupCache<FakeWorld, FakeEntity> newCache() {
 		return new RenderEntityLookupCache<>(new RenderEntityLookupCache.Access<>() {
 			@Override
+			public @Nullable Function<UUID, @Nullable FakeEntity> nativeLookup(FakeWorld world) {
+				return world.nativeLookup;
+			}
+
+			@Override
 			public Iterable<FakeEntity> entitiesForRendering(FakeWorld world) {
 				world.renderableScans++;
 				return world.traversal == null ? world.renderables : world.traversal;
@@ -406,6 +478,7 @@ class RenderEntityLookupCacheTest {
 
 			@Override
 			public UUID uuid(FakeEntity entity) {
+				entity.uuidReads++;
 				if (entity.uuidProbe != null) entity.uuidProbe.run();
 				return entity.uuid;
 			}
@@ -426,6 +499,7 @@ class RenderEntityLookupCacheTest {
 	@NotNullByDefault
 	private static final class FakeWorld {
 		private final String dimensionId;
+		private @Nullable Function<UUID, @Nullable FakeEntity> nativeLookup;
 		private final List<FakeEntity> renderables = new ArrayList<>();
 		private @Nullable Iterable<FakeEntity> traversal;
 		private final Map<Integer, FakeEntity> liveById = new HashMap<>();
@@ -467,6 +541,7 @@ class RenderEntityLookupCacheTest {
 		private final int id;
 		private UUID uuid;
 		private @Nullable Runnable uuidProbe;
+		private int uuidReads;
 		private boolean removed;
 		private int validationTouches;
 
