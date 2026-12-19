@@ -5,6 +5,7 @@ import java.io.InputStream;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import net.minecraft.SharedConstants;
 import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
@@ -12,11 +13,13 @@ import net.minecraft.network.chat.FormattedText;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.util.FormattedCharSequence;
+import nx.pingwheel.common.config.ClientConfigBounds;
 import nx.pingwheel.common.domain.PingType;
 import nx.pingwheel.common.domain.PingTypeCatalog;
 import nx.pingwheel.common.presentation.PresentationPropertyRef;
 import nx.pingwheel.common.presentation.PresentationSection;
 import nx.pingwheel.common.presentation.PresentationValue;
+import org.jetbrains.annotations.Unmodifiable;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
@@ -31,6 +34,7 @@ class PresentationPropertyFormatterTest {
 		"create:inventory.summary", List.of("counts", "minecraft:cobblestone"));
 	private static final PresentationPropertyRef RPM = new PresentationPropertyRef(CREATE,
 		"create:kinetic.speed", List.of("effective_rpm"));
+	private static final String LATE = "zz:presentation";
 
 	@Test void distinctNestedAnnotationsFollowTheDefaultWithoutInheritingOuterPingType() {
 		var basic = new PresentationSection(BASIC, 1,
@@ -87,6 +91,51 @@ class PresentationPropertyFormatterTest {
 		assertEquals(3, labels.size());
 		assertTrue(labels.stream().noneMatch(line -> line.contains("RecordValue") || line.contains("NumberValue")
 			|| line.contains("{counts") || line.contains("{effective_rpm")));
+	}
+
+	@Test void defaultLabelsKeepOrderedQualifiedCandidatesAndSkipInvalidEntriesAtSharedLimit() throws IOException {
+		withEnglishTranslations(Map.of("presentation.pingforit.type.danger.phrase", " ".repeat(64) + "%s"), () -> {
+			var view = overLimitView();
+			@Unmodifiable List<String> expected = List.of("default_value",
+				"value_01", "value_02", "value_03", "value_04", "value_05",
+				"value_06", "value_07", "value_08", "value_09");
+			assertOrderedValues(PresentationPropertyFormatter.labels(view), expected);
+			assertOrderedValues(new ClientPresentation(packet -> fail("HUD labels must not send packets")).labels(view), expected);
+		});
+	}
+
+	private static PresentationView overLimitView() {
+		var basic = new PresentationSection(BASIC, 1,
+			Map.of("minecraft:target.name", new PresentationValue.Text("Named"),
+				"minecraft:entity.health", new PresentationValue.NumberValue(5),
+				"minecraft:item.id", new PresentationValue.Text("not a valid id")), false,
+			Map.of(PresentationPropertyRef.root(BASIC, "minecraft:target.name"), "attention",
+				PresentationPropertyRef.root(BASIC, "minecraft:entity.health"), "attention",
+				PresentationPropertyRef.root(BASIC, "minecraft:item.id"), "attention"));
+		Map<String, PresentationValue> fields = new LinkedHashMap<>();
+		Map<PresentationPropertyRef, String> annotations = new LinkedHashMap<>();
+		fields.put("zz:a_blank", new PresentationValue.Text("hidden_marker"));
+		annotations.put(PresentationPropertyRef.root(LATE, "zz:a_blank"), "danger");
+		var defaultRef = PresentationPropertyRef.root(LATE, "zz:a_default");
+		fields.put("zz:a_default", new PresentationValue.Text("default_value"));
+		annotations.put(defaultRef, "attention");
+		fields.put("zz:a_denied", new PresentationValue.Text("denied_marker"));
+		annotations.put(PresentationPropertyRef.root(LATE, "zz:a_denied"), "attention");
+		for (int i = 1; i <= ClientConfigBounds.MAX_TARGET_INFO_LINES + 1; i++) {
+			String field = "zz:b_field_%02d".formatted(i);
+			fields.put(field, new PresentationValue.Text("value_%02d".formatted(i)));
+			annotations.put(PresentationPropertyRef.root(LATE, field), "attention");
+		}
+		var late = new PresentationSection(LATE, 1, fields, false, annotations);
+		return new PresentationView("entity", defaultRef, Map.of(BASIC, basic, LATE, late),
+			Map.of(), Set.of(PresentationPropertyRef.root(LATE, "zz:a_denied")));
+	}
+
+	private static void assertOrderedValues(@Unmodifiable List<String> labels, @Unmodifiable List<String> values) {
+		assertEquals(values.size(), labels.size());
+		for (int i = 0; i < values.size(); i++)
+			assertTrue(labels.get(i).contains(values.get(i)),
+				"line " + i + " should contain " + values.get(i) + " but was " + labels.get(i));
 	}
 
 	@Test void healthRequiresAnAuthorizedMaximumButDoesNotHideAnIndependentName() {
@@ -301,12 +350,17 @@ class PresentationPropertyFormatterTest {
 	@FunctionalInterface private interface ThrowingRunnable { void run(); }
 
 	private static void withEnglishTranslations(ThrowingRunnable body) throws IOException {
+		withEnglishTranslations(Map.of(), body);
+	}
+
+	private static void withEnglishTranslations(@Unmodifiable Map<String, String> overrides, ThrowingRunnable body) throws IOException {
 		Map<String, String> english = new LinkedHashMap<>();
 		try (InputStream stream = PresentationPropertyFormatterTest.class.getClassLoader()
 			.getResourceAsStream("assets/pingforit/lang/en_us.json")) {
 			assertNotNull(stream);
 			Language.loadFromJson(stream, english::put);
 		}
+		english.putAll(overrides);
 		Language previous = Language.getInstance();
 		Language.inject(new MapLanguage(english));
 		try {

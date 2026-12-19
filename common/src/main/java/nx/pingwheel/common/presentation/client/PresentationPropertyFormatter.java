@@ -9,11 +9,14 @@ import java.util.Set;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import nx.pingwheel.common.config.ClientConfigBounds;
 import nx.pingwheel.common.domain.PingType;
 import nx.pingwheel.common.presentation.PresentationKineticFormat;
 import nx.pingwheel.common.presentation.PresentationPropertyRef;
 import nx.pingwheel.common.presentation.PresentationSection;
 import nx.pingwheel.common.presentation.PresentationValue;
+import org.jetbrains.annotations.Nullable;
+import org.jetbrains.annotations.Unmodifiable;
 
 /**
  * Formats only addressed, received properties; never samples client world state.
@@ -28,13 +31,13 @@ public final class PresentationPropertyFormatter {
 	private static final String HEALTH = "minecraft:entity.health";
 	private static final String MAX_HEALTH = "minecraft:entity.max_health";
 	private PresentationPropertyFormatter() {}
-	record LabelProperty(PresentationPropertyRef ref, String pingTypeId) {}
+	record LabelProperty(PresentationPropertyRef ref, @Nullable String pingTypeId) {}
 
-	static List<String> labels(PresentationView view) {
+	static @Unmodifiable List<String> labels(PresentationView view) {
 		List<String> result = new ArrayList<>();
 		for (LabelProperty property : plan(view)) {
 			add(result, view, property.ref(), property.pingTypeId());
-			if (result.size() == 3) break;
+			if (result.size() >= ClientConfigBounds.MAX_TARGET_INFO_LINES) break;
 		}
 		return List.copyOf(result);
 	}
@@ -45,15 +48,15 @@ public final class PresentationPropertyFormatter {
 	 * renders the authoritative name on its own line, so neither a name default
 	 * reference nor a name annotation may add a duplicate property line.
 	 */
-	static List<LabelProperty> plan(PresentationView view) {
+	static @Unmodifiable List<LabelProperty> plan(PresentationView view) {
 		List<LabelProperty> result = new ArrayList<>();
 		Set<PresentationPropertyRef> shown = new HashSet<>();
-		PresentationPropertyRef def = view.defaultRef();
+		@Nullable PresentationPropertyRef def = view.defaultRef();
 		if (displayable(view, def)) {
 			result.add(new LabelProperty(def, annotation(view, def)));
 			shown.add(def);
 		}
-		List<PresentationPropertyRef> annotated = view.sections().values().stream()
+		@Unmodifiable List<PresentationPropertyRef> annotated = view.sections().values().stream()
 			.flatMap(section -> section.annotations().keySet().stream())
 			.sorted(PresentationPropertyRef.DETERMINISTIC_ORDER).toList();
 		for (PresentationPropertyRef ref : annotated) {
@@ -63,7 +66,7 @@ public final class PresentationPropertyFormatter {
 		return List.copyOf(result);
 	}
 
-	private static boolean displayable(PresentationView view, PresentationPropertyRef ref) {
+	private static boolean displayable(PresentationView view, @Nullable PresentationPropertyRef ref) {
 		if (ref == null || view.property(ref) == null) return false;
 		if (ref.isRoot() && ClientPresentation.NAME.equals(ref.fieldId())) return false;
 		return !ref.isRoot() || !HEALTH.equals(ref.fieldId())
@@ -71,16 +74,24 @@ public final class PresentationPropertyFormatter {
 				&& view.field(ref.adapterId(), MAX_HEALTH) instanceof PresentationValue.NumberValue);
 	}
 
-	private static String annotation(PresentationView view, PresentationPropertyRef ref) {
-		PresentationSection section = view.sections().get(ref.adapterId());
+	private static @Nullable String annotation(PresentationView view, PresentationPropertyRef ref) {
+		@Nullable PresentationSection section = view.sections().get(ref.adapterId());
 		return section == null ? null : section.annotations().get(ref);
 	}
 
-	private static void add(List<String> result, PresentationView view, PresentationPropertyRef ref, String ping) {
-		String value = value(view, ref);
+	private static void add(List<String> result, PresentationView view, PresentationPropertyRef ref, @Nullable String ping) {
+		@Nullable String value = value(view, ref);
 		if (value == null || value.isBlank()) return;
 		String label = ping == null ? value : Component.translatable(PREFIX + "type." + ping + ".phrase", value).getString();
-		if (!label.isBlank()) result.add(label);
+		@Nullable String shortLine = shortHudLine(label);
+		if (shortLine != null) result.add(shortLine);
+	}
+
+	/** Only nonblank text in the visible prefix earns a HUD row. */
+	static @Nullable String shortHudLine(@Nullable String line) {
+		if (line == null) return null;
+		String bounded = line.substring(0, Math.min(64, line.length()));
+		return bounded.isBlank() ? null : bounded;
 	}
 
 	/**
@@ -172,8 +183,8 @@ public final class PresentationPropertyFormatter {
 		return null;
 	}
 
-	private static String value(PresentationView view, PresentationPropertyRef ref) {
-		Component value = valueComponent(view, ref);
+	private static @Nullable String value(PresentationView view, PresentationPropertyRef ref) {
+		@Nullable Component value = valueComponent(view, ref);
 		return value == null ? null : value.getString();
 	}
 

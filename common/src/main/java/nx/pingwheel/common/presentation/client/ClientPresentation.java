@@ -1,6 +1,7 @@
 package nx.pingwheel.common.presentation.client;
 
 import io.netty.buffer.Unpooled;
+import nx.pingwheel.common.config.ClientConfigBounds;
 import nx.pingwheel.common.diagnostics.Diagnostics;
 import org.apache.logging.log4j.Level;
 import java.util.ArrayList;
@@ -40,6 +41,7 @@ import nx.pingwheel.common.presentation.inventory.InventoryCreationSnapshot;
 import nx.pingwheel.common.presentation.inventory.InventoryResourceKind;
 import nx.pingwheel.common.domain.Target;
 import org.jetbrains.annotations.Nullable;
+import org.jetbrains.annotations.Unmodifiable;
 import nx.pingwheel.common.presentation.preview.PresentationPreviewAccess;
 
 /** One client connection's negotiated capabilities, server mask and retained presentation. */
@@ -524,14 +526,16 @@ public final class ClientPresentation {
 		return true;
 	}
 
-	public List<String> labels(PresentationView projection) {
+	public @Unmodifiable List<String> labels(PresentationView projection) {
 		try {
-			List<String> supplied = providers.get(providerId).labels(Objects.requireNonNull(projection));
+			@Nullable List<@Nullable String> supplied = providers.get(providerId).labels(Objects.requireNonNull(projection));
 			if (supplied == null) return List.of();
 			List<String> bounded = new ArrayList<>();
-			for (String line : supplied) {
-				if (line != null && !line.isBlank()) bounded.add(line.substring(0, Math.min(64, line.length())));
-				if (bounded.size() == 3) break;
+			for (@Nullable String line : supplied) {
+				@Nullable String boundedLine = PresentationPropertyFormatter.shortHudLine(line);
+				if (boundedLine == null) continue;
+				bounded.add(boundedLine);
+				if (bounded.size() >= ClientConfigBounds.MAX_TARGET_INFO_LINES) break;
 			}
 			return List.copyOf(bounded);
 		} catch (RuntimeException ignored) {
@@ -543,7 +547,7 @@ public final class ClientPresentation {
 	}
 
 	/** Package-private verification seam for the built-in label projection. */
-	static List<String> defaultLabels(PresentationView view) {
+	static @Unmodifiable List<String> defaultLabels(PresentationView view) {
 		return PresentationPropertyFormatter.labels(view);
 	}
 

@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import nx.pingwheel.common.config.ClientConfigBounds;
 import nx.pingwheel.common.domain.MarkerId;
 import nx.pingwheel.common.network.IPacket;
 import nx.pingwheel.common.network.PresentationC2SPacket;
@@ -18,6 +19,7 @@ import nx.pingwheel.common.marker.MarkerAnchor;
 import nx.pingwheel.common.marker.MarkerSnapshot;
 import nx.pingwheel.common.domain.Target;
 import java.util.UUID;
+import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -189,6 +191,25 @@ class ClientPresentationTest {
 		assertTrue(client.section(PresentationS2CPacket.section(81, 1, 2, ID, section)));
 		assertEquals(Set.of(allowed), client.view(ID).sections().get(BASIC).annotations().keySet());
 		assertEquals(section.fields().get(state), client.view(ID).field(BASIC, state));
+	}
+
+	@Test void providerPathSkipsBlankEntriesBeforeBudgetAndBoundsEachLine() {
+		List<@Nullable String> supplied = new ArrayList<>();
+		supplied.add(null);
+		supplied.add("");
+		supplied.add(" \t ");
+		supplied.add(" ".repeat(65) + "dropped");
+		supplied.add("A".repeat(70));
+		for (int i = 1; i <= ClientConfigBounds.MAX_TARGET_INFO_LINES + 1; i++) {
+			supplied.add(i % 2 == 0 ? null : "   ");
+			supplied.add("line " + i);
+		}
+		client.registerProvider("dirty", view -> supplied);
+		assertTrue(client.selectProvider("dirty"));
+		List<String> expected = new ArrayList<>();
+		expected.add("A".repeat(64));
+		for (int i = 1; i < ClientConfigBounds.MAX_TARGET_INFO_LINES; i++) expected.add("line " + i);
+		assertEquals(expected, client.labels(PresentationView.empty()));
 	}
 
 	@Test void resetZeroCannotPublishAuthorityAndTombstonesHaveNoProjection() {
