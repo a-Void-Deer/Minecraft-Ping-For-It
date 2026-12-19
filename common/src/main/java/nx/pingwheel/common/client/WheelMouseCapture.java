@@ -121,7 +121,6 @@ public final class WheelMouseCapture {
 		// Vanilla already cleared mouseGrabbed and centered xpos/ypos. Its position
 		// request resets virtual coordinates, but staying DISABLED never frees the physical cursor.
 		mouse.applyCursorMode(CURSOR_MODE_DISABLED, x, y);
-		owner.logger.debug("The wheel capture kept the native cursor disabled so the selector can own pointer input.");
 	}
 
 	/** Nested ordinary vanilla releases must not inherit the outer selector's redirect scope. */
@@ -184,9 +183,14 @@ public final class WheelMouseCapture {
 				if (releaseDepth == 0) RELEASE_DEPTH.remove(); else RELEASE_DEPTH.set(releaseDepth);
 				if (previous == null) SELECTOR_RELEASE.remove(); else SELECTOR_RELEASE.set(previous);
 			}
-			if (version == ownershipVersion && (mouse.grabbed() || mouse.screenOpen() || !mouse.focused()
-				|| !nativeOwned || mouse.window() != ownedWindow || mouse.cursorMode() != CURSOR_MODE_DISABLED)) endOwnership(mouse, true);
-			logger.debug("The wheel capture released the mouse grab so the selector can use the free cursor.");
+			if (version == ownershipVersion) {
+				if (mouse.grabbed() || mouse.screenOpen() || !mouse.focused() || !nativeOwned
+					|| mouse.window() != ownedWindow || mouse.cursorMode() != CURSOR_MODE_DISABLED) {
+					endOwnership(mouse, true);
+				} else {
+					logger.debug("The wheel capture released the mouse grab so the selector can use the free cursor.");
+				}
+			}
 		} else if (!nativeOwned && !acquisitionSuppressed && mouse.window() != 0L && mouse.cursorMode() == CURSOR_MODE_NORMAL) {
 			ownedWindow = mouse.window();
 			nativeOwned = true;
@@ -196,9 +200,14 @@ public final class WheelMouseCapture {
 					&& !mouse.screenOpen() && mouse.focused() && mouse.cursorMode() == CURSOR_MODE_NORMAL)
 					mouse.setCursorMode(CURSOR_MODE_DISABLED);
 			});
-			if (version == ownershipVersion && (mouse.grabbed() || mouse.screenOpen() || !mouse.focused()
-				|| mouse.window() != ownedWindow || mouse.cursorMode() != CURSOR_MODE_DISABLED)) endOwnership(mouse, true);
-			logger.debug("The wheel capture disabled the native cursor for the open selector.");
+			if (version == ownershipVersion) {
+				if (mouse.grabbed() || mouse.screenOpen() || !mouse.focused()
+					|| mouse.window() != ownedWindow || mouse.cursorMode() != CURSOR_MODE_DISABLED) {
+					endOwnership(mouse, true);
+				} else {
+					logger.debug("The wheel capture disabled the native cursor for the open selector.");
+				}
+			}
 		}
 	}
 

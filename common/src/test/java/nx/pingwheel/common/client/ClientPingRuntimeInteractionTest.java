@@ -1442,6 +1442,59 @@ class ClientPingRuntimeInteractionTest {
 		}
 	}
 
+	@Test void eachInterruptedStageRetainsItsOwnRecoveryAcrossLaterInteractions() {
+		try (var logs = new DiagnosticLogCapture(LoggingProfile.DEEP)) {
+			Fixture f = new Fixture();
+			f.press(0);
+			f.access.measuringView = view -> { throw new IllegalStateException("inventory-stage-sentinel"); };
+			f.frame(250, true);
+			f.access.measuringView = view -> {};
+			assertEquals(PingInteractionPhase.IDLE, f.runtime.phase());
+			assertEquals(1, logs.operation("site=selector/inventory-layout").stream()
+				.filter(event -> event.getMessage().getFormattedMessage().contains("handling=interaction-aborted")).count());
+			f.press(500);
+			f.access.measuring = () -> { throw new IllegalStateException("open-stage-sentinel"); };
+			f.frame(750, true);
+			f.access.measuring = () -> {};
+			assertEquals(PingInteractionPhase.IDLE, f.runtime.phase());
+			assertEquals(1, logs.operation("site=selector/open").stream()
+				.filter(event -> event.getMessage().getFormattedMessage().contains("handling=interaction-aborted")).count());
+			f.press(1000); f.frame(1250, true);
+			assertEquals(PingInteractionPhase.WHEEL_OPEN, f.runtime.phase());
+			assertEquals(2, logs.operation("handling=recovered").size());
+			assertEquals(1, logs.operation("site=selector/open").stream()
+				.filter(event -> {
+					var text = event.getMessage().getFormattedMessage();
+					return text.contains("handling=recovered") && text.contains("stage=open");
+				}).count());
+			assertEquals(1, logs.operation("site=selector/inventory-layout").stream()
+				.filter(event -> {
+					var text = event.getMessage().getFormattedMessage();
+					return text.contains("handling=recovered") && text.contains("stage=inventory-layout");
+				}).count());
+			f.runtime.abort();
+		}
+	}
+
+	@Test void worldChangeDropsPendingStageRecoveryWithoutClaimingItLater() {
+		try (var logs = new DiagnosticLogCapture(LoggingProfile.DEEP)) {
+			Fixture f = new Fixture();
+			f.press(0);
+			f.access.measuring = () -> { throw new IllegalStateException("open-lifecycle-sentinel"); };
+			f.frame(250, true);
+			f.access.measuring = () -> {};
+			assertEquals(PingInteractionPhase.IDLE, f.runtime.phase());
+			assertEquals(1, logs.operation("site=selector/open").stream()
+				.filter(event -> event.getMessage().getFormattedMessage().contains("handling=interaction-aborted")).count());
+			f.access.world = new Object();
+			f.runtime.onClientLevelChanged();
+			f.press(1000); f.frame(1250, true);
+			assertEquals(PingInteractionPhase.WHEEL_OPEN, f.runtime.phase());
+			assertTrue(logs.operation("handling=recovered").isEmpty());
+			f.runtime.abort();
+		}
+	}
+
 	@Test void listReleaseSendsSelectBeforeExactCloseAndNeverOrdinaryCreate() {
 		Fixture f = new Fixture(); f.openList(); long request = f.request(); f.release(700); f.release(701); f.frame(800, false);
 		assertEquals(1, f.selects().size()); assertEquals("opaque", f.selects().getFirst().entryKey()); assertEquals(request, f.selects().getFirst().requestId());

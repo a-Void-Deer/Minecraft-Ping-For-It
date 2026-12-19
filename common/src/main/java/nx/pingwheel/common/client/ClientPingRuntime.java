@@ -1,6 +1,7 @@
 package nx.pingwheel.common.client;
 
 import java.time.Duration;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.LinkedHashMap;
@@ -283,7 +284,7 @@ public final class ClientPingRuntime {
 	private NativeSelectorInput.@Nullable Frame lastSelectorFrame;
 	private @Nullable InteractionToken preparingWheel;
 	private boolean drawingSelector;
-	private @Nullable Stage interruptedStage;
+	private final EnumSet<Stage> interruptedStages = EnumSet.noneOf(Stage.class);
 	private final GestureSkipHold gestureSkipHold = new GestureSkipHold();
 	private final SpatialOverlayRenderer.Session selectorPaint = new SpatialOverlayRenderer.Session(() -> interactionAccess.selectorFont());
 	private final Map<String, CapturedPingContext> selectorContexts = new LinkedHashMap<>();
@@ -687,6 +688,7 @@ public final class ClientPingRuntime {
 	 */
 	public void onClientLevelChanged() {
 		clearTrackingPaint();
+		clearWheelRecovery();
 		observeInteractionLifecycle();
 	}
 
@@ -746,6 +748,7 @@ public final class ClientPingRuntime {
 		observedWorldIdentity = null;
 		observedScreenIdentity = null;
 		clearTrackingPaint();
+		clearWheelRecovery();
 		observedDimension = null;
 		monitor.configure(false, monitor.selected());
 		monitor.resetConnection();
@@ -761,10 +764,12 @@ public final class ClientPingRuntime {
 
 	private boolean observeInteractionLifecycle() {
 		var lifecycle = interactionAccess.lifecycle();
+		boolean worldChanged = observedWorldIdentity != null && (observedWorldIdentity != lifecycle.level()
+			|| !Objects.equals(observedDimension, lifecycle.dimension()));
+		if (worldChanged) clearWheelRecovery();
 		if (observedWorldIdentity != null && lifecycle.level() == null) markerStore.breakServerTimeBaseline();
 		boolean screenChanged = observedScreenIdentity != lifecycle.screen();
-		boolean discontinuity = observedWorldIdentity != null && (observedWorldIdentity != lifecycle.level()
-			|| !Objects.equals(observedDimension, lifecycle.dimension()) || screenChanged);
+		boolean discontinuity = worldChanged || observedWorldIdentity != null && screenChanged;
 		if (discontinuity || lifecycle.level() == null || !lifecycle.player() || !lifecycle.focused()
 			|| lifecycle.screen() != null || lifecycle.overlay()) {
 			if (lifecycle.level() != null && lifecycle.player() && lifecycle.focused() && !lifecycle.overlay()
@@ -1356,6 +1361,10 @@ public final class ClientPingRuntime {
 			&& machine.phase() == PingInteractionPhase.WHEEL_OPEN;
 	}
 
+	private void clearWheelRecovery() {
+		interruptedStages.clear();
+	}
+
 	private void wheelFailed(@Nullable InteractionToken token, WheelLayoutFailure failure) {
 		boolean aborted = ownsWheel(token);
 		boolean tail = token == null && baselineToken == null && selector == null;
@@ -1363,13 +1372,12 @@ public final class ClientPingRuntime {
 			// Fence the token and release every input/preview owner before diagnostics or chat can re-enter.
 			abort(true);
 		} else if (tail) selectorPaint.reset();
-		if (failure.report(aborted, tail) && aborted) interruptedStage = failure.stage();
+		if (failure.report(aborted, tail) && aborted) interruptedStages.add(failure.stage());
 		if (aborted) WheelFailureNotice.showOnce(failure.getCause());
 	}
 
 	private void wheelPrepared(Stage stage) {
-		if (interruptedStage != stage) return;
-		interruptedStage = null;
+		if (!interruptedStages.remove(stage)) return;
 		stage.recovered();
 	}
 
@@ -1380,7 +1388,7 @@ public final class ClientPingRuntime {
 		preparingWheel = token;
 		try {
 			T result = work.get();
-			if (interruptedStage == stage && stage != Stage.OPEN && ownsWheel(token)
+			if (interruptedStages.contains(stage) && stage != Stage.OPEN && ownsWheel(token)
 				&& !(result instanceof Optional<?> frame && frame.isEmpty())) wheelPrepared(stage);
 			return ownsWheel(token) ? result : null;
 		} catch (RuntimeException | LinkageError | AssertionError failure) {
@@ -1457,7 +1465,7 @@ public final class ClientPingRuntime {
 				opened.prepareInventoryGeometry(view -> {
 					try {
 						var geometry = interactionAccess.listGeometry(selectorStyle, frame, view);
-						if (interruptedStage == Stage.ROW && !view.rows().isEmpty() && ownsWheel(token)) wheelPrepared(Stage.ROW);
+						if (interruptedStages.contains(Stage.ROW) && !view.rows().isEmpty() && ownsWheel(token)) wheelPrepared(Stage.ROW);
 						return geometry;
 					} catch (RuntimeException | LinkageError | AssertionError failure) {
 						throw WheelLayoutFailure.at(Stage.INVENTORY, failure);
@@ -1537,10 +1545,9 @@ public final class ClientPingRuntime {
 		} finally { preparingWheel = previous; }
 		if (opened == null || snapshot == null || selector != opened || !ownsWheel(token)) return;
 		acknowledgeSelectorPaint(opened, snapshot, selectorPaint.paintedChoiceIds());
-		if ((interruptedStage == Stage.FRAME || interruptedStage == Stage.NODE) && !selectorPaint.paintedChoiceIds().isEmpty()) {
-			Stage recovered = interruptedStage;
-			interruptedStage = null;
-			recovered.recovered();
+		if (!selectorPaint.paintedChoiceIds().isEmpty()) {
+			wheelPrepared(Stage.FRAME);
+			wheelPrepared(Stage.NODE);
 		}
 	}
 
