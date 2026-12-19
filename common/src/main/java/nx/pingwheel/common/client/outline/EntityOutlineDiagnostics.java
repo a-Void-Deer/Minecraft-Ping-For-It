@@ -111,9 +111,11 @@ public final class EntityOutlineDiagnostics {
 
 	public static void lookupFailed(EntityOutlineSpec spec, Throwable failure) {
 		Diagnostics.client().atNormal().rateLimited(LOOKUP_FAILURES).report(Level.WARN,
-			"entity-outline/resolve", "skip-target",
-			"Resolving a selected entity failed. The outline pass skipped this target and can retry it next frame.",
+			"entity-outline/resolve", Outcome.LOOKUP_FAILED.handling, Outcome.LOOKUP_FAILED.sentence,
 			() -> "target=" + spec.locator() + "; markerId=" + spec.markerId().value(), failure);
+		// The warning owns the exception. Its interval must not hide the next recovery.
+		@Nullable Trace trace = INSTANCE.beginOptional(spec);
+		if (trace != null) trace.remember(Outcome.LOOKUP_FAILED, List.of());
 	}
 
 	public static void lookupAborted(EntityOutlineSpec spec, Error failure) {
@@ -169,6 +171,7 @@ public final class EntityOutlineDiagnostics {
 
 	@NotNullByDefault
 	enum Outcome {
+		LOOKUP_FAILED("skip-target", "Resolving a selected entity failed. The outline pass skipped this target and can retry it next frame."),
 		UNRESOLVED("target-unresolved", "The optional outline pass could not resolve a live entity for this target."),
 		UNCLAIMED("target-unclaimed", "No optional outline source claimed this entity."),
 		EMPTY("sources-empty", "The optional outline sources produced no geometry for this entity."),
@@ -225,11 +228,15 @@ public final class EntityOutlineDiagnostics {
 				() -> "transition=" + change + "; target=" + spec.locator() + "; markerId=" + spec.markerId().value()
 					+ "; pingType=" + spec.pingTypeId() + "; color=" + formatColor(spec.argbColor())
 					+ "; outcome=" + outcome + "; sources=" + describe(next, omitted), null)) {
-				previous = outcome;
-				previousCount = count;
-				steps = next;
+				remember(outcome, next);
 			}
 			changed = null;
+		}
+
+		private void remember(Outcome outcome, @Unmodifiable List<Step> next) {
+			previous = outcome;
+			previousCount = count;
+			steps = next;
 		}
 
 		private static String describe(@Unmodifiable List<Step> steps, int omitted) {

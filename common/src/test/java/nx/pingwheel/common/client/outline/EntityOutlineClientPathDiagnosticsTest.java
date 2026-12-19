@@ -10,6 +10,8 @@ import net.minecraft.world.entity.Entity;
 import nx.pingwheel.common.CommonClient;
 import nx.pingwheel.common.client.outline.EntityOutlineDiagnosticsTest.CountingSource;
 import nx.pingwheel.common.core.GameContext;
+import nx.pingwheel.common.diagnostics.DiagnosticSide;
+import nx.pingwheel.common.diagnostics.Diagnostics;
 import nx.pingwheel.common.diagnostics.LoggingProfile;
 import nx.pingwheel.common.integration.IntegrationDiagnosticCapture;
 import nx.pingwheel.common.topology.DoubleChestFixture;
@@ -105,20 +107,51 @@ class EntityOutlineClientPathDiagnosticsTest {
 	}
 
 	@Test
-	void aRecoverableLookupFailureSkipsOnlyThatTargetAndRetriesNextFrame() {
+	void failedScanKeepsWarmTargetsAndRecoveryDoesNotDependOnWarningAdmission() {
 		Entity second = TestEntitySupport.newEntity();
 		world.entities = List.of(entity, second);
 		select(5, entity.getUUID(), second.getUUID());
+		GameContext.beginRenderEntityLookupFrame();
+		assertSame(second, GameContext.getEntityForRender(second.getUUID()));
 		world.nextFailure = new AssertionError("private-lookup");
 		try (var registration = EntityOutlineSourceRegistry.INSTANCE.register(source);
 			 var capture = new IntegrationDiagnosticCapture(Level.ALL, LoggingProfile.NORMAL)) {
 			renderPass();
-			assertEquals(1, source.attempts);
-			renderPass();
-			assertEquals(3, source.attempts);
+			assertEquals(1, source.attempts, "the second target is already warm");
+			assertEquals(0, EntityOutlineDiagnostics.INSTANCE.trackedTargetCount());
 			assertEquals(1, capture.events().size());
 			assertEquals(Level.WARN, capture.events().getFirst().getLevel());
 			assertFalse(message(capture, 0).contains("private-lookup"));
+
+			Diagnostics.setProfile(DiagnosticSide.CLIENT, LoggingProfile.DEEP);
+			source.result = EntityBlockGeometryOutcome.RENDERED;
+			renderPass();
+			assertEquals(3, source.attempts);
+
+			// With both targets cold, the first lookup throws and the second cannot rescan.
+			GameContext.clearRenderEntityLookupCache();
+			world.nextFailure = new AssertionError("another-lookup");
+			int beforeFailure = world.scans;
+			renderPass();
+			assertEquals(beforeFailure + 1, world.scans);
+			assertEquals(3, source.attempts);
+			assertFalse(EntityOutlineFrameState.INSTANCE.emitted());
+
+			renderPass();
+			assertTrue(EntityOutlineFrameState.INSTANCE.emitted());
+			renderPass();
+			assertEquals(7, source.attempts);
+			@Unmodifiable List<String> outcomes = capture.events().stream()
+				.filter(event -> event.getLevel() == Level.DEBUG)
+				.map(event -> event.getMessage().getFormattedMessage()).toList();
+			assertEquals(5, outcomes.size(), "two first renders, one ordinary miss and two recoveries");
+			assertTrue(outcomes.getFirst().contains("transition=FIRST"));
+			assertTrue(outcomes.get(2).contains("markerId=6"));
+			assertTrue(outcomes.get(2).contains("outcome=UNRESOLVED"));
+			assertTrue(outcomes.get(3).contains("markerId=5"));
+			assertTrue(outcomes.get(3).contains("transition=RECOVERY"));
+			assertTrue(outcomes.get(3).contains("mod:client-path=RENDERED"));
+			assertTrue(outcomes.getLast().contains("transition=RECOVERY"));
 		}
 	}
 
