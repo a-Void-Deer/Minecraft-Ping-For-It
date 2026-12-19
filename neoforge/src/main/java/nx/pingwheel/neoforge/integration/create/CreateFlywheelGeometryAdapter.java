@@ -221,11 +221,15 @@ public final class CreateFlywheelGeometryAdapter {
 			}
 
 			visual = visualLookup.visual();
+			final VisualizationManagerImpl currentManager = manager;
+			final BlockEntityVisual<?> currentVisual = visual;
 			try {
 				instances = collectLiveInstances(visual);
 			} catch (Exception | LinkageError | AssertionError failure) {
-				return failed(context, FlywheelDiagnosticReason.VISUAL_NULL,
-					manager, visual, null, () -> "collectCrumblingInstances failed", failure);
+				return CreateFlywheelGeometryAttempt.visualInstanceCollectionFailure(
+					() -> targetDescription(context),
+					() -> diagnosticDetails(context, currentManager, currentVisual, null, () -> "collectCrumblingInstances failed"),
+					failure);
 			}
 
 			if (instances.isEmpty()) {
@@ -316,8 +320,6 @@ public final class CreateFlywheelGeometryAdapter {
 					manager, visual, instances, () -> "render tick values are non-finite");
 			}
 
-			final VisualizationManagerImpl currentManager = manager;
-			final BlockEntityVisual<?> currentVisual = visual;
 			final List<Instance> currentInstances = instances;
 			final float currentOriginX = originX;
 			final float currentOriginY = originY;
@@ -397,7 +399,7 @@ public final class CreateFlywheelGeometryAdapter {
 						manager, visual, instances,
 						() -> "shared OutlineBufferSource commit was partial; verticesWritten="
 							+ failure.verticesWritten() + "; plannedTriangles=" + plannedTriangles
-							+ "; voxelFallbackSuppressed=true; retryNextFrame=true",
+							+ "; voxelFallback=pending; retryNextFrame=true",
 						originalFailure);
 				}
 				frameBudget.release(plannedTriangles);

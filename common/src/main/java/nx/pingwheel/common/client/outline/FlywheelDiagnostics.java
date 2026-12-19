@@ -201,27 +201,24 @@ public final class FlywheelDiagnostics {
 		Level level = severity(event.reason(), event.category());
 		String site = "create-flywheel/" + event.reason().diagnosticId();
 		String handling = event.outcome() == EntityBlockGeometryOutcome.RENDERED
-			? event.category() == FailureCategory.NONE ? "rendered" : "rendered-degraded-fallback-suppressed"
+			? event.category() == FailureCategory.NONE ? "rendered" : "rendered-degraded"
 			: event.category() == FailureCategory.RENDER ? "source-render-failed-fallback-eligible" : "next-source-fallback-eligible";
 		selection(diagnostics, level).report(level, site, handling, sentence(event), message, event.failure());
 	}
 
 	private static String sentence(Event event) {
-		if (event.reason() == FlywheelDiagnosticReason.MASK_PARTIAL_EMISSION
-			&& event.outcome() == EntityBlockGeometryOutcome.RENDERED) {
-			return "Flywheel emitted part of the silhouette before failing. The renderer skips the VoxelShape fallback this frame to avoid drawing a second outline.";
-		}
 		if (event.outcome() == EntityBlockGeometryOutcome.RENDERED) {
-			if (event.reason() == FlywheelDiagnosticReason.RENDERED) {
-				return event.kind() == EventKind.RECOVERY
-					? "Flywheel recovered and rendered the silhouette normally. No fallback outline is needed this frame."
-					: "Flywheel rendered the silhouette. No fallback outline is needed this frame.";
-			}
-			if (event.reason() == FlywheelDiagnosticReason.INSTANCE_RESOLUTION_FAILED
-				|| event.category() == FailureCategory.INSTANCE_RESOLUTION) {
-				return "Flywheel could not resolve some instances, but another instance rendered the outline. The renderer skips the fallback this frame.";
-			}
-			return "Flywheel emitted geometry despite a problem with the silhouette. The renderer skips the fallback this frame.";
+			String submission = switch (event.reason()) {
+				case MASK_PARTIAL_EMISSION -> "Flywheel submitted part of the silhouette before failing.";
+				case RENDERED -> event.kind() == EventKind.RECOVERY
+					? "Flywheel recovered and submitted silhouette geometry."
+					: "Flywheel submitted silhouette geometry.";
+				default -> event.reason() == FlywheelDiagnosticReason.INSTANCE_RESOLUTION_FAILED
+					|| event.category() == FailureCategory.INSTANCE_RESOLUTION
+					? "Flywheel could not resolve some instances, but another instance submitted silhouette geometry."
+					: "Flywheel submitted silhouette geometry despite a source failure.";
+			};
+			return submission + " Outline post-processing is pending.";
 		}
 		return "The Flywheel silhouette source " + nonRenderingCause(event.reason())
 			+ (event.outcome() == EntityBlockGeometryOutcome.FAILED

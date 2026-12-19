@@ -105,6 +105,38 @@ class CreateFlywheelGeometryAttemptTest {
 	}
 
 	@Test
+	void visualInstanceCollectionFailureUsesInstanceResolutionRecoveryAndPreservesTheOriginalFailure() {
+		RuntimeException original = new IllegalStateException("collect original", new IllegalArgumentException("collect cause"));
+		AtomicInteger detailReads = new AtomicInteger();
+		FlywheelDiagnostics diagnostics = FlywheelDiagnostics.global();
+		try (CreateDiagnosticCapture capture = new CreateDiagnosticCapture()) {
+			assertEquals(EntityBlockGeometryOutcome.FAILED, CreateFlywheelGeometryAttempt.run(attempt ->
+				CreateFlywheelGeometryAttempt.visualInstanceCollectionFailure(
+					() -> "target",
+					() -> { detailReads.incrementAndGet(); return "collection failure detail"; },
+					original),
+				result -> {
+					assertEquals(0, detailReads.get());
+					assertEquals(FlywheelDiagnosticReason.INSTANCE_RESOLUTION_FAILED, result.reason());
+					assertEquals(FlywheelDiagnostics.FailureCategory.INSTANCE_RESOLUTION, result.category());
+					assertSame(original, result.failure());
+					diagnostics.report("target", result.reason(), result.outcome(), result.category(),
+						result.target(), result.details(), result.failure());
+				}));
+			assertEquals(1, detailReads.get());
+			assertEquals(1, capture.events.size());
+			var event = capture.events.getFirst();
+			assertEquals(Level.WARN, event.getLevel());
+			String message = event.getMessage().getFormattedMessage();
+			assertTrue(message.contains("reason=instance-resolution"));
+			assertTrue(message.contains("outcome=FAILED"));
+			assertTrue(message.contains("handling=next-source-fallback-eligible"));
+			assertTrue(message.contains("collection failure detail"));
+			assertTrue(message.contains("collect cause"));
+		}
+	}
+
+	@Test
 	void modelExtractionFailureAndSuppressedReportsKeepTheResolutionErrorLazyAndAttemptLocal() {
 		AtomicInteger messageReads = new AtomicInteger();
 		RuntimeException resolution = new ReadCountingFailure("resolution payload", messageReads);
