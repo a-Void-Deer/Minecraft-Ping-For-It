@@ -8,7 +8,9 @@ import java.util.Objects;
 import java.util.Set;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.Style;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.StringDecomposer;
 import nx.pingwheel.common.config.ClientConfigBounds;
 import nx.pingwheel.common.domain.PingType;
 import nx.pingwheel.common.presentation.PresentationKineticFormat;
@@ -91,7 +93,10 @@ public final class PresentationPropertyFormatter {
 	static @Nullable String shortHudLine(@Nullable String line) {
 		if (line == null) return null;
 		String bounded = line.substring(0, Math.min(64, line.length()));
-		return bounded.isBlank() ? null : bounded;
+		// Legacy formatting can leave a nonempty string with no visible text.
+		boolean blank = StringDecomposer.iterateFormatted(bounded, Style.EMPTY,
+			(index, style, codePoint) -> Character.isWhitespace(codePoint));
+		return blank ? null : bounded;
 	}
 
 	/**

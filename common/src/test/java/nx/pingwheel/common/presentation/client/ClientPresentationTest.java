@@ -199,6 +199,10 @@ class ClientPresentationTest {
 		supplied.add("");
 		supplied.add(" \t ");
 		supplied.add(" ".repeat(65) + "dropped");
+		supplied.add("§r");
+		supplied.add("§a \t§r");
+		supplied.add("§a".repeat(32) + "dropped");
+		supplied.add("§aVisible§r");
 		supplied.add("A".repeat(70));
 		for (int i = 1; i <= ClientConfigBounds.MAX_TARGET_INFO_LINES + 1; i++) {
 			supplied.add(i % 2 == 0 ? null : "   ");
@@ -207,8 +211,9 @@ class ClientPresentationTest {
 		client.registerProvider("dirty", view -> supplied);
 		assertTrue(client.selectProvider("dirty"));
 		List<String> expected = new ArrayList<>();
+		expected.add("§aVisible§r");
 		expected.add("A".repeat(64));
-		for (int i = 1; i < ClientConfigBounds.MAX_TARGET_INFO_LINES; i++) expected.add("line " + i);
+		for (int i = 1; i <= ClientConfigBounds.MAX_TARGET_INFO_LINES - 2; i++) expected.add("line " + i);
 		assertEquals(expected, client.labels(PresentationView.empty()));
 	}
 
