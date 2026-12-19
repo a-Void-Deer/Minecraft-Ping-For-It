@@ -764,12 +764,13 @@ public final class ClientPingRuntime {
 
 	private boolean observeInteractionLifecycle() {
 		var lifecycle = interactionAccess.lifecycle();
-		boolean worldChanged = observedWorldIdentity != null && (observedWorldIdentity != lifecycle.level()
+		boolean worldObserved = observedWorldIdentity != null;
+		boolean worldChanged = worldObserved && (observedWorldIdentity != lifecycle.level()
 			|| !Objects.equals(observedDimension, lifecycle.dimension()));
 		if (worldChanged) clearWheelRecovery();
-		if (observedWorldIdentity != null && lifecycle.level() == null) markerStore.breakServerTimeBaseline();
+		if (worldObserved && lifecycle.level() == null) markerStore.breakServerTimeBaseline();
 		boolean screenChanged = observedScreenIdentity != lifecycle.screen();
-		boolean discontinuity = worldChanged || observedWorldIdentity != null && screenChanged;
+		boolean discontinuity = worldChanged || worldObserved && screenChanged;
 		if (discontinuity || lifecycle.level() == null || !lifecycle.player() || !lifecycle.focused()
 			|| lifecycle.screen() != null || lifecycle.overlay()) {
 			if (lifecycle.level() != null && lifecycle.player() && lifecycle.focused() && !lifecycle.overlay()
@@ -1544,8 +1545,9 @@ public final class ClientPingRuntime {
 			return;
 		} finally { preparingWheel = previous; }
 		if (opened == null || snapshot == null || selector != opened || !ownsWheel(token)) return;
-		acknowledgeSelectorPaint(opened, snapshot, selectorPaint.paintedChoiceIds());
-		if (!selectorPaint.paintedChoiceIds().isEmpty()) {
+		@Unmodifiable Set<String> paintedChoiceIds = selectorPaint.paintedChoiceIds();
+		acknowledgeSelectorPaint(opened, snapshot, paintedChoiceIds);
+		if (!interruptedStages.isEmpty() && !paintedChoiceIds.isEmpty()) {
 			wheelPrepared(Stage.FRAME);
 			wheelPrepared(Stage.NODE);
 		}
