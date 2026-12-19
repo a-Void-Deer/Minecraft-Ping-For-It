@@ -972,6 +972,14 @@ public final class InventoryRuntime implements AutoCloseable {
 		return failure.reason();
 	}
 	public <T> InventoryDecision<T> preflightDecision(java.util.function.Supplier<@Nullable Optional<T>> work) {
+		return preflightDecision(InventoryOperation.SELECT, work);
+	}
+	/** The operation selects the fixed rejection report when the preflight callback fails unexpectedly. */
+	<T> InventoryDecision<T> preflightDecision(InventoryOperation operation,
+		java.util.function.Supplier<@Nullable Optional<T>> work) {
+		java.util.Objects.requireNonNull(operation, "operation");
+		if (operation != InventoryOperation.OPEN && operation != InventoryOperation.SELECT)
+			throw new IllegalArgumentException("preflight operation");
 		var workspace = memory.tryReserve(authorityWorkspaceBytes());
 		if (workspace.isEmpty()) return deferred(InventoryFailureReason.MEMORY_LIMIT);
 		try (var held = workspace.get()) {
@@ -986,10 +994,14 @@ public final class InventoryRuntime implements AutoCloseable {
 			if (failure instanceof InventoryItemBudget.CaptureLimitException bounded) return deferred(deferReason(bounded));
 			if (failure instanceof nx.pingwheel.common.presentation.inventory.minecraft.InventorySourceUnsupportedException)
 				return InventoryDecision.unsupported(InventoryFailureReason.UNSUPPORTED_LANE, InventoryImpact.DEGRADED);
-			if (!InventoryCaptureDiagnostics.expectedFailure(failure))
-				Diagnostics.server().atNormal().rateLimited(PREFLIGHT).report(Level.WARN, "inventory/runtime/preflight", "reject-selection",
-					"The inventory selection was rejected during preflight because request preparation failed unexpectedly.",
+			if (!InventoryCaptureDiagnostics.expectedFailure(failure)) {
+				boolean opening = operation == InventoryOperation.OPEN;
+				Diagnostics.server().atNormal().rateLimited(PREFLIGHT).report(Level.WARN, "inventory/runtime/preflight",
+					opening ? "reject-open" : "reject-selection",
+					opening ? "The inventory preview open request was rejected during preflight because request preparation failed unexpectedly."
+						: "The inventory selection was rejected during preflight because request preparation failed unexpectedly.",
 					() -> "tick=" + tick, failure);
+			}
 			return InventoryDecision.reject(sourceReason(failure), InventoryImpact.DEGRADED);
 		}
 		}

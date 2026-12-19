@@ -59,8 +59,11 @@ public final class ClientInventoryDiagnostics {
 			() -> new InventoryDiagnosticDetail(site.code(), request, -1, null, requested, used, limit), null);
 	}
 	public static void transportFailed(String stage, RuntimeException failure) {
+		// A failed courtesy CLOSE does not undo a committed selection or make its Ping unavailable.
+		boolean closeCleanup = "close".equals(stage);
 		InventoryDiagnostics.report(DiagnosticSide.CLIENT, InventoryDiagnosticSite.TRANSPORT,
-			InventoryOperation.ROUTE, InventoryFailureReason.TRANSPORT_FAILURE, InventoryImpact.PING_UNAVAILABLE,
+			closeCleanup ? InventoryOperation.CLOSE : InventoryOperation.ROUTE, InventoryFailureReason.TRANSPORT_FAILURE,
+			closeCleanup ? InventoryImpact.DEGRADED : InventoryImpact.PING_UNAVAILABLE,
 			InventoryOutcome.FAILED, false, () -> new InventoryDiagnosticDetail(stage, -1, -1, null, -1, -1, -1), failure);
 	}
 	public static void previewFailed(long localId, long wireId, InventoryFailureReason reason, int retry, boolean stopped) {
@@ -149,7 +152,7 @@ public final class ClientInventoryDiagnostics {
 	private static String previewStatusSentence(InventoryS2CPacket.Status status) {
 		return switch (status) {
 			case UPDATING -> "The preview lane is still updating.";
-			case READY -> "The preview lane is ready with a complete readable result.";
+			case READY -> "The server reported that the preview lane is ready.";
 			case UNCERTAIN -> "The preview lane is uncertain because consistency is not verified.";
 			case INCOMPLETE -> "The preview lane is incomplete without full coverage.";
 			case INVALID -> "The preview lane is invalid and its data is no longer usable.";
