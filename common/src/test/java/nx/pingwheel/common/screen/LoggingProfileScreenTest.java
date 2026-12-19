@@ -41,12 +41,6 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.ResourceLock;
-import org.lwjgl.PointerBuffer;
-import org.lwjgl.system.CallbackI;
-import org.lwjgl.system.MemoryUtil;
-import org.lwjgl.system.Pointer;
-import org.lwjgl.system.libffi.FFICIF;
-import org.lwjgl.system.libffi.LibFFI;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -1154,94 +1148,6 @@ class LoggingProfileScreenTest {
 		@Override
 		public FormattedCharSequence getVisualOrder(FormattedText text) {
 			return this.fallback.getVisualOrder(text);
-		}
-	}
-
-	/** Native Screen.hasAltDown asks GLFW; intercept that read without creating a live window. */
-	@NotNullByDefault
-	private static final class PhysicalAltKeys implements AutoCloseable {
-		// A JVM may inline GLFW's final function pointer. Keep one bounded callback
-		// alive for the test process even after restoring the original pointer.
-		private static final PressedKeyCallback CALLBACK = new PressedKeyCallback();
-		private static volatile int heldKey = -1;
-		private static int leftReads;
-		private static int rightReads;
-		private final Class<?> unsafeClass = Class.forName("sun.misc.Unsafe");
-		private final Object unsafe;
-		private final Object functionBase;
-		private final long functionOffset;
-		private final long previousFunction;
-
-		private PhysicalAltKeys() throws ReflectiveOperationException {
-			var unsafeField = this.unsafeClass.getDeclaredField("theUnsafe");
-			unsafeField.setAccessible(true);
-			this.unsafe = Objects.requireNonNull(unsafeField.get(null));
-			java.lang.reflect.Field function = Class.forName("org.lwjgl.glfw.GLFW$Functions")
-				.getDeclaredField("GetKey");
-			this.functionBase = Objects.requireNonNull(
-				this.unsafeClass.getMethod("staticFieldBase", java.lang.reflect.Field.class)
-					.invoke(this.unsafe, function));
-			this.functionOffset = (long) this.unsafeClass.getMethod("staticFieldOffset", java.lang.reflect.Field.class)
-				.invoke(this.unsafe, function);
-			this.previousFunction = function.getLong(null);
-			leftReads = 0;
-			rightReads = 0;
-			this.writeFunction(CALLBACK.address);
-		}
-
-		private static void hold(int key) {
-			heldKey = key;
-		}
-
-		private static void release() {
-			heldKey = -1;
-		}
-
-		private static void assertReads(int openings) {
-			// Screen.hasAltDown short-circuits the two physical keys. The first is
-			// queried once per sample; counting both together would double-count releases.
-			assertEquals(openings, Math.max(leftReads, rightReads),
-				"one physical Alt/Option sample per successful opening, never while browsing or confirming");
-		}
-
-		private void writeFunction(long address) throws ReflectiveOperationException {
-			this.unsafeClass.getMethod("putLongVolatile", Object.class, long.class, long.class)
-				.invoke(this.unsafe, this.functionBase, this.functionOffset, address);
-		}
-
-		@Override
-		public void close() throws ReflectiveOperationException {
-			release();
-			this.writeFunction(this.previousFunction);
-		}
-	}
-
-	@NotNullByDefault
-	private static final class PressedKeyCallback implements CallbackI {
-		private final FFICIF callInterface = FFICIF.calloc();
-		private final PointerBuffer argumentTypes = MemoryUtil.memAllocPointer(2);
-		private final long address;
-
-		private PressedKeyCallback() {
-			this.argumentTypes.put(0, LibFFI.ffi_type_pointer.address())
-				.put(1, LibFFI.ffi_type_sint32.address());
-			assertEquals(LibFFI.FFI_OK,
-				LibFFI.ffi_prep_cif(this.callInterface, LibFFI.FFI_DEFAULT_ABI, LibFFI.ffi_type_sint32,
-					this.argumentTypes));
-			this.address = CallbackI.super.address();
-		}
-
-		@Override
-		public FFICIF getCallInterface() {
-			return this.callInterface;
-		}
-
-		@Override
-		public void callback(long result, long arguments) {
-			int key = MemoryUtil.memGetInt(MemoryUtil.memGetAddress(arguments + Pointer.POINTER_SIZE));
-			if (key == GLFW_KEY_LEFT_ALT) PhysicalAltKeys.leftReads++;
-			if (key == GLFW_KEY_RIGHT_ALT) PhysicalAltKeys.rightReads++;
-			MemoryUtil.memPutInt(result, PhysicalAltKeys.heldKey == key ? 1 : 0);
 		}
 	}
 }

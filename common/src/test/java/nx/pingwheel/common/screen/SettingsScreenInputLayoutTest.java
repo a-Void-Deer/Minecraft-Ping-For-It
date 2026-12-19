@@ -59,11 +59,6 @@ import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.lwjgl.PointerBuffer;
-import org.lwjgl.system.CallbackI;
-import org.lwjgl.system.MemoryUtil;
-import org.lwjgl.system.libffi.FFICIF;
-import org.lwjgl.system.libffi.LibFFI;
 
 import java.io.File;
 import java.io.IOException;
@@ -201,6 +196,36 @@ class SettingsScreenInputLayoutTest {
 
 	@ParameterizedTest
 	@ValueSource(ints = {GLFW_KEY_ENTER, GLFW_KEY_SPACE, GLFW_KEY_KP_ENTER})
+	void activationHeldBeforeMouseOpenCannotConfirmTheNewHighlight(int key) throws Exception {
+		withScreen(fixture -> {
+			var screen = fixture.screen();
+			openMarkers(screen);
+			var team = dropdown(screen, TeamColorMode.FULL);
+			scrollToVisibleListWidget(optionsList(screen), team, 25);
+			screen.clearFocus();
+			screen.keyPressed(key, 0, 0);
+			assertNull(screen.dropdownMenu());
+			click(screen, team);
+			var menu = openMenu(screen, team);
+			highlight(screen, menu, TeamColorMode.PING_ONLY);
+
+			assertTrue(screen.keyPressed(key, 0, 0), "the original press is still held");
+			assertSame(menu, screen.dropdownMenu());
+			screen.keyReleased(key, 0, 0);
+			assertSame(menu, screen.dropdownMenu());
+			assertEquals(TeamColorMode.FULL, fixture.config().getTeamColorMode());
+			assertEquals(0, fixture.config().teamEdits);
+			assertEquals(0, fixture.options().saves);
+			pressKey(screen, key);
+			assertNull(screen.dropdownMenu());
+			assertEquals(TeamColorMode.PING_ONLY, fixture.config().getTeamColorMode());
+			assertEquals(1, fixture.config().teamEdits);
+			assertEquals(1, fixture.options().saves);
+		});
+	}
+
+	@ParameterizedTest
+	@ValueSource(ints = {GLFW_KEY_ENTER, GLFW_KEY_SPACE, GLFW_KEY_KP_ENTER})
 	void heldActivationCannotConfirmOrReopenUntilReleasedAndReflowWaitsForOutermostDispatch(int key) throws Exception {
 		withScreen(fixture -> {
 			var screen = fixture.screen();
@@ -327,7 +352,47 @@ class SettingsScreenInputLayoutTest {
 	}
 
 	@Test
-	void resizeInvalidatesTheOldMenuAndWheelOnlyScrollsTheReopenedShortMenuUntilAClick() throws Exception {
+	void rebuildBeforeMouseDownCannotRedirectAPopupClickToTheNewBackplateToggle(@TempDir Path directory) throws Exception {
+		var handler = loadedClientHandler(directory.resolve("client.json"), new AtomicBoolean(false), """
+			{"pingforit-version":"0.5.0-pfi-beta1","directionIndicatorPosition":"OFF","teamColorMode":"FULL",
+			 "playerInfoMode":"HOLD","itemIconVisible":true,"itemIconBackplateVisible":true}
+			""");
+		withScreen(handler, null, fixture -> {
+			var screen = fixture.screen();
+			openMarkers(screen);
+			var team = dropdown(screen, TeamColorMode.FULL);
+			scrollToVisibleListWidget(optionsList(screen), team, 25);
+			var original = keyedWidget(screen, ITEM_ICON_BACKPLATE_VISIBLE_ID, CycleButton.class);
+			click(screen, team);
+			var menu = openMenu(screen, team);
+			int x = menu.bounds().left() + menu.bounds().width() / 2;
+			int y = original.getY() + original.getHeight() / 2;
+			screen.mouseMoved(x, y);
+			assertNotEquals(TeamColorMode.FULL, menu.highlighted(), "the pointer is over an alternative in the old menu");
+
+			// Replace the tree before dispatch, with no intervening frame to show the exposed toggle.
+			handler.load();
+			screen.tick();
+			assertNull(screen.dropdownMenu());
+			var replacement = keyedWidget(screen, ITEM_ICON_BACKPLATE_VISIBLE_ID, CycleButton.class);
+			assertNotSame(original, replacement);
+			assertTrue(replacement.isMouseOver(x, y), "the old candidate now covers an active, clickable toggle");
+			assertTrue(screen.mouseClicked(x, y, 0));
+			assertTrue(screen.mouseReleased(x, y, 0));
+			assertGestureCancelled(screen);
+			assertTrue(handler.getConfig().isItemIconBackplateVisible());
+			assertEquals(TeamColorMode.FULL, handler.getConfig().getTeamColorMode());
+			assertEquals(0, fixture.options().saves);
+			assertTrue(screen.mouseClicked(x, y, 0));
+			screen.mouseReleased(x, y, 0);
+			assertFalse(handler.getConfig().isItemIconBackplateVisible(), "a fresh click at the same point edits the toggle");
+			assertEquals(1, fixture.options().saves);
+		});
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void resizeInvalidatesTheOldMenuAndWheelOrThumbScrollOnlyTheReopenedMenuUntilAClick(boolean dragThumb) throws Exception {
 		withScreen(fixture -> {
 			var screen = fixture.screen();
 			openMarkers(screen);
@@ -343,15 +408,30 @@ class SettingsScreenInputLayoutTest {
 
 			var list = optionsList(screen);
 			double scroll = scrollToVisibleListWidget(list, team, 25);
-			assertTrue(scroll < list.getMaxScroll(), "a leaked wheel event would move the list");
+			assertTrue(scroll < list.getMaxScroll(), "the page has room to scroll independently of the popup");
 			click(screen, team);
 			var menu = openMenu(screen, team);
 			var bounds = menu.bounds();
 			assertTrue(bounds.height() < old.bounds().height(), "only part of the menu fits after resize");
 			double x = bounds.left() + bounds.width() / 2.0;
 			double y = bounds.bottom() - team.getHeight() / 2.0;
-			for (int i = 0; i < menu.values().size(); i++) assertTrue(screen.mouseScrolled(x, y, 0, -1));
+			if (dragThumb) {
+				// The first item is selected: grab just inside the upper right frame, regardless of thumb size.
+				int trackX = bounds.right() - 2;
+				int from = bounds.top() + 2;
+				int to = bounds.bottom() - 2;
+				assertTrue(screen.mouseClicked(trackX, from, 0));
+				assertSame(menu, screen.dropdownMenu());
+				assertTrue(screen.mouseDragged(trackX, to, 0, 0, to - from));
+				assertTrue(screen.mouseReleased(trackX, to, 0));
+				assertGestureCancelled(screen);
+				screen.mouseMoved(x, y);
+				assertEquals(TeamColorMode.LABELS_ONLY, menu.highlighted(), "release lets the pointer preview rows again");
+			} else {
+				for (int i = 0; i < menu.values().size(); i++) assertTrue(screen.mouseScrolled(x, y, 0, -1));
+			}
 			assertSame(menu, screen.dropdownMenu());
+			assertFocused(screen, team);
 			assertEquals(scroll, list.getScrollAmount());
 			assertEquals(TeamColorMode.FULL, fixture.config().getTeamColorMode());
 			assertEquals(0, fixture.config().teamEdits);
@@ -2755,7 +2835,7 @@ class SettingsScreenInputLayoutTest {
 		var currentScreenField = SettingsScreen.class.getDeclaredField("currentSettingsScreen");
 		currentScreenField.setAccessible(true);
 		@Nullable Object previousScreen = currentScreenField.get(null);
-		try (var ignored = new ReleasedModifierKeys()) {
+		try (var ignored = new PhysicalAltKeys()) {
 			instanceField.set(null, client);
 			CommonClient.Game = client;
 			Language.inject(new TurkishLanguage(previousLanguage));
@@ -3044,64 +3124,6 @@ class SettingsScreenInputLayoutTest {
 		@Override
 		public FormattedCharSequence getVisualOrder(FormattedText text) {
 			return this.fallback.getVisualOrder(text);
-		}
-	}
-
-	/** Native CycleButton asks Screen for physical Shift; intercept just that read without creating a GLFW window. */
-	@NotNullByDefault
-	private static final class ReleasedModifierKeys implements AutoCloseable {
-		// A JVM may inline GLFW's final function pointer. Keep one bounded callback
-		// alive for the test process even after restoring the original pointer.
-		private static final ReleasedKeyCallback CALLBACK = new ReleasedKeyCallback();
-		private final Class<?> unsafeClass = Class.forName("sun.misc.Unsafe");
-		private final Object unsafe;
-		private final Object functionBase;
-		private final long functionOffset;
-		private final long previousFunction;
-
-		private ReleasedModifierKeys() throws ReflectiveOperationException {
-			var unsafeField = this.unsafeClass.getDeclaredField("theUnsafe");
-			unsafeField.setAccessible(true);
-			this.unsafe = Objects.requireNonNull(unsafeField.get(null));
-			java.lang.reflect.Field function = Class.forName("org.lwjgl.glfw.GLFW$Functions").getDeclaredField("GetKey");
-			this.functionBase = Objects.requireNonNull(this.unsafeClass.getMethod("staticFieldBase", java.lang.reflect.Field.class).invoke(this.unsafe, function));
-			this.functionOffset = (long) this.unsafeClass.getMethod("staticFieldOffset", java.lang.reflect.Field.class).invoke(this.unsafe, function);
-			this.previousFunction = function.getLong(null);
-			this.writeFunction(CALLBACK.address);
-		}
-
-		private void writeFunction(long address) throws ReflectiveOperationException {
-			this.unsafeClass.getMethod("putLongVolatile", Object.class, long.class, long.class)
-				.invoke(this.unsafe, this.functionBase, this.functionOffset, address);
-		}
-
-		@Override
-		public void close() throws ReflectiveOperationException {
-			this.writeFunction(this.previousFunction);
-		}
-	}
-
-	@NotNullByDefault
-	private static final class ReleasedKeyCallback implements CallbackI {
-		private final FFICIF callInterface = FFICIF.calloc();
-		private final PointerBuffer argumentTypes = MemoryUtil.memAllocPointer(2);
-		private final long address;
-
-		private ReleasedKeyCallback() {
-			this.argumentTypes.put(0, LibFFI.ffi_type_pointer.address()).put(1, LibFFI.ffi_type_sint32.address());
-			assertEquals(LibFFI.FFI_OK,
-				LibFFI.ffi_prep_cif(this.callInterface, LibFFI.FFI_DEFAULT_ABI, LibFFI.ffi_type_sint32, this.argumentTypes));
-			this.address = CallbackI.super.address();
-		}
-
-		@Override
-		public FFICIF getCallInterface() {
-			return this.callInterface;
-		}
-
-		@Override
-		public void callback(long result, long arguments) {
-			MemoryUtil.memPutAddress(result, 0L);
 		}
 	}
 }

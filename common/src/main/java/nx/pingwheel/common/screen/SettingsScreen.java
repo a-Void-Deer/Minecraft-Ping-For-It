@@ -119,6 +119,10 @@ public class SettingsScreen extends OptionsSubScreen {
 	private @Nullable SettingsOptionsList settingsList;
 	private @Nullable SettingsDropdownMenu<?> dropdownMenu;
 	private ScreenRectangle dropdownAnchor = ScreenRectangle.empty();
+	private @Nullable ScreenRectangle invalidatedDropdownBounds;
+	private boolean replacementFrameRendered;
+	private boolean suppressStaleHover;
+	private final Set<Integer> selectionKeysDown = new HashSet<>();
 	private final Set<Integer> dropdownKeysAwaitingRelease = new HashSet<>();
 	private final Set<Integer> dropdownClicksAwaitingRelease = new HashSet<>();
 	private @Nullable TabNavigationBar scopeTabBar;
@@ -326,18 +330,33 @@ public class SettingsScreen extends OptionsSubScreen {
 		}
 		if (this.settingsList == null || !this.canUseDropdown(button)) return;
 		this.dropdownMenu = button.open(this.settingsList.getY(), this.settingsList.getBottom());
-		if (this.dropdownMenu != null) this.dropdownAnchor = button.getRectangle();
+		if (this.dropdownMenu != null) {
+			this.dropdownAnchor = button.getRectangle();
+			this.invalidatedDropdownBounds = null;
+			// A mouse opening can inherit activation keys held before the menu existed.
+			this.dropdownKeysAwaitingRelease.addAll(this.selectionKeysDown);
+		}
 	}
 
 	private void closeInvalidDropdown() {
 		if (this.dropdownMenu == null) return;
 		final var owner = this.dropdownMenu.owner();
 		if (!this.canUseDropdown(owner) || !this.dropdownAnchor.equals(owner.getRectangle())) {
-			this.cancelDropdown();
+			this.invalidateDropdown();
 		}
 	}
 
+	/** A replacement tree may already receive input while the previous menu is still on screen. */
+	private void invalidateDropdown() {
+		if (this.dropdownMenu == null) return;
+		final var bounds = this.dropdownMenu.bounds();
+		this.cancelDropdown();
+		this.invalidatedDropdownBounds = bounds;
+		this.replacementFrameRendered = false;
+	}
+
 	private void cancelDropdown() {
+		this.invalidatedDropdownBounds = null;
 		final @Nullable var menu = this.dropdownMenu;
 		this.dropdownMenu = null;
 		if (menu != null) menu.close();
@@ -346,15 +365,20 @@ public class SettingsScreen extends OptionsSubScreen {
 	@Override
 	public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
 		this.closeInvalidDropdown();
-		if (this.dropdownMenu == null) {
-			super.render(graphics, mouseX, mouseY, partialTick);
-			return;
+		// Native list narration prefers the hovered row over the focused one. A
+		// stationary cursor over a keyboard-confirmed item is not a new hover.
+		final boolean hideHover = this.dropdownMenu != null || this.suppressStaleHover;
+		super.render(graphics, hideHover ? -1 : mouseX, hideHover ? -1 : mouseY, partialTick);
+		if (this.dropdownMenu != null) {
+			// Keyboard focus can still queue an underlying tooltip for renderWithTooltip.
+			this.clearTooltipForNextRenderPass();
+			this.dropdownMenu.render(graphics, mouseX, mouseY, partialTick);
+		} else if (this.invalidatedDropdownBounds != null) {
+			// Vanilla polls events before swapping buffers. Keep the guard through
+			// the first render without the menu, not just until that render starts.
+			if (this.replacementFrameRendered) this.invalidatedDropdownBounds = null;
+			this.replacementFrameRendered = true;
 		}
-		// Keep native focus, but don't hover anything beneath the popup. Keyboard
-		// focus can still queue a tooltip for Screen.renderWithTooltip after render.
-		super.render(graphics, -1, -1, partialTick);
-		this.clearTooltipForNextRenderPass();
-		if (this.dropdownMenu != null) this.dropdownMenu.render(graphics, mouseX, mouseY, partialTick);
 	}
 
 	@Override
@@ -373,13 +397,17 @@ public class SettingsScreen extends OptionsSubScreen {
 		// Capture before dispatch: confirming can rebuild the page, and a stale
 		// menu can disappear during the initial config refresh instead.
 		final boolean repeat = this.dropdownKeysAwaitingRelease.contains(keyCode);
-		if (this.dropdownMenu != null && CommonInputs.selected(keyCode)) this.dropdownKeysAwaitingRelease.add(keyCode);
+		if (CommonInputs.selected(keyCode)) {
+			this.selectionKeysDown.add(keyCode);
+			if (this.dropdownMenu != null) this.dropdownKeysAwaitingRelease.add(keyCode);
+		}
 		return this.dispatchInput(true, () -> repeat || this.dispatchKeyPressed(keyCode, scanCode, modifiers));
 	}
 
 	@Override
 	public boolean keyReleased(int keyCode, int scanCode, int modifiers) {
 		if (keyCode == GLFW_KEY_ESCAPE) this.escapeAwaitingRelease = false;
+		this.selectionKeysDown.remove(keyCode);
 		final boolean captured = this.dropdownKeysAwaitingRelease.remove(keyCode);
 		return this.dispatchInput(true, () -> captured || this.dropdownMenu != null
 			|| super.keyReleased(keyCode, scanCode, modifiers));
@@ -395,6 +423,7 @@ public class SettingsScreen extends OptionsSubScreen {
 		if (menu != null) {
 			if (CommonInputs.selected(keyCode)) {
 				this.dropdownMenu = null;
+				this.suppressStaleHover = true;
 				menu.confirm();
 			} else if (keyCode == GLFW_KEY_UP || keyCode == GLFW_KEY_DOWN) {
 				menu.move(keyCode == GLFW_KEY_UP ? -1 : 1);
@@ -412,15 +441,13 @@ public class SettingsScreen extends OptionsSubScreen {
 			return true;
 		}
 		final boolean handled = super.keyPressed(keyCode, scanCode, modifiers);
-		if (this.dropdownMenu != null && CommonInputs.selected(keyCode)) {
-			this.dropdownKeysAwaitingRelease.add(keyCode);
-			this.cancelMouseGesture();
-		}
+		if (this.dropdownMenu != null) this.cancelMouseGesture();
 		return handled;
 	}
 
 	@Override
 	public void mouseMoved(double mouseX, double mouseY) {
+		this.suppressStaleHover = false;
 		final @Nullable var menu = this.dropdownMenu;
 		if (menu == null) {
 			super.mouseMoved(mouseX, mouseY);
@@ -434,15 +461,24 @@ public class SettingsScreen extends OptionsSubScreen {
 
 	@Override
 	public boolean mouseClicked(double mouseX, double mouseY, int button) {
-		if (this.dropdownMenu != null) this.dropdownClicksAwaitingRelease.add(button);
-		else this.dropdownClicksAwaitingRelease.remove(button);
-		return this.dispatchInput(false, () -> {
-			final @Nullable var menu = this.dropdownMenu;
-			if (menu != null) {
-				this.dropdownMenu = null;
-				menu.click(mouseX, mouseY, button);
+		this.suppressStaleHover = false;
+		final @Nullable var menu = this.dropdownMenu;
+		if (menu != null || (this.invalidatedDropdownBounds != null
+			&& this.invalidatedDropdownBounds.containsPoint((int) mouseX, (int) mouseY))) {
+			this.dropdownClicksAwaitingRelease.add(button);
+			this.dispatchInput(false, () -> {
+				if (menu != null && !menu.beginScroll(mouseX, mouseY, button)) {
+					this.dropdownMenu = null;
+					menu.click(mouseX, mouseY, button);
+				}
 				return true;
-			}
+			});
+			// The press also counts if the config refresh inside dispatch swallowed it.
+			this.invalidatedDropdownBounds = null;
+			return true;
+		}
+		this.dropdownClicksAwaitingRelease.remove(button);
+		return this.dispatchInput(false, () -> {
 			final boolean handled = super.mouseClicked(mouseX, mouseY, button);
 			if (this.dropdownMenu != null) {
 				// Native containers install their drag flags *after* the button opens.
@@ -456,18 +492,29 @@ public class SettingsScreen extends OptionsSubScreen {
 	@Override
 	public boolean mouseReleased(double mouseX, double mouseY, int button) {
 		final boolean captured = this.dropdownClicksAwaitingRelease.remove(button);
-		return this.dispatchInput(false, () -> captured || this.dropdownMenu != null
-			|| super.mouseReleased(mouseX, mouseY, button));
+		return this.dispatchInput(false, () -> {
+			if (this.dropdownMenu == null) return captured || super.mouseReleased(mouseX, mouseY, button);
+			this.dropdownMenu.endScroll(button);
+			return true;
+		});
 	}
 
 	@Override
 	public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
-		return this.dispatchInput(false, () -> this.dropdownMenu != null || this.dropdownClicksAwaitingRelease.contains(button)
-			|| super.mouseDragged(mouseX, mouseY, button, dragX, dragY));
+		this.suppressStaleHover = false;
+		return this.dispatchInput(false, () -> {
+			if (this.dropdownMenu != null) {
+				this.dropdownMenu.dragScroll(mouseY, button);
+				return true;
+			}
+			return this.dropdownClicksAwaitingRelease.contains(button)
+				|| super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+		});
 	}
 
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+		this.suppressStaleHover = false;
 		return this.dispatchInput(false, () -> {
 			if (this.dropdownMenu == null) return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
 			this.dropdownMenu.scroll(scrollY);
@@ -483,7 +530,7 @@ public class SettingsScreen extends OptionsSubScreen {
 			this.refreshClientConfig();
 		} else if (this.config != this.clientConfigSupplier.get()) {
 			// Let the outer input finish unwinding before replacing its widgets.
-			this.cancelDropdown();
+			this.invalidateDropdown();
 			return menu != null;
 		}
 		// An event targeting an invalidated menu never belongs to the replacement tree.
@@ -550,6 +597,8 @@ public class SettingsScreen extends OptionsSubScreen {
 		// every retained gesture owner, but keep focus and draft/widget state.
 		this.cancelDropdown();
 		this.cancelMouseGesture();
+		this.suppressStaleHover = false;
+		this.selectionKeysDown.clear();
 		this.dropdownClicksAwaitingRelease.clear();
 		this.dropdownKeysAwaitingRelease.clear();
 		this.escapeAwaitingRelease = false;
@@ -572,7 +621,7 @@ public class SettingsScreen extends OptionsSubScreen {
 
 	@Override
 	public void repositionElements() {
-		this.cancelDropdown();
+		this.invalidateDropdown();
 		if (this.settingsList == null || this.pageTitle == null) {
 			return;
 		}
@@ -726,6 +775,7 @@ public class SettingsScreen extends OptionsSubScreen {
 	}
 
 	private void performNavigateBack() {
+		this.cancelDropdown();
 		this.flushOptionWidgets();
 		if (navigation.back()) {
 			this.rebuildPage(false);
@@ -733,7 +783,7 @@ public class SettingsScreen extends OptionsSubScreen {
 	}
 
 	private void rebuildPage(boolean saveCurrentState) {
-		this.cancelDropdown();
+		this.invalidateDropdown();
 		if (this.settingsList == null) {
 			return;
 		}
@@ -786,7 +836,7 @@ public class SettingsScreen extends OptionsSubScreen {
 	private void refreshClientConfig() {
 		final ClientConfig currentConfig = this.clientConfigSupplier.get();
 		if (this.config == currentConfig) return;
-		this.cancelDropdown();
+		this.invalidateDropdown();
 		if (this.settingsList != null && navigation.scope() == Scope.CLIENT && navigation.isLeaf()) {
 			this.rebuildPage(true);
 		} else {
@@ -2563,7 +2613,7 @@ public class SettingsScreen extends OptionsSubScreen {
 			return;
 		}
 
-		this.cancelDropdown();
+		this.invalidateDropdown();
 		final boolean wasDenied = this.serverSettings.accessDenied();
 		this.serverSettings.setClientPermission(permission);
 		this.serverValidationMessage = null;
@@ -2602,7 +2652,7 @@ public class SettingsScreen extends OptionsSubScreen {
 	}
 
 	public void onServerDisconnected() {
-		this.cancelDropdown();
+		this.invalidateDropdown();
 		this.serverSettings.resetForDisconnect();
 		this.serverValidationMessage = null;
 		this.refreshChannelPlaceholder();
