@@ -238,9 +238,9 @@ public final class MarkerOverlayState {
 		return view.lastPosition().map(point -> new WorldVector(point.x, point.y, point.z));
 	}
 
-	/** The completed frame's position and icon availability, without exposing the view or its mutable stack. */
+	/** Detached inputs from the same completed view. The GUI, not the view cache, budgets the candidates. */
 	@NotNullByDefault
-	public record MarkerPresentation(WorldVector position, boolean hasItemIcon) {}
+	public record MarkerPresentation(WorldVector position, boolean hasItemIcon, int propertyCandidates, int markerArgb) {}
 
 	public Optional<MarkerPresentation> lookupPresentation(MarkerId markerId, Target expectedTarget, String expectedDimension) {
 		Objects.requireNonNull(markerId, "markerId");
@@ -275,7 +275,8 @@ public final class MarkerOverlayState {
 		}
 
 		return view.presentationPosition().map(position -> new MarkerPresentation(
-			new WorldVector(position.x, position.y, position.z), view.getItemStack() != null));
+			new WorldVector(position.x, position.y, position.z), view.getItemStack() != null,
+			view.getPresentationLabels().size(), view.getPingColor()));
 	}
 
 	/**

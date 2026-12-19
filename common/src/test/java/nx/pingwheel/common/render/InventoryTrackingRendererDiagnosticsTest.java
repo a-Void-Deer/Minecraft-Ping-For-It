@@ -14,6 +14,8 @@ import net.minecraft.util.FormattedCharSequence;
 import nx.pingwheel.common.CommonClient;
 import nx.pingwheel.common.config.ClientConfig;
 import nx.pingwheel.common.diagnostics.LoggingProfile;
+import nx.pingwheel.common.domain.MarkerId;
+import nx.pingwheel.common.domain.Target;
 import nx.pingwheel.common.testing.DiagnosticLogCapture;
 import org.apache.logging.log4j.Level;
 import org.jetbrains.annotations.NotNullByDefault;
@@ -35,11 +37,12 @@ class InventoryTrackingRendererDiagnosticsTest {
 		var graphics = new RecordingWheelGraphics();
 		var font = new TestFont();
 		var layout = new MarkerHudLayout(new ClientConfig(), font);
-		var marker = new InventoryTrackingRenderer.MarkerLines(10, 120, 1f, false, List.of(
+		var hud = hud(
 			new InventoryTrackingRenderer.Line("First", null, null, null, null, false),
 			new InventoryTrackingRenderer.Line("Middle", null, null, null, null, false),
-			new InventoryTrackingRenderer.Line("Last", null, null, null, null, false)));
-		InventoryTrackingRenderer.draw(graphics, List.of(marker), layout, 1.0, (type, mesh, tint) -> {}, new Depth());
+			new InventoryTrackingRenderer.Line("Last", null, null, null, null, false),
+			new InventoryTrackingRenderer.Line("Overflow", null, null, null, null, false));
+		InventoryTrackingRenderer.draw(graphics, hud, layout, 1.0, (type, mesh, tint) -> {}, new Depth());
 		assertEquals(3, font.rowPositions.size());
 		float first = font.rowPositions.getFirst(), last = font.rowPositions.getLast();
 		font.failMiddle = true;
@@ -48,7 +51,7 @@ class InventoryTrackingRendererDiagnosticsTest {
 				font.measured.clear();
 				font.rowPositions.clear();
 				var backgroundVertices = new AtomicInteger();
-				InventoryTrackingRenderer.draw(graphics, List.of(marker), layout, 1.0, (type, mesh, tint) -> {
+				InventoryTrackingRenderer.draw(graphics, hud, layout, 1.0, (type, mesh, tint) -> {
 					if (type == RenderType.gui()) backgroundVertices.addAndGet(mesh.drawState().vertexCount());
 				}, new Depth());
 				assertEquals(List.of("First", "Middle", "Last"), font.measured);
@@ -67,18 +70,18 @@ class InventoryTrackingRendererDiagnosticsTest {
 	@Test
 	void emptyHudClearsPendingLayoutFailureWithoutReportingRecovery() throws Exception {
 		var graphics = new RecordingWheelGraphics();
-		var marker = marker();
+		var hud = stoneHud();
 		@Nullable var previousGame = CommonClient.Game;
 		CommonClient.Game = null;
 		try (var logs = new DiagnosticLogCapture(LoggingProfile.DEEP)) {
-			InventoryTrackingRenderer.draw(graphics, List.of(marker));
+			InventoryTrackingRenderer.draw(graphics, hud);
 			assertEquals(1, logs.events().size());
 			assertEquals(Level.WARN, logs.operation("handling=layout-skipped").getFirst().getLevel());
 
-			InventoryTrackingRenderer.draw(graphics, List.of());
+			InventoryTrackingRenderer.draw(graphics, hud());
 			assertEquals(1, logs.events().size(), "an empty HUD clears a pending layout failure without a report");
 
-			InventoryTrackingRenderer.draw(graphics, List.of(marker), layout(), 1.0, (type, mesh, tint) -> {}, new Depth());
+			InventoryTrackingRenderer.draw(graphics, hud, layout(), 1.0, (type, mesh, tint) -> {}, new Depth());
 			assertEquals(1, logs.events().size(), "a cleared failure is not reported recovered later");
 		} finally {
 			CommonClient.Game = previousGame;
@@ -91,18 +94,17 @@ class InventoryTrackingRendererDiagnosticsTest {
 		var graphics = new RecordingWheelGraphics();
 		var font = new TestFont();
 		var layout = new MarkerHudLayout(new ClientConfig(), font);
-		var marker = new InventoryTrackingRenderer.MarkerLines(10, 120, 1f, false, List.of(
-			new InventoryTrackingRenderer.Line("Stone", 8L, null, null, null, false)));
+		var hud = stoneHud();
 		@Nullable var previousGame = CommonClient.Game;
 		CommonClient.Game = null;
 		try (var logs = new DiagnosticLogCapture(LoggingProfile.DEEP)) {
-			InventoryTrackingRenderer.draw(graphics, List.of(marker));
+			InventoryTrackingRenderer.draw(graphics, hud);
 			assertEquals(1, logs.events().size());
 			assertEquals(Level.WARN, logs.operation("handling=layout-skipped").getFirst().getLevel());
 
 			font.failAll = true;
 			var backgroundVertices = new AtomicInteger();
-			InventoryTrackingRenderer.draw(graphics, List.of(marker), layout, 1.0, (type, mesh, tint) -> {
+			InventoryTrackingRenderer.draw(graphics, hud, layout, 1.0, (type, mesh, tint) -> {
 				if (type == RenderType.gui()) backgroundVertices.addAndGet(mesh.drawState().vertexCount());
 			}, new Depth());
 			assertTrue(font.rowPositions.isEmpty(), "every measurement failure leaves no label");
@@ -112,7 +114,7 @@ class InventoryTrackingRendererDiagnosticsTest {
 			assertTrue(graphics.pose().clear());
 
 			font.failAll = false;
-			InventoryTrackingRenderer.draw(graphics, List.of(marker), layout, 1.0, (type, mesh, tint) -> {
+			InventoryTrackingRenderer.draw(graphics, hud, layout, 1.0, (type, mesh, tint) -> {
 				if (type == RenderType.gui()) backgroundVertices.addAndGet(mesh.drawState().vertexCount());
 			}, new Depth());
 			assertEquals(1, font.rowPositions.size());
@@ -130,11 +132,11 @@ class InventoryTrackingRendererDiagnosticsTest {
 	void missingDrawInputsSkipTheBatchAndOnlyACompletedDrawReportsRecovery() throws Exception {
 		var graphics = new RecordingWheelGraphics();
 		var depth = new Depth();
-		var marker = marker();
+		var hud = stoneHud();
 		@Nullable var previousGame = CommonClient.Game;
 		CommonClient.Game = null;
 		try (var logs = new DiagnosticLogCapture(LoggingProfile.DEEP)) {
-			InventoryTrackingRenderer.draw(graphics, List.of(marker));
+			InventoryTrackingRenderer.draw(graphics, hud);
 			assertEquals(0, graphics.flushCalls());
 			assertTrue(graphics.pose().clear());
 			assertEquals(1, logs.events().size());
@@ -142,7 +144,7 @@ class InventoryTrackingRendererDiagnosticsTest {
 			InventoryTrackingDiagnostics.framePrepared();
 			assertEquals(1, logs.events().size(), "world-frame preparation is not a HUD layout retry");
 			for (int i = 0; i < 2; i++) {
-				InventoryTrackingRenderer.draw(graphics, List.of(marker), layout(), 1.0, (type, mesh, tint) -> {}, depth);
+				InventoryTrackingRenderer.draw(graphics, hud, layout(), 1.0, (type, mesh, tint) -> {}, depth);
 			}
 			assertEquals(2, depth.restores);
 			assertEquals(1, logs.operation("handling=recovered").size());
@@ -155,7 +157,7 @@ class InventoryTrackingRendererDiagnosticsTest {
 
 	@Test
 	void batchSubmitFailureIsReportedOnceAndPropagatesTheOriginalFailure() throws Exception {
-		var marker = marker();
+		var hud = stoneHud();
 		for (LoggingProfile profile : List.of(LoggingProfile.NORMAL, LoggingProfile.DEEP)) {
 			var graphics = new RecordingWheelGraphics();
 			var depth = new Depth();
@@ -163,7 +165,7 @@ class InventoryTrackingRendererDiagnosticsTest {
 			var failure = new IllegalStateException("private-batch-message");
 			try (var logs = new DiagnosticLogCapture(profile)) {
 				var thrown = assertThrows(IllegalStateException.class, () -> InventoryTrackingRenderer.draw(
-					graphics, List.of(marker), layout(), 1.0, (type, mesh, tint) -> {
+					graphics, hud, layout(), 1.0, (type, mesh, tint) -> {
 						submissions.incrementAndGet();
 						throw failure;
 					}, depth));
@@ -187,7 +189,7 @@ class InventoryTrackingRendererDiagnosticsTest {
 
 	@Test
 	void cleanupFailureIsReportedOnceWithCleanupStageAndPropagatesUnwrapped() throws Exception {
-		var marker = marker();
+		var hud = stoneHud();
 		var graphics = new RecordingWheelGraphics();
 		var failure = new IllegalStateException("private-cleanup-message");
 		var depth = new Depth();
@@ -196,7 +198,7 @@ class InventoryTrackingRendererDiagnosticsTest {
 		depth.observeSubmissions = submissions;
 		try (var logs = new DiagnosticLogCapture(LoggingProfile.DEEP)) {
 			var thrown = assertThrows(IllegalStateException.class, () -> InventoryTrackingRenderer.draw(
-				graphics, List.of(marker), layout(), 1.0,
+				graphics, hud, layout(), 1.0,
 				(type, mesh, tint) -> submissions.incrementAndGet(), depth));
 			assertSame(failure, thrown);
 			assertEquals(depth.submissionsAtRestore, submissions.get(), "cleanup never replays queued geometry");
@@ -218,16 +220,23 @@ class InventoryTrackingRendererDiagnosticsTest {
 		@Nullable var previousGame = CommonClient.Game;
 		CommonClient.Game = null;
 		try (var logs = new DiagnosticLogCapture()) {
-			assertDoesNotThrow(() -> InventoryTrackingRenderer.draw(new RecordingWheelGraphics(), List.of()));
+			assertDoesNotThrow(() -> InventoryTrackingRenderer.draw(new RecordingWheelGraphics(), hud()));
 			assertTrue(logs.events().isEmpty());
 		} finally {
 			CommonClient.Game = previousGame;
 		}
 	}
 
-	private static InventoryTrackingRenderer.MarkerLines marker() {
-		return new InventoryTrackingRenderer.MarkerLines(10, 20, 1f, false, List.of(
-			new InventoryTrackingRenderer.Line("Stone", 8L, null, null, null, false)));
+	private static MarkerHudFrame stoneHud() {
+		return hud(new InventoryTrackingRenderer.Line("Stone", 8L, null, null, null, false));
+	}
+
+	private static MarkerHudFrame hud(InventoryTrackingRenderer.Line... lines) {
+		var config = new ClientConfig();
+		config.setMaxTargetInfoLines(3);
+		var target = new Target.LocationTarget("minecraft:overworld", 0, 0, 0);
+		return new MarkerHudFrame(List.of(), lines.length == 0 ? List.of() : List.of(new InventoryTrackingRenderer.MarkerLines(
+			new MarkerId(1), target, 0xFFFF5555, 0, 10, 120, 1f, false, List.of(lines))), config);
 	}
 
 	private static MarkerHudLayout layout() { return new MarkerHudLayout(new ClientConfig(), new TestFont()); }
@@ -243,13 +252,17 @@ class InventoryTrackingRendererDiagnosticsTest {
 		private TestFont() { super(id -> { throw new AssertionError("no glyph rasterization"); }, false); }
 
 		@Override public StringSplitter getSplitter() { return splitter; }
-		@Override public int width(FormattedText text) {
-			String value = text.getString();
+		@Override public int width(FormattedText text) { return measure(text.getString()); }
+		@Override public int width(FormattedCharSequence text) {
+			var value = new StringBuilder();
+			text.accept((index, style, code) -> { value.appendCodePoint(code); return true; });
+			return measure(value.toString());
+		}
+		private int measure(String value) {
 			measured.add(value);
 			if (failAll || (failMiddle && value.equals("Middle"))) throw new IllegalStateException("private-width");
 			return 10;
 		}
-		@Override public int width(FormattedCharSequence text) { return 10; }
 
 		@Override
 		public int drawInBatch(FormattedCharSequence text, float x, float y, int color, boolean shadow,

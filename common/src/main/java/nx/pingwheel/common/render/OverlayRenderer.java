@@ -1,7 +1,6 @@
 package nx.pingwheel.common.render;
 
 import net.minecraft.client.gui.GuiGraphics;
-import nx.pingwheel.common.client.marker.MarkerOverlayState;
 import nx.pingwheel.common.client.marker.MarkerView;
 import nx.pingwheel.common.config.ClientConfig;
 import nx.pingwheel.common.config.DirectionIndicatorPosition;
@@ -21,8 +20,8 @@ import static nx.pingwheel.common.render.MarkerHudDraw.Stage;
 public class OverlayRenderer {
 	private OverlayRenderer() {}
 
-	public static void draw(GuiGraphics guiGraphics, float tickDelta) {
-		final @Unmodifiable List<MarkerView> renderViews = MarkerOverlayState.INSTANCE.renderViews();
+	public static void draw(GuiGraphics guiGraphics, MarkerHudFrame hud) {
+		final @Unmodifiable List<MarkerView> renderViews = hud.views;
 
 		if (Game == null || Game.player == null || Game.level == null || renderViews.isEmpty()) {
 			return;
@@ -48,7 +47,7 @@ public class OverlayRenderer {
 			MarkerHudDraw.Preparation.POINTERS.failed(failure, () -> "dimension=" + dimension + " views=" + renderViews.size());
 		}
 		draw(guiGraphics, renderViews, dimension, frame,
-			(ctx, view) -> PingLocationRenderer.draw(ctx, view, config, layout),
+			(ctx, view) -> PingLocationRenderer.draw(ctx, view, config, layout, hud),
 			CrosshairIndicatorBatch::submitMesh, CrosshairIndicatorBatch.NATIVE_DEPTH, DrawContext::renderGuiItemModel, framebufferScale);
 	}
 

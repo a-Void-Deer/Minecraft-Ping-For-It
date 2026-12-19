@@ -9,7 +9,6 @@ import static nx.pingwheel.common.render.DrawContext.PingIcon;
 /** Per-pass sizes and text origins relative to the icon slot, before distance attenuation. */
 @NotNullByDefault
 final class MarkerHudLayout {
-	static final int PRESENTATION_ROWS = 3;
 	private static final float DIAMOND_PROJECTION = (float)PingIcon.DEFAULT.projectedHalfWidth(0f, 1f);
 
 	final Font font;

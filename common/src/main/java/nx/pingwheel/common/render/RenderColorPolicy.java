@@ -1,5 +1,7 @@
 package nx.pingwheel.common.render;
 
+import org.jetbrains.annotations.NotNullByDefault;
+
 /**
  * Pure rendering color policy shared by the marker HUD renderers.
  *
@@ -13,20 +15,27 @@ package nx.pingwheel.common.render;
  *       marker color; the native item receives no tint;</li>
  *   <li>the distance text is always opaque white, independent of
  *       {@code TeamColorMode} and the owner's team color;</li>
- *   <li>the target name text is always opaque white: the authoritative target
- *       name never inherits a ping-type or team color.</li>
+ *   <li>target names keep opaque white unless name coloring applies to a
+ *       marker without extra content; explicit name colors are either
+ *       preserved as a whole line or uniformly replaced according to policy;</li>
+ *   <li>content text keeps ordinary opaque white unless content coloring is
+ *       enabled, and explicit grey status always takes priority.</li>
  * </ul>
  *
  * <p>Pure functions: safe to unit-test without a running game.
  */
+@NotNullByDefault
 public final class RenderColorPolicy {
 	private RenderColorPolicy() {}
 
 	/** Opaque white used for the distance text. */
 	public static final int DISTANCE_TEXT_COLOR = 0xFFFFFFFF;
 
-	/** Opaque white used for the target name text. */
+	/** Opaque white used for untinted target names and ordinary content text. */
 	public static final int TARGET_TEXT_COLOR = 0xFFFFFFFF;
+
+	private static final LabelColor ORIGINAL_TEXT = new LabelColor(TARGET_TEXT_COLOR, Mode.ORIGINAL);
+	private static final LabelColor GREY_TEXT = new LabelColor(0xFF7A7A7A, Mode.OVERRIDE);
 
 	/**
 	 * The color for the marker point, custom texture, and direction icon:
@@ -55,11 +64,29 @@ public final class RenderColorPolicy {
 		return DISTANCE_TEXT_COLOR;
 	}
 
-	/**
-	 * The color for the target name text: always opaque white, never a
-	 * ping-type or team color.
-	 */
+	/** Base color for unstyled characters when the target name keeps its own colors. */
 	public static int targetTextColor() {
 		return TARGET_TEXT_COLOR;
 	}
+
+	static LabelColor originalText(int argb) {
+		return argb == TARGET_TEXT_COLOR ? ORIGINAL_TEXT : new LabelColor(argb, Mode.ORIGINAL);
+	}
+
+	static LabelColor targetText(int markerArgb, boolean hasContent, boolean enabled,
+		boolean preserveColoredNames) {
+		if (!enabled || hasContent) return ORIGINAL_TEXT;
+		return new LabelColor(markerArgb, preserveColoredNames ? Mode.PRESERVE_COLORED : Mode.OVERRIDE);
+	}
+
+	static LabelColor contentText(int markerArgb, boolean enabled, boolean grey) {
+		if (grey) return GREY_TEXT;
+		return enabled ? new LabelColor(markerArgb, Mode.OVERRIDE) : ORIGINAL_TEXT;
+	}
+
+	@NotNullByDefault
+	record LabelColor(int argb, Mode mode) {}
+
+	@NotNullByDefault
+	enum Mode { ORIGINAL, PRESERVE_COLORED, OVERRIDE }
 }

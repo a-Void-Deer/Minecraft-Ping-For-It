@@ -10,6 +10,7 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.OutlineBufferSource;
 import net.minecraft.world.entity.Entity;
 
+import java.util.List;
 import java.util.Map;
 
 import nx.pingwheel.common.client.ClientPingRuntime;
@@ -66,6 +67,7 @@ import nx.pingwheel.common.platform.IPlatformContextService;
 import nx.pingwheel.common.platform.IPlatformNetworkService;
 import nx.pingwheel.common.interaction.state.InteractionTimeSource;
 import nx.pingwheel.common.interaction.state.PingInteractionPhase;
+import nx.pingwheel.common.render.MarkerHudFrame;
 import nx.pingwheel.common.render.OverlayRenderer;
 import nx.pingwheel.common.render.SelectionToggleNoticeRenderer;
 import nx.pingwheel.common.render.SpatialOverlayRenderer;
@@ -625,9 +627,10 @@ public class CommonClient {
 	}
 
 	public void onRenderGUI(GuiGraphics guiGraphics, float tickDelta) {
-		OverlayRenderer.draw(guiGraphics, tickDelta);
+		var hud = MarkerHudFrame.capture(pingRuntime == null ? List.of() : pingRuntime.inventoryTracking());
+		OverlayRenderer.draw(guiGraphics, hud);
 		if (pingRuntime != null) {
-			pingRuntime.drawInventoryTracking(guiGraphics);
+			pingRuntime.drawInventoryTracking(guiGraphics, hud);
 			pingRuntime.drawSelector(guiGraphics, SpatialOverlayRenderer.FrameEntry.UNMANAGED_HUD_HEAD);
 		}
 	}

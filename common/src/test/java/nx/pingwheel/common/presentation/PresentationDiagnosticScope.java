@@ -130,6 +130,6 @@ public final class PresentationDiagnosticScope implements AutoCloseable {
 		"chat.ContentChatComposer", "chat.PendingContentChatController", "client.ClientPingActionDispatcher",
 		"client.ClientPingRuntime", "client.spatial.PreciseCaptureRefresh", "math.Raycast",
 		"render.SpatialFluidIconRenderer", "render.SpatialItemIconRenderer", "render.WheelLayoutFailure",
-		"render.InventoryMonitorHudDiagnostics", "render.InventoryTrackingDiagnostics",
+		"render.InventoryMonitorHudDiagnostics", "render.InventoryTrackingDiagnostics", "render.MarkerHudDraw",
 		"render.SelectionToggleNoticeDiagnostics");
 }

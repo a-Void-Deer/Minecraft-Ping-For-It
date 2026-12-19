@@ -7,9 +7,12 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.Style;
+import net.minecraft.network.chat.TextColor;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FastColor;
 import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.util.FormattedCharSink;
 import net.minecraft.world.item.ItemStack;
 import nx.pingwheel.common.config.ClientConfig;
 import nx.pingwheel.common.math.MathUtils;
@@ -67,18 +70,23 @@ public class DrawContext {
 	}
 
 	void renderLabel(Font font, Component text, float y, float scale, @Nullable PlayerInfo player, int color) {
-		renderLabel(font, text, y, scale, player, color, null);
+		renderLabel(font, text, y, scale, player, RenderColorPolicy.originalText(color), null);
 	}
 
 	/** Returns whether a label was drawn; a measurement or preparation failure omits only this row. */
-	boolean renderLabel(Font font, Component text, float y, float scale, @Nullable PlayerInfo player, int color,
-		@Nullable Consumer<Throwable> onMeasureFailure) {
+	boolean renderLabel(Font font, Component text, float y, float scale, @Nullable PlayerInfo player,
+		RenderColorPolicy.LabelColor color, @Nullable Consumer<Throwable> onMeasureFailure) {
 		int extraWidth = player != null ? 10 : 0;
 		final int width;
-		final @Nullable FormattedCharSequence ordered;
+		final FormattedCharSequence ordered;
+		final int textColor;
 		try {
 			width = font.width(text) + extraWidth;
-			ordered = hudBatch == null ? null : text.getVisualOrderText();
+			final var visual = text.getVisualOrderText();
+			textColor = color.mode() == RenderColorPolicy.Mode.PRESERVE_COLORED && hasExplicitColor(visual)
+				? RenderColorPolicy.targetTextColor() : color.argb();
+			ordered = color.mode() == RenderColorPolicy.Mode.OVERRIDE
+				? sink -> visual.accept(new UniformColorSink(sink)) : visual;
 		} catch (RuntimeException | LinkageError | AssertionError failure) {
 			if (onMeasureFailure != null) {
 				onMeasureFailure.accept(failure);
@@ -95,10 +103,10 @@ public class DrawContext {
 			matrices.scale(scale, scale, 1f);
 			if (hudBatch == null) {
 				guiGraphics.fill(-2, -LABEL_TOP_PADDING, width + 1, font.lineHeight, SHADOW_BLACK);
-				guiGraphics.drawString(font, text, extraWidth, 0, color, false);
+				guiGraphics.drawString(font, ordered, extraWidth, 0, textColor, false);
 			} else {
 				hudBatch.fill(matrices.last().pose(), -2f, -LABEL_TOP_PADDING, width + 1f, font.lineHeight, SHADOW_BLACK);
-				hudBatch.text(matrices.last().pose(), font, Objects.requireNonNull(ordered), extraWidth, color);
+				hudBatch.text(matrices.last().pose(), font, ordered, extraWidth, textColor);
 			}
 
 			if (player != null) {
@@ -109,6 +117,46 @@ public class DrawContext {
 			matrices.popPose();
 		}
 		return true;
+	}
+
+	/** Vanilla's default Language and forward sequences disagree on the return value for early exit. */
+	private static boolean hasExplicitColor(FormattedCharSequence text) {
+		final var probe = new ExplicitColorProbe();
+		text.accept(probe);
+		return probe.found;
+	}
+
+	@NotNullByDefault
+	private static final class ExplicitColorProbe implements FormattedCharSink {
+		private boolean found;
+
+		@Override
+		public boolean accept(int index, Style style, int codePoint) {
+			if (style.getColor() != null) found = true;
+			return !found;
+		}
+	}
+
+	/** Let the font use the draw color, removing only explicit RGB from each run of the cached text. */
+	@NotNullByDefault
+	private static final class UniformColorSink implements FormattedCharSink {
+		private final FormattedCharSink sink;
+		private Style lastStyle = Style.EMPTY;
+		private Style mappedStyle = Style.EMPTY;
+
+		UniformColorSink(FormattedCharSink sink) {
+			this.sink = sink;
+		}
+
+		@Override
+		public boolean accept(int index, Style style, int codePoint) {
+			if (style.getColor() == null) return sink.accept(index, style, codePoint);
+			if (style != lastStyle) {
+				lastStyle = style;
+				mappedStyle = style.withColor((@Nullable TextColor) null);
+			}
+			return sink.accept(index, mappedStyle, codePoint);
+		}
 	}
 
 	public void renderPlayerHead(PlayerInfo player) {

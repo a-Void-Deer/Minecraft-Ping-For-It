@@ -19,6 +19,8 @@ import nx.pingwheel.common.diagnostics.DiagnosticSide;
 import nx.pingwheel.common.diagnostics.Diagnostics;
 import nx.pingwheel.common.diagnostics.LoggingProfile;
 import nx.pingwheel.common.domain.EntityLocator;
+import nx.pingwheel.common.domain.MarkerId;
+import nx.pingwheel.common.domain.PingType;
 import nx.pingwheel.common.domain.PingTypeCatalog;
 import nx.pingwheel.common.domain.Target;
 import nx.pingwheel.common.integration.sable.client.SableClientProvider;
@@ -71,8 +73,8 @@ import static nx.pingwheel.common.CommonClient.Game;
  * <p>The displayed target name is the decoded authoritative name kept in step
  * with the {@link nx.pingwheel.common.name.ClientTargetNameStore} by
  * {@link MarkerOverlayState} (see {@link #replaceTargetName}); until a name
- * has been applied it is the unknown fallback. The name is a plain component
- * and never carries a ping-type or team color.
+ * has been applied it is the unknown fallback. HUD coloring is a paint decision
+ * and does not change the stored component.
  *
  * <p>The dimension identity is the stable string resource id of the marker's
  * target ({@code minecraft:overworld} and friends), not a numeric hash.
@@ -156,7 +158,7 @@ public final class MarkerView {
 	 * Checks the payload identity and dimension expected by a caller using the
 	 * cached presentation position.
 	 */
-	boolean matchesTarget(Target expectedTarget, String expectedDimension) {
+	public boolean matchesTarget(Target expectedTarget, String expectedDimension) {
 		Objects.requireNonNull(expectedTarget, "expectedTarget");
 		Objects.requireNonNull(expectedDimension, "expectedDimension");
 
@@ -194,6 +196,7 @@ public final class MarkerView {
 		this.playerInfo = null;
 		this.itemStack = null;
 		this.displayedItem = null;
+		this.presentationLabels = List.of();
 		this.screenPos = null;
 		this.hasPresentationPosition = false;
 	}
@@ -358,20 +361,30 @@ public final class MarkerView {
 		return Diagnostics.profile(DiagnosticSide.CLIENT) != LoggingProfile.NORMAL;
 	}
 
-	/**
-	 * The stable string resource id of the marker target's dimension.
-	 */
+	public MarkerId getId() {
+		return marker.id();
+	}
+
+	/** The stable string resource id of the marker target's dimension. */
 	public String getDimension() {
 		return this.marker.target().dimensionId();
 	}
 
 	/**
 	 * The displayed target name: the decoded authoritative name applied by the
-	 * overlay state, or the unknown fallback. Plain text, never a ping-type or
-	 * team color.
+	 * overlay state, or the unknown fallback. No HUD tint is applied here.
 	 */
 	public Component getTargetName() {
 		return this.targetName;
+	}
+
+	/** Tracking can still project the winning marker when its ordinary view failed. */
+	public static int fallbackPingColor(String pingTypeId) {
+		return outlineColor(BUILT_IN_PING_TYPES.findById(pingTypeId));
+	}
+
+	private static int outlineColor(Optional<PingType> type) {
+		return type.isPresent() ? 0xFF000000 | type.get().outlineColor() : WHITE;
 	}
 
 	/**
@@ -384,15 +397,13 @@ public final class MarkerView {
 			if (!marker.pingTypeId().equals(unknownPingType) && detailed() && Diagnostics.client().atDetailed().report(Level.DEBUG,
 				"marker-hud/color", "unknown-type", "The Ping Type is unknown. The HUD will use white for this marker.",
 				this::diagnosticContext, null)) unknownPingType = marker.pingTypeId();
-			return WHITE;
-		}
-		if (unknownPingType != null) {
+		} else if (unknownPingType != null) {
 			Diagnostics.client().atDetailed().report(Level.DEBUG, "marker-hud/color", "recovered",
 				"The marker has a known Ping Type again and will use its catalog color.",
 				() -> diagnosticContext() + " previous=" + unknownPingType, null);
 			unknownPingType = null;
 		}
-		return 0xFF000000 | type.get().outlineColor();
+		return outlineColor(type);
 	}
 
 	/**

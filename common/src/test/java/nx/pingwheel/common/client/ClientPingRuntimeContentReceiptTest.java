@@ -25,6 +25,7 @@ import nx.pingwheel.common.client.rate.ClientRateLimitPolicy;
 import nx.pingwheel.common.client.spatial.NativeSelectorInput;
 import nx.pingwheel.common.client.spatial.SelectorIntent;
 import nx.pingwheel.common.client.spatial.SpatialSelectorSession;
+import nx.pingwheel.common.config.ClientConfig;
 import nx.pingwheel.common.domain.BlockFace;
 import nx.pingwheel.common.domain.MarkerId;
 import nx.pingwheel.common.domain.PingType;
@@ -157,6 +158,27 @@ class ClientPingRuntimeContentReceiptTest {
 		assertEquals(1, translationCount(chat, "pingforit.spatial.inventory.uncertain"));
 		assertTrue(hasArgument(chat, "<1"));
 		f.assertNoSourceOrNetworkWork();
+	}
+
+	@Test void hiddenRowsStillReceiveTrackingUpdatesAndKeepTheOriginalChatReceipt() {
+		var config = ClientConfig.HANDLER.getConfig();
+		int previous = config.getMaxTargetInfoLines();
+		try {
+			config.setMaxTargetInfoLines(0);
+			var f = new Fixture(200);
+			f.created(inventoryReceipt(5, false, true), basic(false));
+			assertEquals("5", countArgument(f.feedback.content.getFirst()));
+			f.runtime.onInventoryPacket(wire(InventoryS2CPacket.data(InventoryS2CPacket.Kind.SNAPSHOT, 7, 0, ID,
+				4, 1, 1, 0, 1, true, InventoryS2CPacket.Status.READY, 0, List.of(item(9, 1))).stamp(81, 1)));
+			assertTrue(f.inventory.tracking(ID).complete());
+			config.setMaxTargetInfoLines(1);
+			assertEquals(9L, InventoryTrackingRenderer.lines(f.inventory.tracking(ID)).getFirst().count());
+			assertEquals(1, f.feedback.content.size());
+			assertEquals("5", countArgument(f.feedback.content.getFirst()));
+			f.assertNoSourceOrNetworkWork();
+		} finally {
+			config.setMaxTargetInfoLines(previous);
+		}
 	}
 
 	@Test void previewFiveImmediatelyChatsAndPaintsUpdatingThenClosedTrackingNineOnlyChangesHud() {

@@ -396,9 +396,9 @@ class CrosshairIndicatorBatchTest {
 	}
 
 	@Test
-	void equalScalesKeepTheProjectedSlotAndReserveThreeRowsBeforeItemAndFluidTracking() throws Exception {
+	void equalScalesKeepTheProjectedSlotAndStackTrackingImmediatelyAfterAllocatedProperties() throws Exception {
 		var config = scales(1.5, 1.5, 1.5, 1.5, 1.5);
-		var full = paintHud(config, true, 1, List.of("Health", "Max health", "State", "Excess"));
+		var full = paintHud(config, true, 1, List.of("Health", "Max health", "State"));
 		var empty = paintHud(config, true, 1, List.of());
 		assertEquals(8, full.text.size(), "distance, target, three properties, author and two inventory rows");
 		assertEquals(5, empty.text.size());
@@ -413,8 +413,102 @@ class CrosshairIndicatorBatchTest {
 		}
 		assertEquals(stride, full.text.get(4).m31() - full.text.get(6).m31(), 0.001f);
 		assertEquals(stride, full.text.get(6).m31() - full.text.get(7).m31(), 0.001f);
-		assertEquals(full.text.get(6), empty.text.get(3), "absent properties do not collapse the reserved slots");
-		assertEquals(full.text.get(7), empty.text.get(4));
+		assertEquals(full.text.get(2), empty.text.get(3), "the item takes the first free property slot");
+		assertEquals(full.text.get(3), empty.text.get(4), "the fluid follows it without a gap");
+	}
+
+	@Test
+	void bothPassesSpendOneBudgetInSourceOrderAndDoNotBackfillOverflow() throws Exception {
+		var config = scales(1, 1, 1, 1, 1);
+		@Unmodifiable List<String> properties = List.of("First", "Second", "Third");
+		@Unmodifiable List<InventoryTrackingRenderer.Line> tracking = List.of("A", "B", "C", "D", "E", "F", "G", "H").stream()
+			.map(label -> new InventoryTrackingRenderer.Line(label, null, null, null, null, false)).toList();
+		for (int limit : List.of(0, 1, 3, 4, 10)) {
+			config.setMaxTargetInfoLines(limit);
+			var hud = paintHud(config, false, 1, 120, properties, tracking);
+			assertEquals(3 + limit, hud.text.size(), "only distance, name and author are outside the shared budget");
+			var rows = new ArrayList<>(hud.labels.subList(2, hud.labels.size()));
+			assertTrue(rows.remove("Author"));
+			assertEquals(List.of("First", "Second", "Third", "A", "B", "C", "D", "E", "F", "G").subList(0, limit), rows);
+		}
+		var overflow = paintHud(config, false, 1, 120,
+			List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11"), tracking);
+		assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "Author"),
+			overflow.labels.subList(2, overflow.labels.size()));
+	}
+
+	@Test
+	void tintUsesPreLimitContentAndTheWholeMarkerNotAnInventoryPhrase() throws Exception {
+		var config = scales(1, 1, 1, 1, 1);
+		config.setMarkerNameColorEnabled(true);
+		config.setPreserveColoredTargetNames(false);
+		config.setMarkerContentColorEnabled(true);
+		@Unmodifiable List<InventoryTrackingRenderer.Line> tracking = List.of(
+			new InventoryTrackingRenderer.Line("Stone", 8L, "danger", null, null, false),
+			new InventoryTrackingRenderer.Line(InventoryResourceKind.FLUID, "Water", 81L, "danger", null, null, true));
+		int white = 0xFFFFFFFF, grey = 0xFF7A7A7A;
+		config.setMaxTargetInfoLines(0);
+		var bare = paintHud(config, false, 1, 120, List.of(), List.of());
+		int marker = Objects.requireNonNull(bare.icon.getLast().corners().getFirst().argb());
+		assertTrue(marker != white && marker != grey);
+		assertEquals(List.of(white, marker, white), bare.colors, "only an empty marker tints its name");
+		assertEquals(List.of(white, white, white), paintHud(config, false, 1, 120, List.of(), tracking).colors);
+		assertEquals(List.of(white, white, white), paintHud(config, false, 1, 120, List.of("Health"), List.of()).colors);
+		config.setMaxTargetInfoLines(3);
+		assertEquals(List.of(white, white, marker, white, marker, grey),
+			paintHud(config, false, 1, 120, List.of("Health"), tracking).colors);
+		config.setMarkerContentColorEnabled(false);
+		assertEquals(List.of(white, white, white, white, white, grey),
+			paintHud(config, false, 1, 120, List.of("Health"), tracking).colors);
+		config.setMarkerNameColorEnabled(false);
+		assertEquals(List.of(white, white, white), paintHud(config, false, 1, 120, List.of(), List.of()).colors);
+	}
+
+	@Test
+	void preLimitContentMatchesThePreparedWinnerByIdTargetAndDimensionNotListIndex() throws Exception {
+		var config = scales(1, 1, 1, 1, 1);
+		config.setMaxTargetInfoLines(0);
+		var point = new ScreenPos(200, 120, 1);
+		var otherId = marker(1, DIMENSION, point);
+		var matched = marker(2, DIMENSION, point);
+		var otherTarget = marker(3, DIMENSION, point);
+		var otherDimension = marker(4, DIMENSION, point);
+		@Unmodifiable List<InventoryTrackingRenderer.Line> lines = List.of(
+			new InventoryTrackingRenderer.Line("Stone", 1L, null, null, null, false));
+		var hud = new MarkerHudFrame(List.of(otherId, matched, otherTarget, otherDimension), List.of(
+			new InventoryTrackingRenderer.MarkerLines(matched.getId(), new Target.LocationTarget(DIMENSION, 0, 0, 0),
+				matched.getPingColor(), 0, 200, 120, 1, false, lines),
+			new InventoryTrackingRenderer.MarkerLines(otherTarget.getId(), new Target.LocationTarget(DIMENSION, 1, 0, 0),
+				otherTarget.getPingColor(), 0, 200, 120, 1, false, lines),
+			new InventoryTrackingRenderer.MarkerLines(otherDimension.getId(), new Target.LocationTarget("minecraft:the_nether", 0, 0, 0),
+				otherDimension.getPingColor(), 0, 200, 120, 1, false, lines)), config);
+		assertTrue(hud.hasContent(matched));
+		assertFalse(hud.hasContent(otherId));
+		assertFalse(hud.hasContent(otherTarget));
+		assertFalse(hud.hasContent(otherDimension));
+		assertFalse(hud.hasTrackingRows());
+		assertFalse(new MarkerHudFrame(hud.views, List.of(), config).hasContent(matched), "no state written back to the view");
+	}
+
+	@Test
+	void propertyMeasurementFailureLeavesItsSlotBlankAndDoesNotAdmitMoreTracking() throws Exception {
+		var config = scales(1, 1, 1, 1, 1);
+		config.setMaxTargetInfoLines(3);
+		config.setMarkerContentColorEnabled(false);
+		@Unmodifiable List<String> properties = List.of("First", "Second");
+		@Unmodifiable List<InventoryTrackingRenderer.Line> lines = List.of(
+			new InventoryTrackingRenderer.Line("Stone", null, null, null, null, false),
+			new InventoryTrackingRenderer.Line("Overflow", null, null, null, null, false));
+		var control = paintHud(config, false, 1, 120, properties, lines);
+		var font = new LabelFont();
+		font.failWidth = "First";
+		try (var logs = new DiagnosticLogCapture()) {
+			var failed = paintHud(config, false, 1, 120, properties, lines, font);
+			assertEquals(1, logs.operation("site=marker-hud/layout").size());
+			assertEquals(List.of("Second", "Author", "Stone"), failed.labels.subList(2, failed.labels.size()));
+			assertEquals(control.text.get(3), failed.text.get(2));
+			assertEquals(control.text.getLast(), failed.text.getLast());
+		}
 	}
 
 	@Test
@@ -1016,6 +1110,7 @@ class CrosshairIndicatorBatchTest {
 		config.setPingDistanceTextScale(BigDecimal.valueOf(distance));
 		config.setPingExtraTextScale(BigDecimal.valueOf(extra));
 		config.setPingAuthorLabelScale(BigDecimal.valueOf(author));
+		config.setMaxTargetInfoLines(5);
 		config.setPlayerInfoMode(PlayerInfoMode.ALWAYS);
 		config.setItemIconVisible(true);
 		config.setItemIconBackplateVisible(true);
@@ -1029,8 +1124,19 @@ class CrosshairIndicatorBatchTest {
 
 	private static Hud paintHud(ClientConfig config, boolean item, double distance, float y, @Unmodifiable List<String> properties)
 		throws ReflectiveOperationException {
+		return paintHud(config, item, distance, y, properties, List.of(
+			new InventoryTrackingRenderer.Line("Stone", 8L, null, null, null, false),
+			new InventoryTrackingRenderer.Line(InventoryResourceKind.FLUID, "Water", 81L, null, null, null, false)));
+	}
+
+	private static Hud paintHud(ClientConfig config, boolean item, double distance, float y, @Unmodifiable List<String> properties,
+		@Unmodifiable List<InventoryTrackingRenderer.Line> lines) throws ReflectiveOperationException {
+		return paintHud(config, item, distance, y, properties, lines, new LabelFont());
+	}
+
+	private static Hud paintHud(ClientConfig config, boolean item, double distance, float y, @Unmodifiable List<String> properties,
+		@Unmodifiable List<InventoryTrackingRenderer.Line> lines, LabelFont font) throws ReflectiveOperationException {
 		var graphics = new RecordingGraphics();
-		var font = new LabelFont();
 		var layout = new MarkerHudLayout(config, font);
 		var point = new ScreenPos(200, y, 1);
 		var view = marker(1, DIMENSION, point);
@@ -1044,17 +1150,12 @@ class CrosshairIndicatorBatchTest {
 		var frame = edgeFrame();
 		var indicator = new DirectionIndicatorRenderer.Frame(frame.position(), frame.radius(), layout.iconScale, true, true,
 			frame.viewport(), frame.clip(), 1.0);
-		OverlayRenderer.draw(graphics, List.of(view), DIMENSION, indicator,
-			(ctx, marker) -> PingLocationRenderer.draw(ctx, marker, config, layout), graphics::mesh, graphics, graphics::paintItem);
-		var tracking = new InventoryTrackingRenderer.MarkerLines(point.x, point.y, factor, view.getItemStack() != null, List.of(
-			new InventoryTrackingRenderer.Line("Stone", 8L, null, null, null, false),
-			new InventoryTrackingRenderer.Line(InventoryResourceKind.FLUID, "Water", 81L, null, null, null, false)));
-		try (var batch = new MarkerHudBatch(graphics, graphics::mesh, graphics)) {
-			var ctx = new DrawContext(graphics, graphics::paintItem, 1.0, batch);
-			batch.beginSlot();
-			InventoryTrackingRenderer.drawMarker(ctx, tracking, new MarkerHudLayout(config, font));
-			batch.submit();
-		}
+		var tracking = new InventoryTrackingRenderer.MarkerLines(view.getId(), new Target.LocationTarget(DIMENSION, 0, 0, 0),
+			view.getPingColor(), properties.size(), point.x, point.y, factor, view.getItemStack() != null, lines);
+		var hud = new MarkerHudFrame(List.of(view), lines.isEmpty() ? List.of() : List.of(tracking), config);
+		OverlayRenderer.draw(graphics, hud.views, DIMENSION, indicator,
+			(ctx, marker) -> PingLocationRenderer.draw(ctx, marker, config, layout, hud), graphics::mesh, graphics, graphics::paintItem);
+		InventoryTrackingRenderer.draw(graphics, hud, layout, 1.0, graphics::mesh, graphics);
 		assertTrue(graphics.pose().clear());
 		var icon = new ArrayList<Quad>();
 		var backgrounds = new ArrayList<Quad>();
@@ -1070,12 +1171,13 @@ class CrosshairIndicatorBatchTest {
 		assertEquals(font.text.size(), backgrounds.size());
 		for (var submission : graphics.lanes("icon")) icon.addAll(submission.quads());
 		if (item && config.isItemIconBackplateVisible()) graphics.assertPlate(graphics.painterCalls.getFirst(), view);
-		return new Hud(List.copyOf(font.text), List.copyOf(backgrounds), List.copyOf(icon),
+		return new Hud(List.copyOf(font.text), List.copyOf(font.labels), List.copyOf(font.colors), List.copyOf(backgrounds), List.copyOf(icon),
 			graphics.only("pingforit_hud_portrait").quads(), item ? graphics.painterCalls.getFirst().scale() : 0f);
 	}
 
 	@NotNullByDefault
-	private record Hud(@Unmodifiable List<Matrix4f> text, @Unmodifiable List<Quad> backgrounds,
+	private record Hud(@Unmodifiable List<Matrix4f> text, @Unmodifiable List<String> labels,
+		@Unmodifiable List<Integer> colors, @Unmodifiable List<Quad> backgrounds,
 		@Unmodifiable List<Quad> icon, @Unmodifiable List<Quad> portrait, float itemScale) {
 		@Unmodifiable List<Float> scales() { return text.stream().map(Matrix4f::m11).toList(); }
 
@@ -1118,11 +1220,34 @@ class CrosshairIndicatorBatchTest {
 	private static final class LabelFont extends Font {
 		private static final int WIDTH = 24;
 		private final List<Matrix4f> text = new ArrayList<>();
+		private final List<String> labels = new ArrayList<>();
+		private final List<Integer> colors = new ArrayList<>();
+		private @Nullable String failWidth;
 		LabelFont() { super(id -> { throw new AssertionError("unexpected glyph lookup"); }, false); }
-		@Override public int width(FormattedText line) { return WIDTH; }
+		@Override public int width(FormattedText line) { return measure(line.getString()); }
+		@Override public int width(FormattedCharSequence line) { return measure(label(line)); }
+		private int measure(String value) {
+			if (value.equals(failWidth)) throw new IllegalStateException("property-width");
+			return WIDTH;
+		}
+		private static String label(FormattedCharSequence line) {
+			var label = new StringBuilder();
+			line.accept((index, style, code) -> { label.appendCodePoint(code); return true; });
+			return label.toString();
+		}
 		@Override public int drawInBatch(FormattedCharSequence line, float x, float y, int color, boolean shadow,
 			Matrix4f pose, MultiBufferSource buffers, DisplayMode mode, int background, int light) {
 			text.add(new Matrix4f(pose).translate(x, y, 0));
+			var label = new StringBuilder();
+			line.accept((index, style, code) -> {
+				if (label.isEmpty()) {
+					@Nullable var rgb = style.getColor();
+					colors.add(rgb == null ? color : (color & 0xFF000000) | rgb.getValue());
+				}
+				label.appendCodePoint(code);
+				return true;
+			});
+			labels.add(label.toString());
 			return 0;
 		}
 	}

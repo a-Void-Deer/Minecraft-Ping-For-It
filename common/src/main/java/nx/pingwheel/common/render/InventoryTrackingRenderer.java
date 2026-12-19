@@ -3,13 +3,17 @@ package nx.pingwheel.common.render;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.regex.Pattern;
 import net.minecraft.client.gui.Font;
 import net.minecraft.network.chat.Component;
 import net.minecraft.client.gui.GuiGraphics;
 import nx.pingwheel.common.config.ClientConfig;
+import nx.pingwheel.common.config.ClientConfigBounds;
+import nx.pingwheel.common.domain.MarkerId;
+import nx.pingwheel.common.domain.PingTypeCatalog;
+import nx.pingwheel.common.domain.Target;
 import nx.pingwheel.common.presentation.inventory.client.ClientInventory;
 import nx.pingwheel.common.presentation.inventory.client.ClientItemDisplay;
-import nx.pingwheel.common.domain.PingTypeCatalog;
 import nx.pingwheel.common.network.InventoryS2CPacket;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
@@ -20,33 +24,39 @@ import static nx.pingwheel.common.CommonClient.Game;
 /** Paint-only dedicated inventory annotations, alongside—not in—the SECTION provider. */
 @NotNullByDefault
 public final class InventoryTrackingRenderer {
+	private static final PingTypeCatalog PING_TYPES = PingTypeCatalog.builtIn();
+	private static final Pattern CONTROL = Pattern.compile("\\p{Cntrl}");
+
 	private InventoryTrackingRenderer() {}
+	@NotNullByDefault
 	public record Line(nx.pingwheel.common.presentation.inventory.InventoryResourceKind resourceKind, String label, @Nullable Long count, @Nullable String pingType, @Nullable String statusKey,
 		@Nullable String qualifierKey, boolean grey) {
 		public Line(String label, @Nullable Long count, @Nullable String pingType, @Nullable String statusKey, @Nullable String qualifierKey, boolean grey) {
 			this(nx.pingwheel.common.presentation.inventory.InventoryResourceKind.ITEM, label, count, pingType, statusKey, qualifierKey, grey);
 		}
 	}
-	public record MarkerLines(double x, double y, float distanceFactor, boolean hasItemIcon, @Unmodifiable List<Line> lines) {
+	@NotNullByDefault
+	public record MarkerLines(MarkerId id, Target target, int markerArgb, int propertyCandidates,
+		double x, double y, float distanceFactor, boolean hasItemIcon, @Unmodifiable List<Line> lines) {
 		public MarkerLines { lines = List.copyOf(lines); }
 	}
 	public static @Unmodifiable List<Line> lines(ClientInventory.@Nullable Tracking tracking) {
 		if (tracking == null || tracking.entries().isEmpty()) return List.of();
+		var status = SpatialInventoryView.Status.fromName(tracking.status().name());
 		List<Line> result = new ArrayList<>();
 		for (var entry : tracking.entries()) {
-			if (result.size() == 3) break;
+			if (result.size() == ClientConfigBounds.MAX_TARGET_INFO_LINES) break;
 			// The shared projection decodes the same server-bounded display value
 			// and name policy the inventory list uses; a missing or malformed
 			// value falls back to the registry translation key.
 			String name = entry.resourceKind() == nx.pingwheel.common.presentation.inventory.InventoryResourceKind.FLUID
 				? nx.pingwheel.common.presentation.inventory.client.ClientFluidDisplay.resolve(entry.itemId(), entry.label(), entry.displayJson()).name().getString()
 				: ClientItemDisplay.resolve(entry.itemId(), entry.label(), entry.displayJson()).name().getString();
-			if (name.isBlank()) continue;
+			String safe = CONTROL.matcher(name).replaceAll(" ").strip();
+			if (safe.isEmpty()) continue;
 			InventoryS2CPacket.@Nullable Status quality = entry.fallback() ? InventoryS2CPacket.Status.COMPONENT_TOO_LONG : entry.quality();
-			var status = SpatialInventoryView.Status.fromName(tracking.status().name());
 			var rowStatus = quality == null ? SpatialInventoryView.Status.READY : SpatialInventoryView.Status.fromName(quality.name());
 			@Nullable String qualifier = rowStatus == SpatialInventoryView.Status.COMPONENT_TOO_LONG ? rowStatus.translationKey() : null;
-			String safe = name.replaceAll("[\\p{Cntrl}]", " ").strip();
 			result.add(new Line(entry.resourceKind(), safe.substring(0, Math.min(64, safe.length())), entry.count() < 0 ? null : entry.count(), entry.itemPingType(), status.translationKey(), qualifier,
 				tracking.grey() || status.grey() || rowStatus.grey()));
 		}
@@ -60,7 +70,7 @@ public final class InventoryTrackingRenderer {
 		// Resolve grammar with a placeholder, so annotations may put the item
 		// before or after their phrase without treating any count digits as prose.
 		String slot = "\u0001";
-		String template = line.pingType() != null && PingTypeCatalog.builtIn().findById(line.pingType()).isPresent()
+		String template = line.pingType() != null && PING_TYPES.findById(line.pingType()).isPresent()
 			? Component.translatable("presentation.pingforit.type." + line.pingType() + ".phrase", slot).getString() : slot;
 		String[] phrase = template.split(slot, -1);
 		int copies = phrase.length - 1;
@@ -112,8 +122,8 @@ public final class InventoryTrackingRenderer {
 		@Override void close();
 	}
 
-	public static void draw(GuiGraphics graphics, @Unmodifiable List<MarkerLines> markers) {
-		if (markers.isEmpty()) {
+	public static void draw(GuiGraphics graphics, MarkerHudFrame hud) {
+		if (!hud.hasTrackingRows()) {
 			InventoryTrackingDiagnostics.layoutFinished(false);
 			return;
 		}
@@ -132,21 +142,23 @@ public final class InventoryTrackingRenderer {
 			InventoryTrackingDiagnostics.layoutFailed(stage, failure);
 			return;
 		}
-		draw(graphics, markers, layout, framebufferScale, CrosshairIndicatorBatch::submitMesh, CrosshairIndicatorBatch.NATIVE_DEPTH);
+		draw(graphics, hud, layout, framebufferScale, CrosshairIndicatorBatch::submitMesh, CrosshairIndicatorBatch.NATIVE_DEPTH);
 	}
 
 	/** The batch owns implicit drains as well as the final submission. */
-	static void draw(GuiGraphics graphics, @Unmodifiable List<MarkerLines> markers, MarkerHudLayout layout,
+	static void draw(GuiGraphics graphics, MarkerHudFrame hud, MarkerHudLayout layout,
 		double framebufferScale, CrosshairIndicatorBatch.MeshSubmitter submitMesh, CrosshairIndicatorBatch.DepthAccess depth) {
 		var attempt = new DrawAttempt();
 		var draw = new MarkerHudDraw(submitMesh, DrawContext::renderGuiItemModel);
 		boolean drawn = false;
 		try (var batch = new MarkerHudBatch(graphics, draw, depth)) {
 			var context = new DrawContext(graphics, draw, framebufferScale, batch);
-			for (var marker : markers) {
+			for (var marker : hud.tracking) {
+				int rows = hud.trackingRows(marker);
+				if (rows == 0) continue;
 				attempt.stage = "batch-submit";
 				batch.beginSlot();
-				drawn |= drawMarker(context, marker, layout, attempt);
+				drawn |= drawMarker(context, marker, hud, rows, layout, attempt);
 			}
 			attempt.stage = "batch-submit";
 			batch.submit();
@@ -158,11 +170,8 @@ public final class InventoryTrackingRenderer {
 		if (drawn) InventoryTrackingDiagnostics.layoutFinished(true);
 	}
 
-	static void drawMarker(DrawContext context, MarkerLines marker, MarkerHudLayout layout) {
-		drawMarker(context, marker, layout, new DrawAttempt());
-	}
-
-	private static boolean drawMarker(DrawContext context, MarkerLines marker, MarkerHudLayout layout, DrawAttempt attempt) {
+	private static boolean drawMarker(DrawContext context, MarkerLines marker, MarkerHudFrame hud, int rows,
+		MarkerHudLayout layout, DrawAttempt attempt) {
 		attempt.stage = "marker";
 		var pose = context.getMatrices();
 		pose.pushPose();
@@ -174,23 +183,23 @@ public final class InventoryTrackingRenderer {
 			attempt.stage = "marker";
 			float above = layout.iconHalfHeight(layout.icon(marker.hasItemIcon()), marker.distanceFactor(),
 				context.framebufferScale, layout.distanceTextScale);
-			int index = 0;
-			for (var line : marker.lines()) {
-				int row = index++;
+			int firstRow = hud.propertyRows(marker.propertyCandidates());
+			for (int index = 0; index < rows; index++) {
+				int row = firstRow + index;
+				var line = marker.lines().get(index);
 				final Component text;
-				final int color;
+				final RenderColorPolicy.LabelColor color;
 				String stage = "component";
 				try {
 					text = text(line);
 					stage = "color";
-					color = line.grey() ? 0xFF7A7A7A : PingTypeCatalog.builtIn().findById(line.pingType() == null ? "" : line.pingType())
-						.map(type -> 0xFF000000 | type.outlineColor()).orElse(RenderColorPolicy.targetTextColor());
+					color = hud.contentText(marker.markerArgb(), line.grey());
 				} catch (RuntimeException | LinkageError | AssertionError failure) {
 					InventoryTrackingDiagnostics.labelFailed(row, stage, failure);
 					continue;
 				}
 				attempt.stage = "label-draw";
-				drawn |= context.renderLabel(layout.font, text, layout.extraY(MarkerHudLayout.PRESENTATION_ROWS + row) - above,
+				drawn |= context.renderLabel(layout.font, text, layout.extraY(row) - above,
 					layout.extraTextScale, null, color, failure -> InventoryTrackingDiagnostics.labelFailed(row, "measure", failure));
 			}
 			attempt.stage = "cleanup";

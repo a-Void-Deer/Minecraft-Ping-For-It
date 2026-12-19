@@ -103,6 +103,7 @@ import nx.pingwheel.common.monitor.MonitorSchema.Lane;
 import nx.pingwheel.common.monitor.MonitorSchema.Phase;
 import nx.pingwheel.common.render.InventoryTrackingDiagnostics;
 import nx.pingwheel.common.render.InventoryTrackingRenderer;
+import nx.pingwheel.common.render.MarkerHudFrame;
 import nx.pingwheel.common.render.SpatialOverlayRenderer;
 import nx.pingwheel.common.render.SpatialInventoryView;
 import nx.pingwheel.common.render.WheelLayoutFailure;
@@ -1626,7 +1627,9 @@ public final class ClientPingRuntime {
 					if (screen == null || screen.isBehindCamera()) continue;
 					markerStage = "distance";
 					double distance = frame.camera.getPosition().distanceTo(position);
-					lines.add(new InventoryTrackingRenderer.MarkerLines(
+					markerStage = "color";
+					int markerArgb = sample != null ? sample.markerArgb() : MarkerView.fallbackPingColor(marker.pingTypeId());
+					lines.add(new InventoryTrackingRenderer.MarkerLines(id, marker.target(), markerArgb, sample != null ? sample.propertyCandidates() : 0,
 						screen.x, screen.y, MarkerView.distanceFactor(distance), sample != null && sample.hasItemIcon(), entries));
 				} catch (RuntimeException | LinkageError | AssertionError failure) {
 					markerFailed = true;
@@ -1644,12 +1647,17 @@ public final class ClientPingRuntime {
 		if (!trackingPaint.isEmpty()) InventoryTrackingDiagnostics.framePrepared();
 		else if (!markerFailed) InventoryTrackingDiagnostics.unavailable();
 	}
-	public void drawInventoryTracking(GuiGraphics graphics) {
+	public @Unmodifiable List<InventoryTrackingRenderer.MarkerLines> inventoryTracking() {
+		return trackingPaint;
+	}
+
+	public void drawInventoryTracking(GuiGraphics graphics, MarkerHudFrame hud) {
 		ClientMonitorCollector collector = monitor.collector();
 		boolean measuring = collector.enabled();
 		if (measuring) collector.begin(Lane.TRACKING, Phase.DRAW);
-		try { InventoryTrackingRenderer.draw(graphics, trackingPaint); }
-		finally { if (measuring) collector.end(Lane.TRACKING, Phase.DRAW); }
+		try {
+			if (hud.usesTracking(trackingPaint)) InventoryTrackingRenderer.draw(graphics, hud);
+		} finally { if (measuring) collector.end(Lane.TRACKING, Phase.DRAW); }
 	}
 	public void onPresentationPreview(PresentationPreviewS2CPacket packet) {
 		if (contentPreview != null && selectorContent != null && observeInteractionLifecycle()) contentPreview.accept(packet);
@@ -2438,8 +2446,9 @@ public final class ClientPingRuntime {
 		dispatcher.dispatch(frozenAction, properties);
 	}
 
-	/** Synchronizes the marker-name render projection from authorized presentation values. */
+	/** Begin the world-frame refresh with neither pass exposing its previous projection. */
 	public void refreshPresentationDisplay() {
+		trackingPaint = List.of();
 		syncPresentationNames();
 	}
 
@@ -2685,6 +2694,7 @@ public final class ClientPingRuntime {
 	private void forgetMarkerDisplay(MarkerId id) {
 		notifyMarkerForgotten(id);
 		MarkerOverlayState.INSTANCE.forgetMarker(id);
+		if (!trackingPaint.isEmpty()) trackingPaint = trackingPaint.stream().filter(marker -> !id.equals(marker.id())).toList();
 	}
 
 	/** Routes one removed record through the single path, otherwise publishes one batch snapshot. */
@@ -2709,6 +2719,10 @@ public final class ClientPingRuntime {
 		}
 
 		MarkerOverlayState.INSTANCE.forgetMarkers(ids);
+		if (!trackingPaint.isEmpty()) {
+			@Unmodifiable Set<MarkerId> removed = Set.copyOf(ids);
+			trackingPaint = trackingPaint.stream().filter(marker -> !removed.contains(marker.id())).toList();
+		}
 	}
 
 	private void notifyMarkerForgotten(MarkerId id) {

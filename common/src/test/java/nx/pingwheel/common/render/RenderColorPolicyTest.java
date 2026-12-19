@@ -55,8 +55,13 @@ class RenderColorPolicyTest {
 	}
 
 	@Test
-	void targetTextColorIsAlwaysOpaqueWhite() {
-		assertEquals(0xFFFFFFFF, RenderColorPolicy.targetTextColor());
-		assertEquals(RenderColorPolicy.TARGET_TEXT_COLOR, RenderColorPolicy.targetTextColor());
+	void nameAndContentColoringAreMutuallyExclusive() {
+		int marker = 0x80336699;
+		for (boolean enabled : List.of(false, true)) {
+			assertEquals(0xFFFFFFFF, RenderColorPolicy.targetText(marker, true, enabled, false).argb());
+			assertEquals(enabled ? marker : 0xFFFFFFFF, RenderColorPolicy.targetText(marker, false, enabled, false).argb());
+			assertEquals(enabled ? marker : 0xFFFFFFFF, RenderColorPolicy.contentText(marker, enabled, false).argb());
+			assertEquals(0xFF7A7A7A, RenderColorPolicy.contentText(marker, enabled, true).argb());
+		}
 	}
 }

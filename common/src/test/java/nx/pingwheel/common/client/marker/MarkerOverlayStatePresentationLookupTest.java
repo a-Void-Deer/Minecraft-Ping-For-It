@@ -1,5 +1,6 @@
 package nx.pingwheel.common.client.marker;
 
+import java.util.List;
 import java.util.UUID;
 
 import net.minecraft.SharedConstants;
@@ -48,9 +49,12 @@ class MarkerOverlayStatePresentationLookupTest {
 		var stack = MarkerView.class.getDeclaredField("itemStack");
 		stack.setAccessible(true);
 		stack.set(staleView, new ItemStack(Items.STICK));
+		staleView.replacePresentationLabels(List.of("Health", "Speed"));
 		var sample = MarkerOverlayState.matchingPresentationPosition(staleView, originalTarget, OVERWORLD).orElseThrow();
 		assertEquals(new WorldVector(1, 2, 3), sample.position());
 		assertTrue(sample.hasItemIcon());
+		assertEquals(2, sample.propertyCandidates());
+		assertEquals(staleView.getPingColor(), sample.markerArgb());
 
 		assertTrue(MarkerOverlayState.matchingPresentationPosition(
 			staleView,
@@ -62,6 +66,8 @@ class MarkerOverlayStatePresentationLookupTest {
 			NETHER).isEmpty());
 		staleView.replacePayload(marker(originalTarget));
 		assertTrue(MarkerOverlayState.matchingPresentationPosition(staleView, originalTarget, OVERWORLD).isEmpty());
+		assertTrue(staleView.getPresentationLabels().isEmpty());
+		assertEquals(2, sample.propertyCandidates(), "the count belongs to the completed frame");
 		assertTrue(sample.hasItemIcon(), "an already prepared sample is detached from subsequent view replacements");
 	}
 

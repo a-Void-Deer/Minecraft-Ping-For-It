@@ -35,6 +35,7 @@ import nx.pingwheel.common.presentation.PresentationBasic;
 import nx.pingwheel.common.presentation.client.ClientPresentation;
 import nx.pingwheel.common.presentation.inventory.InventoryPresentation;
 import nx.pingwheel.common.presentation.inventory.client.ClientInventory;
+import nx.pingwheel.common.render.MarkerHudFrame;
 import nx.pingwheel.common.render.SpatialOverlayRenderer;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.junit.jupiter.api.BeforeAll;
@@ -120,7 +121,7 @@ class ClientPingRuntimeMonitorTest {
 		var collector = new ClientMonitorCollector(new MonitorTuning(1, 1), () -> clock.getAndAdd(10));
 		var state = new ClientMonitorState(collector, clock::get); runtime.monitor(state); state.configure(true, Metric.defaults());
 		runtime.prepareInventoryTracking(null); // No live level: clear the real projection.
-		runtime.drawInventoryTracking(allocate(RecordingGraphics.class));
+		runtime.drawInventoryTracking(allocate(RecordingGraphics.class), MarkerHudFrame.capture(runtime.inventoryTracking()));
 		state.tick(1);
 		assertEquals(1, state.view().local().tracking().timing(Phase.PREPARE).count());
 		assertEquals(1, state.view().local().tracking().timing(Phase.DRAW).count());

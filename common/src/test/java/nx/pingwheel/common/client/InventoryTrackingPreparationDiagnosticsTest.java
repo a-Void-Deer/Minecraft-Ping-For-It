@@ -29,6 +29,7 @@ import nx.pingwheel.common.client.spatial.SpatialSelectorSession;
 import nx.pingwheel.common.config.ClientConfig;
 import nx.pingwheel.common.diagnostics.LoggingProfile;
 import nx.pingwheel.common.domain.MarkerId;
+import nx.pingwheel.common.domain.PingTypeCatalog;
 import nx.pingwheel.common.domain.Target;
 import nx.pingwheel.common.interaction.CapturedRay;
 import nx.pingwheel.common.interaction.InteractionToken;
@@ -37,6 +38,7 @@ import nx.pingwheel.common.interaction.state.PingInteractionLogger;
 import nx.pingwheel.common.interaction.state.PingInteractionPhase;
 import nx.pingwheel.common.interaction.state.TargetValidation;
 import nx.pingwheel.common.marker.MarkerAnchor;
+import nx.pingwheel.common.marker.MarkerRemovalReason;
 import nx.pingwheel.common.marker.MarkerSnapshot;
 import nx.pingwheel.common.monitor.MonitorSchema.Metric;
 import nx.pingwheel.common.monitor.MonitorSchema.Phase;
@@ -47,7 +49,7 @@ import nx.pingwheel.common.presentation.inventory.InventoryResourceKind;
 import nx.pingwheel.common.presentation.inventory.client.ClientInventory;
 import nx.pingwheel.common.presentation.client.ClientPresentation;
 import nx.pingwheel.common.render.InventoryTrackingDiagnostics;
-import nx.pingwheel.common.render.InventoryTrackingRenderer;
+import nx.pingwheel.common.render.MarkerHudFrame;
 import nx.pingwheel.common.render.RecordingWheelGraphics;
 import nx.pingwheel.common.render.SpatialOverlayRenderer;
 import nx.pingwheel.common.render.WorldRenderContext;
@@ -69,6 +71,41 @@ class InventoryTrackingPreparationDiagnosticsTest {
 	private static final String DIMENSION = "minecraft:overworld";
 
 	@BeforeAll static void bootstrap() { SharedConstants.tryDetectVersion(); Bootstrap.bootStrap(); }
+
+	@Test
+	void hiddenTrackingStillPreparesTheWinnerAndLosesOnlyRetiredPaint() throws Exception {
+		var config = ClientConfig.HANDLER.getConfig();
+		int previous = config.getMaxTargetInfoLines();
+		try (var fixture = new Fixture()) {
+			config.setMaxTargetInfoLines(0);
+			fixture.marker(401, 4, "Stone");
+			fixture.marker(402, 8, "Dirt");
+			var frame = fixture.frame();
+			fixture.runtime.prepareInventoryTracking(frame);
+			assertEquals(List.of("Stone", "Dirt"), fixture.labels());
+			var fallback = fixture.runtime.inventoryTracking().getFirst();
+			assertEquals(0, fallback.propertyCandidates(), "an absent ordinary view reserves no slots");
+			assertEquals(0xFF000000 | PingTypeCatalog.builtIn().findById("attention").orElseThrow().outlineColor(), fallback.markerArgb());
+			try (var logs = new DiagnosticLogCapture()) {
+				fixture.draw(new RecordingWheelGraphics());
+				assertTrue(logs.events().isEmpty(), "a hidden projection never asks for the missing font");
+			}
+			config.setMaxTargetInfoLines(1);
+			var beforeRemoval = MarkerHudFrame.capture(fixture.runtime.inventoryTracking());
+			fixture.runtime.applyRemoved(new MarkerId(401), MarkerRemovalReason.CANCELLED);
+			assertEquals(List.of("Dirt"), fixture.labels(), "a removal before GUI dispatch retires only that annotation");
+			try (var logs = new DiagnosticLogCapture()) {
+				fixture.runtime.drawInventoryTracking(new RecordingWheelGraphics(), beforeRemoval);
+				assertTrue(logs.events().isEmpty(), "an obsolete frame cannot reach font lookup after a reentrant removal");
+			}
+			fixture.runtime.refreshPresentationDisplay();
+			assertTrue(fixture.labels().isEmpty(), "no previous tracking paint during the ordinary refresh");
+			fixture.runtime.prepareInventoryTracking(frame);
+			assertEquals(List.of("Dirt"), fixture.labels(), "showing rows again needs no new tracking packet");
+		} finally {
+			config.setMaxTargetInfoLines(previous);
+		}
+	}
 
 	@Test
 	void markerFailureIsIsolatedPerMarkerNeverPublishesStaleDataAndRecoversAtDeepOnly() throws Exception {
@@ -147,7 +184,7 @@ class InventoryTrackingPreparationDiagnosticsTest {
 			assertEquals(List.of("Stone"), fixture.labels());
 			try (var logs = new DiagnosticLogCapture(LoggingProfile.DEEP)) {
 				var graphics = new RecordingWheelGraphics();
-				fixture.level.duringLookup = () -> fixture.runtime.drawInventoryTracking(graphics);
+				fixture.level.duringLookup = () -> fixture.draw(graphics);
 				fixture.level.dimensionFailure = new IllegalStateException("private-dimension");
 				fixture.runtime.prepareInventoryTracking(frame);
 				assertTrue(fixture.labels().isEmpty(), "a failed frame never publishes the previous frame's annotations");
@@ -208,7 +245,7 @@ class InventoryTrackingPreparationDiagnosticsTest {
 			setField(Minecraft.class, fixture.game, "font", font);
 			setField(Minecraft.class, fixture.game, "window", null);
 			var graphics = new RecordingWheelGraphics();
-			fixture.runtime.drawInventoryTracking(graphics);
+			fixture.draw(graphics);
 			assertTrue(graphics.pose().clear());
 			var event = logs.operation("handling=layout-skipped").getFirst();
 			assertEquals(Level.WARN, event.getLevel());
@@ -217,7 +254,7 @@ class InventoryTrackingPreparationDiagnosticsTest {
 			assertFalse(text.contains("Stone"), text);
 
 			setField(Minecraft.class, fixture.game, "window", fixture.window);
-			assertSame(failure, assertThrows(IllegalStateException.class, () -> fixture.runtime.drawInventoryTracking(graphics)));
+			assertSame(failure, assertThrows(IllegalStateException.class, () -> fixture.draw(graphics)));
 			assertEquals(1, font.drawCalls, "the restored window reaches the injected font draw");
 			assertTrue(graphics.pose().clear());
 			assertEquals(1, logs.operation("site=inventory-tracking/layout").size());
@@ -301,12 +338,12 @@ class InventoryTrackingPreparationDiagnosticsTest {
 			return WorldRenderContext.of(new Matrix4f(), new Matrix4f(), 0f, camera);
 		}
 
-		@SuppressWarnings("unchecked")
-		@Unmodifiable List<String> labels() throws Exception {
-			var field = ClientPingRuntime.class.getDeclaredField("trackingPaint");
-			field.setAccessible(true);
-			@Unmodifiable List<InventoryTrackingRenderer.MarkerLines> markers = (List<InventoryTrackingRenderer.MarkerLines>)field.get(runtime);
-			return markers.stream().map(marker -> marker.lines().getFirst().label()).toList();
+		void draw(RecordingWheelGraphics graphics) {
+			runtime.drawInventoryTracking(graphics, MarkerHudFrame.capture(runtime.inventoryTracking()));
+		}
+
+		@Unmodifiable List<String> labels() {
+			return runtime.inventoryTracking().stream().map(marker -> marker.lines().getFirst().label()).toList();
 		}
 
 		@Override public void close() throws Exception {
