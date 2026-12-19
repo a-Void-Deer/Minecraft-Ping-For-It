@@ -58,7 +58,13 @@ final class MarkerHudBatch implements MarkerPrimitives, AutoCloseable {
 	public void beforeItem(Matrix4f pose, int backplateArgb) {
 		if (closed) throw new IllegalStateException("Marker batch is closed");
 		submit();
-		pass.begin(graphics); // An item can be the first or only operation of the pass.
+		try {
+			pass.begin(graphics); // An item can be the first or only operation of the pass.
+		} catch (RuntimeException | LinkageError | AssertionError failure) {
+			// An empty queue can open the host boundary here, before the item's marker has drawn.
+			MarkerHudDraw.attributeSubmissionFailure(submit);
+			throw failure;
+		}
 		pass.beforeItem(pose, backplateArgb, submit);
 	}
 
@@ -118,7 +124,7 @@ final class MarkerHudBatch implements MarkerPrimitives, AutoCloseable {
 			finishRun(current);
 		} catch (RuntimeException | LinkageError | AssertionError failure) {
 			// Building and indexing a pending run belong to the queue, not the triggering painter.
-			if (submit instanceof MarkerHudDraw draw) draw.stage = MarkerHudDraw.Stage.SUBMIT;
+			MarkerHudDraw.attributeSubmissionFailure(submit);
 			throw failure;
 		}
 	}
@@ -160,7 +166,7 @@ final class MarkerHudBatch implements MarkerPrimitives, AutoCloseable {
 			}
 		} catch (RuntimeException | LinkageError | AssertionError failure) {
 			// Automatic drains can run inside another marker's label or before its item.
-			if (submit instanceof MarkerHudDraw draw) draw.stage = MarkerHudDraw.Stage.SUBMIT;
+			MarkerHudDraw.attributeSubmissionFailure(submit);
 			throw failure;
 		} finally {
 			for (var layer : layers) {

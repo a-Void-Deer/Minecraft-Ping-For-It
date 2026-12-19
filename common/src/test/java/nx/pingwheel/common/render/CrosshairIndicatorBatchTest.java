@@ -956,16 +956,22 @@ class CrosshairIndicatorBatchTest {
 		for (var failure : List.of(Failure.ENTRY_FLUSH, Failure.MESH, Failure.EXIT_FLUSH, Failure.MANAGED_POP)) {
 			var graphics = new RecordingGraphics();
 			graphics.failure = failure;
-			try (var logs = new DiagnosticLogCapture()) {
+			try (var logs = new DiagnosticLogCapture(LoggingProfile.DEEP)) {
 				var error = assertThrows(IllegalStateException.class, () -> graphics.draw(List.of(behind), frame(400, 240)));
 				assertEquals(failure.name(), error.getMessage());
 				assertEquals(1, logs.operation("site=marker-hud/").size());
-				var report = logs.operation("site=marker-hud/draw").getFirst().getMessage().getFormattedMessage();
+				var event = logs.operation("site=marker-hud/draw").getFirst();
+				assertEquals(org.apache.logging.log4j.Level.ERROR, event.getLevel());
+				var report = event.getMessage().getFormattedMessage();
 				assertTrue(report.contains(switch (failure) {
-					case ENTRY_FLUSH -> "handling=pointer";
-					case MESH -> "handling=batch-submit";
-					default -> "handling=cleanup";
-				}));
+					case ENTRY_FLUSH, MESH -> "handling=batch-submit";
+					case EXIT_FLUSH, MANAGED_POP -> "handling=cleanup";
+					default -> throw new AssertionError(failure);
+				}), report);
+				assertFalse(report.contains("marker=1"),
+					"a batch boundary or cleanup failure never exposes the triggering marker: " + report);
+				assertEquals(failure == Failure.MESH, report.contains("material="),
+					"only an actual mesh submission names its material: " + report);
 			}
 			assertEquals("restore-depth:parent", graphics.events.getLast());
 			if (failure == Failure.ENTRY_FLUSH) {
@@ -977,6 +983,30 @@ class CrosshairIndicatorBatchTest {
 			assertTrue(graphics.pose().clear());
 			graphics.assertDepth(false);
 		}
+	}
+
+	@Test
+	void screenEdgeItemPointerEntryFlushFailureIsAttributedToTheBatchBoundary() throws Exception {
+		var graphics = new RecordingGraphics();
+		graphics.failure = Failure.ENTRY_FLUSH;
+		var item = marker(2, DIMENSION, new ScreenPos(100, 120, -1));
+		setViewField(item, "itemStack", new ItemStack(Items.STICK));
+		try (var logs = new DiagnosticLogCapture(LoggingProfile.DEEP)) {
+			var thrown = assertThrows(IllegalStateException.class, () -> graphics.draw(List.of(item), edgeFrame()));
+			assertEquals(Failure.ENTRY_FLUSH.name(), thrown.getMessage());
+			assertEquals(1, logs.operation("site=marker-hud/").size());
+			var event = logs.operation("site=marker-hud/draw").getFirst();
+			assertEquals(org.apache.logging.log4j.Level.ERROR, event.getLevel());
+			var report = event.getMessage().getFormattedMessage();
+			assertTrue(report.contains("handling=batch-submit"), report);
+			assertFalse(report.contains("marker=2"), "the host boundary failure does not expose the item marker: " + report);
+			assertFalse(report.contains("material="), "no private mesh was submitted before the host flush: " + report);
+		}
+		assertTrue(graphics.painterCalls.isEmpty(), "the host flush fails before native item painting");
+		assertEquals(List.of("read-depth-enable", "read-depth-function", "flush:parent", "restore-depth:parent"),
+			graphics.events);
+		graphics.assertDepth(false);
+		assertTrue(graphics.pose().clear());
 	}
 
 	private static ClientConfig scales(double icon, double target, double distance, double extra, double author) {

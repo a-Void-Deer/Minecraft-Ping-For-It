@@ -68,11 +68,17 @@ final class CrosshairIndicatorBatch implements MarkerPrimitives, AutoCloseable {
 	void begin() {
 		if (closed) throw new IllegalStateException("Crosshair batch is closed");
 		if (active) return;
-		// Managed GuiGraphics flushes before a native scissor change, unmanaged does not.
-		// Drain once here for both callers rather than changing vanilla's managed flag.
-		pass.begin(graphics);
-		active = true; // Native enableScissor pushes before it applies the new rectangle.
-		graphics.enableScissor(clip.left(), clip.top(), clip.right(), clip.bottom());
+		try {
+			// Managed GuiGraphics flushes before a native scissor change, unmanaged does not.
+			// Drain once here for both callers rather than changing vanilla's managed flag.
+			pass.begin(graphics);
+			active = true; // Native enableScissor pushes before it applies the new rectangle.
+			graphics.enableScissor(clip.left(), clip.top(), clip.right(), clip.bottom());
+		} catch (RuntimeException | LinkageError | AssertionError failure) {
+			// Host flush and clip opening belong to the batch boundary, before any pointer geometry exists.
+			MarkerHudDraw.attributeSubmissionFailure(submit);
+			throw failure;
+		}
 	}
 
 	@Override
@@ -182,7 +188,7 @@ final class CrosshairIndicatorBatch implements MarkerPrimitives, AutoCloseable {
 			if (arrows != null) for (var lane : arrows.values()) lane.submit(submit);
 		} catch (RuntimeException | LinkageError | AssertionError failure) {
 			// A plate can trigger a shared lane build before the mesh callback runs.
-			if (submit instanceof MarkerHudDraw draw) draw.stage = MarkerHudDraw.Stage.SUBMIT;
+			MarkerHudDraw.attributeSubmissionFailure(submit);
 			throw failure;
 		}
 	}

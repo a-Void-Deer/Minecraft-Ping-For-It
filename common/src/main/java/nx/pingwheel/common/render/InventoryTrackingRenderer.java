@@ -140,12 +140,13 @@ public final class InventoryTrackingRenderer {
 		double framebufferScale, CrosshairIndicatorBatch.MeshSubmitter submitMesh, CrosshairIndicatorBatch.DepthAccess depth) {
 		var attempt = new DrawAttempt();
 		var draw = new MarkerHudDraw(submitMesh, DrawContext::renderGuiItemModel);
+		boolean drawn = false;
 		try (var batch = new MarkerHudBatch(graphics, draw, depth)) {
 			var context = new DrawContext(graphics, draw, framebufferScale, batch);
 			for (var marker : markers) {
 				attempt.stage = "batch-submit";
 				batch.beginSlot();
-				drawMarker(context, marker, layout, attempt);
+				drawn |= drawMarker(context, marker, layout, attempt);
 			}
 			attempt.stage = "batch-submit";
 			batch.submit();
@@ -154,17 +155,18 @@ public final class InventoryTrackingRenderer {
 			InventoryTrackingDiagnostics.drawFailed(draw.stage == MarkerHudDraw.Stage.SUBMIT ? "batch-submit" : attempt.stage, failure);
 			throw failure;
 		}
-		InventoryTrackingDiagnostics.layoutFinished(true);
+		if (drawn) InventoryTrackingDiagnostics.layoutFinished(true);
 	}
 
 	static void drawMarker(DrawContext context, MarkerLines marker, MarkerHudLayout layout) {
 		drawMarker(context, marker, layout, new DrawAttempt());
 	}
 
-	private static void drawMarker(DrawContext context, MarkerLines marker, MarkerHudLayout layout, DrawAttempt attempt) {
+	private static boolean drawMarker(DrawContext context, MarkerLines marker, MarkerHudLayout layout, DrawAttempt attempt) {
 		attempt.stage = "marker";
 		var pose = context.getMatrices();
 		pose.pushPose();
+		boolean drawn = false;
 		try (PoseScope pop = pose::popPose) {
 			attempt.stage = "transform";
 			pose.translate(marker.x(), marker.y(), 0);
@@ -188,10 +190,11 @@ public final class InventoryTrackingRenderer {
 					continue;
 				}
 				attempt.stage = "label-draw";
-				context.renderLabel(layout.font, text, layout.extraY(MarkerHudLayout.PRESENTATION_ROWS + row) - above,
+				drawn |= context.renderLabel(layout.font, text, layout.extraY(MarkerHudLayout.PRESENTATION_ROWS + row) - above,
 					layout.extraTextScale, null, color, failure -> InventoryTrackingDiagnostics.labelFailed(row, "measure", failure));
 			}
 			attempt.stage = "cleanup";
 		}
+		return drawn;
 	}
 }

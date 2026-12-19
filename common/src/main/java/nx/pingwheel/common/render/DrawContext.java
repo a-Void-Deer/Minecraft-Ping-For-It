@@ -70,7 +70,8 @@ public class DrawContext {
 		renderLabel(font, text, y, scale, player, color, null);
 	}
 
-	void renderLabel(Font font, Component text, float y, float scale, @Nullable PlayerInfo player, int color,
+	/** Returns whether a label was drawn; a measurement or preparation failure omits only this row. */
+	boolean renderLabel(Font font, Component text, float y, float scale, @Nullable PlayerInfo player, int color,
 		@Nullable Consumer<Throwable> onMeasureFailure) {
 		int extraWidth = player != null ? 10 : 0;
 		final int width;
@@ -81,11 +82,11 @@ public class DrawContext {
 		} catch (RuntimeException | LinkageError | AssertionError failure) {
 			if (onMeasureFailure != null) {
 				onMeasureFailure.accept(failure);
-				return;
+				return false;
 			}
 			if (!(markerItemPainter instanceof MarkerHudDraw draw) || draw.view == null) throw failure;
 			MarkerHudDraw.Preparation.LABEL.failed(failure, () -> draw.view.diagnosticContext() + " rowY=" + y);
-			return;
+			return false;
 		}
 
 		matrices.pushPose();
@@ -107,6 +108,7 @@ public class DrawContext {
 		} finally {
 			matrices.popPose();
 		}
+		return true;
 	}
 
 	public void renderPlayerHead(PlayerInfo player) {

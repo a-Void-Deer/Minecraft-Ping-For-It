@@ -58,6 +58,11 @@ final class MarkerHudDraw implements CrosshairIndicatorBatch.MeshSubmitter, Draw
 		this.items = items;
 	}
 
+	/** Attribute a shared batch boundary failure to submission, not to the triggering marker. */
+	static void attributeSubmissionFailure(CrosshairIndicatorBatch.MeshSubmitter submit) {
+		if (submit instanceof MarkerHudDraw draw) draw.stage = Stage.SUBMIT;
+	}
+
 	// Restore on success only. The single outer catch reports the failing stage after resource cleanup.
 	@Override public void submit(RenderType type, MeshData mesh, int tint) {
 		Stage previous = stage;

@@ -65,6 +65,68 @@ class InventoryTrackingRendererDiagnosticsTest {
 	}
 
 	@Test
+	void emptyHudClearsPendingLayoutFailureWithoutReportingRecovery() throws Exception {
+		var graphics = new RecordingWheelGraphics();
+		var marker = marker();
+		@Nullable var previousGame = CommonClient.Game;
+		CommonClient.Game = null;
+		try (var logs = new DiagnosticLogCapture(LoggingProfile.DEEP)) {
+			InventoryTrackingRenderer.draw(graphics, List.of(marker));
+			assertEquals(1, logs.events().size());
+			assertEquals(Level.WARN, logs.operation("handling=layout-skipped").getFirst().getLevel());
+
+			InventoryTrackingRenderer.draw(graphics, List.of());
+			assertEquals(1, logs.events().size(), "an empty HUD clears a pending layout failure without a report");
+
+			InventoryTrackingRenderer.draw(graphics, List.of(marker), layout(), 1.0, (type, mesh, tint) -> {}, new Depth());
+			assertEquals(1, logs.events().size(), "a cleared failure is not reported recovered later");
+		} finally {
+			CommonClient.Game = previousGame;
+			InventoryTrackingDiagnostics.unavailable();
+		}
+	}
+
+	@Test
+	void failedMeasurementsAreNotALayoutRecoveryUntilALabelIsActuallyDrawn() throws Exception {
+		var graphics = new RecordingWheelGraphics();
+		var font = new TestFont();
+		var layout = new MarkerHudLayout(new ClientConfig(), font);
+		var marker = new InventoryTrackingRenderer.MarkerLines(10, 120, 1f, false, List.of(
+			new InventoryTrackingRenderer.Line("Stone", 8L, null, null, null, false)));
+		@Nullable var previousGame = CommonClient.Game;
+		CommonClient.Game = null;
+		try (var logs = new DiagnosticLogCapture(LoggingProfile.DEEP)) {
+			InventoryTrackingRenderer.draw(graphics, List.of(marker));
+			assertEquals(1, logs.events().size());
+			assertEquals(Level.WARN, logs.operation("handling=layout-skipped").getFirst().getLevel());
+
+			font.failAll = true;
+			var backgroundVertices = new AtomicInteger();
+			InventoryTrackingRenderer.draw(graphics, List.of(marker), layout, 1.0, (type, mesh, tint) -> {
+				if (type == RenderType.gui()) backgroundVertices.addAndGet(mesh.drawState().vertexCount());
+			}, new Depth());
+			assertTrue(font.rowPositions.isEmpty(), "every measurement failure leaves no label");
+			assertEquals(0, backgroundVertices.get(), "no label leaves no backing");
+			assertEquals(1, logs.operation("handling=row-omitted").size());
+			assertTrue(logs.operation("handling=recovered").isEmpty(), "an empty HUD is not a layout recovery");
+			assertTrue(graphics.pose().clear());
+
+			font.failAll = false;
+			InventoryTrackingRenderer.draw(graphics, List.of(marker), layout, 1.0, (type, mesh, tint) -> {
+				if (type == RenderType.gui()) backgroundVertices.addAndGet(mesh.drawState().vertexCount());
+			}, new Depth());
+			assertEquals(1, font.rowPositions.size());
+			assertEquals(4, backgroundVertices.get());
+			var recovered = logs.operation("handling=recovered").getFirst().getMessage().getFormattedMessage();
+			assertTrue(recovered.contains("previousStage=font"), recovered);
+			assertEquals(3, logs.events().size(), "layout warning, label warning and the actual recovery");
+		} finally {
+			CommonClient.Game = previousGame;
+			InventoryTrackingDiagnostics.unavailable();
+		}
+	}
+
+	@Test
 	void missingDrawInputsSkipTheBatchAndOnlyACompletedDrawReportsRecovery() throws Exception {
 		var graphics = new RecordingWheelGraphics();
 		var depth = new Depth();
@@ -176,6 +238,7 @@ class InventoryTrackingRendererDiagnosticsTest {
 		private final List<String> measured = new ArrayList<>();
 		private final List<Float> rowPositions = new ArrayList<>();
 		private boolean failMiddle;
+		private boolean failAll;
 
 		private TestFont() { super(id -> { throw new AssertionError("no glyph rasterization"); }, false); }
 
@@ -183,7 +246,7 @@ class InventoryTrackingRendererDiagnosticsTest {
 		@Override public int width(FormattedText text) {
 			String value = text.getString();
 			measured.add(value);
-			if (failMiddle && value.equals("Middle")) throw new IllegalStateException("private-width");
+			if (failAll || (failMiddle && value.equals("Middle"))) throw new IllegalStateException("private-width");
 			return 10;
 		}
 		@Override public int width(FormattedCharSequence text) { return 10; }
