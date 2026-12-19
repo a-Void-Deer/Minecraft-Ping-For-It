@@ -14,8 +14,7 @@ import net.minecraft.client.gui.components.tabs.TabNavigationBar;
 import net.minecraft.client.gui.narration.NarratedElementType;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.narration.NarrationThunk;
-import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.sounds.SoundEngine;
+import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.client.sounds.SoundManager;
 import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
@@ -69,14 +68,28 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_DOWN;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT_ALT;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT_SHIFT;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT_ALT;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_SPACE;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_UP;
+import static org.lwjgl.glfw.GLFW.GLFW_MOD_ALT;
 
 /** Headless mounted-widget seams with a physical modifier-key read; this is not a live-window or macOS claim. */
 @NotNullByDefault
 @ResourceLock("minecraft.client")
 @ResourceLock("minecraft.language")
 class LoggingProfileScreenTest {
+	private static final @Unmodifiable List<LoggingProfile> ORDINARY = List.of(LoggingProfile.NORMAL, LoggingProfile.DEEP);
+	private static final @Unmodifiable List<LoggingProfile> WITH_ALT = List.of(
+		LoggingProfile.NORMAL, LoggingProfile.DEEP, LoggingProfile.DEBUG);
+
 	@BeforeAll
 	static void bootstrap() {
 		SharedConstants.tryDetectVersion();
@@ -84,145 +97,216 @@ class LoggingProfileScreenTest {
 	}
 
 	@Test
-	void navigationAndResizeDoNotCarryTheTemporaryAltCandidate() throws Exception {
-		var config = new ClientConfig();
-		LoggingProfile previousRuntime = Diagnostics.profile(DiagnosticSide.CLIENT);
-		try {
-			withScreen(config, (screen, client) -> {
-				openCategory(screen, Category.CLIENT_DEBUG);
-				LoggingProfileButton button = loggingProfileButton(screen);
+	void onlyOpeningSamplesPhysicalAltAndOnlyConfirmationEditsTheClient() throws Exception {
+		var config = new CountingConfig(LoggingProfile.NORMAL);
+		withScreen(config, (screen, client) -> {
+			Diagnostics.setProfile(DiagnosticSide.CLIENT, LoggingProfile.NORMAL);
+			openCategory(screen, Category.CLIENT_DEBUG);
+			focus(screen, loggingProfileButton(screen));
+			PhysicalAltKeys.assertReads(0);
 
-				PhysicalAltKeys.hold(true);
-				button.onClick(0, 0);
-				button.onClick(0, 0);
-				PhysicalAltKeys.hold(false);
-				assertEquals(LoggingProfile.DEBUG, config.getLoggingProfile());
-				assertEquals("Logging Detail: Debug", button.getMessage().getString());
+			// Stale event flags and a physical Shift are not a physical Alt/Option press.
+			PhysicalAltKeys.hold(GLFW_KEY_LEFT_SHIFT);
+			assertTrue(screen.keyPressed(GLFW_KEY_SPACE, 0, GLFW_MOD_ALT));
+			assertMenu(screen, ORDINARY);
+			assertTrue(screen.keyPressed(GLFW_KEY_SPACE, 0, GLFW_MOD_ALT));
+			screen.keyReleased(GLFW_KEY_SPACE, 0, GLFW_MOD_ALT);
+			assertMenu(screen, ORDINARY);
+			PhysicalAltKeys.assertReads(1);
 
-				backButton(screen).onPress();
-				selectScope(screen, 1);
-				openCategory(screen, Category.SERVER_DEBUG);
-				backButton(screen).onPress();
-				selectScope(screen, 0);
-				openCategory(screen, Category.CLIENT_DEBUG);
-				screen.resizeTo(640, 360);
+			PhysicalAltKeys.hold(GLFW_KEY_RIGHT_ALT);
+			screen.keyPressed(GLFW_KEY_RIGHT_ALT, 0, GLFW_MOD_ALT);
+			screen.tick();
+			press(screen, GLFW_KEY_DOWN);
+			assertEquals(LoggingProfile.DEEP, assertMenu(screen, ORDINARY).highlighted());
+			assertEquals(LoggingProfile.NORMAL, config.getLoggingProfile());
+			assertEquals(LoggingProfile.NORMAL, Diagnostics.profile(DiagnosticSide.CLIENT));
+			assertEquals(0, config.edits);
+			assertTrue(screen.keyPressed(GLFW_KEY_ESCAPE, 0, 0));
+			assertNull(screen.dropdownMenu());
+			assertTrue(screen.keyPressed(GLFW_KEY_ESCAPE, 0, 0), "held Escape must not also leave the category");
+			screen.keyReleased(GLFW_KEY_ESCAPE, 0, 0);
+			assertLoggingFocused(screen);
+			assertEquals(0, config.edits);
+			PhysicalAltKeys.assertReads(1);
 
-				LoggingProfileButton reopened = loggingProfileButton(screen);
-				assertEquals("Logging Detail: Debug", reopened.getMessage().getString(),
-					"the selected Debug value remains truthful after navigation and resize");
-
-				reopened.onClick(0, 0);
-				assertEquals(LoggingProfile.NORMAL, config.getLoggingProfile());
-				reopened.onClick(0, 0);
-				assertEquals(LoggingProfile.DEEP, config.getLoggingProfile(),
-					"a released Alt candidate is not retained by the page or screen session");
-
-				PhysicalAltKeys.hold(true);
-				reopened.onClick(0, 0);
-				assertEquals(LoggingProfile.DEBUG, config.getLoggingProfile(),
-					"a later Alt press still adds Debug for that press only");
-			});
-		} finally {
-			PhysicalAltKeys.hold(false);
-			Diagnostics.setProfile(DiagnosticSide.CLIENT, previousRuntime);
-		}
+			press(screen, GLFW_KEY_ENTER);
+			assertMenu(screen, WITH_ALT);
+			PhysicalAltKeys.assertReads(2);
+			PhysicalAltKeys.release();
+			screen.keyReleased(GLFW_KEY_RIGHT_ALT, 0, 0);
+			screen.tick();
+			press(screen, GLFW_KEY_DOWN);
+			press(screen, GLFW_KEY_DOWN);
+			assertEquals(LoggingProfile.DEBUG, assertMenu(screen, WITH_ALT).highlighted());
+			assertEquals(0, config.edits, "highlighting DEBUG after Alt release is not a selection");
+			assertEquals(LoggingProfile.NORMAL, Diagnostics.profile(DiagnosticSide.CLIENT));
+			assertFalse(monitorHeading(screen));
+			assertTrue(screen.keyPressed(GLFW_KEY_ENTER, 0, 0));
+			assertNull(screen.dropdownMenu());
+			assertEquals(LoggingProfile.DEBUG, config.getLoggingProfile());
+			assertEquals(LoggingProfile.DEBUG, Diagnostics.profile(DiagnosticSide.CLIENT));
+			assertTrue(monitorHeading(screen));
+			assertLoggingFocused(screen);
+			assertTrue(screen.keyPressed(GLFW_KEY_ENTER, 0, 0));
+			screen.keyReleased(GLFW_KEY_ENTER, 0, 0);
+			assertNull(screen.dropdownMenu(), "key repeat cannot reopen the menu on the rebuilt row");
+			assertEquals(1, config.edits);
+			PhysicalAltKeys.assertReads(2);
+			press(screen, GLFW_KEY_ENTER);
+			assertMenu(screen, ORDINARY);
+			PhysicalAltKeys.assertReads(3);
+			press(screen, GLFW_KEY_ESCAPE);
+			assertEquals(1, config.edits);
+		});
 	}
 
 	@Test
-	void mountedRowReadsPhysicalAltAndDoesNotPersistAnUnlock() throws Exception {
-		var config = new ClientConfig();
-		LoggingProfile previousRuntime = Diagnostics.profile(DiagnosticSide.CLIENT);
-		try {
-			withScreen(config, (screen, client) -> {
-				openCategory(screen, Category.CLIENT_DEBUG);
-				LoggingProfileButton button = loggingProfileButton(screen);
+	void mouseCanSelectDebugAfterAltReleaseButNavigationAndResizeDoNotCarryTheCandidate() throws Exception {
+		var config = new CountingConfig(LoggingProfile.DEEP);
+		withScreen(config, (screen, client) -> {
+			Diagnostics.setProfile(DiagnosticSide.CLIENT, LoggingProfile.DEEP);
+			openCategory(screen, Category.CLIENT_DEBUG);
+			PhysicalAltKeys.hold(GLFW_KEY_LEFT_ALT);
+			var button = loggingProfileButton(screen);
+			click(screen, button.getX() + 3, button.getY() + button.getHeight() / 2.0);
+			assertMenu(screen, WITH_ALT);
+			PhysicalAltKeys.release();
+			assertEquals(0, config.edits);
+			assertEquals(LoggingProfile.DEEP, Diagnostics.profile(DiagnosticSide.CLIENT));
+			assertFalse(monitorHeading(screen));
+			clickChoice(screen, LoggingProfile.DEBUG);
+			assertEquals(1, config.edits);
+			assertEquals(LoggingProfile.DEBUG, config.getLoggingProfile());
+			assertEquals(LoggingProfile.DEBUG, Diagnostics.profile(DiagnosticSide.CLIENT));
+			assertLoggingFocused(screen);
+			PhysicalAltKeys.assertReads(1);
 
-				PhysicalAltKeys.hold(true);
-				button.onClick(0, 0);
-				assertEquals(LoggingProfile.DEEP, config.getLoggingProfile());
-				assertEquals("Logging Detail: Detailed", button.getMessage().getString());
+			press(screen, GLFW_KEY_ESCAPE);
+			openServerDebug(screen, snapshot(true, LoggingProfile.NORMAL));
+			click(screen, loggingProfileButton(screen));
+			assertMenu(screen, ORDINARY);
+			assertFalse(monitorHeading(screen));
+			press(screen, GLFW_KEY_ESCAPE);
+			press(screen, GLFW_KEY_ESCAPE);
+			selectScope(screen, 0);
+			openCategory(screen, Category.CLIENT_DEBUG);
+			screen.resizeTo(640, 360);
+			var reopened = loggingProfileButton(screen);
+			click(screen, reopened.getRight() - 3, reopened.getY() + reopened.getHeight() / 2.0);
+			assertMenu(screen, ORDINARY);
+			assertClientCaption(screen, LoggingProfile.DEBUG);
+			assertTrue(monitorHeading(screen));
+			assertEquals(1, config.edits);
+			PhysicalAltKeys.assertReads(3);
+			press(screen, GLFW_KEY_ESCAPE);
+			assertLoggingFocused(screen);
+			assertEquals(LoggingProfile.DEBUG, config.getLoggingProfile());
+		});
+	}
 
-				button.onClick(0, 0);
-				assertEquals(LoggingProfile.DEBUG, config.getLoggingProfile());
-				assertEquals("Logging Detail: Debug", button.getMessage().getString());
-
-				PhysicalAltKeys.hold(false);
-				assertEquals("Logging Detail: Debug", button.getMessage().getString(),
-					"releasing Alt changes no value and no caption");
-
-				button.onClick(0, 0);
-				assertEquals(LoggingProfile.NORMAL, config.getLoggingProfile());
-				button.onClick(0, 0);
-				assertEquals(LoggingProfile.DEEP, config.getLoggingProfile(),
-					"the physical Alt press left no persistent candidate");
-			});
-		} finally {
-			PhysicalAltKeys.hold(false);
-			Diagnostics.setProfile(DiagnosticSide.CLIENT, previousRuntime);
-		}
+	@Test
+	void wheelOverTheClosedLoggingButtonScrollsTheListWithoutReadingAltOrEditing() throws Exception {
+		var config = new CountingConfig(LoggingProfile.DEBUG);
+		config.setMonitorHudEnabled(true);
+		withScreen(config, (screen, client) -> {
+			openCategory(screen, Category.CLIENT_DEBUG);
+			var button = loggingProfileButton(screen);
+			var list = optionsList(screen);
+			double before = list.getScrollAmount();
+			PhysicalAltKeys.hold(GLFW_KEY_LEFT_ALT);
+			client.setLastInputType(InputType.MOUSE);
+			assertTrue(screen.mouseScrolled(button.getX() + 5, button.getY() + 5, 0, -1));
+			assertTrue(list.getScrollAmount() > before);
+			assertNull(screen.dropdownMenu());
+			assertEquals(0, config.edits);
+			assertTrue(config.isMonitorHudEnabled());
+			PhysicalAltKeys.assertReads(0);
+		});
 	}
 
 	@Test
 	void loggingRowsExposeNativeHelpWithoutUnlockOrDebugHints() throws Exception {
-		withScreen(new ClientConfig(), (screen, client) -> {
+		var config = new ClientConfig();
+		config.setLoggingProfile(LoggingProfile.NORMAL);
+		withScreen(config, (screen, client) -> {
 			openCategory(screen, Category.CLIENT_DEBUG);
-			LoggingProfileButton clientRow = loggingProfileButton(screen);
-			assertTrue(clientRow.getMessage().getString().contains("Logging Detail"));
-			String clientHelp = tooltipText(clientRow);
-			assertFalse(clientHelp.isBlank(), "the client row exposes native help");
-			assertNoUnlockHint(clientHelp);
-
-			backButton(screen).onPress();
-			selectScope(screen, 1);
-			ServerSettingsModel model = serverSettings(screen);
-			model.setClientPermission(true);
-			screen.onServerConfigSnapshot(model.beginSessionIfNeeded(), snapshot(true, LoggingProfile.NORMAL));
-			openCategory(screen, Category.SERVER_DEBUG);
-			LoggingProfileButton serverRow = loggingProfileButton(screen);
-			assertTrue(serverRow.getMessage().getString().contains("Server Logging Detail"));
-			String serverHelp = tooltipText(serverRow);
-			assertFalse(serverHelp.isBlank(), "the server row exposes native help");
-			assertNoUnlockHint(serverHelp);
+			assertClientCaption(screen, LoggingProfile.NORMAL);
+			assertNoUnlockHint(tooltipText(loggingProfileButton(screen)));
+			PhysicalAltKeys.hold(GLFW_KEY_LEFT_ALT);
+			click(screen, loggingProfileButton(screen));
+			press(screen, GLFW_KEY_DOWN);
+			press(screen, GLFW_KEY_DOWN);
+			assertEquals(LoggingProfile.DEBUG, assertMenu(screen, WITH_ALT).highlighted());
+			assertNoUnlockHint(menuHelp(screen));
+			PhysicalAltKeys.release();
+			press(screen, GLFW_KEY_ESCAPE);
+			assertClientCaption(screen, LoggingProfile.NORMAL);
+			// Reopen on the same row without any intervening commit or page rebuild.
+			click(screen, loggingProfileButton(screen));
+			assertMenu(screen, ORDINARY);
+			PhysicalAltKeys.assertReads(2);
+			press(screen, GLFW_KEY_ESCAPE);
+			press(screen, GLFW_KEY_ESCAPE);
+			openServerDebug(screen, snapshot(true, LoggingProfile.DEBUG));
+			assertServerCaption(screen, LoggingProfile.DEBUG);
+			assertNoUnlockHint(tooltipText(loggingProfileButton(screen)));
+			PhysicalAltKeys.hold(GLFW_KEY_LEFT_ALT);
+			click(screen, loggingProfileButton(screen));
+			assertEquals(LoggingProfile.DEBUG, assertMenu(screen, WITH_ALT).highlighted());
+			assertNoUnlockHint(menuHelp(screen));
+			press(screen, GLFW_KEY_ESCAPE);
 		});
 	}
 
 	@Test
 	void clientRowShowsARealDebugValueAndAppliesClickChangesToConfigAndRuntime() throws Exception {
-		var config = new ClientConfig();
-		config.setLoggingProfile(LoggingProfile.DEBUG);
+		var config = new CountingConfig(LoggingProfile.DEBUG);
 		config.setMonitorHudEnabled(true);
 		config.getMonitorMetrics().setSelected("summary.processing", false);
-		LoggingProfile previousRuntime = Diagnostics.profile(DiagnosticSide.CLIENT);
-		try {
-			withScreen(config, (screen, client) -> {
-				openCategory(screen, Category.CLIENT_DEBUG);
-				LoggingProfileButton button = loggingProfileButton(screen);
-				assertEquals("Logging Detail: Debug", button.getMessage().getString(),
-					"a current Debug value stays visible without holding Alt");
+		withScreen(config, (screen, client) -> {
+			Diagnostics.setProfile(DiagnosticSide.CLIENT, LoggingProfile.DEBUG);
+			Diagnostics.setProfile(DiagnosticSide.SERVER, LoggingProfile.DEEP);
+			openCategory(screen, Category.CLIENT_DEBUG);
+			assertClientCaption(screen, LoggingProfile.DEBUG);
+			click(screen, loggingProfileButton(screen));
+			assertMenu(screen, ORDINARY);
+			assertClientCaption(screen, LoggingProfile.DEBUG);
+			assertTrue(monitorHeading(screen));
+			assertTrue(config.isMonitorHudEnabled());
+			assertEquals(0, config.edits, "an absent current value is not a request to select the first option");
+			assertEquals(LoggingProfile.DEBUG, Diagnostics.profile(DiagnosticSide.CLIENT));
 
-				button.onPress();
-				assertEquals(LoggingProfile.NORMAL, config.getLoggingProfile());
-				assertEquals(LoggingProfile.NORMAL, Diagnostics.profile(DiagnosticSide.CLIENT));
-				assertFalse(config.isMonitorHudEnabled());
-				assertFalse(config.getMonitorMetrics().isSelected("summary.processing"));
+			clickChoice(screen, LoggingProfile.NORMAL);
+			assertLoggingFocused(screen);
+			assertEquals(LoggingProfile.NORMAL, config.getLoggingProfile());
+			assertEquals(LoggingProfile.NORMAL, Diagnostics.profile(DiagnosticSide.CLIENT));
+			assertEquals(LoggingProfile.DEEP, Diagnostics.profile(DiagnosticSide.SERVER));
+			assertFalse(monitorHeading(screen));
+			assertFalse(config.isMonitorHudEnabled());
+			assertFalse(config.getMonitorMetrics().isSelected("summary.processing"));
 
-				button.onPress();
-				assertEquals(LoggingProfile.DEEP, config.getLoggingProfile());
-				assertEquals(LoggingProfile.DEEP, Diagnostics.profile(DiagnosticSide.CLIENT));
-				assertFalse(config.isMonitorHudEnabled());
+			click(screen, loggingProfileButton(screen));
+			clickChoice(screen, LoggingProfile.DEEP);
+			assertClientCaption(screen, LoggingProfile.DEEP);
+			assertEquals(LoggingProfile.DEEP, config.getLoggingProfile());
+			assertEquals(LoggingProfile.DEEP, Diagnostics.profile(DiagnosticSide.CLIENT));
+			assertFalse(monitorHeading(screen));
+			assertFalse(config.isMonitorHudEnabled());
 
-				PhysicalAltKeys.hold(true);
-				button.onPress();
-				assertEquals(LoggingProfile.DEBUG, config.getLoggingProfile());
-				assertEquals(LoggingProfile.DEBUG, Diagnostics.profile(DiagnosticSide.CLIENT),
-					"the client setter immediately publishes the selected profile");
-				assertFalse(config.isMonitorHudEnabled(), "re-entering DEBUG never restores the HUD");
-				assertFalse(config.getMonitorMetrics().isSelected("summary.processing"));
-			});
-		} finally {
-			PhysicalAltKeys.hold(false);
-			Diagnostics.setProfile(DiagnosticSide.CLIENT, previousRuntime);
-		}
+			PhysicalAltKeys.hold(GLFW_KEY_LEFT_ALT);
+			click(screen, loggingProfileButton(screen));
+			clickChoice(screen, LoggingProfile.DEBUG);
+			PhysicalAltKeys.release();
+			assertClientCaption(screen, LoggingProfile.DEBUG);
+			assertEquals(LoggingProfile.DEBUG, config.getLoggingProfile());
+			assertEquals(LoggingProfile.DEBUG, Diagnostics.profile(DiagnosticSide.CLIENT));
+			assertEquals(LoggingProfile.DEEP, Diagnostics.profile(DiagnosticSide.SERVER));
+			assertEquals(3, config.edits);
+			assertTrue(monitorHeading(screen));
+			assertFalse(config.isMonitorHudEnabled(), "re-entering DEBUG never restores the HUD");
+			assertFalse(config.getMonitorMetrics().isSelected("summary.processing"));
+		});
 	}
 
 	@Test
@@ -233,109 +317,187 @@ class LoggingProfileScreenTest {
 		handler.load();
 		ClientConfig constructionTimeConfig = handler.getConfig();
 		assertEquals(LoggingProfile.NORMAL, constructionTimeConfig.getLoggingProfile());
-		LoggingProfile previousRuntime = Diagnostics.profile(DiagnosticSide.CLIENT);
-		try {
-			withScreen(handler::getConfig, (screen, client) -> {
-				openCategory(screen, Category.CLIENT_DEBUG);
-				LoggingProfileButton button = loggingProfileButton(screen);
-				assertEquals("Logging Detail: Normal", button.getMessage().getString());
+		withScreen(handler::getConfig, (screen, client) -> {
+			openCategory(screen, Category.CLIENT_DEBUG);
+			var button = loggingProfileButton(screen);
+			assertClientCaption(screen, LoggingProfile.NORMAL);
+			focus(screen, button);
+			PhysicalAltKeys.hold(GLFW_KEY_LEFT_ALT);
+			press(screen, GLFW_KEY_SPACE);
+			PhysicalAltKeys.release();
+			press(screen, GLFW_KEY_DOWN);
+			press(screen, GLFW_KEY_DOWN);
+			assertEquals(LoggingProfile.DEBUG, assertMenu(screen, WITH_ALT).highlighted());
 
-				Files.writeString(path,
-					"{\"pingforit-version\":\"0.5.0-pfi-beta1\",\"loggingProfile\":\"DEEP\"}\n");
-				assertFalse(handler.saveSafely(), "the stale migration must fail its guarded save");
-				ClientConfig replacement = handler.getConfig();
-				assertNotSame(constructionTimeConfig, replacement,
-					"the guarded reload must replace the handler-owned config object");
-				assertEquals(LoggingProfile.DEEP, replacement.getLoggingProfile());
-				assertEquals(LoggingProfile.NORMAL, constructionTimeConfig.getLoggingProfile(),
-					"the construction-time fixture is not the handler's current object");
-				assertSame(screen, client.screen, "the screen remains open after the guarded save failure");
-				focus(screen, button);
-				assertFalse(screen.keyPressed(0, 0, 0));
-				LoggingProfileButton refreshed = loggingProfileButton(screen);
-				assertNotSame(button, refreshed);
-				assertEquals("Logging Detail: Detailed", refreshed.getMessage().getString());
-				assertLoggingFocused(screen);
+			Files.writeString(path, "{\"pingforit-version\":\"0.5.0-pfi-beta1\",\"loggingProfile\":\"DEEP\"}\n");
+			assertFalse(handler.saveSafely(), "the stale migration must fail its guarded save");
+			ClientConfig replacement = handler.getConfig();
+			assertNotSame(constructionTimeConfig, replacement);
+			assertSame(screen, client.screen, "the screen remains open after the guarded save failure");
+			// The first post-reload input targets the stale popup, not the new row.
+			press(screen, GLFW_KEY_ENTER);
+			assertNull(screen.dropdownMenu(), "the pending DEBUG choice belonged to the discarded config");
+			PhysicalAltKeys.assertReads(1);
+			assertEquals(LoggingProfile.DEEP, replacement.getLoggingProfile());
+			assertEquals(LoggingProfile.NORMAL, constructionTimeConfig.getLoggingProfile());
+			assertNotSame(button, loggingProfileButton(screen));
+			assertClientCaption(screen, LoggingProfile.DEEP);
+			assertLoggingFocused(screen);
 
-				assertTrue(screen.keyPressed(32, 0, 0));
-				assertEquals(LoggingProfile.NORMAL, replacement.getLoggingProfile(),
-					"the getter read the replacement handler config");
-				assertEquals(LoggingProfile.NORMAL, constructionTimeConfig.getLoggingProfile(),
-					"the stale construction-time config was not edited");
-				assertEquals(LoggingProfile.NORMAL, Diagnostics.profile(DiagnosticSide.CLIENT));
+			press(screen, GLFW_KEY_SPACE);
+			assertEquals(LoggingProfile.DEEP, assertMenu(screen, ORDINARY).highlighted());
+			press(screen, GLFW_KEY_UP);
+			press(screen, GLFW_KEY_ENTER);
+			assertEquals(LoggingProfile.NORMAL, replacement.getLoggingProfile());
+			assertEquals(LoggingProfile.NORMAL, Diagnostics.profile(DiagnosticSide.CLIENT));
+			press(screen, GLFW_KEY_SPACE);
+			press(screen, GLFW_KEY_DOWN);
+			press(screen, GLFW_KEY_ENTER);
+			assertEquals(LoggingProfile.DEEP, replacement.getLoggingProfile());
+			assertClientCaption(screen, LoggingProfile.DEEP);
+			assertEquals(LoggingProfile.DEEP, Diagnostics.profile(DiagnosticSide.CLIENT));
+			assertEquals(LoggingProfile.NORMAL, constructionTimeConfig.getLoggingProfile());
 
-				assertTrue(screen.keyPressed(32, 0, 0));
-				assertEquals(LoggingProfile.DEEP, replacement.getLoggingProfile(),
-					"the setter wrote the replacement handler config");
-				assertEquals(LoggingProfile.NORMAL, constructionTimeConfig.getLoggingProfile(),
-					"the stale construction-time config still has no edit");
-				assertEquals("Logging Detail: Detailed", refreshed.getMessage().getString());
-				assertEquals(LoggingProfile.DEEP, Diagnostics.profile(DiagnosticSide.CLIENT),
-					"the replacement config's selected profile is published immediately");
-
-				PhysicalAltKeys.hold(true);
-				assertTrue(screen.keyPressed(32, 0, 0));
-				assertEquals(LoggingProfile.DEBUG, replacement.getLoggingProfile(),
-					"the temporarily available Debug candidate also writes the replacement handler config");
-				assertEquals(LoggingProfile.NORMAL, constructionTimeConfig.getLoggingProfile());
-				assertEquals("Logging Detail: Debug", loggingProfileButton(screen).getMessage().getString());
-				assertEquals(LoggingProfile.DEBUG, Diagnostics.profile(DiagnosticSide.CLIENT));
-			});
-		} finally {
-			PhysicalAltKeys.hold(false);
-			Diagnostics.setProfile(DiagnosticSide.CLIENT, previousRuntime);
-		}
+			PhysicalAltKeys.hold(GLFW_KEY_LEFT_ALT);
+			press(screen, GLFW_KEY_SPACE);
+			press(screen, GLFW_KEY_DOWN);
+			press(screen, GLFW_KEY_ENTER);
+			assertEquals(LoggingProfile.DEBUG, replacement.getLoggingProfile());
+			assertEquals(LoggingProfile.NORMAL, constructionTimeConfig.getLoggingProfile());
+			assertClientCaption(screen, LoggingProfile.DEBUG);
+			assertEquals(LoggingProfile.DEBUG, Diagnostics.profile(DiagnosticSide.CLIENT));
+			assertLoggingFocused(screen);
+		});
 	}
 
 	@Test
 	void serverRowEditsOnlyTheDraftAndNeverPublishesTheRuntimeProfile() throws Exception {
-		LoggingProfile previousServer = Diagnostics.profile(DiagnosticSide.SERVER);
-		try {
-			withScreen(new ClientConfig(), (screen, client) -> {
-				ServerSettingsModel model = openServerDebug(screen, snapshot(true, LoggingProfile.DEEP));
-				LoggingProfileButton button = loggingProfileButton(screen);
-				assertEquals("Server Logging Detail: Detailed", button.getMessage().getString());
+		var config = new CountingConfig(LoggingProfile.DEEP);
+		withScreen(config, (screen, client) -> {
+			Diagnostics.setProfile(DiagnosticSide.CLIENT, LoggingProfile.DEEP);
+			Diagnostics.setProfile(DiagnosticSide.SERVER, LoggingProfile.DEEP);
+			var authoritative = snapshot(true, LoggingProfile.DEEP);
+			ServerSettingsModel model = openServerDebug(screen, authoritative);
+			assertServerCaption(screen, LoggingProfile.DEEP);
+			PhysicalAltKeys.assertReads(0);
+			var button = loggingProfileButton(screen);
+			click(screen, button.getX() + 3, button.getY() + button.getHeight() / 2.0);
+			assertMenu(screen, ORDINARY);
+			PhysicalAltKeys.hold(GLFW_KEY_LEFT_ALT);
+			press(screen, GLFW_KEY_UP);
+			assertEquals(LoggingProfile.NORMAL, assertMenu(screen, ORDINARY).highlighted());
+			assertEquals(LoggingProfile.DEEP, model.loggingProfile());
+			assertFalse(model.dirty());
+			assertTrue(model.updatePlan().isEmpty());
+			press(screen, GLFW_KEY_ENTER);
+			assertNull(screen.dropdownMenu());
+			PhysicalAltKeys.assertReads(1);
+			assertEquals(LoggingProfile.NORMAL, model.loggingProfile());
+			assertEquals(LoggingProfile.NORMAL, model.updatePlan().orElseThrow().loggingProfile());
+			assertEquals(ServerConfigUpdate.LOGGING_PROFILE, model.dirtyFields());
+			assertEquals(LoggingProfile.DEEP, Diagnostics.profile(DiagnosticSide.SERVER));
+			assertEquals(LoggingProfile.DEEP, Diagnostics.profile(DiagnosticSide.CLIENT));
 
-				button.onPress();
-				assertEquals(LoggingProfile.NORMAL, model.loggingProfile());
-				assertEquals(LoggingProfile.NORMAL, model.updatePlan().orElseThrow().loggingProfile());
-				assertTrue(model.dirty());
-				assertEquals(previousServer, Diagnostics.profile(DiagnosticSide.SERVER),
-					"server edits stay in the draft and never publish a server runtime profile");
+			PhysicalAltKeys.release();
+			button = loggingProfileButton(screen);
+			click(screen, button.getRight() - 3, button.getY() + button.getHeight() / 2.0);
+			assertMenu(screen, ORDINARY);
+			clickChoice(screen, LoggingProfile.DEEP);
+			assertEquals(LoggingProfile.DEEP, model.loggingProfile());
+			assertFalse(model.dirty(), "returning to the snapshot clears the dirty bit");
+			assertTrue(model.updatePlan().isEmpty());
+			assertLoggingFocused(screen);
 
-				button.onPress();
-				assertEquals(LoggingProfile.DEEP, model.loggingProfile());
-				assertFalse(model.dirty());
+			PhysicalAltKeys.hold(GLFW_KEY_RIGHT_ALT);
+			press(screen, GLFW_KEY_SPACE);
+			assertMenu(screen, WITH_ALT);
+			PhysicalAltKeys.assertReads(3);
+			PhysicalAltKeys.release();
+			screen.keyReleased(GLFW_KEY_RIGHT_ALT, 0, 0);
+			press(screen, GLFW_KEY_DOWN);
+			assertEquals(LoggingProfile.DEBUG, assertMenu(screen, WITH_ALT).highlighted());
+			assertFalse(monitorHeading(screen));
+			assertFalse(model.dirty());
+			assertServerCaption(screen, LoggingProfile.DEEP);
+			press(screen, GLFW_KEY_ENTER);
+			assertLoggingFocused(screen);
+			assertServerCaption(screen, LoggingProfile.DEBUG);
+			assertTrue(monitorHeading(screen));
+			assertEquals(LoggingProfile.DEBUG, model.loggingProfile());
+			assertEquals(LoggingProfile.DEBUG, model.updatePlan().orElseThrow().loggingProfile());
+			assertEquals(ServerConfigUpdate.LOGGING_PROFILE, model.dirtyFields());
+			assertEquals(authoritative, model.authoritative());
+			assertEquals(LoggingProfile.DEEP, Diagnostics.profile(DiagnosticSide.SERVER));
+			assertEquals(LoggingProfile.DEEP, Diagnostics.profile(DiagnosticSide.CLIENT));
+			assertEquals(0, config.edits);
+			PhysicalAltKeys.assertReads(3);
 
-				PhysicalAltKeys.hold(true);
-				button.onPress();
-				assertEquals(LoggingProfile.DEBUG, model.loggingProfile());
-				assertEquals(LoggingProfile.DEBUG, model.updatePlan().orElseThrow().loggingProfile());
-				assertEquals(previousServer, Diagnostics.profile(DiagnosticSide.SERVER),
-					"the temporary Debug candidate still stays in the draft");
-			});
-		} finally {
-			PhysicalAltKeys.hold(false);
-			Diagnostics.setProfile(DiagnosticSide.SERVER, previousServer);
-		}
+			press(screen, GLFW_KEY_SPACE);
+			assertMenu(screen, ORDINARY);
+			assertServerCaption(screen, LoggingProfile.DEBUG);
+			assertTrue(monitorHeading(screen));
+			press(screen, GLFW_KEY_ESCAPE);
+			assertEquals(LoggingProfile.DEBUG, model.updatePlan().orElseThrow().loggingProfile());
+			PhysicalAltKeys.assertReads(4);
+		});
 	}
 
 	@Test
 	void readOnlyServerRowShowsDebugWithoutEditing() throws Exception {
 		withScreen(new ClientConfig(), (screen, client) -> {
-			ServerSettingsModel model = openServerDebug(screen, snapshot(false, LoggingProfile.DEBUG));
-			LoggingProfileButton button = loggingProfileButton(screen);
-			assertEquals("Server Logging Detail: Debug", button.getMessage().getString(),
-				"a read-only viewer sees the authoritative Debug value");
+			ServerSettingsModel model = openServerDebug(screen, snapshot(false, LoggingProfile.DEBUG, true, true));
+			var button = loggingProfileButton(screen);
+			assertServerCaption(screen, LoggingProfile.DEBUG);
 			assertFalse(button.active, "a read-only viewer cannot activate the row");
 
-			PhysicalAltKeys.hold(true);
-			button.onPress();
-			button.onClick(0, 0);
+			PhysicalAltKeys.hold(GLFW_KEY_LEFT_ALT);
+			client.setLastInputType(InputType.MOUSE);
+			double x = button.getX() + button.getWidth() / 2.0;
+			double y = button.getY() + button.getHeight() / 2.0;
+			screen.mouseClicked(x, y, 0);
+			screen.mouseReleased(x, y, 0);
+			assertNull(screen.dropdownMenu());
+			// Simulate retained focus; native dispatch must still reject the disabled row.
+			focus(screen, button);
+			client.setLastInputType(InputType.KEYBOARD_ARROW);
+			screen.keyPressed(GLFW_KEY_SPACE, 0, GLFW_MOD_ALT);
+			screen.keyReleased(GLFW_KEY_SPACE, 0, GLFW_MOD_ALT);
+			assertNull(screen.dropdownMenu());
+			PhysicalAltKeys.assertReads(0);
 
 			assertEquals(LoggingProfile.DEBUG, model.loggingProfile());
+			assertTrue(model.previewMonitorEnabled());
+			assertTrue(model.trackingMonitorEnabled());
 			assertFalse(model.dirty());
 			assertTrue(model.updatePlan().isEmpty());
+		});
+	}
+
+	@Test
+	void permissionLossDismissesTheOpenMenuAndRestoresTheReadOnlySnapshot() throws Exception {
+		withScreen(new ClientConfig(), (screen, client) -> {
+			var model = openServerDebug(screen, snapshot(true, LoggingProfile.DEBUG, true, false));
+			click(screen, loggingProfileButton(screen));
+			clickChoice(screen, LoggingProfile.NORMAL);
+			assertTrue(model.dirty());
+			assertFalse(monitorHeading(screen));
+			PhysicalAltKeys.hold(GLFW_KEY_LEFT_ALT);
+			click(screen, loggingProfileButton(screen));
+			assertMenu(screen, WITH_ALT);
+			press(screen, GLFW_KEY_DOWN);
+			// The mounted headless client has no privileged local player on the next permission check.
+			screen.tick();
+			assertNull(screen.dropdownMenu());
+			assertTrue(model.canView());
+			assertFalse(model.canEdit());
+			assertFalse(loggingProfileButton(screen).active);
+			assertServerCaption(screen, LoggingProfile.DEBUG);
+			assertTrue(monitorHeading(screen));
+			assertTrue(model.previewMonitorEnabled());
+			assertFalse(model.trackingMonitorEnabled());
+			assertFalse(model.dirty());
+			assertTrue(model.updatePlan().isEmpty());
+			PhysicalAltKeys.assertReads(2);
 		});
 	}
 
@@ -343,131 +505,127 @@ class LoggingProfileScreenTest {
 	void clientMonitorRowsFollowTheCurrentHandlerDebugValueAndRetainSelections() throws Exception {
 		var initial = new ClientConfig();
 		initial.setLoggingProfile(LoggingProfile.DEBUG);
+		initial.setMonitorHudEnabled(false);
+		initial.getMonitorMetrics().setSelected("summary.processing", true);
 		var handlerConfig = new AtomicReference<>(initial);
-		try {
-			withScreen(handlerConfig::get, (screen, client) -> {
-				openCategory(screen, Category.CLIENT_DEBUG);
-				assertTrue(monitorHeading(screen), "the client DEBUG subgroup is visible");
-				assertAllClientMetricRows(screen);
+		withScreen(handlerConfig::get, (screen, client) -> {
+			openCategory(screen, Category.CLIENT_DEBUG);
+			assertTrue(monitorHeading(screen), "the client DEBUG subgroup is visible");
+			assertAllClientMetricRows(screen);
 
-				CycleButton<?> hud = monitorToggle(screen, "Monitor HUD");
-				assertEquals("Monitor HUD: Disabled", hud.getMessage().getString());
-				assertTrue(hud.active, "the HUD switch remains an ordinary editable checkbox");
+			CycleButton<?> hud = monitorToggle(screen, "Monitor HUD");
+			assertEquals("Monitor HUD: Disabled", hud.getMessage().getString());
+			assertTrue(hud.active, "the HUD switch remains an ordinary editable checkbox");
+			CycleButton<?> processing = metricToggle(screen, "summary.processing");
+			assertEquals("Processing time: Enabled", processing.getMessage().getString());
+			click(screen, processing);
+			assertFalse(initial.getMonitorMetrics().isSelected("summary.processing"));
+			assertEquals("Processing time: Disabled", processing.getMessage().getString());
+			click(screen, hud);
+			assertTrue(initial.isMonitorHudEnabled());
+			assertEquals("Monitor HUD: Enabled", hud.getMessage().getString());
+			click(screen, hud);
+			assertFalse(initial.isMonitorHudEnabled());
+			assertFalse(initial.getMonitorMetrics().isSelected("summary.processing"),
+				"turning the HUD off does not clear metric preferences");
+			assertTrue(metricToggle(screen, "summary.processing").active,
+				"metric selection is not locked while the HUD is off");
 
-				CycleButton<?> processing = metricToggle(screen, "summary.processing");
-				assertEquals("Processing time: Enabled", processing.getMessage().getString());
-				processing.onPress();
-				assertFalse(initial.getMonitorMetrics().isSelected("summary.processing"));
-				assertEquals("Processing time: Disabled", processing.getMessage().getString());
+			var replacement = new ClientConfig();
+			replacement.setLoggingProfile(LoggingProfile.DEBUG);
+			replacement.setMonitorHudEnabled(true);
+			replacement.getMonitorMetrics().setSelected("summary.processing", false);
+			handlerConfig.set(replacement);
+			press(screen, GLFW_KEY_SPACE);
+			assertFalse(replacement.isMonitorHudEnabled(),
+				"the HUD checkbox toggles the current handler value, not the old page's false value");
+			press(screen, GLFW_KEY_SPACE);
+			assertTrue(replacement.isMonitorHudEnabled());
+			processing = metricToggle(screen, "summary.processing");
+			click(screen, processing);
+			assertTrue(replacement.getMonitorMetrics().isSelected("summary.processing"));
+			assertFalse(initial.getMonitorMetrics().isSelected("summary.processing"),
+				"a mounted metric checkbox never writes the replaced construction-time config");
+			click(screen, processing);
+			press(screen, GLFW_KEY_ESCAPE);
+			openCategory(screen, Category.CLIENT_DEBUG);
+			assertTrue(monitorHeading(screen));
+			assertEquals("Monitor HUD: Enabled", monitorToggle(screen, "Monitor HUD").getMessage().getString(),
+				"the monitor row reads the handler's current config object");
 
-				hud.onPress();
-				assertTrue(initial.isMonitorHudEnabled());
-				assertEquals("Monitor HUD: Enabled", hud.getMessage().getString());
-				hud.onPress();
-				assertFalse(initial.isMonitorHudEnabled());
-				assertFalse(initial.getMonitorMetrics().isSelected("summary.processing"),
-					"turning the HUD off does not clear metric preferences");
-				assertTrue(metricToggle(screen, "summary.processing").active,
-					"metric selection is not locked while the HUD is off");
+			click(screen, loggingProfileButton(screen));
+			clickChoice(screen, LoggingProfile.DEEP);
+			assertFalse(monitorHeading(screen), "DEEP does not reveal the subgroup");
+			assertFalse(replacement.isMonitorHudEnabled(), "leaving DEBUG closes the HUD");
+			assertFalse(replacement.getMonitorMetrics().isSelected("summary.processing"));
+			PhysicalAltKeys.hold(GLFW_KEY_LEFT_ALT);
+			click(screen, loggingProfileButton(screen));
+			PhysicalAltKeys.release();
+			clickChoice(screen, LoggingProfile.DEBUG);
+			assertTrue(monitorHeading(screen), "returning to DEBUG reveals the subgroup again");
+			assertFalse(replacement.isMonitorHudEnabled(), "returning to DEBUG never restores the HUD");
+			assertEquals("Processing time: Disabled", metricToggle(screen, "summary.processing").getMessage().getString());
 
-				var replacement = new ClientConfig();
-				replacement.setLoggingProfile(LoggingProfile.DEBUG);
-				replacement.setMonitorHudEnabled(true);
-				replacement.getMonitorMetrics().setSelected("summary.processing", false);
-				handlerConfig.set(replacement);
-				focus(screen, hud);
-				assertTrue(screen.keyPressed(32, 0, 0));
-				assertFalse(replacement.isMonitorHudEnabled(),
-					"the HUD checkbox toggles the current handler value, not the old page's false value");
-				assertTrue(screen.keyPressed(32, 0, 0));
-				assertTrue(replacement.isMonitorHudEnabled());
-				processing = metricToggle(screen, "summary.processing");
-				processing.onPress();
-				assertTrue(replacement.getMonitorMetrics().isSelected("summary.processing"));
-				assertFalse(initial.getMonitorMetrics().isSelected("summary.processing"),
-					"a mounted metric checkbox never writes the replaced construction-time config");
-				processing.onPress();
-				backButton(screen).onPress();
-				openCategory(screen, Category.CLIENT_DEBUG);
-				assertTrue(monitorHeading(screen));
-				assertEquals("Monitor HUD: Enabled", monitorToggle(screen, "Monitor HUD").getMessage().getString(),
-					"the monitor row reads the handler's current config object");
-
-				LoggingProfileButton logging = loggingProfileButton(screen);
-				logging.onPress();
-				assertFalse(monitorHeading(screen), "leaving DEBUG hides the subgroup");
-				assertFalse(replacement.isMonitorHudEnabled(), "leaving DEBUG closes the HUD");
-				assertFalse(replacement.getMonitorMetrics().isSelected("summary.processing"));
-
-				PhysicalAltKeys.hold(true);
-				logging = loggingProfileButton(screen);
-				logging.onPress();
-				assertFalse(monitorHeading(screen), "DEEP does not reveal the subgroup");
-				loggingProfileButton(screen).onPress();
-				PhysicalAltKeys.hold(false);
-				assertTrue(monitorHeading(screen), "returning to DEBUG reveals the subgroup again");
-				assertFalse(replacement.isMonitorHudEnabled(), "returning to DEBUG never restores the HUD");
-				assertFalse(metricToggle(screen, "summary.processing").getMessage().getString().endsWith("Enabled"),
-					"metric preferences survive the profile cycle");
-
-				screen.resizeTo(640, 360);
-				assertTrue(monitorHeading(screen));
-				assertAllClientMetricRows(screen);
-				backButton(screen).onPress();
-				openCategory(screen, Category.CLIENT_DEBUG);
-				assertTrue(monitorHeading(screen));
-			});
-		} finally {
-			PhysicalAltKeys.hold(false);
-		}
+			screen.resizeTo(640, 360);
+			assertTrue(monitorHeading(screen));
+			assertAllClientMetricRows(screen);
+			press(screen, GLFW_KEY_ESCAPE);
+			openCategory(screen, Category.CLIENT_DEBUG);
+			assertTrue(monitorHeading(screen));
+		});
 	}
 
 	@Test
 	void serverMonitorRowsShowTheDraftAndClearOnDebugExitWithoutApplying() throws Exception {
-		try {
-			withScreen(new ClientConfig(), (screen, client) -> {
-				ServerSettingsModel model = openServerDebug(screen, snapshot(true, LoggingProfile.DEEP, true, false));
-				assertFalse(monitorHeading(screen), "a non-DEBUG draft hides the subgroup");
+		withScreen(new ClientConfig(), (screen, client) -> {
+			ServerSettingsModel model = openServerDebug(screen, snapshot(true, LoggingProfile.DEEP));
+			assertEquals(LoggingProfile.DEEP, model.loggingProfile());
+			assertFalse(monitorHeading(screen), "a non-DEBUG draft hides the subgroup");
 
-				model.collapseAndDiscard();
-				long refresh = model.beginExpansion();
-				screen.onServerConfigSnapshot(refresh, snapshot(true, LoggingProfile.DEBUG, true, false));
-				assertTrue(monitorHeading(screen), "an accepted DEBUG snapshot reveals the subgroup");
-				assertEquals("Preview monitoring: Enabled", monitorToggle(screen, "Preview monitoring").getMessage().getString());
-				assertEquals("Tracking monitoring: Disabled", monitorToggle(screen, "Tracking monitoring").getMessage().getString());
+			model.collapseAndDiscard();
+			var authoritative = snapshot(true, LoggingProfile.DEBUG, true, false);
+			screen.onServerConfigSnapshot(model.beginExpansion(), authoritative);
+			assertTrue(monitorHeading(screen), "an accepted DEBUG snapshot reveals the subgroup");
+			assertEquals("Preview monitoring: Enabled", monitorToggle(screen, "Preview monitoring").getMessage().getString());
+			assertEquals("Tracking monitoring: Disabled", monitorToggle(screen, "Tracking monitoring").getMessage().getString());
 
-				CycleButton<?> tracking = monitorToggle(screen, "Tracking monitoring");
-				assertTrue(tracking.active);
-				tracking.onPress();
-				assertTrue(model.trackingMonitorEnabled());
-				assertFalse(model.authoritative().trackingMonitorEnabled(),
-					"the draft switch does not change the authoritative applied value");
-				assertEquals(ServerConfigUpdate.TRACKING_MONITOR_ENABLED, model.dirtyFields());
+			CycleButton<?> tracking = monitorToggle(screen, "Tracking monitoring");
+			assertTrue(tracking.active);
+			click(screen, tracking);
+			assertTrue(model.trackingMonitorEnabled());
+			assertEquals(authoritative, model.authoritative(), "the draft switch never changes the applied value");
+			assertEquals(ServerConfigUpdate.TRACKING_MONITOR_ENABLED, model.dirtyFields());
+			click(screen, tracking);
+			assertFalse(model.trackingMonitorEnabled());
+			assertFalse(model.dirty());
 
-				tracking.onPress();
-				assertFalse(model.trackingMonitorEnabled());
-				assertFalse(model.dirty());
+			click(screen, tracking);
+			click(screen, loggingProfileButton(screen));
+			assertMenu(screen, ORDINARY);
+			assertServerCaption(screen, LoggingProfile.DEBUG);
+			assertTrue(monitorHeading(screen));
+			assertTrue(model.previewMonitorEnabled());
+			assertTrue(model.trackingMonitorEnabled());
+			assertEquals(ServerConfigUpdate.TRACKING_MONITOR_ENABLED, model.dirtyFields());
+			clickChoice(screen, LoggingProfile.DEEP);
+			assertLoggingFocused(screen);
+			assertFalse(monitorHeading(screen));
+			assertFalse(model.previewMonitorEnabled());
+			assertFalse(model.trackingMonitorEnabled());
+			assertEquals(ServerConfigUpdate.LOGGING_PROFILE | ServerConfigUpdate.PREVIEW_MONITOR_ENABLED,
+				model.dirtyFields(), "leaving DEBUG clears both draft switches against the original snapshot");
+			assertEquals(authoritative, model.authoritative());
 
-				LoggingProfileButton logging = loggingProfileButton(screen);
-				logging.onPress();
-				assertFalse(monitorHeading(screen));
-				assertFalse(model.previewMonitorEnabled());
-				assertFalse(model.trackingMonitorEnabled());
-				assertTrue((model.dirtyFields() & ServerConfigUpdate.PREVIEW_MONITOR_ENABLED) != 0,
-					"leaving DEBUG closes the draft monitor switches");
-
-				PhysicalAltKeys.hold(true);
-				logging = loggingProfileButton(screen);
-				logging.onPress();
-				loggingProfileButton(screen).onPress();
-				PhysicalAltKeys.hold(false);
-				assertTrue(monitorHeading(screen));
-				assertFalse(model.previewMonitorEnabled(), "re-entering DEBUG never restores the switches");
-				assertFalse(model.trackingMonitorEnabled());
-			});
-		} finally {
-			PhysicalAltKeys.hold(false);
-		}
+			PhysicalAltKeys.hold(GLFW_KEY_LEFT_ALT);
+			click(screen, loggingProfileButton(screen));
+			PhysicalAltKeys.release();
+			clickChoice(screen, LoggingProfile.DEBUG);
+			assertTrue(monitorHeading(screen));
+			assertFalse(model.previewMonitorEnabled(), "re-entering DEBUG never restores the switches");
+			assertFalse(model.trackingMonitorEnabled());
+			assertEquals(ServerConfigUpdate.PREVIEW_MONITOR_ENABLED, model.updatePlan().orElseThrow().changedFields());
+			assertEquals(authoritative, model.authoritative());
+		});
 	}
 
 	@Test
@@ -501,50 +659,16 @@ class LoggingProfileScreenTest {
 			ServerSettingsModel model = openServerDebug(screen, snapshot(true, LoggingProfile.DEBUG, false, false));
 			assertTrue(monitorHeading(screen), "server DEBUG reveals only the server subgroup");
 
-			backButton(screen).onPress();
+			click(screen, backButton(screen));
 			selectScope(screen, 0);
 			openCategory(screen, Category.CLIENT_DEBUG);
 			assertFalse(monitorHeading(screen), "a client NORMAL profile hides the client subgroup despite server DEBUG");
 
 			config.setLoggingProfile(LoggingProfile.DEBUG);
-			backButton(screen).onPress();
+			click(screen, backButton(screen));
 			openCategory(screen, Category.CLIENT_DEBUG);
 			assertTrue(monitorHeading(screen), "client DEBUG reveals the client subgroup independently");
 			assertFalse(model.dirty());
-		});
-	}
-
-	@Test
-	void debugMembershipChangesAfterNativeInputAndKeepsFocusOnTheMountedLoggingRow() throws Exception {
-		var config = new ClientConfig();
-		config.setLoggingProfile(LoggingProfile.DEEP);
-		withScreen(config, (screen, client) -> {
-			openCategory(screen, Category.CLIENT_DEBUG);
-			LoggingProfileButton before = loggingProfileButton(screen);
-			focus(screen, before);
-			PhysicalAltKeys.hold(true);
-			assertTrue(screen.keyPressed(32, 0, 0), "native Space activates the focused logging row");
-			assertEquals(LoggingProfile.DEBUG, config.getLoggingProfile());
-			assertTrue(monitorHeading(screen));
-			assertFalse(widgets(screen).contains(before), "the DEBUG membership change replaces the row tree");
-			assertLoggingFocused(screen);
-			screen.keyReleased(32, 0, 0);
-			PhysicalAltKeys.hold(false);
-
-			config.setMonitorHudEnabled(true);
-			config.getMonitorMetrics().setSelected("summary.processing", false);
-			LoggingProfileButton debug = loggingProfileButton(screen);
-			client.setLastInputType(InputType.MOUSE);
-			double x = debug.getX() + debug.getWidth() / 2.0;
-			double y = debug.getY() + debug.getHeight() / 2.0;
-			assertTrue(screen.mouseClicked(x, y, 0), "native mouse input exits DEBUG");
-			screen.mouseReleased(x, y, 0);
-			assertEquals(LoggingProfile.NORMAL, config.getLoggingProfile());
-			assertFalse(monitorHeading(screen));
-			assertFalse(config.isMonitorHudEnabled());
-			assertFalse(config.getMonitorMetrics().isSelected("summary.processing"));
-			assertLoggingFocused(screen);
-			assertFalse(widgets(screen).contains(debug));
 		});
 	}
 
@@ -562,7 +686,7 @@ class LoggingProfileScreenTest {
 			assertEquals("Tracking monitoring: Disabled", monitorToggle(screen, "Tracking monitoring").getMessage().getString());
 			screen.resizeTo(640, 360);
 			assertFalse(model.dirty());
-			backButton(screen).onPress();
+			click(screen, backButton(screen));
 			selectScope(screen, 0);
 			openCategory(screen, Category.CLIENT_DEBUG);
 			assertTrue(config.isMonitorHudEnabled());
@@ -600,6 +724,43 @@ class LoggingProfileScreenTest {
 		});
 	}
 
+	private static void press(SettingsScreen screen, int key) {
+		Minecraft.getInstance().setLastInputType(InputType.KEYBOARD_ARROW);
+		assertTrue(screen.keyPressed(key, 0, 0), "unhandled key: " + key);
+		screen.keyReleased(key, 0, 0);
+	}
+
+	private static void click(SettingsScreen screen, AbstractWidget widget) {
+		click(screen, widget.getX() + widget.getWidth() / 2.0, widget.getY() + widget.getHeight() / 2.0);
+	}
+
+	private static void click(SettingsScreen screen, double x, double y) {
+		Minecraft.getInstance().setLastInputType(InputType.MOUSE);
+		assertTrue(screen.mouseClicked(x, y, 0), "unhandled click at " + x + ", " + y);
+		screen.mouseReleased(x, y, 0);
+	}
+
+	private static SettingsDropdownMenu<?> assertMenu(SettingsScreen screen, @Unmodifiable List<LoggingProfile> expected) {
+		final @Nullable var menu = screen.dropdownMenu();
+		assertNotNull(menu, "the mounted logging control must open the screen's menu");
+		assertSame(loggingProfileButton(screen), menu.owner());
+		assertEquals(expected, menu.values());
+		return menu;
+	}
+
+	private static void clickChoice(SettingsScreen screen, LoggingProfile profile) {
+		final @Nullable var menu = screen.dropdownMenu();
+		assertNotNull(menu);
+		assertSame(loggingProfileButton(screen), menu.owner());
+		int index = menu.values().indexOf(profile);
+		assertTrue(index >= 0, "missing candidate: " + profile);
+		// The fixture viewport fits every profile. Aim at the center of the desired visible row.
+		var bounds = menu.bounds();
+		click(screen, bounds.left() + bounds.width() / 2.0,
+			bounds.top() + (index + 0.5) * bounds.height() / menu.values().size());
+		assertNull(screen.dropdownMenu(), "choosing a value dismisses the popup");
+	}
+
 	private static void focus(SettingsScreen screen, AbstractWidget widget) {
 		List<?> entries = optionsList(screen).children();
 		ContainerEventHandler entry = entries.stream().map(ContainerEventHandler.class::cast)
@@ -610,7 +771,7 @@ class LoggingProfileScreenTest {
 	}
 
 	private static void assertLoggingFocused(SettingsScreen screen) {
-		LoggingProfileButton current = loggingProfileButton(screen);
+		var current = loggingProfileButton(screen);
 		assertSame(optionsList(screen), screen.getFocused());
 		ContainerEventHandler entry = assertInstanceOf(ContainerEventHandler.class, optionsList(screen).getFocused());
 		assertTrue(optionsList(screen).children().contains(entry));
@@ -653,10 +814,13 @@ class LoggingProfileScreenTest {
 	}
 
 	private static void assertNoUnlockHint(String help) {
+		assertFalse(help.isBlank(), "native help is still available");
 		String normalized = help.toLowerCase(Locale.ROOT);
 		assertFalse(normalized.contains("unlock"));
 		assertFalse(normalized.contains("shift"));
 		assertFalse(normalized.contains("alt"));
+		assertFalse(normalized.contains("option"));
+		assertFalse(normalized.contains("⌥"));
 		assertFalse(normalized.contains("debug"));
 	}
 
@@ -692,6 +856,7 @@ class LoggingProfileScreenTest {
 		var model = serverSettings(screen);
 		model.setClientPermission(true);
 		screen.onServerConfigSnapshot(model.beginSessionIfNeeded(), snapshot);
+		assertEquals(snapshot, model.authoritative(), "fixture requires a correlated, accepted snapshot");
 		openCategory(screen, Category.SERVER_DEBUG);
 		return model;
 	}
@@ -728,16 +893,42 @@ class LoggingProfileScreenTest {
 			ClientConfig.class, path, backupWriter, "0.5.0-pfi-beta1", writer);
 	}
 
-	private static LoggingProfileButton loggingProfileButton(SettingsScreen screen) {
-		return widgets(screen).stream().filter(LoggingProfileButton.class::isInstance)
-			.map(LoggingProfileButton.class::cast).findFirst().orElseThrow();
+	private static SettingsDropdownButton<?> loggingProfileButton(SettingsScreen screen) {
+		final @Unmodifiable List<SettingsDropdownButton<?>> buttons = widgets(screen).stream()
+			.filter(SettingsDropdownButton.class::isInstance)
+			.<SettingsDropdownButton<?>>map(widget -> (SettingsDropdownButton<?>) widget)
+			.filter(button -> button.choice().current().get() instanceof LoggingProfile).toList();
+		assertEquals(1, buttons.size(), "exactly one logging header must be mounted");
+		return buttons.getFirst();
+	}
+
+	private static void assertClientCaption(SettingsScreen screen, LoggingProfile profile) {
+		assertCaption(screen, "settings.pingforit.logging_profile", profile);
+	}
+
+	private static void assertServerCaption(SettingsScreen screen, LoggingProfile profile) {
+		assertCaption(screen, "settings.pingforit.server_logging_profile", profile);
+	}
+
+	private static void assertCaption(SettingsScreen screen, String settingKey, LoggingProfile profile) {
+		var button = loggingProfileButton(screen);
+		assertEquals(profile, button.choice().current().get());
+		String setting = Component.translatable(settingKey).getString();
+		String value = Component.translatable("value.pingforit." + profile.name().toLowerCase(Locale.ROOT)).getString();
+		assertEquals(setting + ": " + value, button.getMessage().getString());
 	}
 
 	private static String tooltipText(AbstractWidget widget) {
 		var tooltip = assertInstanceOf(Tooltip.class, widget.getTooltip());
 		var narration = new TooltipNarration();
 		tooltip.updateNarration(narration);
-		return narration.message.getString();
+		return narration.hint.toString();
+	}
+
+	private static String menuHelp(SettingsScreen screen) {
+		var narration = new TooltipNarration();
+		screen.updateNarratedWidget(narration);
+		return narration.hint.toString();
 	}
 
 	private static void selectScope(SettingsScreen screen, int index) {
@@ -746,9 +937,11 @@ class LoggingProfileScreenTest {
 	}
 
 	private static void openCategory(SettingsScreen screen, Category category) {
-		widgets(screen).stream().filter(Button.class::isInstance).map(Button.class::cast)
+		var target = widgets(screen).stream().filter(Button.class::isInstance).map(Button.class::cast)
 			.filter(button -> hasKey(button, "settings.pingforit.category." + category.id() + ".button"))
-			.findFirst().orElseThrow().onPress();
+			.findFirst().orElseThrow();
+		focus(screen, target);
+		press(screen, GLFW_KEY_SPACE);
 	}
 
 	private static Button backButton(SettingsScreen screen) {
@@ -783,9 +976,7 @@ class LoggingProfileScreenTest {
 	) throws Exception {
 		var client = allocate(HeadlessMinecraft.class);
 		client.setLastInputType(InputType.KEYBOARD_ARROW);
-		var sounds = allocate(SoundManager.class);
-		setField(SoundManager.class, sounds, "soundEngine", allocate(SoundEngine.class));
-		setField(Minecraft.class, client, "soundManager", sounds);
+		setField(Minecraft.class, client, "soundManager", allocate(SilentSoundManager.class));
 		var window = allocate(Window.class);
 		setField(Window.class, window, "window", 1L);
 		setField(Minecraft.class, client, "window", window);
@@ -838,6 +1029,21 @@ class LoggingProfileScreenTest {
 	}
 
 	@NotNullByDefault
+	private static final class CountingConfig extends ClientConfig {
+		private int edits;
+
+		private CountingConfig(LoggingProfile initial) {
+			super.setLoggingProfile(initial);
+		}
+
+		@Override
+		public void setLoggingProfile(@Nullable LoggingProfile profile) {
+			this.edits++;
+			super.setLoggingProfile(profile);
+		}
+	}
+
+	@NotNullByDefault
 	private static final class TestSettingsScreen extends SettingsScreen {
 		private TestSettingsScreen(Supplier<ClientConfig> clientConfig) {
 			super(clientConfig, null);
@@ -867,6 +1073,19 @@ class LoggingProfileScreenTest {
 	}
 
 	@NotNullByDefault
+	private static final class SilentSoundManager extends SoundManager {
+		private SilentSoundManager() {
+			super(null);
+			throw new AssertionError("allocate without starting the sound engine");
+		}
+
+		@Override
+		public void play(SoundInstance sound) {
+			// Native buttons play a UI click. No audio device is present in this fixture.
+		}
+	}
+
+	@NotNullByDefault
 	private static final class MeasuredFont extends Font {
 		private MeasuredFont() {
 			super(ignored -> {
@@ -887,16 +1106,12 @@ class LoggingProfileScreenTest {
 
 	@NotNullByDefault
 	private static final class TooltipNarration implements NarrationElementOutput {
-		private Component message = Component.empty();
+		private final StringBuilder hint = new StringBuilder();
 
 		@Override
 		public void add(NarratedElementType type, NarrationThunk<?> contents) {
-			throw new AssertionError("the native tooltip should narrate its Component directly");
-		}
-
-		@Override
-		public void add(NarratedElementType type, Component contents) {
-			this.message = this.message.copy().append(contents);
+			// The current/highlighted title may truthfully say Debug. Only help conceals it.
+			if (type == NarratedElementType.HINT) contents.getText(this.hint::append);
 		}
 
 		@Override
@@ -948,7 +1163,9 @@ class LoggingProfileScreenTest {
 		// A JVM may inline GLFW's final function pointer. Keep one bounded callback
 		// alive for the test process even after restoring the original pointer.
 		private static final PressedKeyCallback CALLBACK = new PressedKeyCallback();
-		private static volatile boolean held;
+		private static volatile int heldKey = -1;
+		private static int leftReads;
+		private static int rightReads;
 		private final Class<?> unsafeClass = Class.forName("sun.misc.Unsafe");
 		private final Object unsafe;
 		private final Object functionBase;
@@ -967,11 +1184,24 @@ class LoggingProfileScreenTest {
 			this.functionOffset = (long) this.unsafeClass.getMethod("staticFieldOffset", java.lang.reflect.Field.class)
 				.invoke(this.unsafe, function);
 			this.previousFunction = function.getLong(null);
+			leftReads = 0;
+			rightReads = 0;
 			this.writeFunction(CALLBACK.address);
 		}
 
-		private static void hold(boolean value) {
-			held = value;
+		private static void hold(int key) {
+			heldKey = key;
+		}
+
+		private static void release() {
+			heldKey = -1;
+		}
+
+		private static void assertReads(int openings) {
+			// Screen.hasAltDown short-circuits the two physical keys. The first is
+			// queried once per sample; counting both together would double-count releases.
+			assertEquals(openings, Math.max(leftReads, rightReads),
+				"one physical Alt/Option sample per successful opening, never while browsing or confirming");
 		}
 
 		private void writeFunction(long address) throws ReflectiveOperationException {
@@ -981,7 +1211,7 @@ class LoggingProfileScreenTest {
 
 		@Override
 		public void close() throws ReflectiveOperationException {
-			held = false;
+			release();
 			this.writeFunction(this.previousFunction);
 		}
 	}
@@ -1009,8 +1239,9 @@ class LoggingProfileScreenTest {
 		@Override
 		public void callback(long result, long arguments) {
 			int key = MemoryUtil.memGetInt(MemoryUtil.memGetAddress(arguments + Pointer.POINTER_SIZE));
-			boolean alt = key == 342 || key == 346;
-			MemoryUtil.memPutInt(result, PhysicalAltKeys.held && alt ? 1 : 0);
+			if (key == GLFW_KEY_LEFT_ALT) PhysicalAltKeys.leftReads++;
+			if (key == GLFW_KEY_RIGHT_ALT) PhysicalAltKeys.rightReads++;
+			MemoryUtil.memPutInt(result, PhysicalAltKeys.heldKey == key ? 1 : 0);
 		}
 	}
 }

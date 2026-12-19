@@ -583,6 +583,7 @@
   ,"settings.pingforit.scope.server.tooltip": "Servereinstellungen ansehen; Bearbeiten erfordert Berechtigungsstufe 3."
   ,"settings.pingforit.navigation.back.tooltip": "Zur Übersicht dieses Bereichs zurückkehren."
   ,"settings.pingforit.navigation.done.tooltip": "Client-Einstellungen speichern, Serveränderungen senden und schließen."
+  ,"settings.pingforit.dropdown.usage": "Mit der Eingabetaste oder der Leertaste bestätigen, mit Esc abbrechen"
   ,"settings.pingforit.save_failed.title": "Client-Einstellungen konnten nicht gespeichert werden"
   ,"settings.pingforit.save_failed.message": "Beim Verlassen wird nicht erneut gespeichert, und ausstehende Serveränderungen werden nicht gesendet. Bereits wirksame Client-Änderungen bleiben bestehen."
   ,"settings.pingforit.save_failed.continue": "Weiter bearbeiten"

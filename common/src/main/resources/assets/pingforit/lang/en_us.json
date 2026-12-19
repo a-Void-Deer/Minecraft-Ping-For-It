@@ -584,6 +584,7 @@
   ,"settings.pingforit.scope.server.tooltip": "View server settings; editing requires permission level 3."
   ,"settings.pingforit.navigation.back.tooltip": "Return to this scope's overview."
   ,"settings.pingforit.navigation.done.tooltip": "Save client settings, send server changes, and close."
+  ,"settings.pingforit.dropdown.usage": "Press Enter or Space to confirm, or Escape to cancel"
   ,"settings.pingforit.save_failed.title": "Couldn’t save client settings"
   ,"settings.pingforit.save_failed.message": "If you exit, saving won’t be retried and pending server changes won’t be sent. Client changes already in effect aren’t undone."
   ,"settings.pingforit.save_failed.continue": "Keep Editing"

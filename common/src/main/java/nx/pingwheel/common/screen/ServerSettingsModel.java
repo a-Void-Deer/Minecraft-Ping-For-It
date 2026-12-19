@@ -494,14 +494,12 @@ public final class ServerSettingsModel {
 		clearDraft();
 	}
 
-	public void cycleDefaultChannelMode() {
+	public void setDefaultChannelMode(ChannelMode mode) {
 		if (!canEdit()) {
 			return;
 		}
 
-		ChannelMode[] modes = ChannelMode.values();
-		int current = defaultChannelMode == null ? 0 : defaultChannelMode.ordinal();
-		defaultChannelMode = modes[(current + 1) % modes.length];
+		defaultChannelMode = java.util.Objects.requireNonNull(mode, "mode");
 		recomputeDirtyFields();
 	}
 

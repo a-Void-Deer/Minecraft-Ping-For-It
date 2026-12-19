@@ -583,6 +583,7 @@
   ,"settings.pingforit.scope.server.tooltip": "Ver los ajustes del servidor; editarlos requiere nivel de permiso 3."
   ,"settings.pingforit.navigation.back.tooltip": "Volver a la vista general de esta sección."
   ,"settings.pingforit.navigation.done.tooltip": "Guardar los ajustes del cliente, enviar los cambios del servidor y cerrar."
+  ,"settings.pingforit.dropdown.usage": "Presioná Enter o la barra espaciadora para confirmar, o Esc para cancelar"
   ,"settings.pingforit.save_failed.title": "No se pudieron guardar los ajustes del cliente"
   ,"settings.pingforit.save_failed.message": "Si salís, no se volverá a intentar guardar ni se enviarán los cambios pendientes al servidor. Los cambios del cliente que ya se aplicaron no se deshacen."
   ,"settings.pingforit.save_failed.continue": "Seguir editando"

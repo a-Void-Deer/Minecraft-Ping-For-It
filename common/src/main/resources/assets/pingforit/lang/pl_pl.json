@@ -573,6 +573,7 @@
   ,"settings.pingforit.scope.server.tooltip": "Przeglądaj ustawienia serwera; edycja wymaga poziomu uprawnień 3."
   ,"settings.pingforit.navigation.back.tooltip": "Wróć do przeglądu tego zakresu."
   ,"settings.pingforit.navigation.done.tooltip": "Zapisz ustawienia klienta, wyślij zmiany serwera i zamknij."
+  ,"settings.pingforit.dropdown.usage": "Naciśnij Enter lub spację, aby potwierdzić, albo Esc, aby anulować"
   ,"settings.pingforit.save_failed.title": "Nie udało się zapisać ustawień klienta"
   ,"settings.pingforit.save_failed.message": "Jeśli wyjdziesz, gra nie ponowi zapisu ani nie wyśle oczekujących zmian do serwera. Zmiany już zastosowane w kliencie nie zostaną cofnięte."
   ,"settings.pingforit.save_failed.continue": "Edytuj dalej"

@@ -573,6 +573,7 @@
   ,"settings.pingforit.scope.server.tooltip": "Sunucu ayarlarını görüntüleyin; düzenleme için 3. izin düzeyi gerekir."
   ,"settings.pingforit.navigation.back.tooltip": "Bu kapsamın genel görünümüne dönün."
   ,"settings.pingforit.navigation.done.tooltip": "İstemci ayarlarını kaydeder, sunucu değişikliklerini gönderir ve kapatır."
+  ,"settings.pingforit.dropdown.usage": "Onaylamak için Enter veya Boşluk tuşuna, iptal etmek için Esc tuşuna basın"
   ,"settings.pingforit.save_failed.title": "İstemci ayarları kaydedilemedi"
   ,"settings.pingforit.save_failed.message": "Çıkarsanız kaydetme yeniden denenmez ve bekleyen değişiklikler sunucuya gönderilmez. İstemcide zaten uygulanmış değişiklikler geri alınmaz."
   ,"settings.pingforit.save_failed.continue": "Düzenlemeye devam et"

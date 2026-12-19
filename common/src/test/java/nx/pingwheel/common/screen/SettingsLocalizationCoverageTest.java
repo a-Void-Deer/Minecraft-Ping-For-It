@@ -133,6 +133,7 @@ class SettingsLocalizationCoverageTest {
 		"scope.server.tooltip",
 		"navigation.back.tooltip",
 		"navigation.done.tooltip",
+		"dropdown.usage",
 		// Reset help itself is a two-argument template; these are its literal fragments.
 		"reset_all.tooltip.reset",
 		"reset_all.tooltip.all",

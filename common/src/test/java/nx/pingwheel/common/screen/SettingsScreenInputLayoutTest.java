@@ -39,10 +39,13 @@ import nx.pingwheel.common.config.InventoryConfigValues.Value;
 import nx.pingwheel.common.config.MarkerScale;
 import nx.pingwheel.common.config.PlayerInfoMode;
 import nx.pingwheel.common.config.ServerConfigSnapshot;
+import nx.pingwheel.common.config.ServerConfigUpdate;
 import nx.pingwheel.common.config.SpatialSelectorSettings;
 import nx.pingwheel.common.config.TeamColorMode;
 import nx.pingwheel.common.config.VirtualPointerSensitivityScale;
 import nx.pingwheel.common.network.ServerConfigUpdateC2SPacket;
+import nx.pingwheel.common.presentation.ServerPresentationPolicyService.RulesView;
+import nx.pingwheel.common.presentation.ServerPresentationPolicyService.Status;
 import nx.pingwheel.common.presentation.client.ServerPresentationPolicyState;
 import nx.pingwheel.common.resource.LanguageUtils;
 import nx.pingwheel.common.screen.SettingsNavigationModel.Category;
@@ -78,10 +81,15 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.IntSupplier;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_DOWN;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_KP_ENTER;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_SPACE;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_TAB;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_UP;
 
 /** Production screen/native input with bundled Turkish text and supplied metrics, not live fonts or a window. */
 @NotNullByDefault
@@ -130,13 +138,13 @@ class SettingsScreenInputLayoutTest {
 	}
 
 	@Test
-	void completedMouseGestureStacksCurrentTurkishCaptionsAndPairsTheSameControlsAgainWithoutResize() throws Exception {
+	void directMouseSelectionStacksAndPairsTheSameTurkishControlsWithoutIntermediateEdits() throws Exception {
 		withScreen(fixture -> {
 			var screen = fixture.screen();
 			openMarkers(screen);
 			var list = optionsList(screen);
-			var player = cycleButton(screen, PlayerInfoMode.HOLD);
-			var team = cycleButton(screen, TeamColorMode.FULL);
+			var player = dropdown(screen, PlayerInfoMode.HOLD);
+			var team = dropdown(screen, TeamColorMode.FULL);
 			@Unmodifiable List<AbstractWidget> original = widgets(screen);
 			assertEquals("Oyuncu Bilgisi: Basılı Tut", player.getMessage().getString());
 			assertEquals("Takım Rengi: Tam", team.getMessage().getString());
@@ -144,34 +152,40 @@ class SettingsScreenInputLayoutTest {
 			double initialScroll = scrollToVisibleListWidget(list, team, 25);
 			assertTrue(initialScroll >= 25.0, "the gesture must start from a scrolled viewport");
 
+			// The caption itself, not just an arrow at the right edge, opens the menu.
 			click(screen, team);
-			assertEquals(TeamColorMode.DISABLED, fixture.config().getTeamColorMode());
-			click(screen, team);
-			assertEquals(TeamColorMode.PING_ONLY, fixture.config().getTeamColorMode());
+			var menu = openMenu(screen, team);
+			assertGestureCancelled(screen);
+			assertEquals(TeamColorMode.FULL, fixture.config().getTeamColorMode());
+			assertEquals(0, fixture.config().teamEdits);
+			assertEquals(0, fixture.options().saves);
 			assertPaired(screen, player, team);
-			double x = team.getX() + team.getWidth() / 2.0;
-			double y = team.getY() + team.getHeight() / 2.0;
-			fixture.options().onSave = () -> assertPaired(screen, player, team);
+			fixture.options().onSave = () -> {
+				assertEquals(TeamColorMode.LABELS_ONLY, fixture.config().getTeamColorMode());
+				assertPaired(screen, player, team, "native callbacks must finish before the row moves");
+			};
 
-			assertTrue(screen.mouseClicked(x, y, 0));
+			clickOption(screen, menu, TeamColorMode.LABELS_ONLY);
 
 			assertEquals(TeamColorMode.LABELS_ONLY, fixture.config().getTeamColorMode());
 			assertEquals("Takım Rengi: Yalnızca Etiketler", team.getMessage().getString());
-			assertPaired(screen, player, team, "native callbacks and a still-held gesture must not reflow the list");
-			assertTrue(screen.isDragging());
-			screen.mouseReleased(x, y, 0);
-			assertFalse(screen.isDragging());
+			assertGestureCancelled(screen);
 			assertStacked(screen, player, team);
 			assertSame(list, optionsList(screen));
 			assertEquals(original, widgets(screen), "reflow must retain every widget in its original order");
 			assertFocused(screen, team);
 			assertEquals(initialScroll, list.getScrollAmount(), "a new physical row must not reset the retained viewport");
-			assertEquals(3, fixture.config().teamEdits);
-			assertEquals(3, fixture.options().saves);
+			assertEquals(1, fixture.config().teamEdits, "jumping over two items invokes only the destination setter");
+			assertEquals(1, fixture.options().saves);
 
 			fixture.options().onSave = null;
 			double stackedScroll = scrollToVisibleListWidget(list, team, 50);
 			click(screen, team);
+			clickOption(screen, openMenu(screen, team), TeamColorMode.LABELS_ONLY);
+			assertEquals(1, fixture.config().teamEdits, "choosing the current item is not an edit");
+			assertEquals(1, fixture.options().saves);
+			click(screen, team);
+			clickOption(screen, openMenu(screen, team), TeamColorMode.FULL);
 
 			assertEquals(TeamColorMode.FULL, fixture.config().getTeamColorMode());
 			assertEquals(PlayerInfoMode.HOLD, fixture.config().getPlayerInfoMode());
@@ -180,48 +194,61 @@ class SettingsScreenInputLayoutTest {
 			assertEquals(original, widgets(screen));
 			assertTrue(list.getScrollAmount() > 0, "re-pairing may clamp scroll to the shorter list, not reset it");
 			assertEquals(Math.min(stackedScroll, list.getMaxScroll()), list.getScrollAmount());
-			assertEquals(4, fixture.config().teamEdits, "geometry must not invoke another option setter");
-			assertEquals(4, fixture.options().saves, "geometry must not invoke another native save callback");
+			assertEquals(2, fixture.config().teamEdits, "geometry must not invoke another option setter");
+			assertEquals(2, fixture.options().saves, "geometry must not invoke another native save callback");
 		});
 	}
 
-	@Test
-	void keyboardActivationReflowsOnlyAfterOutermostDispatchAndRetainsFocusScrollAndOneEditPerPress() throws Exception {
+	@ParameterizedTest
+	@ValueSource(ints = {GLFW_KEY_ENTER, GLFW_KEY_SPACE, GLFW_KEY_KP_ENTER})
+	void heldActivationCannotConfirmOrReopenUntilReleasedAndReflowWaitsForOutermostDispatch(int key) throws Exception {
 		withScreen(fixture -> {
 			var screen = fixture.screen();
 			openMarkers(screen);
 			var list = optionsList(screen);
-			var player = cycleButton(screen, PlayerInfoMode.HOLD);
-			var team = cycleButton(screen, TeamColorMode.FULL);
+			var player = dropdown(screen, PlayerInfoMode.HOLD);
+			var team = dropdown(screen, TeamColorMode.FULL);
 			Minecraft.getInstance().setLastInputType(InputType.KEYBOARD_ARROW);
 			focus(screen, team);
-			list.setClampedScrollAmount(25);
+			double initialScroll = scrollToVisibleListWidget(list, team, 25);
 			fixture.options().onSave = () -> {
-				if (fixture.config().getTeamColorMode() == TeamColorMode.LABELS_ONLY) {
-					assertPaired(screen, player, team);
-					assertFalse(screen.keyPressed(0, 0, 0), "a nested native dispatch is not a completed outer gesture");
-					assertPaired(screen, player, team, "the nested dispatch must not reflow its caller's row");
-				}
+				assertEquals(TeamColorMode.LABELS_ONLY, fixture.config().getTeamColorMode());
+				assertPaired(screen, player, team);
+				assertFalse(screen.keyPressed(0, 0, 0), "a nested native dispatch is not a completed outer gesture");
+				assertPaired(screen, player, team, "the nested dispatch must not reflow its caller's row");
 			};
 
-			for (TeamColorMode expected : List.of(TeamColorMode.DISABLED, TeamColorMode.PING_ONLY, TeamColorMode.LABELS_ONLY)) {
-				assertTrue(screen.keyPressed(32, 0, 0));
-				assertEquals(expected, fixture.config().getTeamColorMode());
-				screen.keyReleased(32, 0, 0);
-				assertFocused(screen, team);
-			}
+			assertTrue(screen.keyPressed(key, 0, 0));
+			var menu = openMenu(screen, team);
+			assertTrue(screen.keyPressed(key, 0, 0));
+			assertSame(menu, screen.dropdownMenu(), "a repeat cannot confirm the current item");
+			highlight(screen, menu, TeamColorMode.LABELS_ONLY);
+			assertTrue(screen.keyPressed(key, 0, 0));
+			assertSame(menu, screen.dropdownMenu(), "releasing arrows does not release the activation key");
+			assertEquals(TeamColorMode.FULL, fixture.config().getTeamColorMode());
+			assertEquals(0, fixture.config().teamEdits);
+			assertEquals(0, fixture.options().saves);
+			assertEquals(initialScroll, list.getScrollAmount());
+			screen.keyReleased(key, 0, 0);
 
+			assertTrue(screen.keyPressed(key, 0, 0));
+			assertNull(screen.dropdownMenu());
 			assertStacked(screen, player, team);
-			assertEquals(25.0, list.getScrollAmount());
-			assertEquals(3, fixture.config().teamEdits);
-			assertEquals(3, fixture.options().saves);
-			assertTrue(screen.keyPressed(257, 0, 0));
+			assertFocused(screen, team);
+			assertTrue(screen.keyPressed(key, 0, 0));
+			assertNull(screen.dropdownMenu(), "a held confirmation must not reopen the owner");
+			screen.keyReleased(key, 0, 0);
+			assertEquals(1, fixture.config().teamEdits);
+			assertEquals(1, fixture.options().saves);
+			fixture.options().onSave = null;
+			double stackedScroll = list.getScrollAmount();
+			selectByKey(screen, TeamColorMode.FULL);
 			assertEquals(TeamColorMode.FULL, fixture.config().getTeamColorMode());
 			assertPaired(screen, player, team);
 			assertFocused(screen, team);
-			assertEquals(25.0, list.getScrollAmount());
-			assertEquals(4, fixture.config().teamEdits);
-			assertEquals(4, fixture.options().saves);
+			assertEquals(Math.min(stackedScroll, list.getMaxScroll()), list.getScrollAmount());
+			assertEquals(2, fixture.config().teamEdits);
+			assertEquals(2, fixture.options().saves);
 		});
 	}
 
@@ -231,13 +258,13 @@ class SettingsScreenInputLayoutTest {
 			var screen = fixture.screen();
 			openMarkers(screen);
 			var list = optionsList(screen);
-			var player = cycleButton(screen, PlayerInfoMode.HOLD);
-			var team = cycleButton(screen, TeamColorMode.FULL);
+			var player = dropdown(screen, PlayerInfoMode.HOLD);
+			var team = dropdown(screen, TeamColorMode.FULL);
 			focus(screen, team);
 			double initialScroll = scrollToVisibleListWidget(list, team, 25);
 			assertTrue(initialScroll < list.getMaxScroll(), "the wheel gesture must have room to scroll down");
 
-			team.setValue(TeamColorMode.LABELS_ONLY);
+			team.setMessage(team.choice().caption().apply(TeamColorMode.LABELS_ONLY));
 			assertPaired(screen, player, team, "a programmatic message change alone must not reflow during input");
 			assertTrue(screen.mouseScrolled(team.getX() + 5, team.getY() + 5, 0, -1));
 
@@ -245,7 +272,7 @@ class SettingsScreenInputLayoutTest {
 			assertFocused(screen, team);
 			double stackedScroll = list.getScrollAmount();
 			assertTrue(stackedScroll > initialScroll, "the native list still owns wheel scrolling");
-			team.setValue(TeamColorMode.FULL);
+			team.setMessage(team.choice().caption().apply(TeamColorMode.FULL));
 			assertTrue(screen.mouseScrolled(player.getX() + 5, player.getY() + 5, 0, 1));
 			assertPaired(screen, player, team);
 			assertFocused(screen, team);
@@ -253,6 +280,89 @@ class SettingsScreenInputLayoutTest {
 			assertEquals(TeamColorMode.FULL, fixture.config().getTeamColorMode());
 			assertEquals(0, fixture.config().teamEdits);
 			assertEquals(0, fixture.options().saves);
+		});
+	}
+
+	@Test
+	void tabContinuesTraversalButOutsideClicksAndHeldEscapeCancelWithoutActingOnThePage() throws Exception {
+		withScreen(fixture -> {
+			var screen = fixture.screen();
+			openMarkers(screen);
+			var player = dropdown(screen, PlayerInfoMode.HOLD);
+			var team = dropdown(screen, TeamColorMode.FULL);
+			keyboardFocus(screen, player);
+			pressEnter(screen);
+			highlight(screen, openMenu(screen, player), PlayerInfoMode.COMPACT);
+			Minecraft.getInstance().setLastInputType(InputType.KEYBOARD_TAB);
+			screen.keyPressed(GLFW_KEY_TAB, 0, 0);
+			screen.keyReleased(GLFW_KEY_TAB, 0, 0);
+			assertNull(screen.dropdownMenu());
+			assertFocused(screen, team);
+			assertEquals(PlayerInfoMode.HOLD, fixture.config().getPlayerInfoMode());
+
+			pressEnter(screen);
+			highlight(screen, openMenu(screen, team), TeamColorMode.PING_ONLY);
+			click(screen, primaryButton(screen, CommonComponents.GUI_BACK));
+			assertNull(screen.dropdownMenu());
+			assertSame(team, dropdown(screen, TeamColorMode.FULL), "the outside click must not also activate Back");
+			int x = team.getRight() - 5;
+			int y = team.getY() + team.getHeight() / 2;
+			assertTrue(screen.mouseClicked(x, y, 0), "the arrow edge opens the same menu as the caption");
+			screen.mouseReleased(x, y, 0);
+			var menu = openMenu(screen, team);
+			screen.mouseMoved(menu.bounds().left() + 5, menu.bounds().bottom() - team.getHeight() / 2.0);
+			assertEquals(TeamColorMode.LABELS_ONLY, menu.highlighted());
+			pressEscape(screen);
+			assertNull(screen.dropdownMenu());
+			pressEscape(screen);
+			assertFocused(screen, team);
+			releaseEscape(screen);
+			pressKey(screen, GLFW_KEY_ESCAPE);
+			assertNotNull(primaryButton(screen, CommonComponents.GUI_DONE), "a fresh Escape now returns to the overview");
+			assertEquals(TeamColorMode.FULL, fixture.config().getTeamColorMode());
+			assertEquals(0, fixture.config().teamEdits);
+			assertEquals(0, fixture.options().saves);
+			assertEquals(0, screen.saveAttempts);
+		});
+	}
+
+	@Test
+	void resizeInvalidatesTheOldMenuAndWheelOnlyScrollsTheReopenedShortMenuUntilAClick() throws Exception {
+		withScreen(fixture -> {
+			var screen = fixture.screen();
+			openMarkers(screen);
+			var team = dropdown(screen, TeamColorMode.FULL);
+			keyboardFocus(screen, team);
+			pressEnter(screen);
+			var old = openMenu(screen, team);
+			highlight(screen, old, TeamColorMode.DISABLED);
+			screen.resize(Minecraft.getInstance(), 426, 140);
+			assertNull(screen.dropdownMenu());
+			old.confirm();
+			assertEquals(0, fixture.config().teamEdits, "a stale popup must not write through a retained button");
+
+			var list = optionsList(screen);
+			double scroll = scrollToVisibleListWidget(list, team, 25);
+			assertTrue(scroll < list.getMaxScroll(), "a leaked wheel event would move the list");
+			click(screen, team);
+			var menu = openMenu(screen, team);
+			var bounds = menu.bounds();
+			assertTrue(bounds.height() < old.bounds().height(), "only part of the menu fits after resize");
+			double x = bounds.left() + bounds.width() / 2.0;
+			double y = bounds.bottom() - team.getHeight() / 2.0;
+			for (int i = 0; i < menu.values().size(); i++) assertTrue(screen.mouseScrolled(x, y, 0, -1));
+			assertSame(menu, screen.dropdownMenu());
+			assertEquals(scroll, list.getScrollAmount());
+			assertEquals(TeamColorMode.FULL, fixture.config().getTeamColorMode());
+			assertEquals(0, fixture.config().teamEdits);
+			assertEquals(0, fixture.options().saves);
+			assertTrue(screen.mouseClicked(x, y, 0));
+			screen.mouseReleased(x, y, 0);
+			assertNull(screen.dropdownMenu());
+			assertEquals(TeamColorMode.LABELS_ONLY, fixture.config().getTeamColorMode(),
+				"the bottom visible row must now hit the last item, not the old unscrolled item");
+			assertEquals(1, fixture.config().teamEdits);
+			assertEquals(1, fixture.options().saves);
 		});
 	}
 
@@ -269,21 +379,23 @@ class SettingsScreenInputLayoutTest {
 			var config = handler.getConfig();
 			openMarkers(screen);
 			var list = optionsList(screen);
-			var off = cycleButton(screen, DirectionIndicatorPosition.OFF);
+			var off = dropdown(screen, DirectionIndicatorPosition.OFF);
 			assertIndicatorSliders(screen, List.of());
 			double scroll = scrollToVisibleListWidget(list, off, 25);
 			assertTrue(scroll >= 25.0, "the mode row starts from a scrolled viewport");
 			fixture.options().onSave = () -> {
 				assertEquals(DirectionIndicatorPosition.CROSSHAIR, config.getDirectionIndicatorPosition());
-				assertSame(off, cycleButton(screen, DirectionIndicatorPosition.CROSSHAIR),
+				assertSame(off, dropdown(screen, DirectionIndicatorPosition.CROSSHAIR),
 					"the native callback must finish before replacing the focused tree");
 				assertIndicatorSliders(screen, List.of());
 			};
 
 			click(screen, off);
+			assertIndicatorSliders(screen, List.of());
+			clickOption(screen, openMenu(screen, off), DirectionIndicatorPosition.CROSSHAIR);
 			fixture.options().onSave = null;
-			assertNotSame(off, cycleButton(screen, DirectionIndicatorPosition.CROSSHAIR));
-			assertFocused(screen, cycleButton(screen, DirectionIndicatorPosition.CROSSHAIR));
+			assertNotSame(off, dropdown(screen, DirectionIndicatorPosition.CROSSHAIR));
+			assertFocused(screen, dropdown(screen, DirectionIndicatorPosition.CROSSHAIR));
 			assertSame(list, optionsList(screen));
 			assertEquals(scroll, list.getScrollAmount(), "the rebuilt page retains the scrolled viewport");
 			assertGestureCancelled(screen);
@@ -295,13 +407,14 @@ class SettingsScreenInputLayoutTest {
 			clickSliderEndpoint(screen, radius, true);
 			assertEquals(500, config.getDirectionIndicatorRadius());
 
-			keyboardFocus(screen, cycleButton(screen, DirectionIndicatorPosition.CROSSHAIR));
-			list.setClampedScrollAmount(25);
-			pressEnter(screen);
+			var crosshair = dropdown(screen, DirectionIndicatorPosition.CROSSHAIR);
+			keyboardFocus(screen, crosshair);
+			double beforeEdge = scrollToVisibleListWidget(list, crosshair, 25);
+			selectByKey(screen, DirectionIndicatorPosition.SCREEN_EDGE);
 			assertEquals(DirectionIndicatorPosition.SCREEN_EDGE, config.getDirectionIndicatorPosition());
 			assertIndicatorSliders(screen, INSET_IDS);
-			assertFocused(screen, cycleButton(screen, DirectionIndicatorPosition.SCREEN_EDGE));
-			assertEquals(25.0, list.getScrollAmount());
+			assertFocused(screen, dropdown(screen, DirectionIndicatorPosition.SCREEN_EDGE));
+			assertEquals(beforeEdge, list.getScrollAmount());
 			var top = assertPixelCaption(screen, "safe_zone_top", 11);
 			assertPixelCaption(screen, "safe_zone_bottom", 62);
 			assertPixelCaption(screen, "safe_zone_left", 17);
@@ -310,15 +423,15 @@ class SettingsScreenInputLayoutTest {
 			clickSliderEndpoint(screen, top, false);
 			assertEquals(5, config.getSafeZoneTop());
 
-			keyboardFocus(screen, cycleButton(screen, DirectionIndicatorPosition.SCREEN_EDGE));
-			pressEnter(screen);
+			keyboardFocus(screen, dropdown(screen, DirectionIndicatorPosition.SCREEN_EDGE));
+			selectByKey(screen, DirectionIndicatorPosition.OFF);
 			assertEquals(DirectionIndicatorPosition.OFF, config.getDirectionIndicatorPosition());
 			assertIndicatorSliders(screen, List.of());
-			assertFocused(screen, cycleButton(screen, DirectionIndicatorPosition.OFF));
-			pressEnter(screen);
+			assertFocused(screen, dropdown(screen, DirectionIndicatorPosition.OFF));
+			selectByKey(screen, DirectionIndicatorPosition.CROSSHAIR);
 			assertIndicatorSliders(screen, List.of(RADIUS_ID));
 			assertPixelCaption(screen, RADIUS_ID, 500);
-			pressEnter(screen);
+			selectByKey(screen, DirectionIndicatorPosition.SCREEN_EDGE);
 			assertIndicatorSliders(screen, INSET_IDS);
 			assertPixelCaption(screen, "safe_zone_top", 5);
 			assertEquals(source, Files.readString(path), "live edits do not persist on the leaf");
@@ -401,9 +514,10 @@ class SettingsScreenInputLayoutTest {
 				DirectionIndicatorPosition.CROSSHAIR,
 				DirectionIndicatorPosition.SCREEN_EDGE,
 				DirectionIndicatorPosition.OFF)) {
-				var positionButton = cycleButton(screen, position);
+				var positionButton = dropdown(screen, position);
 				scrollToVisibleListWidget(list, positionButton, 25);
 				click(screen, positionButton);
+				clickOption(screen, openMenu(screen, positionButton), next);
 				position = next;
 				assertEquals(position, config.getDirectionIndicatorPosition());
 				assertEquals(Boolean.FALSE,
@@ -572,11 +686,11 @@ class SettingsScreenInputLayoutTest {
 		withScreen(fixture -> {
 			var screen = fixture.screen();
 			openMarkers(screen);
-			var player = cycleButton(screen, PlayerInfoMode.HOLD);
-			var team = cycleButton(screen, TeamColorMode.FULL);
+			var player = dropdown(screen, PlayerInfoMode.HOLD);
+			var team = dropdown(screen, TeamColorMode.FULL);
 			var slider = pageWidget(screen, PING_DISTANCE_ID, AbstractSliderButton.class);
 			ContainerEventHandler sliderEntry = entryFor(screen, slider);
-			team.setValue(TeamColorMode.LABELS_ONLY);
+			team.setMessage(team.choice().caption().apply(TeamColorMode.LABELS_ONLY));
 			assertPaired(screen, player, team);
 			fixture.options().onSave = () -> assertPaired(screen, player, team);
 			double x = slider.getX() + 5;
@@ -716,7 +830,7 @@ class SettingsScreenInputLayoutTest {
 			// Reveal authorization comes from this keyboard dispatch, not a possibly stale global input type.
 			Minecraft.getInstance().setLastInputType(InputType.MOUSE);
 
-			pressArrow(screen, GLFW_KEY_RIGHT);
+			pressKey(screen, GLFW_KEY_RIGHT);
 
 			BigDecimal expectedScale = new BigDecimal("5");
 			assertEquals(0, expectedScale.compareTo(config.getPingExtraTextScale()));
@@ -739,24 +853,17 @@ class SettingsScreenInputLayoutTest {
 			var config = fixture.config();
 			openMarkers(screen);
 			var list = optionsList(screen);
-			var player = cycleButton(screen, PlayerInfoMode.HOLD);
-			var team = cycleButton(screen, TeamColorMode.FULL);
+			var player = dropdown(screen, PlayerInfoMode.HOLD);
+			var team = dropdown(screen, TeamColorMode.FULL);
 			assertPaired(screen, player, team);
 			keyboardFocus(screen, team);
-			for (TeamColorMode expected : List.of(TeamColorMode.DISABLED, TeamColorMode.PING_ONLY)) {
-				assertTrue(screen.keyPressed(32, 0, 0));
-				screen.keyReleased(32, 0, 0);
-				assertEquals(expected, config.getTeamColorMode());
-				assertPaired(screen, player, team);
-			}
 			list.setClampedScrollAmount(list.getScrollAmount() + team.getBottom() - list.getBottom());
 			assertEquals(list.getBottom(), team.getBottom(),
 				"the regression starts with the focused team control at the bottom of the list viewport");
 			double bottomAlignedScroll = list.getScrollAmount();
 			Minecraft.getInstance().setLastInputType(InputType.MOUSE);
 
-			assertTrue(screen.keyPressed(32, 0, 0));
-			screen.keyReleased(32, 0, 0);
+			selectByKey(screen, TeamColorMode.LABELS_ONLY);
 
 			assertEquals(TeamColorMode.LABELS_ONLY, config.getTeamColorMode());
 			assertStacked(screen, player, team);
@@ -791,9 +898,9 @@ class SettingsScreenInputLayoutTest {
 
 			keyboardFocus(screen, slider);
 			Minecraft.getInstance().setLastInputType(InputType.KEYBOARD_ARROW);
-			pressArrow(screen, GLFW_KEY_RIGHT);
+			pressKey(screen, GLFW_KEY_RIGHT);
 			assertMarkerScaleProjection(screen, TARGET_TEXT_SCALE_ID, MarkerScale.valueAt(12), 12);
-			pressArrow(screen, GLFW_KEY_LEFT);
+			pressKey(screen, GLFW_KEY_LEFT);
 			assertMarkerScaleProjection(screen, TARGET_TEXT_SCALE_ID, MarkerScale.valueAt(11), 11);
 
 			clickSliderAt(screen, slider, 1.0);
@@ -914,28 +1021,131 @@ class SettingsScreenInputLayoutTest {
 			var screen = fixture.screen();
 			cancelResetAfterReleaseOnConfirmation(screen);
 			keyboardOpenCategory(screen, Category.MARKER_DISPLAY);
-			var player = cycleButton(screen, PlayerInfoMode.HOLD);
-			var team = cycleButton(screen, TeamColorMode.FULL);
+			var player = dropdown(screen, PlayerInfoMode.HOLD);
+			var team = dropdown(screen, TeamColorMode.FULL);
 			keyboardFocus(screen, team);
 			var list = optionsList(screen);
-			list.setClampedScrollAmount(25);
+			double scroll = scrollToVisibleListWidget(list, team, 25);
+			selectByKey(screen, TeamColorMode.LABELS_ONLY);
 
-			for (TeamColorMode expected : List.of(TeamColorMode.DISABLED, TeamColorMode.PING_ONLY, TeamColorMode.LABELS_ONLY)) {
-				assertTrue(screen.keyPressed(32, 0, 0));
-				screen.keyReleased(32, 0, 0);
-				assertEquals(expected, fixture.config().getTeamColorMode());
-			}
-
+			assertEquals(TeamColorMode.LABELS_ONLY, fixture.config().getTeamColorMode());
 			assertStacked(screen, player, team);
 			assertFocused(screen, team);
-			assertEquals(25.0, list.getScrollAmount());
+			assertTrue(list.getScrollAmount() >= scroll);
+			assertTrue(team.getBottom() <= list.getBottom());
 			assertGestureCancelled(screen);
-			assertTrue(screen.keyPressed(32, 0, 0));
+			selectByKey(screen, TeamColorMode.FULL);
 			assertPaired(screen, player, team);
 			assertFocused(screen, team);
 			assertEquals(TeamColorMode.FULL, fixture.config().getTeamColorMode());
-			assertEquals(4, fixture.config().teamEdits);
-			assertEquals(4, fixture.options().saves, "cancelling Reset and recovering geometry must not save or edit values");
+			assertEquals(2, fixture.config().teamEdits);
+			assertEquals(2, fixture.options().saves, "cancelling Reset and recovering geometry must not save or edit values");
+		});
+	}
+
+	@Test
+	void directServerChannelSelectionEditsOnlyTheDraftAndPermissionLossClosesAndDisablesIt() throws Exception {
+		withScreen(fixture -> {
+			var screen = fixture.screen();
+			var model = editableServerOverview(screen, InventoryConfigValues.defaults());
+			screen.liveConnection = true;
+			keyboardOpenCategory(screen, Category.CHANNEL_PLAYERS);
+			var channel = dropdown(screen, ChannelMode.AUTO);
+			click(screen, channel);
+			var menu = openMenu(screen, channel);
+			assertEquals(List.of(ChannelMode.AUTO, ChannelMode.DISABLED, ChannelMode.GLOBAL, ChannelMode.TEAM_ONLY),
+				menu.values());
+			assertFalse(model.dirty());
+			clickOption(screen, menu, ChannelMode.TEAM_ONLY);
+			assertEquals(ChannelMode.AUTO, model.authoritativeDefaultChannelMode());
+			assertEquals(ChannelMode.TEAM_ONLY, model.defaultChannelMode());
+			assertEquals(ServerConfigUpdate.DEFAULT_CHANNEL_MODE, model.dirtyFields());
+			assertTrue(screen.serverUpdates.isEmpty(), "selection is not a server commit");
+
+			click(screen, dropdown(screen, ChannelMode.TEAM_ONLY));
+			var stale = Objects.requireNonNull(screen.dropdownMenu());
+			highlight(screen, stale, ChannelMode.GLOBAL);
+			// The fixture has no privileged local player. The next permission check
+			// revokes editing and rebuilds the leaf with the retained snapshot.
+			screen.liveConnection = false;
+			screen.tick();
+			assertNull(screen.dropdownMenu());
+			assertFalse(model.canEdit());
+			var readOnly = dropdown(screen, ChannelMode.AUTO);
+			assertFalse(readOnly.active);
+			assertTrue(readOnly.getMessage().getString().contains(Component.translatable("value.pingforit.auto").getString()));
+			stale.confirm();
+			int x = readOnly.getX() + readOnly.getWidth() / 2;
+			int y = readOnly.getY() + readOnly.getHeight() / 2;
+			screen.mouseClicked(x, y, 0);
+			screen.mouseReleased(x, y, 0);
+			assertNull(screen.dropdownMenu());
+			assertEquals(ChannelMode.AUTO, model.defaultChannelMode());
+			assertFalse(model.dirty());
+			assertTrue(screen.serverUpdates.isEmpty());
+			assertEquals(0, fixture.options().saves);
+		});
+	}
+
+	@Test
+	void presentationTargetTypesUseCatalogOrderAndSwitchViewsWithoutRequestsEvenWhenReadOnly() throws Exception {
+		withScreen(fixture -> {
+			var screen = fixture.screen();
+			var state = CommonClient.INSTANCE.getServerPresentationPolicyState();
+			assertFalse(state.isConnected(), "the fixture must not replace an existing connection");
+			// Fixed target catalog order, independent of the order of the server's rule map.
+			@Unmodifiable List<String> types = List.of("dropped_item", "entity", "entity_block", "block", "location");
+			var rules = new HashMap<String, RulesView>();
+			for (String type : types) rules.put(type, RulesView.denyAll());
+			rules.put("block", new RulesView(List.of("test:block_name"), List.of(), false));
+			try {
+				assertTrue(state.applySnapshot(state.beginConnection(), 1, Status.OK, false, rules));
+				assertFalse(state.canEdit());
+				selectServerTab(screen);
+				keyboardOpenCategory(screen, Category.SERVER_PRESENTATION);
+				var owner = dropdown(screen, "dropped_item");
+				keyboardFocus(screen, owner);
+				pressEnter(screen);
+				var menu = openMenu(screen, owner);
+				assertEquals(types, menu.values());
+				for (String type : types) {
+					assertEquals(Component.translatable("settings.pingforit.presentation.target_type." + type),
+						owner.choice().valueText().apply(type));
+				}
+				highlight(screen, menu, "block");
+				pressEnter(screen);
+				assertNull(screen.dropdownMenu());
+				var block = dropdown(screen, "block");
+				assertEquals(Component.translatable("settings.pingforit.presentation.target_type.block"), block.getMessage());
+				assertFocused(screen, block);
+				keyboardFocus(screen, pageWidget(screen, "presentation.advanced.with_counts", Button.class));
+				pressEnter(screen);
+				assertTrue(widgets(screen).stream().anyMatch(w -> w.getMessage().getString().equals("test:block_name")),
+					"the rule view, not just the caption, must switch to the selected type");
+				assertFalse(pageWidget(screen, "presentation.remove", Button.class).active);
+				assertEquals(ServerPresentationPolicyState.NO_PENDING_REQUEST, state.pendingRequestId());
+
+				keyboardFocus(screen, dropdown(screen, "block"));
+				pressEnter(screen);
+				var stale = Objects.requireNonNull(screen.dropdownMenu());
+				highlight(screen, stale, "location");
+				assertTrue(state.applySnapshot(0, 2, Status.OK, true, rules));
+				assertNull(screen.dropdownMenu(), "a policy broadcast rebuilds the page and invalidates its popup");
+				stale.confirm();
+				assertFocused(screen, dropdown(screen, "block"));
+
+				// With edit authorization a mistaken write would allocate a real request.
+				assertTrue(state.canMutate());
+				selectByKey(screen, "entity");
+				assertEquals(Component.translatable("settings.pingforit.presentation.target_type.entity"),
+					dropdown(screen, "entity").getMessage());
+				assertEquals(ServerPresentationPolicyState.NO_PENDING_REQUEST, state.pendingRequestId());
+				assertEquals(rules, state.rules());
+				assertTrue(screen.serverUpdates.isEmpty());
+				assertEquals(0, fixture.options().saves);
+			} finally {
+				state.resetForDisconnect();
+			}
 		});
 	}
 
@@ -1028,7 +1238,7 @@ class SettingsScreenInputLayoutTest {
 		withScreen(handler, null, fixture -> {
 			var screen = fixture.screen();
 			keyboardOpenCategory(screen, Category.GEOMETRY_CONFIG);
-			var originalOption = cycleButton(screen, EntityBlockRenderMode.ALL);
+			var originalOption = dropdown(screen, EntityBlockRenderMode.ALL);
 			String replacement = """
 				{"pingforit-version":"0.5.0-pfi-beta1","entityBlockRenderMode":"COMPATIBLE"}
 				""";
@@ -1039,10 +1249,11 @@ class SettingsScreenInputLayoutTest {
 			assertEquals(1, screen.saveAttempts);
 			assertEquals(0, screen.fileOpens);
 			assertEquals(replacement, Files.readString(path));
-			var newOption = cycleButton(screen, EntityBlockRenderMode.COMPATIBLE);
+			var newOption = dropdown(screen, EntityBlockRenderMode.COMPATIBLE);
 			assertNotSame(originalOption, newOption, "even the already-mounted page must display the reloaded value");
+			assertTrue(newOption.getMessage().getString().contains(Component.translatable("value.pingforit.compatible").getString()));
 			keyboardFocus(screen, newOption);
-			assertTrue(screen.keyPressed(32, 0, 0));
+			selectByKey(screen, EntityBlockRenderMode.VOXEL_SHAPE_ONLY);
 			assertEquals(EntityBlockRenderMode.VOXEL_SHAPE_ONLY, handler.getConfig().getEntityBlockRenderMode());
 			assertEquals(EntityBlockRenderMode.ALL, original.getEntityBlockRenderMode());
 
@@ -1628,7 +1839,7 @@ class SettingsScreenInputLayoutTest {
 			assertEquals(manualMillis, selector.getHoverMillis(), "a click within the occupied stop must not quantize the file value");
 			keyboardFocus(screen, slider);
 			client.setLastInputType(InputType.KEYBOARD_ARROW);
-			pressArrow(screen, GLFW_KEY_RIGHT);
+			pressKey(screen, GLFW_KEY_RIGHT);
 			assertEquals(manualMillis, selector.getHoverMillis(), "an arrow movement within the occupied stop must not quantize it");
 			assertDwellCaption(slider, BACK_DWELL_ID, caption);
 			assertEquals(0, fixture.options().saves, "projection, rebuild and same-stop input must not edit");
@@ -1651,7 +1862,7 @@ class SettingsScreenInputLayoutTest {
 			client.setLastInputType(InputType.KEYBOARD_ARROW);
 			// Vanilla moves one track pixel per key press. A track width bounds reaching the adjacent bin.
 			for (int press = 0; press < slider.getWidth() - 8 && selector.getHoverMillis() == manualMillis; press++) {
-				pressArrow(screen, GLFW_KEY_RIGHT);
+				pressKey(screen, GLFW_KEY_RIGHT);
 			}
 			assertEquals(nextMillis, selector.getHoverMillis(), "crossing the next stop writes its exact duration");
 			assertDwellCaption(slider, BACK_DWELL_ID, nextCaption);
@@ -2024,8 +2235,7 @@ class SettingsScreenInputLayoutTest {
 
 	private static void pressEnter(Screen screen) {
 		Minecraft.getInstance().setLastInputType(InputType.KEYBOARD_ARROW);
-		assertTrue(screen.keyPressed(GLFW_KEY_ENTER, 0, 0));
-		screen.keyReleased(GLFW_KEY_ENTER, 0, 0);
+		pressKey(screen, GLFW_KEY_ENTER);
 	}
 
 	private static void clickSliderEndpoint(Screen screen, AbstractSliderButton slider, boolean maximum) {
@@ -2038,7 +2248,8 @@ class SettingsScreenInputLayoutTest {
 
 	private static void assertIndicatorSliders(SettingsScreen screen, @Unmodifiable List<String> expected) {
 		assertEquals(1, widgets(screen).stream()
-			.filter(widget -> widget instanceof CycleButton<?> button && button.getValue() instanceof DirectionIndicatorPosition)
+			.filter(widget -> widget instanceof SettingsDropdownButton<?> button
+				&& button.choice().current().get() instanceof DirectionIndicatorPosition)
 			.count(), "exactly one indicator position button belongs to the mounted tree");
 		assertEquals(expected, widgets(screen).stream()
 			.filter(AbstractSliderButton.class::isInstance)
@@ -2120,10 +2331,14 @@ class SettingsScreenInputLayoutTest {
 		return slider;
 	}
 
-	private static ServerSettingsModel editableServerOverview(SettingsScreen screen, InventoryConfigValues inventory)
-		throws ReflectiveOperationException {
+	private static void selectServerTab(SettingsScreen screen) {
 		screen.children().stream().filter(TabNavigationBar.class::isInstance).map(TabNavigationBar.class::cast)
 			.findFirst().orElseThrow().selectTab(1, false);
+	}
+
+	private static ServerSettingsModel editableServerOverview(SettingsScreen screen, InventoryConfigValues inventory)
+		throws ReflectiveOperationException {
+		selectServerTab(screen);
 		var model = assertInstanceOf(ServerSettingsModel.class, getField(SettingsScreen.class, screen, "serverSettings"));
 		// Inject the accepted permission/snapshot seam, not a connection or server transport.
 		model.setClientPermission(true);
@@ -2266,7 +2481,7 @@ class SettingsScreenInputLayoutTest {
 			"only the currently applicable gesture controls mount between Entry Dwell and Back-Hover Dwell, in separate rows");
 	}
 
-	private static void pressArrow(SettingsScreen screen, int key) {
+	static void pressKey(Screen screen, int key) {
 		assertTrue(screen.keyPressed(key, 0, 0));
 		screen.keyReleased(key, 0, 0);
 	}
@@ -2347,7 +2562,7 @@ class SettingsScreenInputLayoutTest {
 			.map(InventorySizeOption.InventorySizeSlider.class::cast).filter(widget -> hasKey(widget, key)).findFirst().orElseThrow();
 	}
 
-	private static void keyboardOpenCategory(SettingsScreen screen, Category category) {
+	static void keyboardOpenCategory(SettingsScreen screen, Category category) {
 		var button = widgets(screen).stream().filter(Button.class::isInstance).map(Button.class::cast)
 			.filter(widget -> hasKey(widget, "settings.pingforit.category." + category.id() + ".button")).findFirst().orElseThrow();
 		keyboardFocus(screen, button);
@@ -2355,7 +2570,7 @@ class SettingsScreenInputLayoutTest {
 		screen.keyReleased(32, 0, 0);
 	}
 
-	private static void keyboardFocus(SettingsScreen screen, AbstractWidget widget) {
+	static void keyboardFocus(SettingsScreen screen, AbstractWidget widget) {
 		Minecraft.getInstance().setLastInputType(InputType.KEYBOARD_TAB);
 		for (int press = 0; press < 100 && !widget.isFocused(); press++) {
 			screen.keyPressed(258, 0, 0);
@@ -2393,11 +2608,50 @@ class SettingsScreenInputLayoutTest {
 		return widget.getMessage().getContents() instanceof TranslatableContents contents && contents.getKey().equals(key);
 	}
 
-	private static <E extends Enum<E>> CycleButton<E> cycleButton(SettingsScreen screen, E value) {
-		CycleButton<?> button = widgets(screen).stream().filter(CycleButton.class::isInstance).map(CycleButton.class::cast)
-			.filter(widget -> widget.getValue() == value).findFirst().orElseThrow();
-		@SuppressWarnings("unchecked") CycleButton<E> typed = (CycleButton<E>) button;
-		return typed;
+	@SuppressWarnings("unchecked")
+	static <T> SettingsDropdownButton<T> dropdown(SettingsScreen screen, T current) {
+		for (var widget : widgets(screen)) {
+			if (widget instanceof SettingsDropdownButton<?> button && current.equals(button.choice().current().get())) {
+				return (SettingsDropdownButton<T>) button;
+			}
+		}
+		throw new AssertionError("No mounted dropdown for " + current);
+	}
+
+	static SettingsDropdownMenu<?> openMenu(SettingsScreen screen, SettingsDropdownButton<?> owner) {
+		var menu = Objects.requireNonNull(screen.dropdownMenu(), "the dropdown must open");
+		assertSame(owner, menu.owner());
+		assertEquals(owner.choice().current().get(), menu.highlighted());
+		assertTrue(menu.bounds().top() >= optionsList(screen).getY());
+		assertTrue(menu.bounds().bottom() <= optionsList(screen).getBottom());
+		return menu;
+	}
+
+	static void highlight(SettingsScreen screen, SettingsDropdownMenu<?> menu, Object target) {
+		int index = menu.values().indexOf(target);
+		assertTrue(index >= 0, "missing dropdown item: " + target);
+		int delta = index - menu.values().indexOf(menu.highlighted());
+		for (int i = 0; i < Math.abs(delta); i++) pressKey(screen, delta > 0 ? GLFW_KEY_DOWN : GLFW_KEY_UP);
+		assertEquals(target, menu.highlighted());
+	}
+
+	private static void selectByKey(SettingsScreen screen, Object target) {
+		pressKey(screen, GLFW_KEY_ENTER);
+		highlight(screen, Objects.requireNonNull(screen.dropdownMenu()), target);
+		pressKey(screen, GLFW_KEY_ENTER);
+		assertNull(screen.dropdownMenu());
+	}
+
+	/** The full menu fits in these cases. Hit the center of the requested row, not a menu callback. */
+	private static void clickOption(SettingsScreen screen, SettingsDropdownMenu<?> menu, Object target) {
+		int row = menu.values().indexOf(target);
+		assertTrue(row >= 0, "missing dropdown item: " + target);
+		var bounds = menu.bounds();
+		double x = bounds.left() + bounds.width() / 2.0;
+		double y = bounds.top() + (row + 0.5) * bounds.height() / menu.values().size();
+		assertTrue(screen.mouseClicked(x, y, 0));
+		screen.mouseReleased(x, y, 0);
+		assertNull(screen.dropdownMenu());
 	}
 
 	private static void assertPaired(SettingsScreen screen, AbstractWidget left, AbstractWidget right) {
@@ -2453,6 +2707,17 @@ class SettingsScreenInputLayoutTest {
 
 	private static @Unmodifiable List<AbstractWidget> widgets(SettingsScreen screen) {
 		return entries(screen).stream().flatMap(entry -> entry.children().stream()).map(AbstractWidget.class::cast).toList();
+	}
+
+	@NotNullByDefault
+	@FunctionalInterface
+	interface DropdownCheck {
+		void run(SettingsScreen screen, ClientConfig config, IntSupplier nativeSaves);
+	}
+
+	static void withDropdownScreen(DropdownCheck check) throws Exception {
+		bootstrap();
+		withScreen(fixture -> check.run(fixture.screen(), fixture.config(), () -> fixture.options().saves));
 	}
 
 	private static void withScreen(ScreenCheck check) throws Exception {

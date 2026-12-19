@@ -575,6 +575,7 @@
   ,"settings.pingforit.scope.server.tooltip": "檢視伺服器設定；編輯需要權限等級 3。"
   ,"settings.pingforit.navigation.back.tooltip": "返回此範圍的總覽。"
   ,"settings.pingforit.navigation.done.tooltip": "儲存用戶端設定，傳送伺服器變更並關閉。"
+  ,"settings.pingforit.dropdown.usage": "按 Enter 鍵或空白鍵確認，按 Esc 鍵取消"
   ,"settings.pingforit.save_failed.title": "無法儲存用戶端設定"
   ,"settings.pingforit.save_failed.message": "離開時不會再次嘗試儲存，也不會傳送待提交的伺服器變更。已生效的用戶端變更不會復原。"
   ,"settings.pingforit.save_failed.continue": "繼續編輯"
