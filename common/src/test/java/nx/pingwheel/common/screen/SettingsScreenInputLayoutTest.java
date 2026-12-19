@@ -28,6 +28,7 @@ import net.minecraft.server.Bootstrap;
 import net.minecraft.util.FormattedCharSequence;
 import nx.pingwheel.common.CommonClient;
 import nx.pingwheel.common.config.ClientConfig;
+import nx.pingwheel.common.config.ClientConfigBounds;
 import nx.pingwheel.common.config.ChannelMode;
 import nx.pingwheel.common.config.ConfigHandler;
 import nx.pingwheel.common.config.DirectionIndicatorPosition;
@@ -92,6 +93,10 @@ class SettingsScreenInputLayoutTest {
 	private static final String RADIUS_ID = "direction_indicator_radius";
 	private static final String ITEM_ICON_VISIBLE_ID = "item_icon_visible";
 	private static final String ITEM_ICON_BACKPLATE_VISIBLE_ID = "item_icon_backplate_visible";
+	private static final String MARKER_NAME_COLOR_ENABLED_ID = "marker_name_color_enabled";
+	private static final String MARKER_CONTENT_COLOR_ENABLED_ID = "marker_content_color_enabled";
+	private static final String PRESERVE_COLORED_TARGET_NAMES_ID = "preserve_colored_target_names";
+	private static final String MAX_TARGET_INFO_LINES_ID = "max_target_info_lines";
 	private static final String OFF_STOP_RADIUS_CONFIG = """
 		{"pingforit-version":"0.5.0-pfi-beta1","directionIndicatorPosition":"CROSSHAIR","directionIndicatorRadius":31}
 		""";
@@ -431,6 +436,96 @@ class SettingsScreenInputLayoutTest {
 			assertFalse(reloaded.isItemIconBackplateVisible(),
 				"Done saves the hidden-row draft and reload restores it");
 			assertEquals(DirectionIndicatorPosition.OFF, reloaded.getDirectionIndicatorPosition());
+		});
+	}
+
+	@Test
+	void markerTextControlsHidePreserveWithNameColorAndPersistIndependentEdits(@TempDir Path directory)
+		throws Exception {
+		Path path = directory.resolve("client.json");
+		String source = """
+			{"pingforit-version":"0.5.0-pfi-beta1","directionIndicatorPosition":"OFF",
+			 "markerNameColorEnabled":true,"markerContentColorEnabled":true,
+			 "preserveColoredTargetNames":true,"maxTargetInfoLines":4}
+			""";
+		var handler = loadedClientHandler(path, new AtomicBoolean(false), source);
+		withScreen(handler, null, fixture -> {
+			var screen = fixture.screen();
+			var config = handler.getConfig();
+			var client = Minecraft.getInstance();
+			openMarkers(screen);
+			var list = optionsList(screen);
+			var nameColor = keyedWidget(screen, MARKER_NAME_COLOR_ENABLED_ID, CycleButton.class);
+			var contentColor = keyedWidget(screen, MARKER_CONTENT_COLOR_ENABLED_ID, CycleButton.class);
+			var preserve = keyedWidget(screen, PRESERVE_COLORED_TARGET_NAMES_ID, CycleButton.class);
+			var maxLines = pageWidget(screen, MAX_TARGET_INFO_LINES_ID, AbstractSliderButton.class);
+			assertEquals(List.of(preserve), entryFor(screen, preserve).children(),
+				"Preserve Colored Target Names is a full-width singleton row");
+			assertEquals(List.of(maxLines), entryFor(screen, maxLines).children(),
+				"Max Target Info Lines is a full-width singleton row");
+			assertEquals(Component.translatable(SETTINGS_KEY_PREFIX + MAX_TARGET_INFO_LINES_ID,
+				Component.literal("4")).getString(), maxLines.getMessage().getString());
+
+			scrollToVisibleListWidget(list, contentColor, 25);
+			click(screen, contentColor);
+			assertFalse(config.isMarkerContentColorEnabled());
+			assertTrue(config.isMarkerNameColorEnabled());
+			assertTrue(config.isPreserveColoredTargetNames());
+			assertSame(contentColor, keyedWidget(screen, MARKER_CONTENT_COLOR_ENABLED_ID, CycleButton.class));
+			assertTrue(hasKeyedWidget(screen, PRESERVE_COLORED_TARGET_NAMES_ID),
+				"content color must not hide the preserve row");
+
+			scrollToVisibleListWidget(list, preserve, 25);
+			keyboardFocus(screen, preserve);
+			pressEnter(screen);
+			assertFalse(config.isPreserveColoredTargetNames());
+
+			scrollToVisibleListWidget(list, maxLines, 25);
+			clickSliderAt(screen, maxLines, 0.0);
+			assertEquals(0, config.getMaxTargetInfoLines());
+			assertEquals(Component.translatable(SETTINGS_KEY_PREFIX + MAX_TARGET_INFO_LINES_ID,
+				LanguageUtils.VALUE_HIDDEN).getString(), maxLines.getMessage().getString());
+			clickSliderAt(screen, maxLines, 1.0);
+			assertEquals(ClientConfigBounds.MAX_TARGET_INFO_LINES, config.getMaxTargetInfoLines());
+			assertEquals(Component.translatable(SETTINGS_KEY_PREFIX + MAX_TARGET_INFO_LINES_ID,
+				Component.literal(Integer.toString(ClientConfigBounds.MAX_TARGET_INFO_LINES))).getString(),
+				maxLines.getMessage().getString());
+			assertTrue(config.isMarkerNameColorEnabled());
+			assertFalse(config.isMarkerContentColorEnabled());
+			assertFalse(config.isPreserveColoredTargetNames());
+
+			double scroll = scrollToVisibleListWidget(list, nameColor, 25);
+			click(screen, nameColor);
+			var disabledNameColor = keyedWidget(screen, MARKER_NAME_COLOR_ENABLED_ID, CycleButton.class);
+			assertNotSame(nameColor, disabledNameColor, "toggling name color rebuilds the page after dispatch");
+			assertEquals(Boolean.FALSE, disabledNameColor.getValue());
+			assertFocused(screen, disabledNameColor);
+			assertSame(list, optionsList(screen));
+			assertEquals(scroll, list.getScrollAmount(), "the rebuilt page retains the scrolled viewport");
+			assertFalse(hasKeyedWidget(screen, PRESERVE_COLORED_TARGET_NAMES_ID),
+				"Preserve Colored Target Names is absent rather than inert while name coloring is off");
+			assertFalse(config.isPreserveColoredTargetNames(), "hiding the row retains its stored choice");
+
+			click(screen, disabledNameColor);
+			var restoredPreserve = keyedWidget(screen, PRESERVE_COLORED_TARGET_NAMES_ID, CycleButton.class);
+			assertEquals(Boolean.FALSE, restoredPreserve.getValue(),
+				"the re-shown row displays the retained draft");
+			click(screen, keyedWidget(screen, MARKER_NAME_COLOR_ENABLED_ID, CycleButton.class));
+			assertFalse(hasKeyedWidget(screen, PRESERVE_COLORED_TARGET_NAMES_ID));
+
+			click(screen, primaryButton(screen, CommonComponents.GUI_BACK));
+			assertEquals(0, screen.saveAttempts);
+			assertEquals(source, Files.readString(path), "Back alone must not rewrite the configuration");
+			click(screen, primaryButton(screen, CommonComponents.GUI_DONE));
+			assertEquals(1, screen.saveAttempts);
+			assertNull(client.screen);
+			handler.load();
+			var reloaded = handler.getConfig();
+			assertFalse(reloaded.isMarkerNameColorEnabled());
+			assertFalse(reloaded.isMarkerContentColorEnabled());
+			assertFalse(reloaded.isPreserveColoredTargetNames(),
+				"Done saves the hidden-row draft and reload restores it");
+			assertEquals(ClientConfigBounds.MAX_TARGET_INFO_LINES, reloaded.getMaxTargetInfoLines());
 		});
 	}
 

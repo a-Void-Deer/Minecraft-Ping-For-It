@@ -61,6 +61,10 @@ class ConfigHandlerResetTest {
 		changed.setPingDistanceTextScale(new BigDecimal("7.25"));
 		changed.setPingExtraTextScale(new BigDecimal("0.35"));
 		changed.setPingAuthorLabelScale(new BigDecimal("20.000001"));
+		changed.setMarkerNameColorEnabled(false);
+		changed.setMarkerContentColorEnabled(false);
+		changed.setPreserveColoredTargetNames(false);
+		changed.setMaxTargetInfoLines(8);
 		handler.save();
 
 		handler.resetToDefaults();
@@ -70,6 +74,10 @@ class ConfigHandlerResetTest {
 		assertNotSame(changed, reset);
 		assertTrue(reset.isItemIconBackplateVisible(),
 			"reset restores the enabled item-icon backplate default");
+		assertTrue(reset.isMarkerNameColorEnabled(), "reset restores the enabled marker name color default");
+		assertTrue(reset.isMarkerContentColorEnabled(), "reset restores the enabled marker content color default");
+		assertTrue(reset.isPreserveColoredTargetNames(), "reset restores the enabled target-name color default");
+		assertEquals(ClientConfigBounds.DEFAULT_MAX_TARGET_INFO_LINES, reset.getMaxTargetInfoLines());
 		assertEquals(100, reset.getDirectionIndicatorRadius());
 		assertEquals(5, reset.getSafeZoneTop());
 		assertEquals(5, reset.getSafeZoneLeft());

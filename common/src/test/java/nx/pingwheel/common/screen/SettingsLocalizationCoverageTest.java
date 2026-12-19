@@ -77,6 +77,7 @@ class SettingsLocalizationCoverageTest {
 	private static final @Unmodifiable Set<Setting> FORMATTED_LABEL_SETTINGS = Set.of(
 		Setting.PING_DISTANCE,
 		Setting.MARKER_DISPLAY_DURATION,
+		Setting.MAX_TARGET_INFO_LINES,
 		Setting.PING_TARGET_TEXT_SCALE,
 		Setting.PING_ICON_SCALE,
 		Setting.PING_DISTANCE_TEXT_SCALE,

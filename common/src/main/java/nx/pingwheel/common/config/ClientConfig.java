@@ -35,6 +35,12 @@ public class ClientConfig implements IConfig {
 	int pingDistance = ConfigDefaults.Client.PING_DISTANCE;
 	boolean itemIconVisible = ConfigDefaults.Client.ITEM_ICON_VISIBLE;
 	boolean itemIconBackplateVisible = ConfigDefaults.Client.ITEM_ICON_BACKPLATE_VISIBLE;
+	/** Marker text coloring and retained target-name colors; additive preferences. */
+	boolean markerNameColorEnabled = ConfigDefaults.Client.MARKER_NAME_COLOR_ENABLED;
+	boolean markerContentColorEnabled = ConfigDefaults.Client.MARKER_CONTENT_COLOR_ENABLED;
+	boolean preserveColoredTargetNames = ConfigDefaults.Client.PRESERVE_COLORED_TARGET_NAMES;
+	/** Zero hides target info lines; positive values cap the displayed rows. */
+	int maxTargetInfoLines = ConfigDefaults.Client.MAX_TARGET_INFO_LINES;
 	/** Direction-indicator placement; the model stores the preference only. */
 	@Nullable DirectionIndicatorPosition directionIndicatorPosition = ConfigDefaults.Client.DIRECTION_INDICATOR_POSITION;
 	/** Direction-indicator radius in GUI-scaled pixels. */
@@ -295,6 +301,10 @@ public class ClientConfig implements IConfig {
 		this.configurationNoticeSize = ClientConfigBounds.clampConfigurationNoticeSize(configurationNoticeSize);
 	}
 
+	public void setMaxTargetInfoLines(int maxTargetInfoLines) {
+		this.maxTargetInfoLines = ClientConfigBounds.clampMaxTargetInfoLines(maxTargetInfoLines);
+	}
+
 	public void setDirectionIndicatorRadius(int directionIndicatorRadius) {
 		this.directionIndicatorRadius = ClientConfigBounds.clampDirectionIndicatorRadius(directionIndicatorRadius);
 	}
@@ -427,6 +437,7 @@ public class ClientConfig implements IConfig {
 		final int suppliedWheelTargetFontSize = wheelTargetFontSize;
 		final int suppliedConfigurationNoticeSize = configurationNoticeSize;
 		final int suppliedMarkerDisplayDuration = markerDisplayDuration;
+		final int suppliedMaxTargetInfoLines = maxTargetInfoLines;
 		final int suppliedDirectionIndicatorRadius = directionIndicatorRadius;
 		final int suppliedSafeZoneLeft = safeZoneLeft;
 		final int suppliedSafeZoneRight = safeZoneRight;
@@ -509,6 +520,13 @@ public class ClientConfig implements IConfig {
 			"markerDisplayDuration",
 			suppliedMarkerDisplayDuration,
 			markerDisplayDuration);
+
+		maxTargetInfoLines = ClientConfigBounds.clampMaxTargetInfoLines(maxTargetInfoLines);
+		warnIfChanged(
+			warningSink,
+			"maxTargetInfoLines",
+			suppliedMaxTargetInfoLines,
+			maxTargetInfoLines);
 
 		directionIndicatorRadius = ClientConfigBounds.clampDirectionIndicatorRadius(directionIndicatorRadius);
 		warnIfChanged(
