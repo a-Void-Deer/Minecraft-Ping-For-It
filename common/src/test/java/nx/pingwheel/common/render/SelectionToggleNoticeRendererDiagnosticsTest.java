@@ -2,6 +2,7 @@ package nx.pingwheel.common.render;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.ServiceConfigurationError;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -31,60 +32,70 @@ class SelectionToggleNoticeRendererDiagnosticsTest {
 	@Test
 	void textFailureIsReportedOnceAndPropagatesTheOriginalFailure() throws Exception {
 		try (var fixture = new Fixture()) {
-			for (LoggingProfile profile : List.of(LoggingProfile.NORMAL, LoggingProfile.DEEP)) {
-				var graphics = new RecordingWheelGraphics();
-				var state = shownState();
-				var host = new Host();
-				var failure = new IllegalStateException("private-notice-message");
-				host.failTextCall = 1;
-				host.failure = failure;
-				try (var logs = new DiagnosticLogCapture(profile)) {
-					var thrown = assertThrows(IllegalStateException.class,
-						() -> SelectionToggleNoticeRenderer.draw(graphics, state, 100, 0L, host));
-					assertSame(failure, thrown);
-					assertEquals(List.of("blend", "color", "text", "color"), host.calls);
-					assertTrue(graphics.pose().clear());
-					assertEquals(1, logs.events().size());
-					var event = logs.operation("site=selection-toggle-notice/draw").getFirst();
-					assertEquals(Level.ERROR, event.getLevel());
-					var text = event.getMessage().getFormattedMessage();
-					assertTrue(text.contains("handling=text"), text);
-					assertEquals(profile != LoggingProfile.NORMAL, text.contains("private-notice-message"), text);
-					assertEquals(profile != LoggingProfile.NORMAL, text.contains("kind=MARK_TRANSPARENT_BLOCKS"), text);
-					assertEquals(profile != LoggingProfile.NORMAL, text.contains("stage=text"), text);
-					if (profile == LoggingProfile.NORMAL) {
-						assertTrue(text.contains("failure=invalid-state"), text);
-						assertFalse(text.contains("MARK_TRANSPARENT_BLOCKS"), text);
+			for (var failure : List.<Throwable>of(new IllegalStateException("private-notice-message"),
+				new ServiceConfigurationError("private-service-message"))) {
+				for (LoggingProfile profile : List.of(LoggingProfile.NORMAL, LoggingProfile.DEEP)) {
+					var graphics = new RecordingWheelGraphics();
+					var state = shownState();
+					var host = new Host();
+					host.failTextCall = 1;
+					host.failure = failure;
+					try (var logs = new DiagnosticLogCapture(profile)) {
+						var thrown = assertThrows(Throwable.class,
+							() -> SelectionToggleNoticeRenderer.draw(graphics, state, 100, 0L, host));
+						assertSame(failure, thrown);
+						assertEquals(0, thrown.getSuppressed().length);
+						assertEquals(List.of("blend", "color", "text", "color"), host.calls);
+						assertTrue(graphics.pose().clear());
+						assertEquals(1, logs.events().size());
+						var event = logs.operation("site=selection-toggle-notice/draw").getFirst();
+						assertEquals(Level.ERROR, event.getLevel());
+						var text = event.getMessage().getFormattedMessage();
+						assertTrue(text.contains("handling=text"), text);
+						assertEquals(profile != LoggingProfile.NORMAL, text.contains(failure.getMessage()), text);
+						assertEquals(profile != LoggingProfile.NORMAL, text.contains("kind=MARK_TRANSPARENT_BLOCKS"), text);
+						assertEquals(profile != LoggingProfile.NORMAL, text.contains("stage=text"), text);
+						if (profile == LoggingProfile.NORMAL) {
+							assertTrue(text.contains(failure instanceof RuntimeException
+								? "failure=invalid-state" : "failure=type-"), text);
+							assertFalse(text.contains("MARK_TRANSPARENT_BLOCKS"), text);
+						}
+						assertNull(event.getThrown());
 					}
-					assertNull(event.getThrown());
 				}
 			}
 		}
 	}
 
 	@Test
-	void cleanupFailureKeepsTheFirstTextFailureAndPropagatesItUnwrapped() throws Exception {
+	void cleanupFailureKeepsTheFirstTextFailureAndSuppressesADistinctCleanup() throws Exception {
 		try (var fixture = new Fixture()) {
-			var graphics = new RecordingWheelGraphics();
-			var host = new Host();
-			var primary = new IllegalStateException("private-notice-message");
-			var cleanup = new IllegalArgumentException("private-cleanup-message");
-			host.failTextCall = 1;
-			host.failColorCall = 2;
-			host.failure = primary;
-			host.cleanupFailure = cleanup;
-			try (var logs = new DiagnosticLogCapture(LoggingProfile.DEEP)) {
-				var thrown = assertThrows(IllegalStateException.class,
-					() -> SelectionToggleNoticeRenderer.draw(graphics, shownState(), 100, 0L, host));
-				assertSame(primary, thrown);
-				assertEquals(1, thrown.getSuppressed().length);
-				assertSame(cleanup, thrown.getSuppressed()[0]);
-				assertTrue(graphics.pose().clear());
-				assertEquals(1, logs.events().size());
-				var text = logs.operation("site=selection-toggle-notice/draw").getFirst().getMessage().getFormattedMessage();
-				assertTrue(text.contains("handling=text"), text);
-				assertTrue(text.contains("stage=text"), text);
-				assertTrue(text.contains("private-notice-message"), text);
+			for (var failures : List.of(
+				new FailurePair(new IllegalStateException("private-notice-message"),
+					new IllegalArgumentException("private-cleanup-message")),
+				new FailurePair(new ServiceConfigurationError("private-service-message"),
+					new ServiceConfigurationError("private-cleanup-message")))) {
+				var graphics = new RecordingWheelGraphics();
+				var host = new Host();
+				host.failTextCall = 1;
+				host.failColorCall = 2;
+				host.failure = failures.primary();
+				host.cleanupFailure = failures.cleanup();
+				try (var logs = new DiagnosticLogCapture(LoggingProfile.DEEP)) {
+					var thrown = assertThrows(Throwable.class,
+						() -> SelectionToggleNoticeRenderer.draw(graphics, shownState(), 100, 0L, host));
+					assertSame(failures.primary(), thrown);
+					assertEquals(1, thrown.getSuppressed().length);
+					assertSame(failures.cleanup(), thrown.getSuppressed()[0]);
+					assertEquals(List.of("blend", "color", "text", "color"), host.calls);
+					assertTrue(graphics.pose().clear());
+					assertEquals(1, logs.events().size());
+					var text = logs.operation("site=selection-toggle-notice/draw").getFirst().getMessage().getFormattedMessage();
+					assertTrue(text.contains("handling=text"), text);
+					assertTrue(text.contains("stage=text"), text);
+					assertTrue(text.contains(failures.primary().getMessage()), text);
+					assertTrue(text.contains(failures.cleanup().getMessage()), text);
+				}
 			}
 		}
 	}
@@ -92,21 +103,25 @@ class SelectionToggleNoticeRendererDiagnosticsTest {
 	@Test
 	void cleanupOnlyFailureIsReportedWithCleanupStageAndStillPopsThePose() throws Exception {
 		try (var fixture = new Fixture()) {
-			var graphics = new RecordingWheelGraphics();
-			var host = new Host();
-			var failure = new IllegalArgumentException("private-cleanup-message");
-			host.failColorCall = 2;
-			host.failure = failure;
-			try (var logs = new DiagnosticLogCapture(LoggingProfile.DEEP)) {
-				var thrown = assertThrows(IllegalArgumentException.class,
-					() -> SelectionToggleNoticeRenderer.draw(graphics, shownState(), 100, 0L, host));
-				assertSame(failure, thrown);
-				assertEquals(List.of("blend", "color", "text", "text", "color"), host.calls);
-				assertTrue(graphics.pose().clear());
-				assertEquals(1, logs.events().size());
-				var text = logs.operation("site=selection-toggle-notice/draw").getFirst().getMessage().getFormattedMessage();
-				assertTrue(text.contains("handling=cleanup"), text);
-				assertTrue(text.contains("stage=cleanup"), text);
+			for (var failure : List.<Throwable>of(new IllegalArgumentException("private-cleanup-message"),
+				new ServiceConfigurationError("private-cleanup-message"))) {
+				var graphics = new RecordingWheelGraphics();
+				var host = new Host();
+				host.failColorCall = 2;
+				host.failure = failure;
+				try (var logs = new DiagnosticLogCapture(LoggingProfile.DEEP)) {
+					var thrown = assertThrows(Throwable.class,
+						() -> SelectionToggleNoticeRenderer.draw(graphics, shownState(), 100, 0L, host));
+					assertSame(failure, thrown);
+					assertEquals(List.of("blend", "color", "text", "text", "color"), host.calls);
+					assertTrue(graphics.pose().clear());
+					assertEquals(1, logs.events().size());
+					var event = logs.operation("site=selection-toggle-notice/draw").getFirst();
+					assertEquals(Level.ERROR, event.getLevel());
+					var text = event.getMessage().getFormattedMessage();
+					assertTrue(text.contains("handling=cleanup"), text);
+					assertTrue(text.contains("stage=cleanup"), text);
+				}
 			}
 		}
 	}
@@ -136,24 +151,55 @@ class SelectionToggleNoticeRendererDiagnosticsTest {
 	@Test
 	void cleanupFailureReusingThePrimaryThrowableDoesNotSelfSuppress() throws Exception {
 		try (var fixture = new Fixture()) {
-			var graphics = new RecordingWheelGraphics();
-			var host = new Host();
-			var failure = new IllegalStateException("private-notice-message");
-			host.failTextCall = 1;
-			host.failColorCall = 2;
-			host.failure = failure;
-			host.cleanupFailure = failure;
-			try (var logs = new DiagnosticLogCapture(LoggingProfile.DEEP)) {
-				var thrown = assertThrows(IllegalStateException.class,
-					() -> SelectionToggleNoticeRenderer.draw(graphics, shownState(), 100, 0L, host));
-				assertSame(failure, thrown);
-				assertEquals(0, thrown.getSuppressed().length);
-				assertEquals(List.of("blend", "color", "text", "color"), host.calls);
-				assertTrue(graphics.pose().clear());
-				assertEquals(1, logs.events().size());
-				var text = logs.operation("site=selection-toggle-notice/draw").getFirst().getMessage().getFormattedMessage();
-				assertTrue(text.contains("handling=text"), text);
-				assertTrue(text.contains("stage=text"), text);
+			for (var failure : List.<Throwable>of(new IllegalStateException("private-notice-message"),
+				new ServiceConfigurationError("private-notice-message"))) {
+				var graphics = new RecordingWheelGraphics();
+				var host = new Host();
+				host.failTextCall = 1;
+				host.failColorCall = 2;
+				host.failure = failure;
+				host.cleanupFailure = failure;
+				try (var logs = new DiagnosticLogCapture(LoggingProfile.DEEP)) {
+					var thrown = assertThrows(Throwable.class,
+						() -> SelectionToggleNoticeRenderer.draw(graphics, shownState(), 100, 0L, host));
+					assertSame(failure, thrown);
+					assertEquals(0, thrown.getSuppressed().length);
+					assertEquals(List.of("blend", "color", "text", "color"), host.calls);
+					assertTrue(graphics.pose().clear());
+					assertEquals(1, logs.events().size());
+					var text = logs.operation("site=selection-toggle-notice/draw").getFirst().getMessage().getFormattedMessage();
+					assertTrue(text.contains("handling=text"), text);
+					assertTrue(text.contains("stage=text"), text);
+				}
+			}
+		}
+	}
+
+	@SuppressWarnings("removal") // ThreadDeath must bypass reporting just like VM failures.
+	@Test
+	void fatalFailureStillCleansUpWithoutReportingAndIsNotReplacedByCleanupFailure() throws Exception {
+		try (var fixture = new Fixture()) {
+			for (boolean fatalDuringCleanup : List.of(false, true)) {
+				for (Error fatal : List.of(new OutOfMemoryError("private-fatal"), new ThreadDeath())) {
+					var graphics = new RecordingWheelGraphics();
+					var host = new Host();
+					var cleanup = new IllegalStateException("private-cleanup-message");
+					host.failTextCall = fatalDuringCleanup ? 0 : 1;
+					host.failColorCall = 2;
+					host.failure = fatal;
+					host.cleanupFailure = fatalDuringCleanup ? null : cleanup;
+					try (var logs = new DiagnosticLogCapture(LoggingProfile.DEEP)) {
+						var thrown = assertThrows(Throwable.class,
+							() -> SelectionToggleNoticeRenderer.draw(graphics, shownState(), 100, 0L, host));
+						assertSame(fatal, thrown);
+						assertEquals(fatalDuringCleanup ? List.of("blend", "color", "text", "text", "color")
+							: List.of("blend", "color", "text", "color"), host.calls);
+						assertTrue(graphics.pose().clear());
+						assertTrue(logs.events().isEmpty(), "fatal errors must not initiate diagnostics");
+						assertEquals(fatalDuringCleanup ? 0 : 1, thrown.getSuppressed().length);
+						if (!fatalDuringCleanup) assertSame(cleanup, thrown.getSuppressed()[0]);
+					}
+				}
 			}
 		}
 	}
@@ -255,31 +301,39 @@ class SelectionToggleNoticeRendererDiagnosticsTest {
 	}
 
 	@NotNullByDefault
+	private record FailurePair(Throwable primary, Throwable cleanup) {}
+
+	@NotNullByDefault
 	private static final class Host implements SelectionToggleNoticeRenderer.DrawHost {
 		final List<String> calls = new ArrayList<>();
 		boolean failBlend;
 		int failColorCall;
 		int failTextCall;
 		int colorCalls, textCalls;
-		@Nullable RuntimeException failure;
-		@Nullable RuntimeException cleanupFailure;
+		@Nullable Throwable failure;
+		@Nullable Throwable cleanupFailure;
 
 		@Override public void enableBlend() {
 			calls.add("blend");
-			if (failBlend) throw failure();
+			if (failBlend) throwUnchecked(failure());
 		}
 		@Override public void setShaderColor(float red, float green, float blue, float alpha) {
 			colorCalls++;
 			calls.add("color");
-			if (colorCalls == failColorCall) throw cleanupFailure != null ? cleanupFailure : failure();
+			if (colorCalls == failColorCall) throwUnchecked(cleanupFailure != null ? cleanupFailure : failure());
 		}
 		@Override public void drawString(GuiGraphics graphics, Font font, Component text, int x, int y, int color, boolean shadow) {
 			textCalls++;
 			calls.add("text");
-			if (textCalls == failTextCall) throw failure();
+			if (textCalls == failTextCall) throwUnchecked(failure());
 		}
-		private RuntimeException failure() {
+		private Throwable failure() {
 			return java.util.Objects.requireNonNull(failure, "failure");
+		}
+		private static void throwUnchecked(Throwable thrown) {
+			if (thrown instanceof RuntimeException runtime) throw runtime;
+			if (thrown instanceof Error error) throw error;
+			throw new AssertionError(thrown);
 		}
 	}
 

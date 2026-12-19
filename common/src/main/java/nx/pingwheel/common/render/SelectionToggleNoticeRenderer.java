@@ -137,35 +137,28 @@ public final class SelectionToggleNoticeRenderer {
 				-prepared.totalWidth() / 2, -prepared.lineHeight() / 2, WHITE, true);
 			host.drawString(guiGraphics, prepared.font(), prepared.stateWord(),
 				-prepared.totalWidth() / 2 + prepared.prefixWidth(), -prepared.lineHeight() / 2, WHITE, true);
-		} catch (RuntimeException | LinkageError | AssertionError thrown) {
+		} catch (RuntimeException | Error thrown) {
 			failure = thrown;
-		}
-
-		if (pushed && pose != null) {
-			try {
-				host.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
-			} catch (RuntimeException | LinkageError | AssertionError cleanup) {
+		} finally {
+			if (pushed && pose != null) {
 				if (failure == null) stage = "cleanup";
-				failure = firstFailure(failure, cleanup);
-			}
-			try {
-				pose.popPose();
-			} catch (RuntimeException | LinkageError | AssertionError cleanup) {
-				if (failure == null) stage = "cleanup";
-				failure = firstFailure(failure, cleanup);
+				try {
+					host.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
+				} catch (RuntimeException | Error cleanup) {
+					failure = RenderCleanup.merge(failure, cleanup);
+				} finally {
+					try {
+						pose.popPose();
+					} catch (RuntimeException | Error cleanup) {
+						failure = RenderCleanup.merge(failure, cleanup);
+					}
+				}
 			}
 		}
-		if (failure != null) {
+		if (failure == null) return;
+		if (!RenderCleanup.isFatal(failure)) {
 			SelectionToggleNoticeDiagnostics.drawFailed(prepared.kind(), stage, failure);
-			if (failure instanceof RuntimeException runtime) throw runtime;
-			throw (Error)failure;
 		}
-	}
-
-	/** Keeps the first failure and suppresses later distinct ones; a reused throwable is not self-suppressed. */
-	private static Throwable firstFailure(@Nullable Throwable primary, Throwable thrown) {
-		if (primary == null) return thrown;
-		if (primary != thrown) primary.addSuppressed(thrown);
-		return primary;
+		RenderCleanup.rethrow(failure);
 	}
 }

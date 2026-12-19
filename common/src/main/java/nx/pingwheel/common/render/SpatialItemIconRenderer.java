@@ -153,16 +153,30 @@ final class SpatialItemIconRenderer {
 
 	static void runPass(WheelRenderAttempt attempt, Runnable render, Runnable flush, Runnable dispose, Runnable restore) {
 		attempt.stage = Stage.MODEL;
-		try (Cleanup state = restore::run; Cleanup resources = () -> {
-			dispose.run();
-			// Advance only after success: cleanup must not overwrite a preceding failure's stage.
-			if (attempt.stage == Stage.DISPOSE) attempt.stage = Stage.RESTORE;
-		}) {
+		@Nullable Throwable failure = null;
+		try {
 			render.run();
 			attempt.stage = Stage.ICON_FLUSH;
 			flush.run();
 			attempt.stage = Stage.DISPOSE;
+		} catch (RuntimeException | Error thrown) {
+			failure = thrown;
+		} finally {
+			try {
+				dispose.run();
+				// Advance only after success: cleanup must not overwrite a preceding failure's stage.
+				if (attempt.stage == Stage.DISPOSE) attempt.stage = Stage.RESTORE;
+			} catch (RuntimeException | Error cleanup) {
+				failure = RenderCleanup.merge(failure, cleanup);
+			} finally {
+				try {
+					restore.run();
+				} catch (RuntimeException | Error cleanup) {
+					failure = RenderCleanup.merge(failure, cleanup);
+				}
+			}
 		}
+		if (failure != null) RenderCleanup.rethrow(failure);
 	}
 
 	/** Own pose, so even an item renderer throwing after a push cannot corrupt the GUI pose. */

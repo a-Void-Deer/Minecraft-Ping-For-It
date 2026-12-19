@@ -13,6 +13,8 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import nx.pingwheel.common.diagnostics.LoggingProfile;
+import nx.pingwheel.common.testing.DiagnosticLogCapture;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
@@ -20,6 +22,7 @@ import org.joml.Vector3f;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -230,6 +233,68 @@ class SpatialItemIconRendererTest {
 		assertEquals(stage.equals("item-render") ? List.of("render", "dispose", "restore")
 			: List.of("render", "flush", "dispose", "restore"), events);
 		assertEquals(stage.equals("item-restore") ? 0 : stage.equals("item-dispose") ? 1 : 2, thrown.getSuppressed().length);
+	}
+
+	@ParameterizedTest @CsvSource({"render, dispose", "render, restore", "flush, dispose", "flush, restore", "dispose, restore"})
+	void cleanupReusingThePrimaryFailureDoesNotSelfSuppressOrOverwriteIt(String primaryStage, String cleanupStage) {
+		var first = new IllegalStateException(primaryStage + "-" + cleanupStage);
+		var events = new ArrayList<String>();
+		var attempt = new WheelRenderAttempt();
+		var thrown = assertThrows(IllegalStateException.class, () -> SpatialItemIconRenderer.runPass(attempt,
+			() -> {
+				events.add("render");
+				if (primaryStage.equals("render")) throw first;
+			},
+			() -> {
+				events.add("flush");
+				if (primaryStage.equals("flush")) throw first;
+			},
+			() -> {
+				events.add("dispose");
+				if (primaryStage.equals("dispose") || cleanupStage.equals("dispose")) throw first;
+			},
+			() -> {
+				events.add("restore");
+				if (cleanupStage.equals("restore")) throw first;
+			}));
+		assertSame(first, thrown);
+		assertEquals("item-" + primaryStage, attempt.stage.code);
+		assertEquals(primaryStage.equals("render") ? List.of("render", "dispose", "restore")
+			: List.of("render", "flush", "dispose", "restore"), events);
+		assertEquals(0, thrown.getSuppressed().length);
+	}
+
+	@SuppressWarnings("removal") // ThreadDeath must bypass reporting just like VM failures.
+	@Test
+	void fatalFailureStillDisposesAndRestoresAndPropagatesWithoutBeingReplacedOrLogged() {
+		try (var logs = new DiagnosticLogCapture(LoggingProfile.DEEP)) {
+			for (boolean fatalFirst : List.of(true, false)) {
+				for (Error fatal : List.of(new OutOfMemoryError("fatal"), new ThreadDeath())) {
+					var cleanup = new IllegalStateException("cleanup");
+					var events = new ArrayList<String>();
+					var attempt = new WheelRenderAttempt();
+					var thrown = assertThrows(Throwable.class, () -> SpatialItemIconRenderer.runPass(attempt,
+						() -> {
+							events.add("render");
+							if (fatalFirst) throw fatal;
+							throw cleanup;
+						},
+						() -> events.add("flush"),
+						() -> {
+							events.add("dispose");
+							if (fatalFirst) throw cleanup;
+							throw fatal;
+						},
+						() -> events.add("restore")));
+					assertSame(fatal, thrown);
+					assertEquals("item-render", attempt.stage.code);
+					assertEquals(List.of("render", "dispose", "restore"), events);
+					assertEquals(1, thrown.getSuppressed().length);
+					assertSame(cleanup, thrown.getSuppressed()[0]);
+					assertTrue(logs.events().isEmpty(), "fatal errors must not initiate diagnostics");
+				}
+			}
+		}
 	}
 
 	private static final class RecordingState implements SpatialItemIconRenderer.StateAccess {
