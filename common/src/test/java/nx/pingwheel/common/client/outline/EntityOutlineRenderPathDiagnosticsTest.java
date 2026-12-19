@@ -74,6 +74,28 @@ class EntityOutlineRenderPathDiagnosticsTest {
 	}
 
 	@Test
+	void emptySnapshotPreservesVanillaGlowAndColorWithoutLocatorReads() {
+		assertFalse(EntityOutlineState.INSTANCE.hasOutlines(), "the snapshot starts empty");
+		CountingSource source = new CountingSource("mod:empty", EntityBlockGeometryOutcome.EMPTY);
+		try (var registration = EntityOutlineSourceRegistry.INSTANCE.register(source);
+			 var capture = new IntegrationDiagnosticCapture(Level.ALL)) {
+			EntityOutlineFrameState.INSTANCE.markRequestSucceeded(true);
+
+			assertFalse(shouldAppearGlowing(game, entity));
+			game.glowing = true;
+			assertTrue(shouldAppearGlowing(game, entity));
+			assertEquals(2, game.calls, "vanilla glowing is consulted exactly once per decision");
+			assertEquals(0x123456, teamColor(entity));
+			assertEquals(1, entity.teamColorReads, "an empty snapshot keeps the vanilla team color");
+			assertEquals(0, entity.uuidReads, "an empty snapshot skips entity identity construction");
+			assertEquals(0, source.probes);
+			assertEquals(0, source.attempts);
+			assertTrue(capture.events().isEmpty());
+			assertEquals(0, EntityOutlineDiagnostics.INSTANCE.trackedTargetCount());
+		}
+	}
+
+	@Test
 	void unselectedAndVanillaShortCircuitsNeverProbeOrReport() {
 		select(5, ID);
 		CountingEntity other = new CountingEntity(new UUID(0, 2));
