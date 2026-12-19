@@ -7,12 +7,19 @@ import java.util.UUID;
 import java.util.function.BiConsumer;
 
 import net.minecraft.SharedConstants;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.server.Bootstrap;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.Vec3;
+import nx.pingwheel.common.CommonClient;
 import nx.pingwheel.common.client.duration.ClientMarkerDisplayDuration;
+import nx.pingwheel.common.core.GameContext;
 import nx.pingwheel.common.diagnostics.LoggingProfile;
+import nx.pingwheel.common.domain.EntityLocator;
 import nx.pingwheel.common.domain.MarkerId;
 import nx.pingwheel.common.domain.Target;
 import nx.pingwheel.common.interaction.cancel.WorldVector;
@@ -24,8 +31,10 @@ import nx.pingwheel.common.presentation.PresentationSection;
 import nx.pingwheel.common.presentation.PresentationValue;
 import nx.pingwheel.common.presentation.client.PresentationView;
 import nx.pingwheel.common.testing.DiagnosticLogCapture;
+import nx.pingwheel.common.topology.DoubleChestFixture;
 import org.apache.logging.log4j.Level;
 import org.jetbrains.annotations.NotNullByDefault;
+import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -139,6 +148,43 @@ class MarkerHudPreparationTest {
 		}
 	}
 
+	@Test void livePointUsesDirectXpLookupAndKeepsRemovalDetectionAndDiagnostics() {
+		ExperienceOrb removedOrb = new ExperienceOrb(null, 1.0, 2.0, 3.0, 5);
+		removedOrb.setOldPosAndRot();
+		int orbId = removedOrb.getId();
+		var xpTarget = new Target.EntityTarget(WORLD, EntityLocator.runtimeId(orbId));
+		var view = new MarkerView(ClientMarker.withLocalDuration(
+			new MarkerSnapshot(new MarkerId(95), new UUID(0, 18), xpTarget,
+				"entity", "attention", new MarkerAnchor(1, 2, 3), 0, 100), 0, 1, 100));
+		@Nullable Minecraft previousGame = CommonClient.Game;
+		Minecraft game = DoubleChestFixture.allocate(Minecraft.class);
+		TestLevel level = DoubleChestFixture.allocate(TestLevel.class);
+		game.level = level;
+		CommonClient.Game = game;
+
+		try (var logs = new DiagnosticLogCapture(LoggingProfile.DEEP)) {
+			assertNull(view.livePoint(xpTarget, 0.5F));
+			assertEquals(1, logs.operation("handling=entity-absent").size());
+
+			removedOrb.setRemoved(Entity.RemovalReason.UNLOADED_TO_CHUNK);
+			level.orb = removedOrb;
+			assertNull(view.livePoint(xpTarget, 0.5F));
+			assertEquals(1, logs.operation("handling=entity-removed").size());
+
+			ExperienceOrb liveOrb = new ExperienceOrb(null, 2.0, 3.0, 4.0, 5);
+			liveOrb.setId(orbId);
+			liveOrb.setOldPosAndRot();
+			level.orb = liveOrb;
+			Vec3 point = Objects.requireNonNull(view.livePoint(xpTarget, 0.5F));
+			assertEquals(EntityMarkerPoint.topCenter(liveOrb.getPosition(0.5F),
+				liveOrb.getBoundingBox().getYsize()), point);
+			assertEquals(1, logs.operation("handling=recovered").size());
+		} finally {
+			CommonClient.Game = previousGame;
+			GameContext.clearRenderEntityLookupCache();
+		}
+	}
+
 	private static MarkerSnapshot snapshot(long id, long entity, String type) {
 		return new MarkerSnapshot(new MarkerId(id), new UUID(0, 18), new Target.EntityTarget(WORLD, new UUID(0, entity)),
 			"entity", type, new MarkerAnchor(1, 2, 3), 0, 100);
@@ -147,5 +193,19 @@ class MarkerHudPreparationTest {
 	private static PresentationView icon(String id, boolean authorized) {
 		return new PresentationView(Map.of("minecraft:basic", new PresentationSection("minecraft:basic", 1, Map.of(
 			"minecraft:item.icon", new PresentationValue.Flag(authorized), "minecraft:item.id", new PresentationValue.Text(id)), false)));
+	}
+
+	@NotNullByDefault
+	private static final class TestLevel extends ClientLevel {
+		private @Nullable ExperienceOrb orb;
+
+		private TestLevel() {
+			super(null, null, null, null, 0, 0, null, null, false, 0);
+		}
+
+		@Override
+		public @Nullable Entity getEntity(int id) {
+			return orb != null && orb.getId() == id ? orb : null;
+		}
 	}
 }

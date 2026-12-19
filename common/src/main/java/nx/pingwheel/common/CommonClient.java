@@ -507,7 +507,7 @@ public class CommonClient {
 			: EntityOutlineState.INSTANCE.snapshot().entrySet()) {
 			@Nullable Entity entity;
 			try {
-				entity = EntityOutlineLocatorResolver.resolve(entry.getKey(), GameContext::getEntityForRender);
+				entity = EntityOutlineLocatorResolver.resolveForRender(entry.getKey());
 			} catch (RuntimeException | LinkageError | AssertionError failure) {
 				// No source has seen this target or written its geometry yet.
 				EntityOutlineDiagnostics.lookupFailed(entry.getValue(), failure);

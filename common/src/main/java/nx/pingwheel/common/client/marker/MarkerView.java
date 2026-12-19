@@ -18,6 +18,7 @@ import nx.pingwheel.common.core.GameContext;
 import nx.pingwheel.common.diagnostics.DiagnosticSide;
 import nx.pingwheel.common.diagnostics.Diagnostics;
 import nx.pingwheel.common.diagnostics.LoggingProfile;
+import nx.pingwheel.common.domain.EntityLocator;
 import nx.pingwheel.common.domain.PingTypeCatalog;
 import nx.pingwheel.common.domain.Target;
 import nx.pingwheel.common.integration.sable.client.SableClientProvider;
@@ -272,11 +273,20 @@ public final class MarkerView {
 		this.hasPresentationPosition = true;
 	}
 
-	private @Nullable Vec3 livePoint(Target.EntityTarget target, float partialTick) {
+	/**
+	 * UUID render lookup results are already live and unremoved; only the
+	 * direct runtime-id XP lookup keeps its own removal check.
+	 */
+	@Nullable Vec3 livePoint(Target.EntityTarget target, float partialTick) {
 		try {
-			@Nullable Entity entity = GameContext.getEntityForRender(target.locator());
-			if (entity == null || entity.isRemoved()) {
-				pointStatus(entity == null ? "entity-absent" : "entity-removed");
+			EntityLocator locator = target.locator();
+			@Nullable Entity entity = GameContext.getEntityForRender(locator);
+			if (entity == null) {
+				pointStatus("entity-absent");
+				return null;
+			}
+			if (locator instanceof EntityLocator.RuntimeId && entity.isRemoved()) {
+				pointStatus("entity-removed");
 				return null;
 			}
 			return EntityMarkerPoint.forMarker(entity, partialTick, this);

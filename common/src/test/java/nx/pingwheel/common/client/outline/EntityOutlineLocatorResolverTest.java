@@ -4,10 +4,17 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ExperienceOrb;
+import net.minecraft.world.entity.boss.EnderDragonPart;
+import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
 import nx.pingwheel.common.core.RenderEntityLookupCache;
 import nx.pingwheel.common.domain.EntityLocator;
+import nx.pingwheel.common.topology.DoubleChestFixture;
+import org.jetbrains.annotations.NotNullByDefault;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -133,5 +140,70 @@ class EntityOutlineLocatorResolverTest {
 		assertNull(EntityOutlineLocatorResolver.resolve(
 			staleLocator,
 			ignored -> cache.findUuid(liveEntities, entity.getUUID())));
+	}
+
+	@Test
+	void renderResolverSkipsLocatorReadsForAnOrdinaryValidatedUuidEntity() {
+		CountingEntity entity = new CountingEntity(new UUID(0L, 21L));
+		EntityLocator locator = EntityLocator.uuid(entity.getUUID());
+		entity.uuidReads = 0;
+
+		assertSame(entity, EntityOutlineLocatorResolver.resolveForRender(locator, entity));
+		assertEquals(0, entity.uuidReads);
+	}
+
+	@Test
+	void renderResolverStillRejectsUuidForAnOrbAndRuntimeIdForANonOrb() {
+		ExperienceOrb orb = new ExperienceOrb(null, 1.0, 2.0, 3.0, 5);
+		EntityLocator orbUuid = EntityLocator.uuid(orb.getUUID());
+		EntityLocator orbRuntimeId = EntityLocator.runtimeId(orb.getId());
+		TestEntitySupport.TestEntity entity = TestEntitySupport.newEntity();
+
+		assertNull(EntityOutlineLocatorResolver.resolveForRender(orbUuid, orb));
+		assertSame(orb, EntityOutlineLocatorResolver.resolveForRender(orbRuntimeId, orb));
+		assertNull(EntityOutlineLocatorResolver.resolveForRender(
+			EntityLocator.runtimeId(orb.getId() + 1), orb));
+		assertNull(EntityOutlineLocatorResolver.resolveForRender(
+			EntityLocator.runtimeId(entity.getId()), entity));
+	}
+
+	@Test
+	void renderResolverCanonicalizesDragonPartsAndRejectsAMismatchedParent() throws ReflectiveOperationException {
+		EnderDragon dragon = DoubleChestFixture.allocate(EnderDragon.class);
+		dragon.setUUID(new UUID(0L, 23L));
+		EnderDragonPart part = DoubleChestFixture.allocate(EnderDragonPart.class);
+		var parentField = EnderDragonPart.class.getDeclaredField("parentMob");
+		parentField.setAccessible(true);
+		parentField.set(part, dragon);
+		EntityLocator locator = EntityLocator.uuid(dragon.getUUID());
+
+		assertSame(dragon, EntityOutlineLocatorResolver.resolveForRender(locator, part));
+		assertNull(EntityOutlineLocatorResolver.resolveForRender(
+			EntityLocator.uuid(new UUID(0L, 24L)), part));
+	}
+
+	@NotNullByDefault
+	private static final class CountingEntity extends Entity {
+		private int uuidReads;
+
+		private CountingEntity(UUID uuid) {
+			super(EntityType.PIG, null);
+			setUUID(uuid);
+		}
+
+		@Override
+		public UUID getUUID() {
+			uuidReads++;
+			return super.getUUID();
+		}
+
+		@Override
+		protected void defineSynchedData(SynchedEntityData.Builder builder) {}
+
+		@Override
+		protected void readAdditionalSaveData(CompoundTag tag) {}
+
+		@Override
+		protected void addAdditionalSaveData(CompoundTag tag) {}
 	}
 }
