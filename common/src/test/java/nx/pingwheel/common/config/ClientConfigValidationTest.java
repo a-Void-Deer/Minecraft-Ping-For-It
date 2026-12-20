@@ -319,7 +319,8 @@ class ClientConfigValidationTest {
 	}
 
 	@Test
-	void markerScaleAccessorsClampIndependentlyAndNullFallsBackToSharedDefault() {
+	void markerScaleAccessorsClampIndependentlyAndNullFallsBackToOwnFieldDefault() {
+		ClientConfig defaults = new ClientConfig();
 		ClientConfig config = new ClientConfig();
 		config.setPingIconScale(new BigDecimal("0.35"));
 		config.setPingTargetTextScale(new BigDecimal("1.37"));
@@ -337,21 +338,31 @@ class ClientConfigValidationTest {
 		config.setPingDistanceTextScale(null);
 		assertEquals(ClientConfigBounds.MIN_MARKER_SCALE, config.getPingIconScale());
 		assertEquals(ClientConfigBounds.MAX_MARKER_SCALE, config.getPingTargetTextScale());
-		assertEquals(ConfigDefaults.Client.MARKER_SCALE, config.getPingDistanceTextScale());
+		assertEquals(defaults.getPingDistanceTextScale(), config.getPingDistanceTextScale());
 		assertEquals(new BigDecimal("7"), config.getPingExtraTextScale());
 		assertEquals(new BigDecimal("20"), config.getPingAuthorLabelScale());
+
+		config.setPingIconScale(null);
+		config.setPingTargetTextScale(null);
+		config.setPingExtraTextScale(null);
+		config.setPingAuthorLabelScale(null);
+		assertMarkerScalesMatch(defaults, config);
 
 		ClientConfig nullFields = new Gson().fromJson("""
 			{"pingIconScale":null,"pingTargetTextScale":null,"pingDistanceTextScale":null,
 			 "pingExtraTextScale":null,"pingAuthorLabelScale":null}
 			""", ClientConfig.class);
-		assertEquals(ConfigDefaults.Client.MARKER_SCALE, nullFields.getPingIconScale());
-		assertEquals(ConfigDefaults.Client.MARKER_SCALE, nullFields.getPingTargetTextScale());
-		assertEquals(ConfigDefaults.Client.MARKER_SCALE, nullFields.getPingDistanceTextScale());
-		assertEquals(ConfigDefaults.Client.MARKER_SCALE, nullFields.getPingExtraTextScale());
-		assertEquals(ConfigDefaults.Client.MARKER_SCALE, nullFields.getPingAuthorLabelScale());
+		assertMarkerScalesMatch(defaults, nullFields);
 		nullFields.validate((key, suppliedValue, effectiveValue) -> {});
-		assertEquals(ConfigDefaults.Client.MARKER_SCALE, nullFields.getPingAuthorLabelScale());
+		assertMarkerScalesMatch(defaults, nullFields);
+	}
+
+	private static void assertMarkerScalesMatch(ClientConfig expected, ClientConfig actual) {
+		assertEquals(expected.getPingIconScale(), actual.getPingIconScale());
+		assertEquals(expected.getPingTargetTextScale(), actual.getPingTargetTextScale());
+		assertEquals(expected.getPingDistanceTextScale(), actual.getPingDistanceTextScale());
+		assertEquals(expected.getPingExtraTextScale(), actual.getPingExtraTextScale());
+		assertEquals(expected.getPingAuthorLabelScale(), actual.getPingAuthorLabelScale());
 	}
 
 	@Test

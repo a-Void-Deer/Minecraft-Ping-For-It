@@ -177,7 +177,9 @@ Diagnostics.client().atNormal().report(Level.WARN, "inventory/read", "source-fai
 Mandatory
 business work stays outside logging conditions.
 
-Audit every `NORMAL` site for disclosure.
+Audit every `NORMAL` site for disclosure. Use the bounded
+`SafeDiagnosticValue.number(BigDecimal)` overload when rounding to a double
+could hide a difference.
 
 ## Explicit admission channels
 
