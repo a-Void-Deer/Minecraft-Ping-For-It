@@ -1,5 +1,7 @@
 package nx.pingwheel.common.screen;
 
+import com.mojang.blaze3d.pipeline.RenderCall;
+import com.mojang.blaze3d.systems.RenderSystem;
 import it.unimi.dsi.fastutil.booleans.BooleanConsumer;
 import net.minecraft.ChatFormatting;
 import net.minecraft.Util;
@@ -101,6 +103,7 @@ import static org.lwjgl.glfw.GLFW.GLFW_KEY_DOWN;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_TAB;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_UP;
+import static org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_LEFT;
 
 public class SettingsScreen extends OptionsSubScreen {
 	private static final long NO_REQUEST = -1L;
@@ -121,11 +124,12 @@ public class SettingsScreen extends OptionsSubScreen {
 	private @Nullable SettingsDropdownMenu<?> dropdownMenu;
 	private ScreenRectangle dropdownAnchor = ScreenRectangle.empty();
 	private @Nullable ScreenRectangle invalidatedDropdownBounds;
-	private boolean replacementFrameRendered;
+	private @Nullable ServerLeafAccess mountedAccess;
+	private @Nullable PermissionRefresh permissionRefresh;
 	private boolean suppressStaleHover;
 	private final Set<Integer> selectionKeysDown = new HashSet<>();
 	private final Set<Integer> dropdownKeysAwaitingRelease = new HashSet<>();
-	private final Set<Integer> dropdownClicksAwaitingRelease = new HashSet<>();
+	private final @NotNull Set<@NotNull Integer> clicksAwaitingRelease = new HashSet<>();
 	private @Nullable TabNavigationBar scopeTabBar;
 	private @Nullable Button primaryButton;
 	private @Nullable Button resetAllButton;
@@ -164,6 +168,17 @@ public class SettingsScreen extends OptionsSubScreen {
 	private final Map<String, MutableComponent> presentationQuickFeedback = new HashMap<>();
 	private @Nullable PresentationQuickAction presentationPendingQuickAction;
 	private long presentationCatalogStamp = -1L;
+
+	@NotNullByDefault
+	private record ServerLeafAccess(@NotNull Page page, boolean editable) {
+	}
+
+	@NotNullByDefault
+	private record PermissionRefresh(
+		@NotNull @Unmodifiable Map<@NotNull String, @NotNull ScreenRectangle> activeBounds,
+		@Nullable ScreenRectangle menuBounds
+	) {
+	}
 
 	/** One quick field-id rule toggle waiting for its correlated server response. */
 	@NotNullByDefault
@@ -353,7 +368,6 @@ public class SettingsScreen extends OptionsSubScreen {
 		final var bounds = this.dropdownMenu.bounds();
 		this.cancelDropdown();
 		this.invalidatedDropdownBounds = bounds;
-		this.replacementFrameRendered = false;
 	}
 
 	private void cancelDropdown() {
@@ -374,12 +388,20 @@ public class SettingsScreen extends OptionsSubScreen {
 			// Keyboard focus can still queue an underlying tooltip for renderWithTooltip.
 			this.clearTooltipForNextRenderPass();
 			this.dropdownMenu.render(graphics, mouseX, mouseY, partialTick);
-		} else if (this.invalidatedDropdownBounds != null) {
-			// Vanilla polls events before swapping buffers. Keep the guard through
-			// the first render without the menu, not just until that render starts.
-			if (this.replacementFrameRendered) this.invalidatedDropdownBounds = null;
-			this.replacementFrameRendered = true;
 		}
+		this.finishSettingsFrame(RenderSystem::recordRenderCall);
+	}
+
+	void finishSettingsFrame(@NotNull Consumer<@NotNull RenderCall> enqueue) {
+		final @Nullable PermissionRefresh refresh = this.permissionRefresh;
+		final @Nullable ScreenRectangle bounds = this.invalidatedDropdownBounds;
+		if (refresh == null && bounds == null) return;
+		// flipFrame polls input before replaying the queue and swapping buffers.
+		// That poll can itself have installed a newer guard for the next frame.
+		enqueue.accept(() -> {
+			if (this.permissionRefresh == refresh) this.permissionRefresh = null;
+			if (this.invalidatedDropdownBounds == bounds) this.invalidatedDropdownBounds = null;
+		});
 	}
 
 	@Override
@@ -464,9 +486,8 @@ public class SettingsScreen extends OptionsSubScreen {
 	public boolean mouseClicked(double mouseX, double mouseY, int button) {
 		this.suppressStaleHover = false;
 		final @Nullable var menu = this.dropdownMenu;
-		if (menu != null || (this.invalidatedDropdownBounds != null
-			&& this.invalidatedDropdownBounds.containsPoint((int) mouseX, (int) mouseY))) {
-			this.dropdownClicksAwaitingRelease.add(button);
+		if (menu != null || this.overDismissedMenu((int) mouseX, (int) mouseY)) {
+			this.clicksAwaitingRelease.add(button);
 			this.dispatchInput(false, () -> {
 				if (menu != null && !menu.beginScroll(mouseX, mouseY, button)) {
 					this.dropdownMenu = null;
@@ -478,21 +499,43 @@ public class SettingsScreen extends OptionsSubScreen {
 			this.invalidatedDropdownBounds = null;
 			return true;
 		}
-		this.dropdownClicksAwaitingRelease.remove(button);
+		this.clicksAwaitingRelease.remove(button);
 		return this.dispatchInput(false, () -> {
+			if (button == GLFW_MOUSE_BUTTON_LEFT && this.newlyExposedControl(mouseX, mouseY)) {
+				this.clicksAwaitingRelease.add(button);
+				return true;
+			}
 			final boolean handled = super.mouseClicked(mouseX, mouseY, button);
 			if (this.dropdownMenu != null) {
 				// Native containers install their drag flags *after* the button opens.
 				this.cancelMouseGesture();
-				this.dropdownClicksAwaitingRelease.add(button);
+				this.clicksAwaitingRelease.add(button);
 			}
 			return handled;
 		});
 	}
 
+	private boolean overDismissedMenu(int x, int y) {
+		if (this.invalidatedDropdownBounds != null && this.invalidatedDropdownBounds.containsPoint(x, y)) return true;
+		final @Nullable ScreenRectangle menu = this.permissionRefresh == null ? null : this.permissionRefresh.menuBounds();
+		return menu != null && menu.containsPoint(x, y);
+	}
+
+	private boolean newlyExposedControl(double mouseX, double mouseY) {
+		final @Nullable PermissionRefresh refresh = this.permissionRefresh;
+		if (refresh == null || this.settingsList == null || !this.settingsList.isMouseOver(mouseX, mouseY)) return false;
+		for (final Map.@NotNull Entry<@NotNull String, @NotNull AbstractWidget> entry : this.keyedWidgets.entrySet()) {
+			final @NotNull AbstractWidget widget = entry.getValue();
+			if (!widget.active || !widget.visible || !widget.isMouseOver(mouseX, mouseY)) continue;
+			final @Nullable ScreenRectangle previous = refresh.activeBounds().get(entry.getKey());
+			return previous == null || !previous.containsPoint((int) mouseX, (int) mouseY);
+		}
+		return false;
+	}
+
 	@Override
 	public boolean mouseReleased(double mouseX, double mouseY, int button) {
-		final boolean captured = this.dropdownClicksAwaitingRelease.remove(button);
+		final boolean captured = this.clicksAwaitingRelease.remove(button);
 		return this.dispatchInput(false, () -> {
 			if (this.dropdownMenu == null) return captured || super.mouseReleased(mouseX, mouseY, button);
 			this.dropdownMenu.endScroll(button);
@@ -508,7 +551,7 @@ public class SettingsScreen extends OptionsSubScreen {
 				this.dropdownMenu.dragScroll(mouseY, button);
 				return true;
 			}
-			return this.dropdownClicksAwaitingRelease.contains(button)
+			return this.clicksAwaitingRelease.contains(button)
 				|| super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
 		});
 	}
@@ -597,10 +640,12 @@ public class SettingsScreen extends OptionsSubScreen {
 		// A dialog receives the release that ends its opener's click. Cancel
 		// every retained gesture owner, but keep focus and draft/widget state.
 		this.cancelDropdown();
+		this.mountedAccess = null;
+		this.permissionRefresh = null;
 		this.cancelMouseGesture();
 		this.suppressStaleHover = false;
 		this.selectionKeysDown.clear();
-		this.dropdownClicksAwaitingRelease.clear();
+		this.clicksAwaitingRelease.clear();
 		this.dropdownKeysAwaitingRelease.clear();
 		this.escapeAwaitingRelease = false;
 		// Our confirmations keep the session live while covering the page.
@@ -783,11 +828,47 @@ public class SettingsScreen extends OptionsSubScreen {
 		}
 	}
 
+	private @Nullable ServerLeafAccess serverLeafAccess() {
+		final @NotNull Page page = this.navigation.current();
+		if (page.scope() != Scope.SERVER || !page.isLeaf()) return null;
+		// Match the widgets: a loading page or pending policy request also disables editing.
+		return new ServerLeafAccess(page, page == Page.SERVER_PRESENTATION
+			? this.canMutateServerPresentation() : this.serverSettings.canEdit());
+	}
+
+	/** The models already hold the new permissions when their callbacks rebuild the mounted tree. */
+	private void updateMountedAccess() {
+		final @Nullable ServerLeafAccess previous = this.mountedAccess;
+		final @Nullable ServerLeafAccess next = this.serverLeafAccess();
+		this.mountedAccess = next;
+		if (previous == null || next == null || previous.page() != next.page()) {
+			this.permissionRefresh = null;
+			return;
+		}
+		if (previous.editable() == next.editable()) return;
+
+		final @NotNull Map<@NotNull String, @NotNull ScreenRectangle> active = new HashMap<>();
+		this.keyedWidgets.forEach((@NotNull String key, @NotNull AbstractWidget widget) -> {
+			if (widget.active && widget.visible) active.put(key, widget.getRectangle());
+		});
+		// Unlike ordinary one-click invalidation, the old menu can cover a still-active
+		// view action through repeated presses or another permission change before swap.
+		@Nullable ScreenRectangle menuBounds = this.invalidatedDropdownBounds;
+		if (menuBounds == null && this.permissionRefresh != null) menuBounds = this.permissionRefresh.menuBounds();
+		this.permissionRefresh = new PermissionRefresh(Map.copyOf(active), menuBounds);
+		this.invalidatedDropdownBounds = null;
+		if (this.isDragging()) {
+			this.clicksAwaitingRelease.add(GLFW_MOUSE_BUTTON_LEFT);
+			this.setDragging(false);
+		}
+	}
+
 	private void rebuildPage(boolean saveCurrentState) {
 		this.invalidateDropdown();
 		if (this.settingsList == null) {
 			return;
 		}
+		this.updateMountedAccess();
 		if (saveCurrentState) {
 			this.saveCurrentViewState();
 		}

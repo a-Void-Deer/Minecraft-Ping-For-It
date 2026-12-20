@@ -1,5 +1,6 @@
 package nx.pingwheel.common.screen;
 
+import com.mojang.blaze3d.pipeline.RenderCall;
 import com.mojang.blaze3d.platform.Window;
 import net.minecraft.SharedConstants;
 import net.minecraft.client.GameNarrator;
@@ -44,11 +45,13 @@ import nx.pingwheel.common.config.SpatialSelectorSettings;
 import nx.pingwheel.common.config.TeamColorMode;
 import nx.pingwheel.common.config.VirtualPointerSensitivityScale;
 import nx.pingwheel.common.network.ServerConfigUpdateC2SPacket;
+import nx.pingwheel.common.presentation.PresentationSettings;
 import nx.pingwheel.common.presentation.ServerPresentationPolicyService.RulesView;
 import nx.pingwheel.common.presentation.ServerPresentationPolicyService.Status;
 import nx.pingwheel.common.presentation.client.ServerPresentationPolicyState;
 import nx.pingwheel.common.resource.LanguageUtils;
 import nx.pingwheel.common.screen.SettingsNavigationModel.Category;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
@@ -58,6 +61,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.File;
@@ -1239,6 +1243,68 @@ class SettingsScreenInputLayoutTest {
 				assertEquals(rules, state.rules());
 				assertTrue(screen.serverUpdates.isEmpty());
 				assertEquals(0, fixture.options().saves);
+			} finally {
+				state.resetForDisconnect();
+			}
+		});
+	}
+
+	@NotNullByDefault
+	private enum PolicySnapshotEntry {
+		READ_ONLY_BROADCAST,
+		FIRST_EDITABLE_SNAPSHOT,
+		REFRESH_RESTORES_EDITABLE
+	}
+
+	@ParameterizedTest
+	@EnumSource(PolicySnapshotEntry.class)
+	void stalePolicyRulePressWaitsForTheFrame(@NotNull PolicySnapshotEntry entry) throws Exception {
+		withScreen((@NotNull Fixture fixture) -> {
+			final @NotNull SettingsScreen screen = fixture.screen();
+			final @NotNull ServerPresentationPolicyState state = CommonClient.INSTANCE.getServerPresentationPolicyState();
+			assertFalse(state.isConnected(), "the fixture must not replace an existing connection");
+			final @NotNull Map<@NotNull String, @NotNull RulesView> rules = new HashMap<>();
+			for (@NotNull String type : PresentationSettings.TARGET_TYPE_IDS) rules.put(type, RulesView.denyAll());
+			try {
+				long snapshotId = state.beginConnection();
+				if (entry != PolicySnapshotEntry.FIRST_EDITABLE_SNAPSHOT) {
+					boolean refreshing = entry == PolicySnapshotEntry.REFRESH_RESTORES_EDITABLE;
+					assertTrue(state.applySnapshot(snapshotId, 1, Status.OK, refreshing, rules));
+					snapshotId = refreshing ? state.beginReadRequest() : 0L;
+				}
+				selectServerTab(screen);
+				keyboardOpenCategory(screen, Category.SERVER_PRESENTATION);
+				keyboardFocus(screen, keyedWidget(screen, "server_dropped_item_advanced", Button.class));
+				pressEnter(screen);
+				assertFalse(pageWidget(screen, "presentation.selector", EditBox.class).active);
+				assertFalse(keyedWidget(screen, "server_dropped_item_whitelist_only", Button.class).active);
+				scrollToVisibleListWidget(optionsList(screen), dropdown(screen, "dropped_item"), 0);
+				screen.finishSettingsFrame(RenderCall::execute);
+
+				assertTrue(state.applySnapshot(snapshotId, 2, Status.OK, true, rules));
+				if (entry == PolicySnapshotEntry.READ_ONLY_BROADCAST) {
+					final @NotNull SettingsDropdownButton<@NotNull String> view = dropdown(screen, "dropped_item");
+					click(screen, view);
+					openMenu(screen, view);
+					pressKey(screen, GLFW_KEY_ESCAPE);
+					assertNull(screen.dropdownMenu(), "an unrelated view action stays available during the refresh");
+				}
+				final @NotNull EditBox field = pageWidget(screen, "presentation.selector", EditBox.class);
+				final @NotNull Button whitelistOnly = keyedWidget(screen, "server_dropped_item_whitelist_only", Button.class);
+				assertTrue(field.active && whitelistOnly.active, "the editable snapshot must enable the rule controls");
+				scrollToVisibleListWidget(optionsList(screen), field, 0);
+				click(screen, field);
+				assertFalse(field.isFocused(), "a stale press must not focus the newly enabled selector field");
+				scrollToVisibleListWidget(optionsList(screen), whitelistOnly, 0);
+				click(screen, whitelistOnly);
+				assertEquals(ServerPresentationPolicyState.NO_PENDING_REQUEST, state.pendingRequestId(),
+					"a stale press must not send a whitelist-only mutation");
+				scrollToVisibleListWidget(optionsList(screen), field, 0);
+				screen.finishSettingsFrame(RenderCall::execute);
+				click(screen, field);
+				assertFocused(screen, field);
+				assertTrue(screen.charTyped('x', 0));
+				assertEquals("x", field.getValue());
 			} finally {
 				state.resetForDisconnect();
 			}

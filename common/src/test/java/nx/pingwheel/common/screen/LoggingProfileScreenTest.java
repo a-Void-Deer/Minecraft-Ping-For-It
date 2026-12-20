@@ -1,5 +1,6 @@
 package nx.pingwheel.common.screen;
 
+import com.mojang.blaze3d.pipeline.RenderCall;
 import com.mojang.blaze3d.platform.Window;
 import net.minecraft.SharedConstants;
 import net.minecraft.client.InputType;
@@ -10,6 +11,8 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.CycleButton;
 import net.minecraft.client.gui.components.events.ContainerEventHandler;
 import net.minecraft.client.gui.components.tabs.TabNavigationBar;
+import net.minecraft.client.gui.navigation.ScreenRectangle;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.client.sounds.SoundManager;
 import net.minecraft.locale.Language;
@@ -38,11 +41,14 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -489,7 +495,7 @@ class LoggingProfileScreenTest {
 			assertFalse(monitorHeading(screen));
 			PhysicalAltKeys.hold(GLFW_KEY_LEFT_ALT);
 			click(screen, loggingProfileButton(screen));
-			assertMenu(screen, WITH_ALT);
+			final @NotNull ScreenRectangle menu = assertMenu(screen, WITH_ALT).bounds();
 			press(screen, GLFW_KEY_DOWN);
 			// The mounted headless client has no privileged local player on the next permission check.
 			screen.tick();
@@ -499,6 +505,10 @@ class LoggingProfileScreenTest {
 			assertFalse(loggingProfileButton(screen).active);
 			assertServerCaption(screen, LoggingProfile.DEBUG);
 			assertTrue(monitorHeading(screen));
+			int x = menu.left() + menu.width() / 2;
+			int y = menu.top() + menu.height() / 2;
+			assertTrue(screen.mouseClicked(x, y, 0), "the dismissed menu still owns the press over a disabled row");
+			assertTrue(screen.mouseReleased(x, y, 0));
 			assertTrue(model.previewMonitorEnabled());
 			assertFalse(model.trackingMonitorEnabled());
 			assertFalse(model.dirty());
@@ -655,6 +665,130 @@ class LoggingProfileScreenTest {
 			screen.onServerDisconnected();
 			assertFalse(monitorHeading(screen), "an unknown server snapshot renders no monitor rows");
 		});
+	}
+
+	@Test
+	void firstEditableSnapshotCannotRetargetAPressOnTheLoadingPage() throws Exception {
+		withScreen(new ClientConfig(), (@NotNull TestSettingsScreen screen, @NotNull HeadlessMinecraft client) -> {
+			selectScope(screen, 1);
+			connectEditor(client);
+			final @NotNull ServerSettingsModel model = serverSettings(screen);
+			model.setClientPermission(true);
+			long request = model.beginSessionIfNeeded();
+			openCategory(screen, Category.SERVER_DEBUG);
+			assertTrue(model.loading());
+			assertFalse(monitorHeading(screen));
+			screen.finishSettingsFrame(RenderCall::execute);
+
+			screen.onServerConfigSnapshot(request, snapshot(true, LoggingProfile.DEBUG, false, true));
+			final @NotNull CycleButton<?> preview = monitorToggle(screen, "Preview monitoring");
+			assertMonitorPressWaitsForSwap(screen, model, preview.getX() + preview.getWidth() / 2,
+				preview.getY() + preview.getHeight() / 2, true);
+		});
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void restoringPermissionCannotRetargetAReadOnlyMonitorPress(boolean pressBeforeSwap) throws Exception {
+		withScreen(new ClientConfig(), (@NotNull TestSettingsScreen screen, @NotNull HeadlessMinecraft client) -> {
+			final @NotNull LocalPlayer player = connectEditor(client);
+			final @NotNull ServerSettingsModel model = openServerDebug(screen,
+				snapshot(true, LoggingProfile.DEBUG, false, true));
+			screen.tick();
+			player.setPermissionLevel(2);
+			screen.tick();
+			assertFalse(model.canEdit());
+			screen.finishSettingsFrame(RenderCall::execute);
+			final @NotNull CycleButton<?> readOnly = monitorToggle(screen, "Preview monitoring");
+			assertFalse(readOnly.active);
+			final int x = readOnly.getX() + readOnly.getWidth() / 2;
+			final int y = readOnly.getY() + readOnly.getHeight() / 2;
+			assertTrue(optionsList(screen).isMouseOver(x, y));
+
+			player.setPermissionLevel(3);
+			screen.tick();
+			assertMonitorPressWaitsForSwap(screen, model, x, y, pressBeforeSwap);
+		});
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void permissionRoundTripCannotRedirectALoggingMenuPressToPreview(boolean dismissedBeforeLoss) throws Exception {
+		withScreen(new ClientConfig(), (@NotNull TestSettingsScreen screen, @NotNull HeadlessMinecraft client) -> {
+			final @NotNull LocalPlayer player = connectEditor(client);
+			final @NotNull ServerSettingsModel model = openServerDebug(screen,
+				snapshot(true, LoggingProfile.DEBUG, false, true));
+			screen.tick();
+			PhysicalAltKeys.hold(GLFW_KEY_LEFT_ALT);
+			click(screen, loggingProfileButton(screen));
+			PhysicalAltKeys.release();
+			final @NotNull CycleButton<?> preview = monitorToggle(screen, "Preview monitoring");
+			final int x = preview.getX() + preview.getWidth() / 2;
+			final int y = preview.getY() + preview.getHeight() / 2;
+			assertTrue(assertMenu(screen, WITH_ALT).bounds().containsPoint(x, y), "the menu covers Preview");
+			screen.finishSettingsFrame(RenderCall::execute);
+
+			if (dismissedBeforeLoss) press(screen, GLFW_KEY_ESCAPE);
+			player.setPermissionLevel(2);
+			screen.tick();
+			assertNull(screen.dropdownMenu());
+			assertFalse(model.canEdit());
+			// A queued callback for the read-only page cannot release the newer editable page.
+			final @NotNull List<@NotNull RenderCall> previousFrame = new ArrayList<>();
+			if (dismissedBeforeLoss) screen.finishSettingsFrame(previousFrame::add);
+			player.setPermissionLevel(3);
+			screen.tick();
+			previousFrame.forEach(RenderCall::execute);
+			assertMonitorPressWaitsForSwap(screen, model, x, y, true);
+		});
+	}
+
+	private static @NotNull LocalPlayer connectEditor(@NotNull Minecraft client) throws ReflectiveOperationException {
+		final @NotNull LocalPlayer player = allocate(LocalPlayer.class);
+		player.setPermissionLevel(3);
+		client.player = player;
+		return player;
+	}
+
+	private static void assertMonitorPressWaitsForSwap(@NotNull SettingsScreen screen, @NotNull ServerSettingsModel model,
+		int x, int y, boolean pressBeforeSwap) {
+		assertTrue(model.canEdit());
+		assertTrue(monitorToggle(screen, "Preview monitoring").isMouseOver(x, y), "the same point is now editable");
+		if (pressBeforeSwap) {
+			click(screen, x, y);
+			assertMonitorDraftUnchanged(screen, model);
+		}
+
+		// RenderSystem.flipFrame polls input before replaying the queue and swapping buffers.
+		final @NotNull List<@NotNull RenderCall> queue = new ArrayList<>();
+		screen.finishSettingsFrame(queue::add);
+		if (pressBeforeSwap) {
+			click(screen, x, y);
+			assertMonitorDraftUnchanged(screen, model);
+			assertTrue(screen.mouseClicked(x, y, 0));
+			assertMonitorDraftUnchanged(screen, model);
+		}
+		queue.forEach(RenderCall::execute);
+		if (pressBeforeSwap) {
+			assertTrue(screen.mouseDragged(x + 1, y, 0, 1, 0));
+			assertTrue(screen.mouseReleased(x + 1, y, 0));
+		}
+		assertMonitorDraftUnchanged(screen, model);
+
+		click(screen, x, y);
+		assertEquals(Boolean.TRUE, monitorToggle(screen, "Preview monitoring").getValue());
+		assertTrue(model.previewMonitorEnabled(), "a fresh click at the same point must enable Preview");
+		final @NotNull ServerConfigUpdate plan = model.updatePlan().orElseThrow();
+		assertEquals(ServerConfigUpdate.PREVIEW_MONITOR_ENABLED, plan.changedFields());
+		assertTrue(plan.previewMonitorEnabled());
+	}
+
+	private static void assertMonitorDraftUnchanged(@NotNull SettingsScreen screen, @NotNull ServerSettingsModel model) {
+		assertFalse(model.previewMonitorEnabled(), "the stale press must not enable Preview");
+		assertEquals(Boolean.FALSE, monitorToggle(screen, "Preview monitoring").getValue());
+		assertTrue(model.trackingMonitorEnabled());
+		assertFalse(model.dirty());
+		assertTrue(model.updatePlan().isEmpty());
 	}
 
 	@Test
@@ -1062,6 +1196,11 @@ class LoggingProfileScreenTest {
 
 		private void resizeTo(int width, int height) {
 			this.resize(this.minecraft, width, height);
+		}
+
+		@Override
+		boolean hasLiveServerConnection() {
+			return this.minecraft.player != null;
 		}
 	}
 
