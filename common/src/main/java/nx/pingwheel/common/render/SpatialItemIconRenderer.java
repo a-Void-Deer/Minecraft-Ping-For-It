@@ -1,9 +1,11 @@
 package nx.pingwheel.common.render;
 
+import java.time.Duration;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 import com.mojang.blaze3d.platform.Lighting;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -19,57 +21,162 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderStateShard;
 import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.entity.ItemRenderer;
 import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
+import nx.pingwheel.common.diagnostics.DiagnosticChannel;
+import nx.pingwheel.common.diagnostics.Diagnostics;
+import nx.pingwheel.common.render.WheelRenderAttempt.Cleanup;
+import nx.pingwheel.common.render.WheelRenderAttempt.Stage;
+import org.apache.logging.log4j.Level;
+import org.jetbrains.annotations.NotNullByDefault;
+import org.jetbrains.annotations.Nullable;
+import org.jetbrains.annotations.Unmodifiable;
 
 /** GUI-item-only alpha routes. No world render type, global hook or persistent GPU allocation. */
 final class SpatialItemIconRenderer {
+	private static final DiagnosticChannel MODEL_FAILURES =
+		DiagnosticChannel.interval("selector/item-model", Duration.ofSeconds(10));
 
 	private SpatialItemIconRenderer() {}
 
-	static void draw(GuiGraphics graphics, ItemStack stack, int x, int y, float tint, float alpha) {
+	@NotNullByDefault
+	private record Model(ItemRenderer renderer, BakedModel model, boolean flat) {}
+
+	/** Track only exceptional/missing icons, not a second inventory or a log of successful rows. */
+	@NotNullByDefault
+	static final class Observations {
+		@NotNullByDefault
+		private record Key(String row, @Nullable String item) {}
+		private final Map<Key, String> degraded = new LinkedHashMap<>();
+
+		void clear() { degraded.clear(); }
+
+		<T> @Nullable T lookup(SpatialInventoryView.Row row, Supplier<@Nullable T> lookup) {
+			try {
+				@Nullable T model = lookup.get();
+				if (model != null) return model;
+			} catch (RuntimeException | LinkageError | AssertionError | java.util.ServiceConfigurationError failure) {
+				if (Diagnostics.client().atNormal().rateLimited(MODEL_FAILURES).report(Level.WARN, "selector/item-model", "text-only",
+					"Looking up an item model failed, so the wheel will draw the row text without the icon.",
+					() -> "stage=item-model" + WheelLayoutFailure.rowDetail(row), failure)) {
+					remember(row, "lookup-failed");
+				}
+				return null;
+			}
+			degraded(row, "model-missing");
+			return null;
+		}
+
+		private void remember(SpatialInventoryView.Row row, String reason) {
+			var key = new Key(row.key(), row.itemId());
+			if (degraded.size() >= 512 && !degraded.containsKey(key)) return;
+			degraded.put(key, reason);
+		}
+
+		private void degraded(SpatialInventoryView.Row row, String reason) {
+			if (!Diagnostics.client().atDetailed().isEnabled(Level.DEBUG)) return;
+			var key = new Key(row.key(), row.itemId());
+			if (degraded.size() >= 512 && !degraded.containsKey(key)) return;
+			if (reason.equals(degraded.put(key, reason))) return;
+			Diagnostics.client().atDetailed().report(Level.DEBUG, "selector/item-icon", reason,
+				"The wheel has no usable item icon, so it will draw the row text without the icon.",
+				() -> "stage=item-model" + WheelLayoutFailure.rowDetail(row), null);
+		}
+
+		/** Independent detached icon copy; a native item hook failure leaves the row text intact. */
+		ItemStack icon(SpatialInventoryView.Row row, Supplier<ItemStack> copy) {
+			try {
+				return copy.get();
+			} catch (RuntimeException | LinkageError | AssertionError | java.util.ServiceConfigurationError failure) {
+				if (Diagnostics.client().atNormal().rateLimited(MODEL_FAILURES).report(Level.WARN, "selector/item-model", "text-only",
+					"Preparing an inventory row's item icon failed, so the wheel will draw the row text without the icon.",
+					() -> "stage=item-copy" + WheelLayoutFailure.rowDetail(row), failure)) {
+					remember(row, "copy-failed");
+				}
+				return ItemStack.EMPTY;
+			}
+		}
+
+		void rendered(SpatialInventoryView.Row row) {
+			if (degraded.isEmpty() || degraded.remove(new Key(row.key(), row.itemId())) == null) return;
+			Diagnostics.client().atDetailed().report(Level.DEBUG, "selector/item-icon", "recovered",
+				"The wheel drew an item icon that was previously unavailable.",
+				() -> "stage=item-render" + WheelLayoutFailure.rowDetail(row), null);
+		}
+	}
+
+	static void draw(GuiGraphics graphics, ItemStack stack, int x, int y, float tint, float alpha,
+		SpatialInventoryView.Row row, WheelRenderAttempt attempt) {
 		if (stack.isEmpty() || alpha <= 0.0f) {
 			return;
 		}
-		Minecraft game = Minecraft.getInstance();
-		var renderer = game.getItemRenderer();
-		var model = renderer.getModel(stack, game.level, game.player, 0);
+		if (attempt.itemIcons == null) attempt.itemIcons = new Observations();
+		@Nullable Model icon = attempt.itemIcons.lookup(row, () -> {
+			@Nullable Minecraft game = Minecraft.getInstance();
+			if (game == null) return null;
+			var renderer = game.getItemRenderer();
+			@Nullable var model = renderer.getModel(stack, game.level, game.player, 0);
+			return model == null ? null : new Model(renderer, model, !model.usesBlockLight());
+		});
+		if (icon == null) return;
 		// The isolated pass cannot flush or tint already queued panel/text data.
+		attempt.submitting();
 		graphics.flush();
-		float[] previousColor = RenderSystem.getShaderColor().clone();
-		boolean flat = !model.usesBlockLight();
+		attempt.stage = Stage.ICON;
+		attempt.row = row;
+		float @Unmodifiable [] previousColor = RenderSystem.getShaderColor().clone();
 		PoseStack pose = iconPose(graphics.pose(), x, y);
 		Buffers buffers = new Buffers(alpha, tint);
-		runPass(() -> {
-				if (flat) Lighting.setupForFlatItems();
-				renderer.render(stack, ItemDisplayContext.GUI, false, pose, buffers,
-					15728880, OverlayTexture.NO_OVERLAY, model);
+		runPass(attempt, () -> {
+				if (icon.flat()) Lighting.setupForFlatItems();
+				icon.renderer().render(stack, ItemDisplayContext.GUI, false, pose, buffers,
+					15728880, OverlayTexture.NO_OVERLAY, icon.model());
 			}, () -> {
 				RenderSystem.disableDepthTest();
 				buffers.flush();
 			}, buffers::close, () -> {
-				try {
+				try (Cleanup color = () -> RenderSystem.setShaderColor(previousColor[0], previousColor[1], previousColor[2], previousColor[3])) {
 					RenderSystem.enableDepthTest();
-					if (flat) Lighting.setupFor3DItems();
-				} finally {
-					RenderSystem.setShaderColor(previousColor[0], previousColor[1], previousColor[2], previousColor[3]);
+					if (icon.flat()) Lighting.setupFor3DItems();
 				}
 			});
+		attempt.itemIcons.rendered(row);
 	}
 
 	/** Failure never flushes partial item geometry; resource/state cleanup still runs. */
 	static void runPass(Runnable render, Runnable flush, Runnable dispose, Runnable restore) {
+		runPass(new WheelRenderAttempt(), render, flush, dispose, restore);
+	}
+
+	static void runPass(WheelRenderAttempt attempt, Runnable render, Runnable flush, Runnable dispose, Runnable restore) {
+		attempt.stage = Stage.MODEL;
+		@Nullable Throwable failure = null;
 		try {
 			render.run();
+			attempt.stage = Stage.ICON_FLUSH;
 			flush.run();
+			attempt.stage = Stage.DISPOSE;
+		} catch (RuntimeException | Error thrown) {
+			failure = thrown;
 		} finally {
 			try {
 				dispose.run();
+				// Advance only after success: cleanup must not overwrite a preceding failure's stage.
+				if (attempt.stage == Stage.DISPOSE) attempt.stage = Stage.RESTORE;
+			} catch (RuntimeException | Error cleanup) {
+				failure = RenderCleanup.merge(failure, cleanup);
 			} finally {
-				restore.run();
+				try {
+					restore.run();
+				} catch (RuntimeException | Error cleanup) {
+					failure = RenderCleanup.merge(failure, cleanup);
+				}
 			}
 		}
+		if (failure != null) RenderCleanup.rethrow(failure);
 	}
 
 	/** Own pose, so even an item renderer throwing after a push cannot corrupt the GUI pose. */
@@ -193,24 +300,22 @@ final class SpatialItemIconRenderer {
 
 		@Override
 		public void clearRenderState() {
-			try {
-				state.clearNative(original);
-			} finally {
+			try (Cleanup alpha = () -> {
 				if (!glint) {
 					state.clear(OVERLAY);
 					state.clear(LIGHTMAP);
 					state.clear(alphaBlend());
 				}
+			}) {
+				state.clearNative(original);
 			}
 		}
 
 		@Override
 		public void draw(MeshData mesh) {
-			try {
+			try (Cleanup restore = this::clearRenderState) {
 				setupRenderState();
 				BufferUploader.drawWithShader(mesh);
-			} finally {
-				clearRenderState();
 			}
 		}
 	}

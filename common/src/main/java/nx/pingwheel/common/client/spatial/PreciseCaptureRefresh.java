@@ -149,8 +149,9 @@ public final class PreciseCaptureRefresh {
 		Scan scan;
 		try { scan = Objects.requireNonNull(nativeCapture.capture(request)); }
 		catch (RuntimeException | LinkageError unavailable) {
-			Diagnostics.client().atNormal().rateLimited(NATIVE_CAPTURE_FAILURE).failure(Level.WARN,
+			Diagnostics.client().atNormal().rateLimited(NATIVE_CAPTURE_FAILURE).report(Level.WARN,
 				"precise/native-capture", "all-native-slots-incomplete",
+				"The native precise capture failed, so the refresh substituted an incomplete scan and did not start the distant fallback.",
 				() -> "generation=" + request.generation() + " token=" + token.sequence()
 					+ " nativeRange=" + request.inputs().nativeDistance()
 					+ " pingRange=" + request.inputs().pingDistance()
@@ -177,8 +178,9 @@ public final class PreciseCaptureRefresh {
 		boolean scheduled;
 		try { scheduled = distantCapture.start(pending.request(), outcome -> complete(pending, outcome)); }
 		catch (RuntimeException | LinkageError unavailable) {
-			Diagnostics.client().atNormal().rateLimited(DISTANT_START_FAILURE).failure(Level.WARN,
+			Diagnostics.client().atNormal().rateLimited(DISTANT_START_FAILURE).report(Level.WARN,
 				"precise/distant-start", "request-fallback",
+				"Starting the distant terrain capture failed, so the refresh selected the pending native location fallback result.",
 				() -> "generation=" + pending.request().generation() + " token=" + token.sequence()
 					+ " nativeRange=" + pending.request().inputs().nativeDistance()
 					+ " pingRange=" + pending.request().inputs().pingDistance()

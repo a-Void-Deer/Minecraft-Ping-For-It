@@ -7,7 +7,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import nx.pingwheel.common.client.spatial.NativeSelectorInput;
 import nx.pingwheel.common.client.spatial.SpatialController;
-import nx.pingwheel.common.interaction.state.PingInteractionLogger;
 import nx.pingwheel.common.interaction.state.PingInteractionPhase;
 import org.lwjgl.glfw.GLFW;
 import static org.junit.jupiter.api.Assertions.*;
@@ -29,11 +28,12 @@ class WheelMouseCaptureLifecycleTest {
 		final List<Double> rows = new ArrayList<>();
 		final List<Integer> modes = new ArrayList<>();
 		final List<String> events = new ArrayList<>();
+		final List<String> logs = new ArrayList<>();
 		final NativeSelectorInput input = new NativeSelectorInput(new NativeSelectorInput.Sink() {
 			public void moveGui(double x, double y, long now) { moves.add(new SpatialController.Point(x, y)); }
 			public void scrollRows(double amount, long now) { rows.add(amount); }
 		});
-		final WheelMouseCapture owner = new WheelMouseCapture(PingInteractionLogger.noop());
+		final WheelMouseCapture owner = new WheelMouseCapture((message, args) -> logs.add(message));
 		Runnable releaseHead = () -> {}, released = () -> {}, modeChanged = () -> {};
 		Mouse() { input.open(); }
 		public boolean screenOpen() { return screen; }
@@ -208,6 +208,35 @@ class WheelMouseCaptureLifecycleTest {
 		assertEquals(WheelMouseCapture.CURSOR_MODE_NORMAL, mouse.mode);
 		assertEquals(List.of(WheelMouseCapture.CURSOR_MODE_DISABLED, WheelMouseCapture.CURSOR_MODE_NORMAL), mouse.modes);
 	}
+	@Test void successfulReleaseReportsOwnershipOnce() {
+		var mouse = new Mouse(); mouse.open();
+		assertTrue(mouse.owner.ownsInput(mouse)); assertFalse(mouse.grabbed);
+		assertEquals(1, mouse.logs.size());
+	}
+	@Test void successfulAcquisitionReportsOwnershipOnce() {
+		var mouse = new Mouse(); mouse.grabbed = false; mouse.mode = WheelMouseCapture.CURSOR_MODE_NORMAL;
+		mouse.open();
+		assertTrue(mouse.owner.ownsInput(mouse)); assertFalse(mouse.grabbed);
+		assertEquals(1, mouse.logs.size());
+	}
+	@Test void vanillaRetakeInsideReleasedCallbackAfterRedirectDoesNotReportSelectorOwnership() {
+		var mouse = new Mouse();
+		mouse.released = () -> {
+			mouse.released = () -> {}; mouse.externalGrab();
+		};
+		mouse.open();
+		assertTrue(mouse.grabbed); assertFalse(mouse.owner.ownsInput(mouse));
+		assertTrue(mouse.logs.isEmpty(), () -> "stale ownership report: " + mouse.logs);
+	}
+	@Test void reentrantVanillaGrabDuringAcquisitionDoesNotReportDisabledCursorOwnership() {
+		var mouse = new Mouse(); mouse.grabbed = false; mouse.mode = WheelMouseCapture.CURSOR_MODE_NORMAL;
+		mouse.modeChanged = () -> {
+			mouse.modeChanged = () -> {}; mouse.externalGrab();
+		};
+		mouse.open();
+		assertTrue(mouse.grabbed); assertFalse(mouse.owner.ownsInput(mouse));
+		assertTrue(mouse.logs.isEmpty(), () -> "stale ownership report: " + mouse.logs);
+	}
 	@Test void repeatedSyncNeverResetsModeOrDropsTheNextDelta() {
 		var mouse = new Mouse(); mouse.open(); mouse.moveBy(20, 10);
 		for (int i = 0; i < 10; i++) { mouse.open(); mouse.moveBy(2, -2); }
@@ -319,6 +348,7 @@ class WheelMouseCaptureLifecycleTest {
 	@Test void screenHandoffBeforeRedirectDoesNotRunStaleNativeRelease() {
 		var mouse = new Mouse(); mouse.releaseHead = () -> { mouse.owner.close(mouse, true); mouse.screen = true; };
 		mouse.open(); assertTrue(mouse.modes.isEmpty()); assertEquals(0, mouse.resets); assertFalse(mouse.owner.ownsInput(mouse));
+		assertTrue(mouse.logs.isEmpty(), () -> "stale ownership report: " + mouse.logs);
 	}
 	@Test void repeatedDisposeDuringRestoreCannotRegrabTwice() {
 		var mouse = new Mouse(); mouse.open(); mouse.modeChanged = () -> {
@@ -352,6 +382,7 @@ class WheelMouseCaptureLifecycleTest {
 		assertEquals(writes, mouse.modes.size()); assertTrue(mouse.grabbed);
 		assertEquals(WheelMouseCapture.CURSOR_MODE_DISABLED, mouse.mode); assertFalse(mouse.owner.ownsInput(mouse));
 		assertEquals(List.of("release", "grab"), mouse.events); assertTrue(mouse.moves.isEmpty());
+		assertTrue(mouse.logs.isEmpty(), () -> "stale ownership report: " + mouse.logs);
 	}
 	@Test void focusedCloseStillReclaimsBeforeIdlePhasePublication() {
 		var mouse = new Mouse(); mouse.open(); mouse.owner.close(mouse, false);

@@ -31,6 +31,35 @@
    shards show; on the next hold or screen no stale ice or shatter appears, and
    normal menu and pointer behavior returns.
 
+### Rendering diagnostics and wheel interruption
+
+1. With client logging set to `DEEP`, ping a multipart block, then switch
+   between native-glow attempts and shape-only rendering where applicable.
+   Compare the reported [outline outcomes](../../architecture/rendering/outline.md#outline-outcome-diagnostics)
+   with the actual glow and edges. Keep the camera steady to check that stable
+   decisions do not repeat every frame.
+2. Open a container's inventory list with an unusable item or fluid icon.
+   Check the affected row's text, quantity and selection. Restore the resource
+   and check that the icon returns. Check for a corresponding change in the log
+   and no wheel interruption notice.
+3. In a development client, inject a recoverable layout exception while the
+   wheel is active. Hold the key through a keyboard repeat, then release it.
+   Check mouse control and the absence of an unintended ping. Remove the
+   fault and open the wheel again. Repeat the fault after reconnecting and
+   after restarting the game to check the
+   [localized notice and its lifetime](../../UI/ping-feedback.md#wheel-interruption).
+
+### Entity tracking on a multiplayer client
+
+On Fabric, Forge and NeoForge, have two players ping the same moving entity.
+Keep the markers active while the receiving client leaves and re-enters the
+entity's tracking range. Check that the HUD holds its last known position
+while the entity is absent and resumes following it when tracking returns.
+Check that the outline returns on the same target. Use a client profiler to
+confirm that the [render lookup](../../architecture/rendering/outline.md#render-entity-uuid-lookup)
+performs no traversal of the world's renderable entities in either interval.
+Exclude vanilla rendering and fresh lookups when creating or cancelling a ping.
+
 ### Settings
 
 1. On both macOS and Linux, use a live Minecraft client with an integrated or dedicated server and permission to edit server settings. In the focused game window, repeat these steps for both [logging rows](../../UI/settings-screen.md#logging-profile-controls):
@@ -61,6 +90,11 @@
    remove the other four marker scale keys. Restart and check that the icon
    control shows 3× and the other four show 1.37× after
    [migration](../../architecture/config/revisioning.md#same-version-shape-normalization).
+5. With the client closed, set `pingExtraTextScale` to `4.1234567890123456789`.
+   Restart at a width where the long caption puts **Extra Text Size** below
+   **Distance Text Size**. Focus the extra text slider and scroll it to the top
+   of the list. Press Right to select 5×. When the sliders share a row again,
+   check that the focused slider remains visible and accepts the next arrow key.
 
 ### Direction indicator
 

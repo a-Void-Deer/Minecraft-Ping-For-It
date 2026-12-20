@@ -57,7 +57,8 @@ public record MinecraftPreviewReadContext(ClientLevel level, long tick) implemen
 			if (!((Object) handler instanceof PreviewPredictionView predictions)
 				|| predictions.pingforit$hasPendingPrediction(pos)) return null;
 		} catch (RuntimeException | LinkageError unavailable) {
-			Diagnostics.client().atDetailed().rateLimited(PREDICTION_FAILURE).warn("presentation/preview-prediction", "unavailable", unavailable, () -> "target=" + target);
+			Diagnostics.client().atDetailed().rateLimited(PREDICTION_FAILURE).warn("presentation/preview-prediction", "unavailable", unavailable,
+				() -> "Reading the client block prediction guard failed, so the block state is treated as unavailable; target=" + target);
 			return null;
 		}
 		BlockState state = chunk.getBlockState(pos);
@@ -82,7 +83,8 @@ public record MinecraftPreviewReadContext(ClientLevel level, long tick) implemen
 		ResolvedBlockReadSource source;
 		try { source = SableClientProvider.resolvePreviewReadSource(level, external).orElse(null); }
 		catch (RuntimeException | LinkageError unavailable) {
-			Diagnostics.client().atDetailed().rateLimited(SOURCE_FAILURE).warn("presentation/preview-source", "unavailable", unavailable, () -> "target=" + external);
+			Diagnostics.client().atDetailed().rateLimited(SOURCE_FAILURE).warn("presentation/preview-source", "unavailable", unavailable,
+				() -> "Resolving the client preview block source failed, so this external target has no preview source; target=" + external);
 			source = null;
 		}
 		if (source == null || !MinecraftBlockReadSources.sameReadBinding(source.descriptor().target(), external)) return null;

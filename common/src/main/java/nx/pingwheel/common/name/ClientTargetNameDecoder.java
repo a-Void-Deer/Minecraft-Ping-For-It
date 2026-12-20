@@ -45,8 +45,10 @@ public final class ClientTargetNameDecoder {
 
 		/** Reports a decode failure without attaching an unbounded logger throwable. */
 		default void debugException(MarkerId markerId, Throwable failure) {
-			debug(SafeExceptionReport.formatWithContext("target name decode failed: markerId="
-				+ markerId.value(), failure));
+			debug(SafeExceptionReport.singleLine(SafeExceptionReport.formatWithContext(
+				"The client could not decode the target name JSON for markerId=" + markerId.value()
+					+ ", so it will display the unknown target name instead.",
+				failure)));
 		}
 
 		/**
@@ -81,8 +83,9 @@ public final class ClientTargetNameDecoder {
 
 				@Override
 				public void debugException(MarkerId markerId, Throwable failure) {
-					Diagnostics.client().atDebug().rateLimited(DECODE_FAILURE).failure(Level.DEBUG,
+					Diagnostics.client().atDebug().rateLimited(DECODE_FAILURE).report(Level.DEBUG,
 						"target-name-decode", "decode-fallback",
+						"The client could not decode the target name JSON and will display the unknown target name instead.",
 						() -> "markerId=" + markerId.value(), failure);
 				}
 			};

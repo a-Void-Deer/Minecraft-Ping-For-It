@@ -204,7 +204,7 @@ public class ServerCore {
 		PresentationServer.activate(server);
 		InventoryServer.activate(server);
 
-		Diagnostics.server().atDetailed().debug(() -> "marker store initialized for server instance 0x%s".formatted(
+		Diagnostics.server().atDetailed().debug(() -> "The server initialized the marker store for server instance 0x%s".formatted(
 			Integer.toHexString(System.identityHashCode(server))));
 	}
 
@@ -257,7 +257,7 @@ public class ServerCore {
 
 	public static void onChannelUpdate(ServerPlayer player, UpdateChannelC2SPacket packet) {
 		if (packet.isCorrupt()) {
-			Diagnostics.server().atNormal().event(org.apache.logging.log4j.Level.WARN, "invalid channel update; rejected");
+			Diagnostics.server().atNormal().event(org.apache.logging.log4j.Level.WARN, "The server rejected the channel update because the packet was invalid.");
 			player.displayClientMessage(Component.literal("§8" + MOD_PREFIX + "§cChannel couldn't be updated\n§fMake sure your version matches the server's version: §d" + MOD_VERSION), false);
 			return;
 		}
@@ -267,7 +267,9 @@ public class ServerCore {
 		IPlatformNetworkService.INSTANCE.sendToClient(
 			new RateLimitPolicyS2CPacket(ServerConfig.HANDLER.getConfig().getRateLimit(), ServerConfig.HANDLER.getConfig().getMsToRegenerate()),
 			player);
-		Diagnostics.server().atDetailed().info("rate-policy", "sent", null, null);
+		Diagnostics.server().atDetailed().report(org.apache.logging.log4j.Level.INFO, "rate-policy", "sent",
+			"The server attempted to send the current rate-limit policy to the player after updating their channel.", null,
+			null);
 	}
 
 	/**
@@ -290,7 +292,8 @@ public class ServerCore {
 			IPlatformNetworkService.INSTANCE.sendToClient(packet, player);
 		}
 
-		Diagnostics.server().atDetailed().info("rate-policy", "broadcast", null, null);
+		Diagnostics.server().atDetailed().report(org.apache.logging.log4j.Level.INFO, "rate-policy", "broadcast",
+			"The server attempted to send the current rate-limit policy to each online player.", null, null);
 	}
 
 	/**
@@ -303,7 +306,7 @@ public class ServerCore {
 		ServerPlayer player,
 		ServerConfigRequestC2SPacket packet) {
 		if (packet.isCorrupt()) {
-			Diagnostics.server().atDetailed().debug("server settings request rejected: invalid request id");
+			Diagnostics.server().atDetailed().debug("The server ignored the server settings request because the request id was invalid.");
 			return;
 		}
 
@@ -322,17 +325,19 @@ public class ServerCore {
 		final boolean canEdit = player.hasPermissions(3);
 
 		if (packet.isCorrupt()) {
-			Diagnostics.server().atDetailed().event(org.apache.logging.log4j.Level.DEBUG,
+			Diagnostics.server().atDetailed().report(org.apache.logging.log4j.Level.DEBUG,
 				"server-config/update", "invalid-packet",
-				() -> "mask=" + packet.changedFields() + "; trustedPermission=" + canEdit);
+				"The server ignored the configuration update packet because it was invalid.",
+				() -> "mask=" + packet.changedFields() + "; trustedPermission=" + canEdit, null);
 			return;
 		}
 
 		if (!canEdit) {
-			Diagnostics.server().atDetailed().event(org.apache.logging.log4j.Level.DEBUG,
+			Diagnostics.server().atDetailed().report(org.apache.logging.log4j.Level.DEBUG,
 				"server-config/update", "permission-denied",
+				"The server rejected the configuration update because the player lacks edit permission.",
 				() -> updateContext(packet.changedFields(), false,
-					packet.changedFields() == ServerConfigUpdate.LOGGING_PROFILE, null));
+					packet.changedFields() == ServerConfigUpdate.LOGGING_PROFILE, null), null);
 			return;
 		}
 
@@ -343,10 +348,11 @@ public class ServerCore {
 			ServerConfigSnapshot.from(config, true),
 			update);
 		if (!plan.applied()) {
-			Diagnostics.server().atDetailed().event(org.apache.logging.log4j.Level.DEBUG,
+			Diagnostics.server().atDetailed().report(org.apache.logging.log4j.Level.DEBUG,
 				"server-config/update", "invalid-update",
+				"The server rejected the configuration update because the resulting configuration was invalid.",
 				() -> updateContext(update.changedFields(), true,
-					update.changedFields() == ServerConfigUpdate.LOGGING_PROFILE, null));
+					update.changedFields() == ServerConfigUpdate.LOGGING_PROFILE, null), null);
 			return;
 		}
 		final var mergedSnapshot = java.util.Objects.requireNonNull(plan.snapshot());
@@ -387,17 +393,19 @@ public class ServerCore {
 		if (loggingSelected) {
 			Diagnostics.setProfile(DiagnosticSide.SERVER, config.getLoggingProfile());
 		}
-		Diagnostics.server().atDetailed().event(org.apache.logging.log4j.Level.INFO,
+		Diagnostics.server().atDetailed().report(org.apache.logging.log4j.Level.INFO,
 			"server-config/update", "applied-in-memory",
-			() -> updateContext(update.changedFields(), true, profileOnly, selectedProfile));
+			"The server applied the authorized configuration update in memory.",
+			() -> updateContext(update.changedFields(), true, profileOnly, selectedProfile), null);
 		if (profileOnly) {
 			ServerConfig.HANDLER.saveWithoutUpdate();
 		} else {
 			ServerConfig.HANDLER.save();
 		}
-		Diagnostics.server().atDetailed().event(org.apache.logging.log4j.Level.INFO,
+		Diagnostics.server().atDetailed().report(org.apache.logging.log4j.Level.INFO,
 			"server-config/update", "persistence-attempted",
-			() -> updateContext(update.changedFields(), true, profileOnly, selectedProfile));
+			"The server attempted to save the updated configuration after applying it in memory.",
+			() -> updateContext(update.changedFields(), true, profileOnly, selectedProfile), null);
 	}
 
 	private static String updateContext(long mask, boolean trustedPermission, boolean profileOnly,
@@ -436,7 +444,7 @@ public class ServerCore {
 		ServerPlayer player,
 		ServerPresentationPolicyC2SPacket packet) {
 		if (packet == null || packet.isCorrupt()) {
-			Diagnostics.server().atDetailed().debug("presentation policy request rejected: invalid packet");
+			Diagnostics.server().atDetailed().debug("The server ignored the presentation policy request because the packet was invalid.");
 			return;
 		}
 
@@ -493,8 +501,10 @@ public class ServerCore {
 			config.validate();
 			saved = ServerConfig.HANDLER.saveSafely();
 		} catch (RuntimeException ex) {
-			Diagnostics.server().atNormal().failure(org.apache.logging.log4j.Level.WARN, "presentation-policy-save",
-				"save-failed", () -> "requestId=" + packet.requestId() + " operation=" + packet.operation()
+			Diagnostics.server().atNormal().report(org.apache.logging.log4j.Level.WARN, "presentation-policy-save",
+				"save-failed",
+				"The server could not apply the presentation policy change because validation or saving failed, so the previous policy will be restored.",
+				() -> "requestId=" + packet.requestId() + " operation=" + packet.operation()
 					+ " targetType=" + packet.targetTypeId() + " selector=" + packet.selector(), ex);
 			saved = false;
 		}
@@ -600,7 +610,7 @@ public class ServerCore {
 		ensureMarkerStore(server);
 
 		if (requestedTarget == null || requestedPingType == null || requestedPingType.isBlank() || requestId < 0L) {
-			Diagnostics.server().atDetailed().debug(() -> "marker create rejected: requestId=%d reason=%s".formatted(requestId, MarkerRejectReason.INVALID_REQUEST));
+			Diagnostics.server().atDetailed().debug(() -> "The server rejected the marker creation request because the request id was negative or the target or ping type was missing or blank (requestId=%d, reason=%s).".formatted(requestId, MarkerRejectReason.INVALID_REQUEST));
 			PresentationServer.rejected(player, requestId, MarkerRequestKind.CREATE, MarkerRejectReason.INVALID_REQUEST);
 			return;
 		}
@@ -610,7 +620,7 @@ public class ServerCore {
 
 		var serverConfig = ServerConfig.HANDLER.getConfig();
 		if (serverConfig.getRateLimit() > 0 && rateLimiter.checkExceeded()) {
-			Diagnostics.server().atDetailed().debug(() -> "marker create rejected: requestId=%d reason=%s".formatted(requestId, MarkerRejectReason.RATE_LIMITED));
+			Diagnostics.server().atDetailed().debug(() -> "The server rejected the marker creation request because the player is rate-limited (requestId=%d, reason=%s).".formatted(requestId, MarkerRejectReason.RATE_LIMITED));
 			PresentationServer.rejected(player, requestId, MarkerRequestKind.CREATE, MarkerRejectReason.RATE_LIMITED);
 			return;
 		}
@@ -619,13 +629,13 @@ public class ServerCore {
 		final var defaultChannelMode = serverConfig.getDefaultChannelMode();
 
 		if (channel.isEmpty() && defaultChannelMode == ChannelMode.DISABLED) {
-			Diagnostics.server().atDetailed().debug(() -> "marker create rejected: requestId=%d reason=%s".formatted(requestId, MarkerRejectReason.CHANNEL_DISABLED));
+			Diagnostics.server().atDetailed().debug(() -> "The server rejected the marker creation request because the player has no channel and the default channel is disabled (requestId=%d, reason=%s).".formatted(requestId, MarkerRejectReason.CHANNEL_DISABLED));
 			PresentationServer.rejected(player, requestId, MarkerRequestKind.CREATE, MarkerRejectReason.CHANNEL_DISABLED);
 			return;
 		}
 
 		if (channel.isEmpty() && defaultChannelMode == ChannelMode.TEAM_ONLY && !TeamContextHandler.hasTeam(player)) {
-			Diagnostics.server().atDetailed().debug(() -> "marker create rejected: requestId=%d reason=%s".formatted(requestId, MarkerRejectReason.CHANNEL_DISABLED));
+			Diagnostics.server().atDetailed().debug(() -> "The server rejected the marker creation request because the player has no channel and no team for the team-only default channel (requestId=%d, reason=%s).".formatted(requestId, MarkerRejectReason.CHANNEL_DISABLED));
 			PresentationServer.rejected(player, requestId, MarkerRequestKind.CREATE, MarkerRejectReason.CHANNEL_DISABLED);
 			return;
 		}
@@ -645,7 +655,7 @@ public class ServerCore {
 		if (!outcome.isAccepted()) {
 			final var reason = outcome.rejectReason().orElseThrow();
 
-			Diagnostics.server().atDetailed().debug(() -> "marker create rejected: requestId=%d reason=%s".formatted(requestId, reason));
+			Diagnostics.server().atDetailed().debug(() -> "The server rejected the marker creation request (requestId=%d, reason=%s).".formatted(requestId, reason));
 			PresentationServer.rejected(player, requestId, MarkerRequestKind.CREATE, reason);
 			return;
 		}
@@ -653,7 +663,7 @@ public class ServerCore {
 		final var creation = outcome.creation().orElseThrow();
 		final var marker = creation.marker();
 
-		Diagnostics.server().atDetailed().debug(() -> "marker create accepted: requestId=%d markerId=%d kind=%s targetType=%s pingType=%s recipients=%d".formatted(
+		Diagnostics.server().atDetailed().debug(() -> "The server accepted the marker creation request (requestId=%d, markerId=%d, kind=%s, targetType=%s, pingType=%s, recipients=%d).".formatted(
 			requestId,
 			marker.id().value(),
 			marker.target().kind(),
@@ -735,8 +745,10 @@ public class ServerCore {
 			PresentationServer.created(server, created.marker(), created.authoritativeName(), owner.getGameProfile().getName());
 			sendPresentationWinnerChanges(server.getPlayerList(), created.winnerChanges(), null);
 		} catch (RuntimeException | LinkageError deliveryFailure) {
-			Diagnostics.server().atNormal().failure(org.apache.logging.log4j.Level.ERROR, "inventory-create-publish",
-				"delivery-failed-after-commit", () -> "markerId=" + created.marker().id().value()
+			Diagnostics.server().atNormal().report(org.apache.logging.log4j.Level.ERROR, "inventory-create-publish",
+				"delivery-failed-after-commit",
+				"The server committed the inventory marker but failed while publishing its creation to recipients.",
+				() -> "markerId=" + created.marker().id().value()
 					+ " winnerChanges=" + created.winnerChanges().size(), deliveryFailure);
 		}
 	}
@@ -751,7 +763,7 @@ public class ServerCore {
 		if (requestedMarkerId == null) {
 			final long requestId = 0L;
 
-			Diagnostics.server().atDetailed().debug(() -> "marker remove rejected: requestId=%d reason=%s".formatted(requestId, MarkerRejectReason.INVALID_REQUEST));
+			Diagnostics.server().atDetailed().debug(() -> "The server rejected the marker removal request because the marker id was invalid (requestId=%d, reason=%s).".formatted(requestId, MarkerRejectReason.INVALID_REQUEST));
 			PresentationServer.rejected(player, requestId, MarkerRequestKind.REMOVE, MarkerRejectReason.INVALID_REQUEST);
 			return;
 		}
@@ -764,17 +776,17 @@ public class ServerCore {
 				final var removal = result.removal().orElseThrow();
 				releaseExternal(server, removal.marker());
 
-				Diagnostics.server().atDetailed().debug(() -> "marker remove accepted: markerId=%d reason=%s".formatted(markerId.value(), removal.reason()));
+				Diagnostics.server().atDetailed().debug(() -> "The server accepted the marker removal request and removed the marker (markerId=%d, reason=%s).".formatted(markerId.value(), removal.reason()));
 				PresentationServer.forget(removal.marker().id());
 				sendPresentationRemoved(server.getPlayerList(), removal, null);
 				sendPresentationWinnerChanges(server.getPlayerList(), result.winnerChanges(), null);
 			}
 			case NOT_FOUND -> {
-				Diagnostics.server().atDetailed().debug(() -> "marker remove rejected: requestId=%d reason=%s".formatted(markerId.value(), MarkerRejectReason.NOT_FOUND));
+				Diagnostics.server().atDetailed().debug(() -> "The server rejected the marker removal request because the marker was not found (requestId=%d, reason=%s).".formatted(markerId.value(), MarkerRejectReason.NOT_FOUND));
 				PresentationServer.rejected(player, markerId.value(), MarkerRequestKind.REMOVE, MarkerRejectReason.NOT_FOUND);
 			}
 			case NOT_OWNER -> {
-				Diagnostics.server().atDetailed().debug(() -> "marker remove rejected: requestId=%d reason=%s".formatted(markerId.value(), MarkerRejectReason.NOT_OWNER));
+				Diagnostics.server().atDetailed().debug(() -> "The server rejected the marker removal request because the player does not own the marker (requestId=%d, reason=%s).".formatted(markerId.value(), MarkerRejectReason.NOT_OWNER));
 				PresentationServer.rejected(player, markerId.value(), MarkerRequestKind.REMOVE, MarkerRejectReason.NOT_OWNER);
 			}
 		}
@@ -798,7 +810,7 @@ public class ServerCore {
 		final var playerList = server.getPlayerList();
 
 		if (!batch.removals().isEmpty()) {
-			Diagnostics.server().atDetailed().debug(() -> "marker expiry: removed=%d winnerChanges=%d".formatted(
+			Diagnostics.server().atDetailed().debug(() -> "The server expired markers whose lifetime elapsed (removed=%d, winnerChanges=%d).".formatted(
 				batch.removals().size(), batch.winnerChanges().size()));
 
 			for (final var removal : batch.removals()) {
@@ -859,7 +871,7 @@ public class ServerCore {
 			releaseExternal(server, droppedMarker);
 		}
 
-		Diagnostics.server().atDetailed().debug(() -> "marker disconnect cleanup: removed=%d audienceEmptyDrops=%d".formatted(
+		Diagnostics.server().atDetailed().debug(() -> "The server cleaned up markers after a player disconnected (removed=%d, audienceEmptyDrops=%d).".formatted(
 			removed.removals().size(), dropped.size()));
 
 		PLAYER_CHANNELS.remove(player.getUUID());
@@ -895,8 +907,10 @@ public class ServerCore {
 				try {
 					sameTargetKey = marker.targetKey().equals(nx.pingwheel.common.marker.TargetKey.from(available.target()));
 				} catch (RuntimeException invalidRefresh) {
-					Diagnostics.server().atNormal().failure(org.apache.logging.log4j.Level.WARN, "external-marker-refresh-key",
-						"refresh-target-mismatch", () -> "markerId=" + marker.id().value(), invalidRefresh);
+					Diagnostics.server().atNormal().report(org.apache.logging.log4j.Level.WARN, "external-marker-refresh-key",
+						"refresh-target-mismatch",
+						"The server could not verify the refreshed external-block target key, so the marker will be treated as an invalid target.",
+						() -> "markerId=" + marker.id().value(), invalidRefresh);
 					sameTargetKey = false;
 				}
 			}
@@ -1012,10 +1026,10 @@ public class ServerCore {
 	private static void updatePlayerChannel(ServerPlayer player, String channel) {
 		if (channel.isEmpty()) {
 			PLAYER_CHANNELS.remove(player.getUUID());
-			Diagnostics.server().atDetailed().info(() -> "channel changed to default for player=" + player.getGameProfile().getName());
+			Diagnostics.server().atDetailed().info(() -> "The server reset the player's channel to the default (player=" + player.getGameProfile().getName() + ").");
 		} else {
 			PLAYER_CHANNELS.put(player.getUUID(), channel);
-			Diagnostics.server().atDetailed().info(() -> "channel changed for player=" + player.getGameProfile().getName() + " channel=" + channel);
+			Diagnostics.server().atDetailed().info(() -> "The server changed the player's channel (player=" + player.getGameProfile().getName() + ", channel=" + channel + ").");
 		}
 	}
 }

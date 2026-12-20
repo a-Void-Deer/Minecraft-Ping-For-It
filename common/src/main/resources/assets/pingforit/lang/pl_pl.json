@@ -185,6 +185,7 @@
 	"pingforit.chat.pingmsg.template": "{playerName}: {pingType}: {targetName}",
 	"pingforit.chat.local_error.prefix": "[ping for it] ",
 	"pingforit.chat.target_gone": "Cel zniknął lub zginął",
+	"pingforit.chat.wheel_failure": "Nie udało się wyświetlić koła z powodu %s. Mod może być niestabilny (szczegóły znajdziesz w logu).",
 
 	"pingforit.ping_type.attention": "Uwaga",
 	"pingforit.ping_type.attention.phrase": "UWAGA",

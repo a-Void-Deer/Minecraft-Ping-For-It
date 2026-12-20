@@ -41,6 +41,7 @@ import nx.pingwheel.common.presentation.source.CaptureResult;
 import nx.pingwheel.common.presentation.source.CostLedger;
 import nx.pingwheel.common.presentation.source.RetainedMemoryLedger;
 import nx.pingwheel.common.presentation.source.SyncPublisher;
+import org.apache.logging.log4j.Level;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 
@@ -1165,7 +1166,8 @@ public final class InventoryBackend implements AutoCloseable {
 		boolean retained = false;
 		try {
 		session.decidingOpens.add(request);
-		var preflight = inputOperation(() -> runtime.preflightDecision(() -> Optional.of(host.openDecision(player, requested))));
+		var preflight = inputOperation(() -> runtime.preflightDecision(InventoryOperation.OPEN,
+			() -> Optional.of(host.openDecision(player, requested))));
 		if (sessions.get(player) != session || session.access == null || !session.pendingOpened.containsKey(request)) return;
 		if (!preflight.accepted()) {
 			rejectOpen(player, session, request, java.util.Objects.requireNonNull(preflight.reason()), preflight.deferred());
@@ -1371,10 +1373,11 @@ public final class InventoryBackend implements AutoCloseable {
 							createPolicyToken);
 						try { host.publishCreated(outcome); }
 						catch (RuntimeException | LinkageError publicationFailure) {
-							nx.pingwheel.common.diagnostics.Diagnostics.server().atNormal().rateLimited(PUBLISH_CREATED).error("inventory/publish-created", "committed-marker-delivery-failed", publicationFailure,
+							nx.pingwheel.common.diagnostics.Diagnostics.server().atNormal().rateLimited(PUBLISH_CREATED).report(Level.ERROR, "inventory/publish-created", "committed-marker-delivery-failed",
+								"The inventory marker was stored, but its creation publication failed; the marker remains committed.",
 								() -> "committed marker=" + outcome.marker().id() + " request=" + packet.requestId()
 									+ " commit=" + packet.commitId() + " owner=" + player + " epoch=" + session.epoch
-									+ " " + InventoryCaptureDiagnostics.context(preview.input));
+									+ " " + InventoryCaptureDiagnostics.context(preview.input), publicationFailure);
 						}
 						prepared.attachRecipients(marker);
 					}
@@ -1485,7 +1488,8 @@ public final class InventoryBackend implements AutoCloseable {
 			@Nullable InventoryResourceValue retained = preview.counts.get(reference.aggregate()
 				? new InventoryScanner.Key(reference.kind(), reference.itemId(), "") : reference.exact());
 			if (retained == null || preview.folded.contains(reference.itemId()) != reference.aggregate()) return reject(InventoryFailureReason.INVALID_SELECTION);
-			var annotation = runtime.preflightDecision(() -> Optional.of(host.annotationAllowed(bound, pingType)));
+			var annotation = runtime.preflightDecision(InventoryOperation.SELECT,
+				() -> Optional.of(host.annotationAllowed(bound, pingType)));
 			if (!annotation.accepted()) return reject(java.util.Objects.requireNonNull(annotation.reason()));
 			if (!Boolean.TRUE.equals(annotation.value())) { failureReason = InventoryFailureReason.INVALID_SELECTION; return MarkerRejectReason.INVALID_PING_TYPE; }
 			if (tracking.size() >= MAX_TRACKING) return reject(InventoryFailureReason.TRACKING_CAPACITY);

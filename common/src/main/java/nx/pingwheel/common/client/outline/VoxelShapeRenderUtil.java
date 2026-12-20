@@ -5,6 +5,7 @@ import java.util.Objects;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.world.phys.shapes.VoxelShape;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * Loader-neutral edge iteration and line rendering for a native {@link
@@ -76,6 +77,11 @@ public final class VoxelShapeRenderUtil {
 		double offsetZ,
 		int argbColor
 	) {
+		renderEdges(poseStack, vertexConsumer, shape, offsetX, offsetY, offsetZ, argbColor, null);
+	}
+
+	static void renderEdges(PoseStack poseStack, VertexConsumer vertexConsumer, VoxelShape shape,
+		double offsetX, double offsetY, double offsetZ, int argbColor, @Nullable BlockOutlineDiagnostics.Subject trace) {
 		Objects.requireNonNull(poseStack, "poseStack");
 		Objects.requireNonNull(vertexConsumer, "vertexConsumer");
 		Objects.requireNonNull(shape, "shape");
@@ -86,6 +92,7 @@ public final class VoxelShapeRenderUtil {
 		int alpha = (argbColor >>> 24) & 0xFF;
 		PoseStack.Pose pose = poseStack.last();
 
+		if (trace != null) trace.shape = "edge-pass-started";
 		forEachEdge(shape, (minX, minY, minZ, maxX, maxY, maxZ) -> {
 			double deltaX = maxX - minX;
 			double deltaY = maxY - minY;
@@ -108,7 +115,9 @@ public final class VoxelShapeRenderUtil {
 				.addVertex(pose, (float) (maxX + offsetX), (float) (maxY + offsetY), (float) (maxZ + offsetZ))
 				.setColor(red, green, blue, alpha)
 				.setNormal(pose, normalX, normalY, normalZ);
+			if (trace != null) trace.emitted = true;
 		});
+		if (trace != null && !trace.emitted) trace.shape = "no-valid-edges";
 	}
 
 }

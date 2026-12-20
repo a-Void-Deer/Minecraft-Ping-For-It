@@ -3,6 +3,7 @@ package nx.pingwheel.common.network;
 import net.minecraft.network.FriendlyByteBuf;
 import nx.pingwheel.common.diagnostics.DiagnosticChannel;
 import nx.pingwheel.common.diagnostics.DiagnosticLogger;
+import org.apache.logging.log4j.Level;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 
@@ -78,8 +79,10 @@ public class PacketHandler {
 	}
 
 	private static void reportCorrupt(DiagnosticLogger consumer, Class<?> packetClass, Throwable failure) {
-		consumer.atDebug().rateLimited(channel(packetClass)).debug("packet-decode", "corrupt-fallback", failure,
-			() -> "packetClass=" + packetClass.getName());
+		consumer.atDebug().rateLimited(channel(packetClass)).report(Level.DEBUG,
+			"packet-decode", "corrupt-fallback",
+			"The packet could not be decoded, so the corrupt-packet fallback was used.",
+			() -> "packetClass=" + packetClass.getName(), failure);
 	}
 
 	private static DiagnosticChannel channel(Class<?> packetClass) {

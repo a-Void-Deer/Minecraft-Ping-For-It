@@ -27,12 +27,14 @@ import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.scores.PlayerTeam;
 import nx.pingwheel.common.client.marker.ClientMarker;
 import nx.pingwheel.common.client.marker.MarkerView;
 import nx.pingwheel.common.config.ClientConfig;
 import nx.pingwheel.common.config.DirectionIndicatorPosition;
 import nx.pingwheel.common.config.PlayerInfoMode;
+import nx.pingwheel.common.diagnostics.LoggingProfile;
 import nx.pingwheel.common.domain.MarkerId;
 import nx.pingwheel.common.domain.Target;
 import nx.pingwheel.common.marker.MarkerAnchor;
@@ -40,6 +42,7 @@ import nx.pingwheel.common.marker.MarkerSnapshot;
 import nx.pingwheel.common.math.ScreenPos;
 import nx.pingwheel.common.presentation.inventory.InventoryResourceKind;
 import nx.pingwheel.common.resource.ResourceReloadListener;
+import nx.pingwheel.common.testing.DiagnosticLogCapture;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
@@ -681,6 +684,137 @@ class CrosshairIndicatorBatchTest {
 	}
 
 	@Test
+	void pointerLayoutFailureKeepsOrdinaryMarkersAndRetriesWithoutOpeningTheFailedClip() throws Exception {
+		var graphics = new RecordingGraphics();
+		var broken = marker(17, DIMENSION, new ScreenPos(450, 120, 1) {
+			@Override public boolean isInBounds(Vec2 topLeft, Vec2 bottomRight) {
+				throw new IllegalArgumentException("pointer-layout-sentinel");
+			}
+		});
+		var inside = marker(18, DIMENSION, new ScreenPos(200, 120, 1));
+		try (var logs = new DiagnosticLogCapture(LoggingProfile.DEEP)) {
+			graphics.draw(List.of(broken, inside), frame(400, 240));
+			assertEquals(List.of(broken, inside), graphics.markers);
+			assertEquals(0, graphics.flushCount());
+			assertTrue(graphics.pose().clear());
+			setViewField(broken, "screenPos", new ScreenPos(450, 120, 1));
+			graphics.draw(List.of(broken, inside), frame(400, 240));
+			assertEquals(1, graphics.only("arrow").quads().size());
+			assertEquals(1, logs.operation("site=marker-hud/").size());
+			var report = logs.operation("pointer-layout-sentinel").getFirst();
+			assertEquals(org.apache.logging.log4j.Level.WARN, report.getLevel());
+			assertTrue(report.getMessage().getFormattedMessage().contains("marker=17"));
+		}
+	}
+
+	@Test
+	void labelMeasurementIsLocalButNativeFontEmissionAbortsTheBatch() throws Exception {
+		var graphics = new RecordingGraphics();
+		var view = marker(19, DIMENSION, new ScreenPos(200, 120, 1));
+		var measurement = new IllegalStateException("font-width-sentinel");
+		var emission = new IllegalStateException("glyph-emission-sentinel");
+		var font = new Font(id -> { throw new AssertionError("unexpected glyph lookup"); }, false) {
+			private boolean failWidth = true;
+			@Override public int width(FormattedText line) {
+				if (!failWidth) return 10;
+				failWidth = false;
+				throw measurement;
+			}
+			@Override public int drawInBatch(FormattedCharSequence line, float x, float y, int color, boolean shadow,
+				Matrix4f pose, MultiBufferSource buffers, DisplayMode mode, int background, int light) {
+				throw emission;
+			}
+		};
+		Runnable paint = () -> OverlayRenderer.draw(graphics, List.of(view), DIMENSION, null, (ctx, marker) -> {
+			ctx.renderLabel(font, Component.literal("test"), 0, 1, null, 0xFFFFFFFF);
+			ctx.renderDefaultPingIcon(marker.getPingColor());
+		}, graphics::mesh, graphics);
+		try (var logs = new DiagnosticLogCapture(LoggingProfile.DEBUG)) {
+			paint.run();
+			assertEquals(5, graphics.only("solid").quads().size(), "only the icon, no orphan label background");
+			assertSame(emission, assertThrows(IllegalStateException.class, paint::run));
+			assertEquals(1, graphics.submissions.size(), "failed text emission must not replay the pending background");
+			assertTrue(graphics.pose().clear());
+			assertEquals(2, logs.operation("site=marker-hud/").size());
+			assertEquals(org.apache.logging.log4j.Level.WARN, logs.operation("font-width-sentinel").getFirst().getLevel());
+			var event = logs.operation("glyph-emission-sentinel").getFirst();
+			assertEquals(org.apache.logging.log4j.Level.ERROR, event.getLevel());
+			assertTrue(event.getMessage().getFormattedMessage().contains("handling=marker"));
+			assertTrue(event.getMessage().getFormattedMessage().contains("marker=19"));
+		}
+	}
+
+	@Test
+	void labelRunIndexingFailureBeforeMeshSubmissionDoesNotBlameTheMarker() throws Exception {
+		var graphics = new RecordingGraphics();
+		var view = marker(19, DIMENSION, new ScreenPos(200, 120, 1));
+		var font = new LabelFont();
+		var failure = new IllegalStateException("tile-viewport-sentinel");
+		graphics.viewportFailure = failure;
+		try (var logs = new DiagnosticLogCapture(LoggingProfile.DEEP)) {
+			var thrown = assertThrows(IllegalStateException.class, () -> OverlayRenderer.draw(graphics, List.of(view),
+				DIMENSION, null, (ctx, marker) -> ctx.renderLabel(font, Component.literal("test"), 0, 1, null, 0xFFFFFFFF),
+				graphics::mesh, graphics));
+			assertSame(failure, thrown);
+			assertEquals(1, font.text.size(), "font emission returned before the queue indexed the label background");
+			assertTrue(graphics.submissions.isEmpty());
+			assertEquals(0, graphics.flushCount());
+			assertTrue(graphics.pose().clear());
+			assertEquals(1, logs.operation("site=marker-hud/").size());
+			var report = logs.operation("tile-viewport-sentinel").getFirst().getMessage().getFormattedMessage();
+			assertTrue(report.contains("handling=batch-submit"));
+			assertFalse(report.contains("marker=19"));
+		}
+	}
+
+	@Test
+	void failedClipCleanupIsSuppressedOnTheOriginalMeshFailureWithoutAnotherReport() throws Exception {
+		var graphics = new RecordingGraphics();
+		graphics.failure = Failure.MANAGED_POP;
+		var behind = marker(73, DIMENSION, new ScreenPos(200, 50, -1));
+		var failure = new IllegalStateException("mesh-primary-sentinel");
+		try (var logs = new DiagnosticLogCapture(LoggingProfile.DEEP)) {
+			var thrown = assertThrows(IllegalStateException.class, () -> OverlayRenderer.draw(graphics, List.of(behind),
+				DIMENSION, frame(400, 240), graphics::marker, (type, mesh, tint) -> { throw failure; }, graphics));
+			assertSame(failure, thrown);
+			assertEquals(1, thrown.getSuppressed().length);
+			assertEquals(Failure.MANAGED_POP.name(), thrown.getSuppressed()[0].getMessage());
+			graphics.assertDepth(false);
+			assertTrue(graphics.pose().clear());
+			assertEquals(1, logs.operation("site=marker-hud/").size());
+			var report = logs.operation("handling=batch-submit").getFirst().getMessage().getFormattedMessage();
+			assertTrue(report.contains("mesh-primary-sentinel"));
+			assertTrue(report.contains(Failure.MANAGED_POP.name()));
+		}
+	}
+
+	@Test
+	void anEscapingPainterFailureIsReportedOnceAfterCleanupAndPropagatesUnwrapped() throws Exception {
+		var graphics = new RecordingGraphics();
+		var view = marker(72, DIMENSION, new ScreenPos(200, 120, 1));
+		var failure = new IllegalStateException("private-draw-message");
+		try (var logs = new DiagnosticLogCapture()) {
+			var thrown = assertThrows(IllegalStateException.class, () -> OverlayRenderer.draw(graphics, List.of(view),
+				DIMENSION, null, (ctx, marker) -> {
+					ctx.renderDefaultPingIcon(marker.getPingColor());
+					ctx.getMatrices().pushPose();
+					throw failure;
+				}, graphics::mesh, graphics));
+			assertSame(failure, thrown);
+			assertTrue(graphics.pose().clear());
+			assertTrue(graphics.submissions.isEmpty(), "a pending diamond is discarded, not submitted from close");
+			assertEquals(1, logs.operation("site=marker-hud/").size());
+			var event = logs.operation("site=marker-hud/draw").getFirst();
+			assertEquals(org.apache.logging.log4j.Level.ERROR, event.getLevel());
+			var report = event.getMessage().getFormattedMessage();
+			assertTrue(report.contains("handling=marker"));
+			assertFalse(report.contains("private-draw-message"));
+			assertFalse(report.contains(DIMENSION));
+			assertFalse(report.contains("marker=72"));
+		}
+	}
+
+	@Test
 	void failedEdgeDrainOrNativeItemRestoresTheCallerAndNeverReplaysPendingMeshes() throws Exception {
 		var pointer = marker(1, DIMENSION, new ScreenPos(100, 120, -1));
 		var item = marker(2, DIMENSION, new ScreenPos(200, 120, 1));
@@ -694,9 +828,18 @@ class CrosshairIndicatorBatchTest {
 			var transform = new Matrix4f(caller.pose());
 			graphics.failure = failItem ? Failure.NONE : Failure.MESH;
 			graphics.failItemDraw = failItem;
-			var error = assertThrows(IllegalStateException.class,
-				() -> graphics.drawThroughMarkers(List.of(pointer, item, next), edgeFrame()));
-			assertEquals(failItem ? "native item failure" : Failure.MESH.name(), error.getMessage());
+			try (var logs = new DiagnosticLogCapture(LoggingProfile.DEEP)) {
+				var error = assertThrows(IllegalStateException.class,
+					() -> graphics.drawThroughMarkers(List.of(pointer, item, next), edgeFrame()));
+				assertEquals(failItem ? "native item failure" : Failure.MESH.name(), error.getMessage());
+				assertEquals(1, logs.operation("site=marker-hud/").size());
+				var event = logs.operation("site=marker-hud/draw").getFirst();
+				assertEquals(org.apache.logging.log4j.Level.ERROR, event.getLevel());
+				var report = event.getMessage().getFormattedMessage();
+				assertTrue(report.contains(failItem ? "handling=native-item" : "handling=batch-submit"));
+				assertTrue(report.contains(error.getMessage()));
+				assertEquals(failItem, report.contains("marker=2"), "an indirect drain cannot be attributed to the next item");
+			}
 			assertEquals(failItem ? 1 : 0, graphics.painterCalls.size(), "a failed drain must stop before native painting");
 			assertEquals(failItem ? 2 : 1, graphics.events.stream()
 				.filter(event -> event.startsWith("solid:") || event.startsWith("texture:")).count(), "no retry on close");
@@ -813,8 +956,23 @@ class CrosshairIndicatorBatchTest {
 		for (var failure : List.of(Failure.ENTRY_FLUSH, Failure.MESH, Failure.EXIT_FLUSH, Failure.MANAGED_POP)) {
 			var graphics = new RecordingGraphics();
 			graphics.failure = failure;
-			var error = assertThrows(IllegalStateException.class, () -> graphics.draw(List.of(behind), frame(400, 240)));
-			assertEquals(failure.name(), error.getMessage());
+			try (var logs = new DiagnosticLogCapture(LoggingProfile.DEEP)) {
+				var error = assertThrows(IllegalStateException.class, () -> graphics.draw(List.of(behind), frame(400, 240)));
+				assertEquals(failure.name(), error.getMessage());
+				assertEquals(1, logs.operation("site=marker-hud/").size());
+				var event = logs.operation("site=marker-hud/draw").getFirst();
+				assertEquals(org.apache.logging.log4j.Level.ERROR, event.getLevel());
+				var report = event.getMessage().getFormattedMessage();
+				assertTrue(report.contains(switch (failure) {
+					case ENTRY_FLUSH, MESH -> "handling=batch-submit";
+					case EXIT_FLUSH, MANAGED_POP -> "handling=cleanup";
+					default -> throw new AssertionError(failure);
+				}), report);
+				assertFalse(report.contains("marker=1"),
+					"a batch boundary or cleanup failure never exposes the triggering marker: " + report);
+				assertEquals(failure == Failure.MESH, report.contains("material="),
+					"only an actual mesh submission names its material: " + report);
+			}
 			assertEquals("restore-depth:parent", graphics.events.getLast());
 			if (failure == Failure.ENTRY_FLUSH) {
 				assertEquals(List.of("read-depth-enable", "read-depth-function", "flush:parent", "restore-depth:parent"),
@@ -825,6 +983,30 @@ class CrosshairIndicatorBatchTest {
 			assertTrue(graphics.pose().clear());
 			graphics.assertDepth(false);
 		}
+	}
+
+	@Test
+	void screenEdgeItemPointerEntryFlushFailureIsAttributedToTheBatchBoundary() throws Exception {
+		var graphics = new RecordingGraphics();
+		graphics.failure = Failure.ENTRY_FLUSH;
+		var item = marker(2, DIMENSION, new ScreenPos(100, 120, -1));
+		setViewField(item, "itemStack", new ItemStack(Items.STICK));
+		try (var logs = new DiagnosticLogCapture(LoggingProfile.DEEP)) {
+			var thrown = assertThrows(IllegalStateException.class, () -> graphics.draw(List.of(item), edgeFrame()));
+			assertEquals(Failure.ENTRY_FLUSH.name(), thrown.getMessage());
+			assertEquals(1, logs.operation("site=marker-hud/").size());
+			var event = logs.operation("site=marker-hud/draw").getFirst();
+			assertEquals(org.apache.logging.log4j.Level.ERROR, event.getLevel());
+			var report = event.getMessage().getFormattedMessage();
+			assertTrue(report.contains("handling=batch-submit"), report);
+			assertFalse(report.contains("marker=2"), "the host boundary failure does not expose the item marker: " + report);
+			assertFalse(report.contains("material="), "no private mesh was submitted before the host flush: " + report);
+		}
+		assertTrue(graphics.painterCalls.isEmpty(), "the host flush fails before native item painting");
+		assertEquals(List.of("read-depth-enable", "read-depth-function", "flush:parent", "restore-depth:parent"),
+			graphics.events);
+		graphics.assertDepth(false);
+		assertTrue(graphics.pose().clear());
 	}
 
 	private static ClientConfig scales(double icon, double target, double distance, double extra, double author) {
@@ -1093,6 +1275,7 @@ class CrosshairIndicatorBatchTest {
 		private final List<PainterCall> painterCalls = new ArrayList<>();
 		private final boolean useNativeItem;
 		private Failure failure = Failure.NONE;
+		private @Nullable IllegalStateException viewportFailure;
 		private boolean failItemDraw;
 		private boolean depthEnabled;
 		private boolean depthWrite = true;
@@ -1122,7 +1305,10 @@ class CrosshairIndicatorBatchTest {
 			OverlayRenderer.draw(this, views, DIMENSION, frame, this::marker, this::mesh, this, this::paintItem);
 		}
 
-		@Override public int guiWidth() { return 400; }
+		@Override public int guiWidth() {
+			if (viewportFailure != null) throw viewportFailure;
+			return 400;
+		}
 		@Override public int guiHeight() { return 240; }
 
 		void drawThroughMarkers(@Unmodifiable List<MarkerView> views, @Nullable DirectionIndicatorRenderer.Frame frame) {

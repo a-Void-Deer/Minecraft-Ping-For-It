@@ -23,8 +23,21 @@ public final class ServerConfigTransportDiagnostics {
 
 	public static void decision(DiagnosticLogger logger, @Nullable Kind kind, Decision decision) {
 		if (kind == null) return;
-		logger.atDebug().event(Level.DEBUG, "server-config/transport", decision.code(),
-			() -> "packet=" + kind.code());
+		logger.atDebug().report(Level.DEBUG, "server-config/transport", decision.code(),
+			sentence(kind, decision), () -> "packet=" + kind.code(), null);
+	}
+
+	private static String sentence(Kind kind, Decision decision) {
+		String packet = switch (kind) {
+			case REQUEST -> "server configuration request";
+			case UPDATE -> "server configuration update";
+			case SNAPSHOT -> "server configuration snapshot";
+		};
+		return switch (decision) {
+			case CONNECTION_MISSING -> "The " + packet + " was not sent because no connection was available.";
+			case ROUTE_UNAVAILABLE -> "The " + packet + " was not sent because its route is unavailable.";
+			case SEND_DISPATCHED -> "The " + packet + " was handed to the send path.";
+		};
 	}
 
 	@NotNullByDefault

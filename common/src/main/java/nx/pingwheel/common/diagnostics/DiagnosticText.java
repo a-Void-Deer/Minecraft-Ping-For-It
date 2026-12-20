@@ -30,6 +30,8 @@ final class DiagnosticText {
 				case '\n' -> "\\n";
 				case '\r' -> "\\r";
 				case '\t' -> "\\t";
+				case '\u2028' -> "\\u2028";
+				case '\u2029' -> "\\u2029";
 				default -> Character.isISOControl(character)
 					? "\\u" + "0".repeat(4 - Integer.toHexString(character).length()) + Integer.toHexString(character)
 					: Character.toString(character);

@@ -100,18 +100,31 @@ public final class InventoryMonitorHud {
 	}
 
 	public static void paint(Prepared prepared, Viewport viewport, int lineHeight, PreparedPainter painter) {
+		paint(prepared, viewport, lineHeight, painter, null);
+	}
+
+	private static void paint(Prepared prepared, Viewport viewport, int lineHeight, PreparedPainter painter,
+		@Nullable DrawStage stage) {
 		Objects.requireNonNull(painter, "painter");
 		if (lineHeight < 1 || lineHeight > Integer.MAX_VALUE - GAP) throw new IllegalArgumentException("line height");
 		int maximumWidth = availableTextWidth(viewport.width());
 		int left = Math.min(MARGIN - PADDING, viewport.width());
+		if (stage != null) stage.code = "background";
 		for (int index = 0; index < prepared.model.rows().size(); index++) {
 			if (prepared.model.rows().get(index).isBlank()) continue;
 			int y = MARGIN + index * (lineHeight + GAP);
 			int right = Math.min(viewport.width(), MARGIN + Math.min(prepared.widths[index], maximumWidth) + SHADOW_WIDTH + PADDING);
 			painter.background(left, y - PADDING, right, y + lineHeight + PADDING, BACKGROUND);
 		}
+		if (stage != null) stage.code = "background-submit";
 		painter.backgroundsComplete();
+		if (stage != null) stage.code = "text";
 		paint(prepared.model, viewport, lineHeight, painter);
+	}
+
+	@NotNullByDefault
+	private static final class DrawStage {
+		String code = "capture";
 	}
 
 	public static void draw(GuiGraphics graphics, Font font, Prepared prepared, Viewport viewport) {
@@ -129,27 +142,40 @@ public final class InventoryMonitorHud {
 		void disableScissor();
 	}
 
-	/** Native lifecycle with scalar/recording ports; tests exercise its finally boundaries without GL. */
+	@NotNullByDefault
+	private interface Cleanup extends AutoCloseable {
+		@Override void close();
+	}
+
+	/** Native lifecycle with scalar/recording ports; tests exercise cleanup without GL. */
 	static void draw(Prepared prepared, Viewport viewport, int lineHeight, TextState state, StateAccess host, DrawAccess painter) {
 		if (prepared.model.rows().isEmpty()) return;
-		state.capture(host);
+		var stage = new DrawStage();
 		try {
-			painter.enableScissor(Math.min(MARGIN - PADDING, viewport.width()),
-				Math.min(viewport.width(), MARGIN + availableTextWidth(viewport.width()) + SHADOW_WIDTH + PADDING), viewport.height());
-			try {
-				host.depthTest(false);
-				host.color(1, 1, 1, 1);
-				// SEE_THROUGH is the native font's no-depth-write text pass. NORMAL
-				// would leave monitor depth in front of the later totem animation.
-				// Neither pose nor the world/GUI projections are changed here.
-				paint(prepared, viewport, lineHeight, painter);
-			} finally {
-				// Finish while the horizontal guard is active, before any vanilla
-				// overlay can enqueue its own geometry. No per-row unmanaged flush.
-				try { painter.flush(); }
-				finally { painter.disableScissor(); }
+			state.capture(host);
+			try (Cleanup restore = () -> state.restore(host)) {
+				stage.code = "scissor";
+				painter.enableScissor(Math.min(MARGIN - PADDING, viewport.width()),
+					Math.min(viewport.width(), MARGIN + availableTextWidth(viewport.width()) + SHADOW_WIDTH + PADDING), viewport.height());
+				try (Cleanup unclip = painter::disableScissor) {
+					stage.code = "setup";
+					host.depthTest(false);
+					host.color(1, 1, 1, 1);
+					// SEE_THROUGH is the native font's no-depth-write text pass. NORMAL
+					// would leave monitor depth in front of the later totem animation.
+					// Neither pose nor the world/GUI projections are changed here.
+					paint(prepared, viewport, lineHeight, painter, stage);
+					// Submit only complete work, still inside the horizontal guard.
+					stage.code = "flush";
+					painter.flush();
+					stage.code = "scissor-cleanup";
+				}
+				stage.code = "restore";
 			}
-		} finally { state.restore(host); }
+		} catch (RuntimeException | LinkageError | AssertionError failure) {
+			InventoryMonitorHudDiagnostics.drawFailed(stage.code, failure);
+			throw failure;
+		}
 	}
 
 	@NotNullByDefault

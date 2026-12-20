@@ -153,7 +153,12 @@ class DiagnosticFaultReporterTest {
 		};
 		reporter.report(DiagnosticSide.CLIENT, "first", DiagnosticFaultReporter.Stage.CONTEXT, LoggingProfile.DEBUG, hostile);
 		reporter.report(DiagnosticSide.CLIENT, "second", DiagnosticFaultReporter.Stage.CONTEXT, LoggingProfile.DEBUG, hostile);
-		assertEquals(List.of("[PingForIt diagnostic-fault] self-format-unavailable"), records(output));
+		assertEquals(1, records(output).size());
+		String fallback = records(output).getFirst();
+		assertTrue(fallback.startsWith("[PingForIt diagnostic-fault] "));
+		assertTrue(fallback.contains("self-format-unavailable"));
+		assertFalse(fallback.contains("site="));
+		assertFalse(fallback.contains("self-formatter-secret"));
 		assertEquals(2, reporter.formattingFailures());
 		assertEquals(2, reporter.recursiveFaults());
 	}

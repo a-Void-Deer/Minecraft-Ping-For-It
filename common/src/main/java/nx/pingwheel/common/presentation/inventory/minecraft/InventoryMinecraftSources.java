@@ -10,6 +10,7 @@ import java.util.function.Function;
 import java.util.function.IntFunction;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import org.apache.logging.log4j.Level;
 import org.jetbrains.annotations.Nullable;
 
 import net.minecraft.core.BlockPos;
@@ -169,8 +170,9 @@ public final class InventoryMinecraftSources {
 		catch (InventoryProviderLimitException limit) { throw limit; }
 		catch (RuntimeException | LinkageError unavailable) {
 			if (!(unavailable instanceof InventorySourceUnavailableException) && !(unavailable instanceof InventoryItemBudget.CaptureLimitException))
-				Diagnostics.server().atNormal().rateLimited(MEMBER_FAILURE).warn("inventory-member-scope", "deny-member", unavailable,
-					() -> "position=" + pos + " binding=" + binding + " face=" + face + " gateClass=" + gate.getClass().getName());
+				Diagnostics.server().atNormal().rateLimited(MEMBER_FAILURE).report(Level.WARN, "inventory-member-scope", "deny-member",
+					"The inventory member scope gate failed unexpectedly; the member is denied for this read.",
+					() -> "position=" + pos + " binding=" + binding + " face=" + face + " gateClass=" + gate.getClass().getName(), unavailable);
 			return false;
 		}
 	}

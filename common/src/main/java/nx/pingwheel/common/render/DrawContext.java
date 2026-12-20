@@ -9,6 +9,7 @@ import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FastColor;
+import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.item.ItemStack;
 import nx.pingwheel.common.config.ClientConfig;
 import nx.pingwheel.common.math.MathUtils;
@@ -16,6 +17,7 @@ import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Objects;
+import java.util.function.Consumer;
 
 import static nx.pingwheel.common.resource.ResourceConstants.PING_TEXTURE_ID;
 import static nx.pingwheel.common.resource.ResourceReloadListener.hasCustomTexture;
@@ -65,8 +67,27 @@ public class DrawContext {
 	}
 
 	void renderLabel(Font font, Component text, float y, float scale, @Nullable PlayerInfo player, int color) {
+		renderLabel(font, text, y, scale, player, color, null);
+	}
+
+	/** Returns whether a label was drawn; a measurement or preparation failure omits only this row. */
+	boolean renderLabel(Font font, Component text, float y, float scale, @Nullable PlayerInfo player, int color,
+		@Nullable Consumer<Throwable> onMeasureFailure) {
 		int extraWidth = player != null ? 10 : 0;
-		int width = font.width(text) + extraWidth;
+		final int width;
+		final @Nullable FormattedCharSequence ordered;
+		try {
+			width = font.width(text) + extraWidth;
+			ordered = hudBatch == null ? null : text.getVisualOrderText();
+		} catch (RuntimeException | LinkageError | AssertionError failure) {
+			if (onMeasureFailure != null) {
+				onMeasureFailure.accept(failure);
+				return false;
+			}
+			if (!(markerItemPainter instanceof MarkerHudDraw draw) || draw.view == null) throw failure;
+			MarkerHudDraw.Preparation.LABEL.failed(failure, () -> draw.view.diagnosticContext() + " rowY=" + y);
+			return false;
+		}
 
 		matrices.pushPose();
 		try {
@@ -77,7 +98,7 @@ public class DrawContext {
 				guiGraphics.drawString(font, text, extraWidth, 0, color, false);
 			} else {
 				hudBatch.fill(matrices.last().pose(), -2f, -LABEL_TOP_PADDING, width + 1f, font.lineHeight, SHADOW_BLACK);
-				hudBatch.text(matrices.last().pose(), font, text.getVisualOrderText(), extraWidth, color);
+				hudBatch.text(matrices.last().pose(), font, Objects.requireNonNull(ordered), extraWidth, color);
 			}
 
 			if (player != null) {
@@ -87,10 +108,18 @@ public class DrawContext {
 		} finally {
 			matrices.popPose();
 		}
+		return true;
 	}
 
 	public void renderPlayerHead(PlayerInfo player) {
-		var texture = player.getSkin().texture();
+		final ResourceLocation texture;
+		try {
+			texture = player.getSkin().texture();
+		} catch (RuntimeException | LinkageError | AssertionError failure) {
+			if (!(markerItemPainter instanceof MarkerHudDraw draw) || draw.view == null) throw failure;
+			MarkerHudDraw.Preparation.PORTRAIT.failed(failure, draw.view::diagnosticContext);
+			return;
+		}
 		if (hudBatch != null) {
 			hudBatch.portrait(matrices.last().pose(), texture);
 			return;

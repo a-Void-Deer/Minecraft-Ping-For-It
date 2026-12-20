@@ -72,6 +72,13 @@ follows the exact
 duplicate fallback render. [Configuration revisioning](config/revisioning.md#invalid-file-recovery-differs-by-config-type)
 owns the distinct client and server recovery rules.
 
+Client rendering isolates recoverable preparation and resource lookup failures
+when it can discard the affected work or use a known fallback. A failed
+preparation must not publish stale or partially prepared UI. If a failure may
+leave shared buffers, host rendering state or resource publication inconsistent,
+propagate it after cleanup under the [single-report rule](logging.md#profiles-and-disclosure).
+Restoring a local pose alone does not establish that drawing can continue.
+
 ## Diagnostic detail and user feedback
 
 [Diagnostics and logging](logging.md) owns logging profiles, severity, report

@@ -83,6 +83,12 @@ and [inventory provider coverage](inventory.md#frozen-recipient-authorization-an
 headlessly. See [name composition](rendering.md#name-and-geometry-outcomes) for
 the separate name-resolution evidence.
 
+`WheelFailureNoticeTest` checks the localized exception-type argument in all
+bundled locales and exercises missing recipients, reentrant delivery, a second
+recipient and delivery failures with an isolated launch gate. See the
+[live interruption scenario](manual-integration.md#rendering-diagnostics-and-wheel-interruption)
+for the chat overlay and game restart.
+
 ## Manual and integration checks
 
 - Run loader negotiation, including a mixed-version peer, and a policy rule-view

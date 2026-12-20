@@ -5,6 +5,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import nx.pingwheel.common.diagnostics.Diagnostics;
+import org.apache.logging.log4j.Level;
 import org.jetbrains.annotations.Nullable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
@@ -58,7 +59,9 @@ public final class MinecraftPreviewFieldAccess implements PreviewFieldAccess {
 			if (memberGate == null) return true;
 			try { return memberGate.test(position); }
 			catch (RuntimeException | LinkageError unavailable) {
-				Diagnostics.client().atNormal().rateLimited(MEMBER_FAILURE).warn("presentation/preview-member-gate", "deny-member", unavailable, () -> "block=" + block + " member=" + position);
+				Diagnostics.client().atNormal().rateLimited(MEMBER_FAILURE).report(Level.WARN, "presentation/preview-member-gate", "deny-member",
+					"The client preview member gate failed, so this block position is treated as outside the member scope.",
+					() -> "block=" + block + " member=" + position, unavailable);
 				return false;
 			}
 		}
@@ -175,7 +178,9 @@ public final class MinecraftPreviewFieldAccess implements PreviewFieldAccess {
 				Component custom;
 				try { custom = entity.getCustomName(); }
 				catch (RuntimeException | LinkageError unavailable) {
-					Diagnostics.client().atNormal().rateLimited(NAME_FAILURE).warn("presentation/preview-name-read", "name-unavailable", unavailable, () -> "entityClass=" + entity.getClass().getName());
+					Diagnostics.client().atNormal().rateLimited(NAME_FAILURE).report(Level.WARN, "presentation/preview-name-read", "name-unavailable",
+						"Reading the preview entity's custom name failed, so the affected name fields are marked unavailable.",
+						() -> "entityClass=" + entity.getClass().getName(), unavailable);
 					if (demand.contains(PresentationBasic.NAME)) result.put(PresentationBasic.NAME, Missing.UNAVAILABLE);
 					if (demand.contains(PresentationBasic.CUSTOM_NAME)) result.put(PresentationBasic.CUSTOM_NAME, Missing.UNAVAILABLE);
 					return Map.copyOf(result);
@@ -201,14 +206,18 @@ public final class MinecraftPreviewFieldAccess implements PreviewFieldAccess {
 			String text = TargetNameComposer.plainText(custom, PresentationLimits.MAX_TEXT_BYTES);
 			if (!text.isEmpty()) put(result, PresentationBasic.CUSTOM_NAME, () -> new PresentationValue.Text(text), tick);
 		} catch (RuntimeException | LinkageError unavailable) {
-			Diagnostics.client().atNormal().rateLimited(CUSTOM_FAILURE).warn("presentation/preview-custom-name", "custom-name-unavailable", unavailable, () -> "plain custom-name reduction");
+			Diagnostics.client().atNormal().rateLimited(CUSTOM_FAILURE).report(Level.WARN, "presentation/preview-custom-name", "custom-name-unavailable",
+				"Reducing the preview custom name to plain text failed, so only the custom-name field is marked unavailable.",
+				() -> "Plain custom-name reduction failed; the preview keeps this value unavailable rather than emitting empty or inferred text.", unavailable);
 			result.put(PresentationBasic.CUSTOM_NAME, Missing.UNAVAILABLE);
 		}
 	}
 	private static void put(Map<String, Outcome> result, String id, java.util.function.Supplier<PresentationValue> getter, long tick) {
 		try { result.put(id, new Observed(new PreviewObservation(getter.get(), PreviewObservation.Origin.CLIENT_SYNCED, tick, false))); }
 		catch (RuntimeException | LinkageError unavailable) {
-			Diagnostics.client().atNormal().rateLimited(FIELD_FAILURE).warn("presentation/preview-field", "field-unavailable", unavailable, () -> "field=" + id + " tick=" + tick);
+			Diagnostics.client().atNormal().rateLimited(FIELD_FAILURE).report(Level.WARN, "presentation/preview-field", "field-unavailable",
+				"Reading a local preview field getter failed, so that field is marked unavailable.",
+				() -> "field=" + id + " tick=" + tick, unavailable);
 			result.put(id, Missing.UNAVAILABLE);
 		}
 	}

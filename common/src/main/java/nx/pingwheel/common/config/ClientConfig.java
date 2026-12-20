@@ -392,7 +392,8 @@ public class ClientConfig implements IConfig {
 
 	private static void logClamp(String key, SafeDiagnosticValue supplied, SafeDiagnosticValue effective) {
 		Diagnostics.client().atNormal().site("config/client-clamp")
-			.warn("key={} supplied={} effective={}", SafeDiagnosticValue.code(key), supplied, effective);
+			.warn("PingForIt clamped a client configuration value to its allowed range (key={}, supplied={}, effective={}).",
+				SafeDiagnosticValue.code(key), supplied, effective);
 	}
 
 	static String formatClampWarning(String key, int suppliedValue, int effectiveValue) {
@@ -575,7 +576,7 @@ public class ClientConfig implements IConfig {
 		if (longPressCompatibilityMode && spatialSelector != null) spatialSelector.setGestureSkipHoldEnabled(false);
 		blockDisplayPolicy = BlockDisplayPolicy.compile(blockDisplayWhitelist, blockShapeBlacklist);
 		Diagnostics.client().atDebug().site("config/client-update").debug(
-			() -> "Client wheel settings updated: wheelHoldMillis=%d, longPressCompatibilityMode=%s, longPressCompatibilitySliceMillis=%d, cancelHalfConeAngleDegrees=%d, doubleClickDangerWindowMs=%d, doubleClickDangerAngleDegrees=%s, wheelOpacity=%d, wheelTargetOpacity=%d, wheelFontSize=%d, wheelTargetFontSize=%d, configurationNoticeSize=%d, spatialSelector=%s"
+			() -> "The client updated its wheel settings (wheelHoldMillis=%d, longPressCompatibilityMode=%s, longPressCompatibilitySliceMillis=%d, cancelHalfConeAngleDegrees=%d, doubleClickDangerWindowMs=%d, doubleClickDangerAngleDegrees=%s, wheelOpacity=%d, wheelTargetOpacity=%d, wheelFontSize=%d, wheelTargetFontSize=%d, configurationNoticeSize=%d, spatialSelector=%s)."
 				.formatted(
 					wheelHoldMillis,
 					longPressCompatibilityMode,

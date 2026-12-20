@@ -8,6 +8,12 @@ import java.util.UUID;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
+import net.minecraft.SharedConstants;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.Bootstrap;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import org.apache.logging.log4j.Level;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 import org.junit.jupiter.api.Test;
@@ -32,6 +38,8 @@ import nx.pingwheel.common.interaction.candidate.Candidate;
 import nx.pingwheel.common.interaction.candidate.CaptureEquivalenceKey;
 import nx.pingwheel.common.presentation.PresentationPropertyRef;
 import nx.pingwheel.common.presentation.PresentationValue;
+import nx.pingwheel.common.presentation.inventory.InventoryResourceKind;
+import nx.pingwheel.common.render.SpatialInventoryView;
 import nx.pingwheel.common.render.SpatialInventoryView.Status;
 import nx.pingwheel.common.testing.DiagnosticLogCapture;
 
@@ -975,6 +983,34 @@ class SpatialSelectorSessionTest {
 	private static SpatialSelectorSession.InventoryRow<String> row(String key, Long count) {
 		return new SpatialSelectorSession.InventoryRow<>(key, "label " + key, count, "minecraft:stone", Status.READY, "opaque:" + key);
 	}
+	private static @Unmodifiable List<String> siteMessages(DiagnosticLogCapture logs, String site) {
+		return logs.events().stream().map(event -> event.getMessage().getFormattedMessage())
+			.filter(message -> message.contains("site=" + site)).toList();
+	}
+	private static SpatialSelectorSession.InventoryRow<String> diagnosticRow(String key, @Nullable Long count,
+		@Nullable String itemId, Status quality, String label, @Nullable String displayJson) {
+		return new SpatialSelectorSession.InventoryRow<>(InventoryResourceKind.ITEM, key, label, count, itemId,
+			displayJson, quality, "opaque:" + key);
+	}
+	private static SpatialSelectorSession.ContentProjection<String> inventoryProjection(
+		SpatialSelectorSession.CapturedTarget target, long revision, Status status, boolean reset,
+		List<SpatialSelectorSession.InventoryRow<String>> rows) {
+		@Unmodifiable List<PingType> types = List.of(ping("attention"));
+		return new SpatialSelectorSession.ContentProjection<>(fence(target), revision, false, Status.UPDATING, List.of(),
+			new SpatialSelectorSession.InventoryPreview<>("inventory", status, rows, types, ping("attention"),
+				List.of(new SpatialSelectorSession.InventoryGroup(InventoryResourceKind.ITEM,
+					"pingforit.inventory.group.item", status, types, ping("attention"), reset))));
+	}
+	private static SpatialSelectorSession<String> listSession(SpatialSelectorSession.CapturedTarget target, Content port) {
+		var session = session(target, Map.of(), false, port);
+		session.open(0);
+		enter(session, "content", 10);
+		String id = current(session).choices().stream().filter(choice -> choice.id().endsWith(":inventory"))
+			.findFirst().orElseThrow().id();
+		enter(session, id, 150);
+		session.constrainPointer(new SpatialController.Viewport(1200, 201, -360, -0.5), 271);
+		return session;
+	}
 	private static SpatialSelectorSession.ContentProjection<String> inventory(SpatialSelectorSession.CapturedTarget target,
 		long revision, boolean reset, List<SpatialSelectorSession.InventoryRow<String>> rows) {
 		return new SpatialSelectorSession.ContentProjection<>(fence(target), revision, reset, Status.UPDATING, List.of(),
@@ -1222,6 +1258,237 @@ class SpatialSelectorSessionTest {
 				assertTrue(message.contains("handling=" + testCase.reason()));
 				assertTrue(message.contains("request=42"));
 				assertTrue(message.contains("status=" + testCase.status()));
+			}
+		}
+	}
+
+	@Test
+	void deepInventoryListLogsEntryEmptyStatusChangesAndRecoveryWithoutFrameScrollOrCountSpam() {
+		var target = target("ordinary", "entity_block", true);
+		for (LoggingProfile profile : List.of(LoggingProfile.NORMAL, LoggingProfile.DEEP, LoggingProfile.DEBUG)) {
+			Content port = new Content();
+			port.next = inventoryProjection(target, 1, Status.UPDATING, false, List.of(
+				diagnosticRow("a", 5L, "minecraft:stone", Status.READY, "label a", null),
+				diagnosticRow("b", 3L, "minecraft:stone", Status.READY, "label b", null)));
+			try (var logs = new DiagnosticLogCapture(profile)) {
+				var session = listSession(target, port);
+				assertTrue(session.snapshot().inventory().open());
+				if (profile == LoggingProfile.NORMAL) {
+					assertTrue(siteMessages(logs, "selector/inventory-list").isEmpty());
+					assertTrue(siteMessages(logs, "selector/inventory-row").isEmpty());
+				} else {
+					var entered = siteMessages(logs, "selector/inventory-list");
+					assertEquals(1, entered.size());
+					assertEquals(Level.DEBUG, logs.operation("site=selector/inventory-list").getFirst().getLevel());
+					String message = entered.getFirst();
+					assertTrue(message.contains("handling=entered"));
+					assertTrue(message.contains("rows=2"));
+					assertTrue(message.contains("empty=false"));
+					assertTrue(message.contains("status=UPDATING"));
+					assertTrue(message.contains("modelStatus=UPDATING"));
+					assertTrue(message.contains("groups=ITEM:UPDATING"));
+					assertTrue(message.contains("selectorSession=31"));
+					assertTrue(message.contains("request=42"));
+					assertTrue(message.contains("previewSession=53"));
+					assertFalse(message.contains("label a"), "normal rows are not dumped");
+				}
+
+				session.scrollRows(0.25, 280);
+				session.tick(300);
+				session.moveGui(1, 0, 310);
+				session.updateContent(inventoryProjection(target, 2, Status.UPDATING, false, List.of(
+					diagnosticRow("a", 500L, "minecraft:stone", Status.READY, "label a changed", null),
+					diagnosticRow("b", 3L, "minecraft:stone", Status.READY, "label b", null))), 320);
+				session.updateContent(inventoryProjection(target, 3, Status.UPDATING, false, List.of(
+					diagnosticRow("a", 500L, "minecraft:stone", Status.READY, "label a changed", null),
+					diagnosticRow("b", 3L, "minecraft:stone", Status.READY, "label b", null))), 330);
+				int expectedEntered = profile == LoggingProfile.NORMAL ? 0 : 1;
+				assertEquals(expectedEntered, siteMessages(logs, "selector/inventory-list").size());
+				assertTrue(siteMessages(logs, "selector/inventory-row").isEmpty());
+
+				session.updateContent(inventoryProjection(target, 4, Status.READY, true, List.of()), 340);
+				session.updateContent(inventoryProjection(target, 5, Status.UNCERTAIN, true, List.of()), 350);
+				session.updateContent(inventoryProjection(target, 6, Status.READY, true, List.of()), 360);
+				var listMessages = siteMessages(logs, "selector/inventory-list");
+				if (profile == LoggingProfile.NORMAL) {
+					assertTrue(listMessages.isEmpty());
+				} else {
+					assertEquals(4, listMessages.size());
+					assertTrue(listMessages.get(1).contains("handling=changed"));
+					assertTrue(listMessages.get(1).contains("empty=true"));
+					assertTrue(listMessages.get(1).contains("status=READY"));
+					assertTrue(listMessages.get(1).contains("previousEmpty=false"));
+					assertTrue(listMessages.get(2).contains("handling=changed"));
+					assertTrue(listMessages.get(2).contains("status=UNCERTAIN"));
+					assertTrue(listMessages.get(2).contains("previousStatus=READY"));
+					assertTrue(listMessages.get(3).contains("handling=recovered"));
+					assertTrue(listMessages.get(3).contains("status=READY"));
+					assertTrue(listMessages.get(3).contains("previousStatus=UNCERTAIN"));
+					assertTrue(listMessages.get(3).contains("modelStatus=COMPLETE"));
+				}
+			}
+		}
+	}
+
+	@Test
+	void deepInventoryRowProjectionReportsDegradedRowsChangesAndRecoveryWithoutNormalContent() {
+		var target = target("ordinary", "entity_block", true);
+		Content port = new Content();
+		var normal = diagnosticRow("normal", 11L, "test:normal_item", Status.READY, "normal label", "{\"normal\":true}");
+		port.next = inventoryProjection(target, 1, Status.READY, false, List.of(normal));
+		try (var logs = new DiagnosticLogCapture(LoggingProfile.DEEP)) {
+			var session = listSession(target, port);
+			assertTrue(session.snapshot().inventory().open());
+			assertEquals(1, siteMessages(logs, "selector/inventory-list").size());
+			assertTrue(siteMessages(logs, "selector/inventory-row").isEmpty(), "normal rows are not logged");
+
+			var broken = diagnosticRow("broken", 7L, "minecraft:diamond", Status.COMPONENT_TOO_LONG,
+				"secret label", "secret-display");
+			var missing = diagnosticRow("no-item", null, null, Status.UNCERTAIN, "missing label", null);
+			session.updateContent(inventoryProjection(target, 2, Status.READY, false,
+				List.of(normal, broken, missing)), 300);
+			var rows = siteMessages(logs, "selector/inventory-row");
+			assertEquals(2, rows.size());
+			assertEquals(Level.DEBUG, logs.operation("site=selector/inventory-row").getFirst().getLevel());
+			assertTrue(rows.getFirst().contains("handling=degraded"));
+			assertTrue(rows.getFirst().contains("resource=ITEM"));
+			assertTrue(rows.getFirst().contains("key=broken"));
+			assertTrue(rows.getFirst().contains("itemId=minecraft:diamond"));
+			assertTrue(rows.getFirst().contains("quality=COMPONENT_TOO_LONG"));
+			assertFalse(rows.getFirst().contains("secret"));
+			assertFalse(rows.getFirst().contains("normal"), "normal row identifiers and content stay absent");
+			assertTrue(rows.get(1).contains("key=no-item"));
+			assertTrue(rows.get(1).contains("itemId=absent"));
+			assertTrue(rows.get(1).contains("quality=UNCERTAIN"));
+
+			var changedDisplay = diagnosticRow("broken", 999L, "minecraft:diamond", Status.COMPONENT_TOO_LONG,
+				"other secret", "{\"changed\":true}");
+			session.updateContent(inventoryProjection(target, 3, Status.READY, false,
+				List.of(normal, changedDisplay, missing)), 310);
+			assertEquals(2, siteMessages(logs, "selector/inventory-row").size(),
+				"count, label and display changes do not re-log the same row state");
+
+			var changedQuality = diagnosticRow("broken", 999L, "minecraft:diamond", Status.INCOMPLETE,
+				"other secret", null);
+			session.updateContent(inventoryProjection(target, 4, Status.READY, false,
+				List.of(normal, changedQuality, missing)), 320);
+			rows = siteMessages(logs, "selector/inventory-row");
+			assertEquals(3, rows.size());
+			assertTrue(rows.get(2).contains("handling=changed"));
+			assertTrue(rows.get(2).contains("key=broken"));
+			assertTrue(rows.get(2).contains("quality=INCOMPLETE"));
+			assertTrue(rows.get(2).contains("previousQuality=COMPONENT_TOO_LONG"));
+
+			var recovered = diagnosticRow("broken", 999L, "minecraft:diamond", Status.READY, "other secret", null);
+			session.updateContent(inventoryProjection(target, 5, Status.READY, true,
+				List.of(normal, recovered)), 330);
+			rows = siteMessages(logs, "selector/inventory-row");
+			assertEquals(4, rows.size());
+			assertTrue(rows.get(3).contains("handling=recovered"));
+			assertTrue(rows.get(3).contains("key=broken"));
+			assertTrue(rows.get(3).contains("quality=READY"));
+			assertTrue(rows.get(3).contains("previousQuality=INCOMPLETE"));
+			assertFalse(rows.get(3).contains("no-item"), "removing a problem row is cleanup, not recovery content");
+
+			var readded = diagnosticRow("no-item", 1L, null, Status.UNCERTAIN, "new label", null);
+			session.updateContent(inventoryProjection(target, 6, Status.READY, true,
+				List.of(normal, recovered, readded)), 340);
+			rows = siteMessages(logs, "selector/inventory-row");
+			assertEquals(5, rows.size());
+			assertTrue(rows.get(4).contains("handling=degraded"));
+			assertTrue(rows.get(4).contains("key=no-item"));
+			assertTrue(rows.get(4).contains("itemId=absent"));
+			assertEquals(1, siteMessages(logs, "selector/inventory-list").size());
+		}
+	}
+
+	@Test
+	void deepInventoryDisplayIconlessRowsReportFirstChangeAndRecoveryOnlyFromProjectedDisplays() {
+		SharedConstants.tryDetectVersion();
+		Bootstrap.bootStrap();
+		var target = target("ordinary", "entity_block", true);
+		Content port = new Content();
+		var a = diagnosticRow("a", 5L, "minecraft:stone", Status.READY, "label a", null);
+		var b = diagnosticRow("b", 7L, null, Status.READY, "label b", "{\"b\":1}");
+		port.next = inventoryProjection(target, 1, Status.READY, false, List.of(a, b));
+		try (var logs = new DiagnosticLogCapture(LoggingProfile.DEEP)) {
+			var session = listSession(target, port);
+			assertTrue(siteMessages(logs, "selector/inventory-row").isEmpty(), "unprojected rows are not reported");
+
+			session.prepareInventoryGeometry(view -> GEOMETRY, row -> null, 300);
+			assertTrue(siteMessages(logs, "selector/inventory-row").isEmpty(),
+				"a null display result is still unknown and is not reported as iconless");
+			boolean[] restored = {false};
+			java.util.function.Function<SpatialInventoryView.Row, SpatialInventoryView.RowDisplay> projection = row -> {
+				if (restored[0] && "b".equals(row.key()))
+					return new SpatialInventoryView.RowDisplay(Component.literal("b icon"), new ItemStack(Items.STONE));
+				return new SpatialInventoryView.RowDisplay(Component.literal("text only"));
+			};
+			session.prepareInventoryGeometry(view -> GEOMETRY, projection, 301);
+			var aChanged = diagnosticRow("a", 5L, "minecraft:stone", Status.READY, "label a changed", null);
+			var bChanged = diagnosticRow("b", 7L, null, Status.READY, "label b", "{\"b\":2}");
+			session.updateContent(inventoryProjection(target, 2, Status.READY, false, List.of(aChanged, bChanged)), 310);
+			var rows = siteMessages(logs, "selector/inventory-row");
+			assertEquals(2, rows.size());
+			for (String message : rows) {
+				assertTrue(message.contains("handling=degraded"));
+				assertTrue(message.contains("resource=ITEM"));
+				assertTrue(message.contains("display=no-icon"));
+			}
+			assertTrue(rows.stream().anyMatch(message -> message.contains("key=a ")
+				&& message.contains("itemId=minecraft:stone") && message.contains("displayData=absent")));
+			assertTrue(rows.stream().anyMatch(message -> message.contains("key=b ")
+				&& message.contains("itemId=absent") && message.contains("displayData=present")));
+
+			session.prepareInventoryGeometry(view -> GEOMETRY, projection, 311);
+			session.tick(312);
+			session.updateContent(inventoryProjection(target, 3, Status.READY, false, List.of(
+				diagnosticRow("a", 50L, "minecraft:stone", Status.READY, "label a changed", null),
+				diagnosticRow("b", 70L, null, Status.READY, "label b", "{\"b\":2}"))), 320);
+			assertEquals(2, siteMessages(logs, "selector/inventory-row").size(),
+				"frames, layout refreshes, quantity updates and unchanged cache refills stay silent");
+
+			restored[0] = true;
+			session.updateContent(inventoryProjection(target, 4, Status.READY, false, List.of(
+				diagnosticRow("a", 50L, "minecraft:stone", Status.READY, "label a changed", null),
+				diagnosticRow("b", 70L, null, Status.READY, "label b changed", "{\"b\":3}"))), 330);
+			rows = siteMessages(logs, "selector/inventory-row");
+			assertEquals(3, rows.size());
+			assertTrue(rows.get(2).contains("handling=recovered"));
+			assertTrue(rows.get(2).contains("key=b"));
+			assertTrue(rows.get(2).contains("display=icon"));
+			assertTrue(rows.get(2).contains("previousDisplay=no-icon"));
+			assertFalse(rows.get(2).contains("key=a"), "the still-iconless row is not reported as recovered");
+
+			session.updateContent(inventoryProjection(target, 5, Status.READY, true, List.of(
+				diagnosticRow("b", 70L, null, Status.READY, "label b changed", "{\"b\":3}"))), 340);
+			assertEquals(3, siteMessages(logs, "selector/inventory-row").size(),
+				"dropping an iconless row is cleanup, not recovery");
+			session.abort();
+			assertEquals(3, siteMessages(logs, "selector/inventory-row").size(),
+				"leaving the list clears state without recovery reports");
+		}
+	}
+
+	@Test
+	void disabledInventoryPreviewKeepsExistingSelectorContentDiagnosticWithoutNewListOrRowReports() {
+		var target = target("ordinary", "entity_block", true);
+		for (LoggingProfile profile : List.of(LoggingProfile.NORMAL, LoggingProfile.DEEP, LoggingProfile.DEBUG)) {
+			Content port = new Content();
+			port.next = new SpatialSelectorSession.ContentProjection<>(fence(target), 1, false, Status.READY, List.of(),
+				new SpatialSelectorSession.InventoryPreview<>("inventory", Status.INVALID,
+					List.of(diagnosticRow("blocked", 5L, "minecraft:stone", Status.COMPONENT_TOO_LONG, "secret", null)),
+					List.of(ping("attention")), ping("attention")));
+			try (var logs = new DiagnosticLogCapture(profile)) {
+				var session = session(target, Map.of(), false, port);
+				session.open(0);
+				session.updateContent(new SpatialSelectorSession.ContentProjection<>(fence(target), 2, false,
+					Status.READY, List.of(), new SpatialSelectorSession.InventoryPreview<>("inventory", Status.INVALID,
+					List.of(), List.of(ping("attention")), ping("attention"))), 1);
+				assertTrue(siteMessages(logs, "selector/inventory-list").isEmpty());
+				assertTrue(siteMessages(logs, "selector/inventory-row").isEmpty());
+				int expectedExisting = profile == LoggingProfile.DEBUG ? 1 : 0;
+				assertEquals(expectedExisting, siteMessages(logs, "inventory/selector-content").size());
 			}
 		}
 	}

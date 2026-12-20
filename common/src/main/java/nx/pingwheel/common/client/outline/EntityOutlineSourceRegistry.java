@@ -9,7 +9,8 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 import net.minecraft.world.entity.Entity;
-import nx.pingwheel.common.diagnostics.Diagnostics;
+import nx.pingwheel.common.domain.EntityLocator;
+import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 
@@ -17,8 +18,8 @@ import org.jetbrains.annotations.Unmodifiable;
  * Deterministic registry for optional/modded entity-outline sources.
  *
  * <p>Registrations retain declaration order. The volatile snapshot is replaced
- * atomically with an immutable list, so a render invocation gets an O(1)
- * snapshot reference and never iterates a mutating collection. Duplicate ids
+ * atomically with both immutable views (sources and validated entries), so a
+ * render invocation never iterates a mutating collection. Duplicate ids
  * keep the first registration and are ignored with a warning. A successful
  * registration returns a handle whose lifetime is scoped to that exact
  * registration; optional integrations must retain and close that handle during
@@ -40,7 +41,7 @@ public final class EntityOutlineSourceRegistry {
 	private final Map<String, Registration> registrations = new LinkedHashMap<>();
 	private final @Nullable WarningSink warningSink;
 	private final Set<String> warnedKeys = ConcurrentHashMap.newKeySet();
-	private volatile @Unmodifiable List<EntityOutlineSource> snapshot = List.of();
+	private volatile Snapshot snapshot = new Snapshot(List.of(), List.of());
 
 	public EntityOutlineSourceRegistry() {
 		this(null);
@@ -103,7 +104,12 @@ public final class EntityOutlineSourceRegistry {
 	 * volatile read; callers must not retain a context from an attempt.
 	 */
 	public @Unmodifiable List<EntityOutlineSource> snapshot() {
-		return snapshot;
+		return snapshot.sources();
+	}
+
+	/** Registration-order snapshot carrying each already-validated source id. */
+	@Unmodifiable List<Entry> entries() {
+		return snapshot.entries();
 	}
 
 	/**
@@ -113,27 +119,30 @@ public final class EntityOutlineSourceRegistry {
 	 * diagnosed once per source and treated as not-handling. Fatal JVM
 	 * {@link Error}s propagate.
 	 */
-	public boolean handlesAny(Entity entity) {
+	public boolean handlesAny(@Nullable Entity entity) {
+		return handlesAny(entity, null);
+	}
+
+	/** Use the gate's existing locator rather than querying the entity for diagnostics. */
+	@SuppressWarnings("removal") // ThreadDeath must bypass reporting just like VM failures.
+	boolean handlesAny(@Nullable Entity entity, @Nullable EntityLocator target) {
 		if (entity == null) {
 			return false;
 		}
 
-		for (EntityOutlineSource source : snapshot) {
-			final boolean handles;
+		for (Entry entry : entries()) {
 			try {
-				handles = source.handles(entity);
+				if (entry.source().handles(entity)) return true;
 			} catch (Exception | LinkageError | AssertionError failure) {
-				String sourceId = safeSourceId(source);
 				warnOnce(
-					"handles:" + sourceId, OutlineDiagnostics.Category.HANDLES,
-					() -> "entity outline source handles() failed; id=" + sourceId
-						+ "; category=handles; entity=" + describeEntity(entity),
+					"handles:" + entry.id(), OutlineDiagnostics.Category.HANDLES,
+					() -> "entity outline source handles() failed; id=" + entry.id()
+						+ "; category=handles; target=" + target + "; class=" + entity.getClass().getName(),
 					failure);
-				continue;
-			}
-
-			if (handles) {
-				return true;
+			} catch (Error failure) {
+				if (failure instanceof VirtualMachineError || failure instanceof ThreadDeath) throw failure;
+				EntityOutlineDiagnostics.aborted("gate-handles", target, entry.id(), failure);
+				throw failure;
 			}
 		}
 
@@ -168,19 +177,6 @@ public final class EntityOutlineSourceRegistry {
 		}
 	}
 
-	private static String describeEntity(Entity entity) {
-		try {
-			return "class=" + entity.getClass().getName()
-				+ "; id=" + entity.getId()
-				+ "; uuid=" + entity.getUUID();
-		} catch (Exception | LinkageError | AssertionError failure) {
-			Diagnostics.faults().report(nx.pingwheel.common.diagnostics.DiagnosticSide.CLIENT,
-				"entity-outline/descriptor", nx.pingwheel.common.diagnostics.DiagnosticFaultReporter.Stage.CONTEXT,
-				Diagnostics.profile(nx.pingwheel.common.diagnostics.DiagnosticSide.CLIENT), failure);
-			return "class=" + entity.getClass().getName() + "; <descriptor-unavailable>";
-		}
-	}
-
 	private void close(Registration registration) {
 		synchronized (lock) {
 			if (registration.closed) {
@@ -196,9 +192,21 @@ public final class EntityOutlineSourceRegistry {
 	}
 
 	private void publishSnapshot() {
-		snapshot = List.copyOf(new ArrayList<>(
-			registrations.values().stream().map(Registration::source).toList()));
+		List<Entry> nextEntries = new ArrayList<>(registrations.size());
+		List<EntityOutlineSource> nextSources = new ArrayList<>(registrations.size());
+		registrations.forEach((id, registration) -> {
+			EntityOutlineSource source = registration.source();
+			nextEntries.add(new Entry(id, source));
+			nextSources.add(source);
+		});
+		snapshot = new Snapshot(List.copyOf(nextEntries), List.copyOf(nextSources));
 	}
+
+	@NotNullByDefault
+	private record Snapshot(@Unmodifiable List<Entry> entries, @Unmodifiable List<EntityOutlineSource> sources) {}
+
+	@NotNullByDefault
+	record Entry(String id, EntityOutlineSource source) {}
 
 	/**
 	 * Lifecycle handle for one exact source registration. This is part of the
@@ -247,21 +255,6 @@ public final class EntityOutlineSourceRegistry {
 			if (registry != null) {
 				registry.close(this);
 			}
-		}
-	}
-
-	private String safeSourceId(EntityOutlineSource source) {
-		try {
-			@Nullable String id = EntityBlockGeometrySourceIds.validate(source.id());
-			if (id == null) {
-				warnOnce("invalid-id:" + source.getClass().getName(), OutlineDiagnostics.Category.INVALID_ID,
-					() -> "entity outline source has invalid id; class=" + source.getClass().getName(), null);
-			}
-			return id == null ? EntityBlockGeometrySourceIds.INVALID : id;
-		} catch (Exception | LinkageError | AssertionError failure) {
-			warnOnce("source-id:" + source.getClass().getName(), OutlineDiagnostics.Category.SOURCE_ID,
-				() -> "entity outline source id failed; class=" + source.getClass().getName(), failure);
-			return EntityBlockGeometrySourceIds.UNAVAILABLE;
 		}
 	}
 

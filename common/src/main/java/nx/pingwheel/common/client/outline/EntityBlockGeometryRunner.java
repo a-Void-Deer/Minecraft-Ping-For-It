@@ -6,10 +6,13 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.BiConsumer;
+import java.util.function.BiFunction;
 import java.util.function.Supplier;
 
+import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
+import nx.pingwheel.common.client.outline.BlockOutlineDiagnostics.Subject;
 import nx.pingwheel.common.config.EntityBlockRenderMode;
 
 /**
@@ -46,6 +49,15 @@ public final class EntityBlockGeometryRunner {
 		void warn(String message, @Nullable Throwable failure);
 	}
 
+	/** Only built-ins supply finer-grained evidence. Optional adapters keep their original context and API. */
+	@NotNullByDefault
+	record BuiltIn(String id, BiFunction<EntityBlockGeometryContext, @Nullable Subject,
+		EntityBlockGeometryOutcome> renderer) implements EntityBlockGeometrySource {
+		@Override public EntityBlockGeometryOutcome attempt(EntityBlockGeometryContext context) {
+			return renderer.apply(context, null);
+		}
+	}
+
 	/**
 	 * Creates a runner whose fixed sources are supplied explicitly. The
 	 * explicit constructor keeps built-ins out of the modded registry and also
@@ -78,7 +90,7 @@ public final class EntityBlockGeometryRunner {
 	 * only after the VOXEL_SHAPE_ONLY early return.
 	 */
 	public boolean run(
-		EntityBlockRenderMode mode,
+		@Nullable EntityBlockRenderMode mode,
 		Supplier<EntityBlockGeometryContext> contextFactory
 	) {
 		return run(mode, contextFactory, (sourceId, outcome) -> {});
@@ -90,11 +102,19 @@ public final class EntityBlockGeometryRunner {
 	 * presentation bookkeeping cannot suppress later permitted sources.
 	 */
 	public boolean run(
-		EntityBlockRenderMode mode,
+		@Nullable EntityBlockRenderMode mode,
 		Supplier<EntityBlockGeometryContext> contextFactory,
 		BiConsumer<String, EntityBlockGeometryOutcome> outcomeObserver
 	) {
+		if (mode != EntityBlockRenderMode.VOXEL_SHAPE_ONLY) Objects.requireNonNull(outcomeObserver, "outcomeObserver");
+		return run(mode, contextFactory, outcomeObserver, null);
+	}
+
+	boolean run(@Nullable EntityBlockRenderMode mode, Supplier<EntityBlockGeometryContext> contextFactory,
+		@Nullable BiConsumer<String, EntityBlockGeometryOutcome> outcomeObserver,
+		@Nullable Subject trace) {
 		EntityBlockRenderMode effectiveMode = EntityBlockRenderMode.effective(mode);
+		if (trace != null) trace.mode = effectiveMode;
 
 		if (effectiveMode == EntityBlockRenderMode.VOXEL_SHAPE_ONLY) {
 			return false;
@@ -108,7 +128,6 @@ public final class EntityBlockGeometryRunner {
 		}
 
 		Objects.requireNonNull(contextFactory, "contextFactory");
-		Objects.requireNonNull(outcomeObserver, "outcomeObserver");
 
 		boolean rendered = false;
 		for (EntityBlockGeometrySource source : allowedSources) {
@@ -124,7 +143,8 @@ public final class EntityBlockGeometryRunner {
 					() -> "entity block geometry attempt failed; id=" + sourceId
 						+ "; category=context-creation; context=<unavailable>",
 					failure);
-				reportOutcome(outcomeObserver, sourceId, EntityBlockGeometryOutcome.FAILED);
+				if (trace != null) trace.sourceReason = "context-creation-failed";
+				reportOutcome(outcomeObserver, sourceId, EntityBlockGeometryOutcome.FAILED, trace);
 				continue;
 			}
 
@@ -134,25 +154,29 @@ public final class EntityBlockGeometryRunner {
 					() -> "entity block geometry attempt failed; id=" + sourceId
 						+ "; category=null-context; context=null",
 					null);
-				reportOutcome(outcomeObserver, sourceId, EntityBlockGeometryOutcome.FAILED);
+				if (trace != null) trace.sourceReason = "null-context";
+				reportOutcome(outcomeObserver, sourceId, EntityBlockGeometryOutcome.FAILED, trace);
 				continue;
 			}
 
-			EntityBlockGeometryOutcome outcome = attempt(source, context);
+			EntityBlockGeometryOutcome outcome = attempt(source, sourceId, context, trace);
 			if (outcome == EntityBlockGeometryOutcome.RENDERED) {
 				rendered = true;
 			}
-			reportOutcome(outcomeObserver, sourceId, outcome);
+			reportOutcome(outcomeObserver, sourceId, outcome, trace);
 		}
 
 		return rendered;
 	}
 
 	private void reportOutcome(
-		BiConsumer<String, EntityBlockGeometryOutcome> outcomeObserver,
+		@Nullable BiConsumer<String, EntityBlockGeometryOutcome> outcomeObserver,
 		String sourceId,
-		EntityBlockGeometryOutcome outcome
+		EntityBlockGeometryOutcome outcome,
+		@Nullable Subject trace
 	) {
+		if (trace != null) trace.source(sourceId, outcome);
+		if (outcomeObserver == null) return;
 		try {
 			outcomeObserver.accept(sourceId, outcome);
 		} catch (Exception | LinkageError | AssertionError failure) {
@@ -166,19 +190,22 @@ public final class EntityBlockGeometryRunner {
 
 	private EntityBlockGeometryOutcome attempt(
 		EntityBlockGeometrySource source,
-		EntityBlockGeometryContext context
+		String sourceId,
+		EntityBlockGeometryContext context,
+		@Nullable Subject trace
 	) {
 		try {
-			@Nullable EntityBlockGeometryOutcome outcome = source.attempt(context);
+			@Nullable EntityBlockGeometryOutcome outcome = source instanceof BuiltIn builtIn
+				? builtIn.renderer.apply(context, trace) : source.attempt(context);
 			if (outcome == null) {
-				String sourceId = safeSourceId(source);
+				if (trace != null) trace.sourceReason = "null-outcome";
 				warnOnce("null-outcome:" + sourceId, OutlineDiagnostics.Category.NULL_OUTCOME,
 					() -> "entity block geometry source returned null; id=" + sourceId + "; context=" + context, null);
 				return EntityBlockGeometryOutcome.FAILED;
 			}
 			return outcome;
 		} catch (Exception | LinkageError | AssertionError failure) {
-			String sourceId = safeSourceId(source);
+			if (trace != null) trace.sourceReason = "source-threw";
 			warnOnce(
 				"attempt:" + sourceId, OutlineDiagnostics.Category.ATTEMPT,
 				() -> "entity block geometry source failed; id=" + sourceId

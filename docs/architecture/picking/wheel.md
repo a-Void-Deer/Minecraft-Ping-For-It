@@ -57,6 +57,18 @@ the shortcut again, without changing its persisted preference.
 
 ## Native selector presentation
 
+If an exception prevents the active selector from preparing its required
+layout or display before drawing, abort that interaction under the
+[lifecycle rules](capture.md#interaction-lifecycle-aborts). A release must not
+commit an unseen choice, a previous frame's candidate or a default ping.
+Key repeats from the interrupted hold cannot start another interaction before
+the physical release. See [wheel interruption feedback](../../UI/ping-feedback.md#wheel-interruption).
+
+A failed exit animation can be discarded on its own. A missing optional icon
+leaves the row's text, quantity and selection identity intact. Failures during
+rendering follow the
+[client rendering isolation boundary](../security.md#isolation-and-resource-lifetime).
+
 The selector keeps square nodes and straight interaction guides, with the
 radial underlays and the center circles as its only curved elements: options are
 framed by rectangular borders, the pointer is a straight crosshair, the trail
@@ -567,6 +579,17 @@ property intent, a release while one is focused commits nothing, and Back
 returns one level.
 
 ### Inventory list
+
+The [rendering diagnostics](../logging.md#profiles-and-disclosure) distinguish
+list availability and empty results from a failure to present a particular
+row. Row diagnostics use the affected resource lane and available row or
+resource identity. Opening, scrolling and quantity updates do not produce an
+itemized inventory log.
+
+If drawing clipped text fails, the wheel attempts to restore the previous clip
+only at a known unmanaged HUD entry. In a managed or unknown context, closing the clip
+could submit incomplete text. The wheel propagates the drawing failure without
+triggering that submission.
 
 The Details branch's inventory preview opens a rectangular list surface. Its
 single panel groups item and fluid rows under distinct localized resource

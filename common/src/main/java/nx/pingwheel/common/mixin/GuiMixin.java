@@ -15,13 +15,15 @@ public abstract class GuiMixin {
 	@Inject(method = "render", at = @At(value = "HEAD"))
 	public void render(GuiGraphics guiGraphics, DeltaTracker deltaTracker, CallbackInfo callbackInfo) {
 		final var matrixStack = guiGraphics.pose();
+		final var parent = matrixStack.last();
 		matrixStack.pushPose();
-
-		/** the hotbar is rendered at Z -90 {@link Gui#renderItemHotbar(GuiGraphics, DeltaTracker)} */
-		matrixStack.translate(0, 0, -90);
-		CommonClient.INSTANCE.onRenderGUI(guiGraphics, deltaTracker.getGameTimeDeltaPartialTick(true));
-
-		matrixStack.popPose();
+		try {
+			// The hotbar is rendered at Z -90 by Gui.renderItemHotbar.
+			matrixStack.translate(0, 0, -90);
+			CommonClient.INSTANCE.onRenderGUI(guiGraphics, deltaTracker.getGameTimeDeltaPartialTick(true));
+		} finally {
+			while (matrixStack.last() != parent && !matrixStack.clear()) matrixStack.popPose();
+		}
 	}
 
 	@Inject(method = "render", at = @At("TAIL"))

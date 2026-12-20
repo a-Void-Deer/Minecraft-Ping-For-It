@@ -76,8 +76,19 @@ public final class ExternalBlockFramePresentation {
 	}
 
 	@Nullable BlockState liveState(BlockRenderSubject subject) {
-		@Nullable BlockState state = view.loadedState(subject.blockPos());
-		return state != null && BlockPresentationSubjectValidation.hasExpectedRegistryId(subject, state) ? state : null;
+		return liveState(subject, null, true);
+	}
+
+	private @Nullable BlockState liveState(BlockRenderSubject subject, @Nullable BlockOutlineDiagnostics.Subject trace,
+		boolean model) {
+		try {
+			@Nullable BlockState state = view.loadedState(subject.blockPos());
+			if (state != null && BlockPresentationSubjectValidation.hasExpectedRegistryId(subject, state)) return state;
+			if (trace != null) trace.skip(state == null ? "no-scoped-state" : "subject-registry-mismatch", model);
+		} catch (RuntimeException | LinkageError failure) {
+			BlockPresentationSubjectValidation.readFailed(subject, trace, model, true, failure);
+		}
+		return null;
 	}
 
 	boolean allCoveredBy(Set<SuccessKey> succeeded) {
@@ -88,27 +99,35 @@ public final class ExternalBlockFramePresentation {
 	}
 
 	void dispatchModels(BlockModelOutlineState frameState, BlockPresentationSubjectDispatcher.SubjectGeometryRenderer render) {
+		@Nullable var target = frameState.diagnostics().target(spec.blockKey());
 		BlockPresentationSubjectDispatcher.dispatch(presentation,
-			subject -> liveState(subject) != null,
-			subject -> frameState.addExternalSuccess(successKey(subject)), render);
+			subject -> liveState(subject, target == null ? null : target.subject(subject), true) != null,
+			subject -> frameState.addExternalSuccess(successKey(subject)), render, target);
 	}
 
 	void visitFallbackShapes(Set<SuccessKey> succeeded, CollisionContext context,
-		BiConsumer<BlockRenderSubject, VoxelShape> emit) {
+		@Nullable BlockOutlineDiagnostics.Target target, BiConsumer<BlockRenderSubject, VoxelShape> emit) {
 		for (BlockRenderSubject subject : presentation.renderSubjects()) {
 			if (succeeded.contains(successKey(subject))) continue;
-			@Nullable BlockState state = liveState(subject);
+			@Nullable var trace = target == null ? null : target.subject(subject);
+			@Nullable BlockState state = liveState(subject, trace, false);
 			if (state == null) continue;
 			@Nullable VoxelShape shape;
 			try {
 				shape = state.getShape(view, subject.blockPos(), context);
+				if (shape == null || shape.isEmpty()) {
+					if (trace != null) trace.shape = shape == null ? "null-shape" : "empty-shape";
+					continue;
+				}
 			} catch (Exception | LinkageError | AssertionError failure) {
-				Diagnostics.client().atNormal().rateLimited(SHAPE_FAILURES).failure(Level.WARN,
+				if (trace != null) trace.shape = "shape-read-failed";
+				Diagnostics.client().atNormal().rateLimited(SHAPE_FAILURES).report(Level.WARN,
 					"block-outline/external-shape", "shape-unavailable",
+					"Reading an external block's fallback shape failed, so the subject was skipped and no fallback outline was emitted for it.",
 					() -> "target=" + spec.blockKey() + "; subject=" + subject.subjectId(), failure);
 				continue;
 			}
-			if (shape != null && !shape.isEmpty()) emit.accept(subject, shape);
+			emit.accept(subject, shape);
 		}
 	}
 

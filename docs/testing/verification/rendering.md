@@ -19,10 +19,20 @@ the UTF-8 byte bound.
 
 `ClientTargetNameDecoderTest` and `TargetNameDiagnosticsTest` cover client
 target-name decoding and the injected entity-name lookup, including fallback and
-disclosure behavior.
+disclosure behavior. The decoder test captures `DEBUG` output for a malformed
+name and checks for one bounded line with the marker ID and source frame.
 
 `OutlineDiagnosticsTest` and `BlockPresentationResolverTest` cover outline
 source, registry and resolver diagnostics.
+`BlockOutlineDiagnosticsTest` checks decisions across native-glow attempts,
+multipart coverage, discarded successes and the late edge pass. It distinguishes
+an empty shape, a failed read, a partial write and a failed submission, and
+checks that diagnostic limits do not limit rendering. `EntityOutlineDiagnosticsTest`,
+`EntityOutlineClientPathDiagnosticsTest` and `EntityOutlineRenderPathDiagnosticsTest`
+exercise ordinary route selection and optional-source results through headless
+entity fixtures. The client path distinguishes a failed lookup from an ordinary
+miss and checks that each target reports its next successful render once.
+These observations do not measure visible pixels.
 
 ## Direction-indicator placement
 
@@ -71,6 +81,15 @@ use a recording font, not rasterized text.
 to position inventory tracking rows. The position and item-icon availability
 come from the same prepared view. A different target, a dimension mismatch
 or a replaced payload cannot reuse that information.
+
+`MarkerHudPreparationTest` and `EntityMarkerPointTest` exercise failed view
+preparation, a failed frame refresh, retained entity positions, item and color
+fallbacks and recovery. The HUD fixture also resolves an XP orb by runtime ID
+and distinguishes an absent orb, a removed orb and a live replacement.
+`CrosshairIndicatorBatchTest` distinguishes native
+drawing, host GUI flush and shared mesh submission failures. It checks that
+each propagates the original exception with one report. In both pointer modes,
+a failed host flush carries no marker identity.
 
 ## Marker HUD batching and submission
 
@@ -159,6 +178,14 @@ item backplates and clipping across window sizes and GUI Scales still
 require the
 [direction-indicator scenario](manual-integration.md#direction-indicator).
 
+## Selection toggle notice
+
+`SelectionToggleNoticeRendererDiagnosticsTest` distinguishes a skipped
+preparation from failures in blend setup, text drawing and cleanup. It injects
+a `ServiceConfigurationError` during drawing and checks color restoration and
+pose cleanup. A second failure during cleanup must preserve the original
+exception and produce no second report.
+
 ## Container presentation subjects
 
 `VanillaChestPresentationTest` exercises the production loaded-state chest
@@ -194,8 +221,11 @@ view split.
 ## Base-fluid icon presentation
 
 `SpatialFluidIconRendererTest` records production draw dispatch through a
-recording sink, covering sprite fallback, diagnostics and lookup recovery.
-Resource replacement is simulated.
+recording sink. It checks the native and legacy sprite decisions, text-only
+fallback, repeated observations beyond the history bound and recovery.
+`SpatialFluidIconQuadTest` injects failures in the host flush, private draw and
+state restoration, including a failed cleanup after a failed draw. Resource
+replacement and graphics state are simulated.
 `FluidSpritesTest` covers native, linkage and service configuration failures
 without a negative cache.
 
@@ -207,6 +237,14 @@ submission state through a CPU oracle and fake GL-state seams. Its boosted-fade
 case keeps the native texture alpha bound while only the composed fade changes.
 
 ## Selector overlay layout and frame rendering
+
+`SpatialWheelFailureTest` injects failures before painting, during node and
+inventory-row drawing and at batch boundaries. It checks that item copy and
+model lookup failures can be isolated, drawing errors keep the original
+exception, and an interrupted frame cannot acknowledge a choice. The clipped
+text cases compare the known unmanaged HUD entry with managed and unknown
+calls, checking that cleanup never submits a partial glyph or retries a failed
+clip close.
 
 `SpatialOverlayRendererTimingTest`, `SpatialOverlayTransitionsTest`,
 `WheelOverlayRendererLayoutTest`, `SpatialOverlayRendererStyleTest`,
@@ -298,7 +336,9 @@ reuse.
 inventory layout, row display and text submission with supplied font metrics.
 `SpatialItemIconRendererTest` covers the item and glint path: opacity changes
 only the composed fade, the row tint and RGB stay unchanged, and a boost cannot
-brighten the base texture or glint beyond full strength.
+brighten the base texture or glint beyond full strength. Its failure cases
+check the order of submission, disposal and state restoration. They cover both
+a distinct cleanup failure and reuse of the original exception instance.
 
 `SpatialInventoryBackTest`, `SpatialInventoryClearanceTest` and
 `SpatialInventoryNavigationIntegrationTest` cover Back navigation, clearance
@@ -385,9 +425,26 @@ submission.
 
 ## Render entity lookup and locator resolver seams
 
-`RenderEntityLookupCacheTest` covers the render-only lookup algorithm across
-cache lifecycle and world changes. `EntityOutlineLocatorResolverTest` covers UUID
-and XP locators and resolver mismatch handling.
+`ClientLevelEntityAccessorContractTest` checks the mapped client getter, the
+invoker and client-only registration in the three effective Mixin configurations.
+`EntityOutlineRenderPathDiagnosticsTest` counts vanilla glow and team-color
+calls and checks for zero UUID reads with an empty outline selection.
+
+`EntityOutlineClientPathDiagnosticsTest` counts UUID queries, ID lookups and
+traversals against a native entity index. It covers shared hits and misses,
+late arrivals, failed reads, world replacement, unload and the independent
+paths for XP and fresh queries. `RenderEntityLookupCacheTest` checks when
+removal, UUID changes and ID reuse invalidate a result. On the compatibility
+path it counts traversals with a throwing UUID getter and checks that an
+interrupted traversal preserves warm hits, discards the partial index and
+permits a retry on the next render pass.
+
+`EntityOutlineLocatorResolverTest` checks that an ordinary validated entity
+needs no second UUID read. It also covers XP locators, dragon-part resolution
+and mismatched identities from custom lookups.
+
+For live loader and tracking-range checks, see
+[entity tracking on a multiplayer client](manual-integration.md#entity-tracking-on-a-multiplayer-client).
 
 ## Frame-aware marker and outline placement
 

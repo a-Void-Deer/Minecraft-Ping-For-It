@@ -20,6 +20,11 @@ the current live `BlockState#getShape` call and enumerate that exact shape with
 `VoxelShape#forAllEdges`. Use the live state and collision context for the
 current frame.
 
+If the native shape cannot be read because of a recoverable lookup failure,
+skip only that subject for this frame. Other subjects can still contribute
+edges, and the next frame can try again. This isolation ends before writing to
+the shared vertex buffer. See [outline outcome diagnostics](../rendering/outline.md#outline-outcome-diagnostics).
+
 The shape may already contain its native positional offset. Do not add a model
 placement offset to this route. Shape-based outlines are sufficient where this
 route applies; pixel-accurate model silhouettes are not required.

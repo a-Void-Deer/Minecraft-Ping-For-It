@@ -49,11 +49,28 @@ status messages may use `INFO` or another established status level. A profile
 neither promotes nor demotes severity; `NORMAL` reporting still carries the
 domain's `WARN` or `ERROR` level.
 
+Each report explains in a sentence what operation took place and its outcome.
+Include the known reason, recovery action or affected capability when applicable.
+Structured fields and exception details support that explanation.
+
 Report at the boundary that consumes the failure, while the original exception
-is available. Identify the failed operation and its known handling or affected
-capability. Do not duplicate the same consumed failure at each forwarding layer.
+is available. Do not duplicate the same failure at each forwarding layer.
+If a [client render failure](security.md#isolation-and-resource-lifetime) must
+escape to Minecraft, the owning mod pass reports it once at `ERROR` and
+propagates the original failure. A later report about a distinct outcome, such
+as the final outline route, describes what happened without reporting the
+source exception again.
 An exception-free event has a stable reason and scalar context, not a fabricated
 exception or a null-exception report.
+
+Common outline, marker HUD and selector outcome reports use `DEBUG` severity
+from `DEEP` onward for ordinary route decisions, fallbacks and recoveries.
+Report the first relevant observation and changes in cause or outcome rather
+than repeating an unchanged observation every frame.
+These observations use facts already obtained by the operation. They do not
+authorize another lookup, traversal or draw. A failure in a shared batch is
+attributed to its submission stage, not to whichever target happened to trigger
+the flush.
 
 `NORMAL` detail consists only of fixed, audited material: a stable caller-owned
 site and handling code, a caller-controlled template with scalar values from a
@@ -67,9 +84,13 @@ template.
 original exception relationships without redaction: messages, types, source
 frames, causes and suppressed exceptions within finite text, node, depth and
 frame bounds. Explicit truncation, cycle and unavailable markers distinguish
-omitted or inaccessible detail from an absent failure. Scalar control
-characters are escaped recognizably while report structure keeps readable line
-breaks.
+omitted or inaccessible detail from an absent failure.
+
+Backend severity determines message layout. Below `WARN`, the entire message
+occupies one line, including the envelope, summary, context and any exception
+detail permitted by the effective profile. At `WARN` and above, the report may
+use structural line breaks. Scalar control characters and line separators are
+escaped recognizably at every severity.
 
 Disclosure follows the effective profile for every domain, including capture
 coordination. A domain may offer less context or retain a stricter

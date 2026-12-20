@@ -1,6 +1,7 @@
 package nx.pingwheel.common.client;
 
 import java.time.Duration;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.LinkedHashMap;
@@ -10,11 +11,13 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.Font;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.core.BlockPos;
@@ -98,7 +101,12 @@ import nx.pingwheel.common.monitor.client.ClientMonitorState;
 import nx.pingwheel.common.monitor.client.ClientMonitorCollector;
 import nx.pingwheel.common.monitor.MonitorSchema.Lane;
 import nx.pingwheel.common.monitor.MonitorSchema.Phase;
+import nx.pingwheel.common.render.InventoryTrackingDiagnostics;
+import nx.pingwheel.common.render.InventoryTrackingRenderer;
 import nx.pingwheel.common.render.SpatialOverlayRenderer;
+import nx.pingwheel.common.render.SpatialInventoryView;
+import nx.pingwheel.common.render.WheelLayoutFailure;
+import nx.pingwheel.common.render.WheelLayoutFailure.Stage;
 import nx.pingwheel.common.interaction.wheel.WheelSelection;
 import nx.pingwheel.common.client.LongPressCompatibilityController;
 import nx.pingwheel.common.integration.DistantHorizonsIntegration;
@@ -178,7 +186,8 @@ public final class ClientPingRuntime {
 	 * hit is abandoned because the client level is gone or changed; never any
 	 * ids, level references, or coordinates.
 	 */
-	private static final String DISTANT_HIT_ABANDONED_LEVEL_CHANGE = "distant hit abandoned: level unavailable or changed";
+	private static final String DISTANT_HIT_ABANDONED_LEVEL_CHANGE =
+		"The asynchronous distant hit was abandoned because the client level changed or is no longer available.";
 	private static final DiagnosticChannel CONTENT_DISPLAY_FAILURE =
 		DiagnosticChannel.interval("chat-content-display", Duration.ofSeconds(10));
 	private static final DiagnosticChannel SELECTOR_CONTENT_UPDATE_FAILURE =
@@ -239,8 +248,10 @@ public final class ClientPingRuntime {
 			if (game == null || game.level == null || game.player == null) return;
 			try { game.player.displayClientMessage(message, false); }
 			catch (RuntimeException unavailable) {
-				Diagnostics.client().atNormal().rateLimited(CONTENT_DISPLAY_FAILURE).failure(Level.WARN,
-					"chat/content-display", "client", () -> "accepted content receipt display failed", unavailable);
+				Diagnostics.client().atNormal().rateLimited(CONTENT_DISPLAY_FAILURE).report(Level.WARN,
+					"chat/content-display", "client",
+					"The accepted content receipt could not be displayed in the client chat, so the receipt was not shown.",
+					() -> "accepted content receipt display failed", unavailable);
 			}
 		}
 	}
@@ -267,17 +278,21 @@ public final class ClientPingRuntime {
 	private WheelSelection wheelSelection = WheelSelection.NONE;
 	private InteractionAccess interactionAccess;
 	private @Nullable ClientPresentationPreview contentPreview;
-	private NativeSelectorContent selectorContent;
-	private SpatialSelectorSession<ClientInventory.PreviewEntryReference> selector;
-	private NativeSelectorInput selectorInput;
+	private @Nullable NativeSelectorContent selectorContent;
+	private @Nullable SpatialSelectorSession<ClientInventory.PreviewEntryReference> selector;
+	private @Nullable NativeSelectorInput selectorInput;
+	private NativeSelectorInput.@Nullable Frame lastSelectorFrame;
+	private @Nullable InteractionToken preparingWheel;
+	private boolean drawingSelector;
+	private final EnumSet<Stage> interruptedStages = EnumSet.noneOf(Stage.class);
 	private final GestureSkipHold gestureSkipHold = new GestureSkipHold();
-	private final SpatialOverlayRenderer.Session selectorPaint = new SpatialOverlayRenderer.Session();
+	private final SpatialOverlayRenderer.Session selectorPaint = new SpatialOverlayRenderer.Session(() -> interactionAccess.selectorFont());
 	private final Map<String, CapturedPingContext> selectorContexts = new LinkedHashMap<>();
 	private SpatialSelectorSettings.Snapshot selectorSettings;
 	private RaycastPolicy selectorPolicy;
 	private double selectorNativeDistance, selectorPingDistance;
 	private PreciseCaptureRefresh preciseRefresh;
-	private SpatialOverlayRenderer.Style selectorStyle;
+	private SpatialOverlayRenderer.@Nullable Style selectorStyle;
 	private final SelectorToggleLabels selectorToggleLabels = new SelectorToggleLabels(
 		() -> raycastPolicy(ClientConfig.HANDLER.getConfig()));
 	/**
@@ -296,7 +311,7 @@ public final class ClientPingRuntime {
 	private boolean abortingScreenTransition;
 	private Object observedWorldIdentity;
 	private Object observedScreenIdentity;
-	private List<nx.pingwheel.common.render.InventoryTrackingRenderer.MarkerLines> trackingPaint = List.of();
+	private @Unmodifiable List<InventoryTrackingRenderer.MarkerLines> trackingPaint = List.of();
 	private ClientMonitorState monitor = new ClientMonitorState();
 
 	/** P6 owns final client-profile configuration and the separate monitor transport. */
@@ -322,6 +337,7 @@ public final class ClientPingRuntime {
 		void syncMouse(PingInteractionPhase phase);
 		void disposeMouse(boolean screenTransition);
 		Optional<NativeSelectorInput.Frame> inputFrame();
+		default @Nullable Font selectorFont() { return SpatialOverlayRenderer.font(); }
 		default Optional<GestureSkipHold.Position> mousePosition() { return Optional.empty(); }
 		SpatialSelectorSession.ListGeometry listGeometry(SpatialOverlayRenderer.Style style);
 		default SpatialSelectorSession.ListGeometry listGeometry(SpatialOverlayRenderer.Style style, NativeSelectorInput.Frame frame) {
@@ -331,8 +347,7 @@ public final class ClientPingRuntime {
 		}
 		default SpatialSelectorSession.ListGeometry listGeometry(SpatialOverlayRenderer.Style style, NativeSelectorInput.Frame frame,
 			nx.pingwheel.common.render.SpatialInventoryView view) { return listGeometry(style, frame); }
-		default nx.pingwheel.common.render.SpatialInventoryView.RowDisplay inventoryDisplay(
-			nx.pingwheel.common.render.SpatialInventoryView.Row row) { return null; }
+		default SpatialInventoryView.@Nullable RowDisplay inventoryDisplay(SpatialInventoryView.Row row) { return null; }
 		/**
 		 * Distance from the inventory panel's forward edge to the item-menu
 		 * centre. The headless compatibility fallback uses the port's explicit
@@ -343,6 +358,7 @@ public final class ClientPingRuntime {
 			return listGeometry(style).childClearance();
 		}
 		void resetInput();
+		default void interruptInput() { resetInput(); }
 		void applyToggle(SelectorIntent.CaptureToggle toggle, long timeMillis);
 	}
 	@FunctionalInterface
@@ -580,6 +596,8 @@ public final class ClientPingRuntime {
 	/** Handles a claimed physical press immediately on the client thread. */
 	public void onPress(long eventTimeMillis) {
 		if (!observeInteractionLifecycle()) return;
+		// An expired compatibility press can release the old virtual wheel and replay the new edge.
+		if (preparingWheel != null && preparingWheel == baselineToken) return;
 		if (handleInventoryStayOpenPress(eventTimeMillis)) return;
 		switch (compatibilityController.observeModeTransition()) {
 			case ENABLED -> {
@@ -615,6 +633,8 @@ public final class ClientPingRuntime {
 	 */
 	public void onRelease() {
 		if (!observeInteractionLifecycle()) return;
+		// A nested release cannot adjudicate a partially measured or not-yet-installed wheel.
+		if (preparingWheel != null && preparingWheel == baselineToken) { abort(); return; }
 		checkInventoryStayPath();
 		if (inventorySelectionStay.consuming()) {
 			releaseInventoryStay(timeSource.nowMillis());
@@ -642,10 +662,11 @@ public final class ClientPingRuntime {
 	 */
 	public void onRenderFrame(boolean keyDown) {
 		if (!observeInteractionLifecycle()) return;
+		if (preparingWheel != null && preparingWheel == baselineToken) return;
 		checkInventoryStayPath();
 		if (inventorySelectionStay.consuming()) {
 			presentInventoryStayFrame(keyDown);
-			synchronizeNativeInput();
+			if (selectorInput != null) synchronizeNativeInput();
 			return;
 		}
 		switch (compatibilityController.observeModeTransition()) {
@@ -656,7 +677,7 @@ public final class ClientPingRuntime {
 			case JUST_DISABLED -> rapidDangerController.reset();
 			case DISABLED -> rapidDangerController.onRenderFrame(keyDown, timeSource.nowMillis());
 		}
-		synchronizeNativeInput();
+		if (selectorInput != null || gestureSkipHold.active()) synchronizeNativeInput();
 	}
 
 	/**
@@ -666,6 +687,8 @@ public final class ClientPingRuntime {
 	 * it applies the existing discontinuity abort without closing the session.
 	 */
 	public void onClientLevelChanged() {
+		clearTrackingPaint();
+		clearWheelRecovery();
 		observeInteractionLifecycle();
 	}
 
@@ -675,10 +698,15 @@ public final class ClientPingRuntime {
 	 * resurrect the interaction.
 	 */
 	public void abort() {
+		abort(false);
+	}
+
+	private void abort(boolean interruptedWheel) {
 		rapidDangerController.reset();
 		inventorySelectionStay.reset();
 		compatibilityController.abort();
-		interactionAccess.resetInput();
+		if (interruptedWheel) interactionAccess.interruptInput();
+		else interactionAccess.resetInput();
 	}
 
 	/** Raw mouse-look bridge; the runtime owns the accumulator, never a later camera ray. */
@@ -719,7 +747,8 @@ public final class ClientPingRuntime {
 		MarkerOverlayState.INSTANCE.clear();
 		observedWorldIdentity = null;
 		observedScreenIdentity = null;
-		trackingPaint = List.of();
+		clearTrackingPaint();
+		clearWheelRecovery();
 		observedDimension = null;
 		monitor.configure(false, monitor.selected());
 		monitor.resetConnection();
@@ -735,10 +764,13 @@ public final class ClientPingRuntime {
 
 	private boolean observeInteractionLifecycle() {
 		var lifecycle = interactionAccess.lifecycle();
-		if (observedWorldIdentity != null && lifecycle.level() == null) markerStore.breakServerTimeBaseline();
+		boolean worldObserved = observedWorldIdentity != null;
+		boolean worldChanged = worldObserved && (observedWorldIdentity != lifecycle.level()
+			|| !Objects.equals(observedDimension, lifecycle.dimension()));
+		if (worldChanged) clearWheelRecovery();
+		if (worldObserved && lifecycle.level() == null) markerStore.breakServerTimeBaseline();
 		boolean screenChanged = observedScreenIdentity != lifecycle.screen();
-		boolean discontinuity = observedWorldIdentity != null && (observedWorldIdentity != lifecycle.level()
-			|| !Objects.equals(observedDimension, lifecycle.dimension()) || screenChanged);
+		boolean discontinuity = worldChanged || worldObserved && screenChanged;
 		if (discontinuity || lifecycle.level() == null || !lifecycle.player() || !lifecycle.focused()
 			|| lifecycle.screen() != null || lifecycle.overlay()) {
 			if (lifecycle.level() != null && lifecycle.player() && lifecycle.focused() && !lifecycle.overlay()
@@ -843,7 +875,9 @@ public final class ClientPingRuntime {
 			}
 			if (machine.phase() == PingInteractionPhase.WHEEL_OPEN && selector != null && releasing != null) {
 				var opened = selector;
-				interactionAccess.inputFrame().ifPresent(frame -> constrainSelector(frame, now));
+				var frame = wheelInputFrame();
+				if (!ownsWheel(releasing) || opened != selector || frame.isPresent() && !constrainSelector(frame.get(), now))
+					return noSelection();
 				var releaseContexts = new LinkedHashMap<>(selectorContexts);
 				opened.presentedPrecise().ifPresent(painted -> releaseContexts.putAll(painted.contexts()));
 				@Unmodifiable Map<String, CapturedPingContext> candidates = Map.copyOf(releaseContexts);
@@ -894,9 +928,11 @@ public final class ClientPingRuntime {
 			}
 			return baselineOutcome(action, sent);
 		} finally {
-			if (baselineToken == releasing && machine.phase() == PingInteractionPhase.IDLE) finishSelector(false);
-			interactionAccess.syncMouse(machine.phase());
-			synchronizeNativeInput();
+			if (baselineToken == releasing) {
+				if (machine.phase() == PingInteractionPhase.IDLE) finishSelector(false);
+				interactionAccess.syncMouse(machine.phase());
+				synchronizeNativeInput();
+			}
 		}
 	}
 
@@ -935,7 +971,7 @@ public final class ClientPingRuntime {
 	private void rejectSelectorRelease(SelectorReleaseRejection rejection, InteractionToken token,
 		@Nullable NativeSelectorContent content) {
 		long revision = content == null ? ClientInventory.NO_REQUEST : content.requestId();
-		logger.debug(() -> "selector release rejected: reason=" + rejection.code()
+		logger.debug(() -> "The client rejected the selector release before admitting it: reason=" + rejection.code()
 			+ " token=" + token.sequence() + " revision=" + revision
 			+ " route=selector action=false admitted=false");
 	}
@@ -953,17 +989,20 @@ public final class ClientPingRuntime {
 		}
 		// Consume the latest authorized content before committing so a revoked
 		// preview or removed row can never submit its stale reference.
-		if (selector != null) selector.tick(now);
+		if (selector != null && !tickSelector(now)) return;
 		if (!staySelectorAvailable()) {
 			cancelInventoryStay();
 			return;
 		}
+		@Nullable InteractionToken committing = baselineToken;
 		committingInventoryStay = true;
 		try {
 			baselineRelease();
 		} finally {
-			committingInventoryStay = false;
-			inventorySelectionStay.close();
+			if (baselineToken == committing) {
+				committingInventoryStay = false;
+				inventorySelectionStay.close();
+			}
 		}
 	}
 
@@ -985,7 +1024,7 @@ public final class ClientPingRuntime {
 		// A packet/reload boundary is not a frame; consume its owned content
 		// once so authorization or source revocation is visible before any
 		// later release can submit a stale row.
-		if (selector != null) selector.tick(now);
+		if (selector != null && !tickSelector(now)) return;
 		checkInventoryStayPath();
 	}
 
@@ -1034,9 +1073,10 @@ public final class ClientPingRuntime {
 		long frameTimeMillis,
 		long observedTimeMillis
 	) {
-		InteractionToken presented = baselineToken;
+		@Nullable InteractionToken presented = baselineToken;
 		if (!keyDown && machine.phase() != PingInteractionPhase.WHEEL_OPEN) baselineHeld = false;
-		var inputFrame = interactionAccess.inputFrame();
+		var inputFrame = machine.phase() == PingInteractionPhase.IDLE ? Optional.<NativeSelectorInput.Frame>empty() : wheelInputFrame();
+		if (presented != baselineToken) return noSelection();
 		boolean presentable = inputFrame.isPresent();
 		if (!baselineHeld || ClientConfig.HANDLER.getConfig().isLongPressCompatibilityMode()) gestureSkipHold.reset();
 		inputFrame.ifPresentOrElse(gestureSkipHold::synchronize, gestureSkipHold::rePrime);
@@ -1045,24 +1085,22 @@ public final class ClientPingRuntime {
 		if (selectorContent != null && machine.phase() != PingInteractionPhase.IDLE) {
 			try { selectorContent.tick(); }
 			catch (RuntimeException | LinkageError unavailable) {
-				Diagnostics.client().atDetailed().rateLimited(SELECTOR_CONTENT_UPDATE_FAILURE).failure(Level.WARN,
+				Diagnostics.client().atDetailed().rateLimited(SELECTOR_CONTENT_UPDATE_FAILURE).report(Level.WARN,
 					"selector-content-update", "client",
+					"The selector content preview could not be updated, so this update was skipped and the preview will be retried on a later frame.",
 					() -> "selector content update unavailable capture=" + activeInteraction.currentContext().orElse(null)
 						+ " phase=" + machine.phase() + " tick=" + localTick, unavailable);
 			}
 		}
 		if (machine.phase() == PingInteractionPhase.WHEEL_OPEN) {
+			if (!ownsWheel(presented)) return noSelection();
 			baselineMenuOpened = true;
 			if (selector == null) openSelector(frameTimeMillis);
+			if (!ownsWheel(presented)) return noSelection();
 			if (selector != null && presentable) {
 				var frame = inputFrame.orElseThrow();
-				prepareInventoryGeometry(frame, frameTimeMillis);
-				// The interaction frame owns projection publication. Paint consumes it unchanged.
-				long nowNanos = java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(frameTimeMillis);
-				selector.constrainPointer(selectorPaint.prepareViewport(selector.snapshot().radial(), frame.guiWidth(), frame.guiHeight(),
-					selectorStyle, nowNanos), frameTimeMillis);
-				selector.tick(frameTimeMillis);
-				selector.constrainPointer(selectorPaint.retargetViewport(selector.snapshot().radial(), selectorStyle, nowNanos), frameTimeMillis);
+				if (!prepareInventoryGeometry(frame, frameTimeMillis) || !projectSelector(frame, frameTimeMillis, false)
+					|| !tickSelector(frameTimeMillis) || !projectSelector(frame, frameTimeMillis, true)) return noSelection();
 			}
 			synchronizePreciseBranch();
 		}
@@ -1087,6 +1125,11 @@ public final class ClientPingRuntime {
 			sent == ClientPingActionDispatcher.DispatchOutcome.CREATE_SENT
 				? LongPressCompatibilityController.DispatchOutcome.CREATE_SENT : LongPressCompatibilityController.DispatchOutcome.NOT_SENT,
 			baselineMenuOpened);
+	}
+
+	private static LongPressCompatibilityController.BaselineOutcome noSelection() {
+		return new LongPressCompatibilityController.BaselineOutcome(Optional.empty(),
+			LongPressCompatibilityController.DispatchOutcome.NOT_SENT, false);
 	}
 
 	private void baselineAbort() {
@@ -1118,8 +1161,9 @@ public final class ClientPingRuntime {
 				if (Game == null || Game.level == null) return null;
 				try { return Component.Serializer.fromJson(json, Game.level.registryAccess()); }
 				catch (RuntimeException | LinkageError invalid) {
-					Diagnostics.client().atDetailed().rateLimited(SELECTOR_NAME_DECODE_FAILURE).failure(Level.WARN,
+					Diagnostics.client().atDetailed().rateLimited(SELECTOR_NAME_DECODE_FAILURE).report(Level.WARN,
 						"selector-content-name-decode", "client",
+						"The selector could not decode a preview target-name value, so the target-name property was omitted from this preview update.",
 						() -> "selector target name unavailable capture=" + capture + " nameJson=" + json, invalid);
 					return null;
 				}
@@ -1132,15 +1176,17 @@ public final class ClientPingRuntime {
 
 	static void reportSelectorPreviewStartFailure(InteractionToken token, PingInteractionPhase phase,
 		long tick, Throwable failure) {
-		Diagnostics.client().atNormal().rateLimited(SELECTOR_CONTENT_INIT_FAILURE).failure(Level.WARN,
+		Diagnostics.client().atNormal().rateLimited(SELECTOR_CONTENT_INIT_FAILURE).report(Level.WARN,
 			"selector-content-init", "preview-start-failed",
+			"The selector content preview failed while starting, so the error was contained and did not block the selector interaction.",
 			() -> "token=" + token.sequence() + " phase=" + phase + " tick=" + tick, failure);
 	}
 
 	static void reportSelectorProjectionUpdateSkipped(InteractionToken token,
 		SpatialSelectorSession.ContentFence fence, PingInteractionPhase phase, long tick, Throwable failure) {
-		Diagnostics.client().atNormal().rateLimited(SELECTOR_CONTENT_READ_FAILURE).failure(Level.WARN,
+		Diagnostics.client().atNormal().rateLimited(SELECTOR_CONTENT_READ_FAILURE).report(Level.WARN,
 			"selector-content-read", "projection-update-skipped",
+			"The selector could not read a content projection update, so this update was skipped and the selector kept its existing content.",
 			() -> "token=" + token.sequence() + " phase=" + phase + " tick=" + tick
 				+ " selectorSession=" + fence.selectorSession() + " requestId=" + fence.requestId()
 				+ " previewSession=" + fence.previewSession() + " candidateId=" + fence.candidateId(), failure);
@@ -1148,8 +1194,9 @@ public final class ClientPingRuntime {
 
 	static void reportSelectorPreviewCloseFailure(long token, PingInteractionPhase phase, long tick,
 		boolean hard, Throwable failure) {
-		Diagnostics.client().atNormal().rateLimited(SELECTOR_CONTENT_CLOSE_FAILURE).failure(Level.WARN,
+		Diagnostics.client().atNormal().rateLimited(SELECTOR_CONTENT_CLOSE_FAILURE).report(Level.WARN,
 			"selector-content-close", "preview-close-failed",
+			"Closing the selector content preview failed, so the close error was contained and the selector finished closing.",
 			() -> "token=" + token + " phase=" + phase + " hard=" + hard + " tick=" + tick, failure);
 	}
 
@@ -1220,19 +1267,24 @@ public final class ClientPingRuntime {
 		}
 		long request = selectorContent == null ? ClientInventory.NO_REQUEST : selectorContent.requestId();
 		var fence = new SpatialSelectorSession.ContentFence(context.token().sequence(), request, context.token().sequence(), ordinary.candidateId());
-		var content = selectorContent;
-		var opened = new SpatialSelectorSession<>(ordinary, Map.of(), selectorSettings, fence,
-			(target, bound) -> {
-				try { return content == null ? null : content.read(target, bound); }
-				catch (RuntimeException | LinkageError unavailable) {
-					reportSelectorProjectionUpdateSkipped(context.token(), bound, machine.phase(), localTick, unavailable);
-					return null;
-				}
-			}, interactionAccess.listGeometry(selectorStyle));
-		selector = opened;
-		Object level = interactionAccess.lifecycle().level();
-		opened.beginLivePrecise(context.token(), level);
+		@Nullable var content = selectorContent;
 		var token = context.token();
+		var captured = ordinary;
+		Object level = interactionAccess.lifecycle().level();
+		@Nullable var opened = prepareWheel(token, Stage.OPEN, () -> {
+			var session = new SpatialSelectorSession<ClientInventory.PreviewEntryReference>(captured, Map.of(), selectorSettings,
+				fence, (target, bound) -> {
+					try { return content == null ? null : content.read(target, bound); }
+					catch (RuntimeException | LinkageError unavailable) {
+						reportSelectorProjectionUpdateSkipped(context.token(), bound, machine.phase(), localTick, unavailable);
+						return null;
+					}
+				}, interactionAccess.listGeometry(selectorStyle));
+			session.beginLivePrecise(token, level);
+			return session;
+		});
+		if (opened == null) return;
+		selector = opened;
 		preciseRefresh = new PreciseCaptureRefresh(token, level, selectorSettings.preciseCapturePeriodTicks(),
 			() -> interactionAccess.capturePressRay().map(ray -> new PreciseCaptureRefresh.Inputs(token, level, ray,
 				selectorPolicy, selectorNativeDistance, selectorPingDistance)),
@@ -1245,11 +1297,15 @@ public final class ClientPingRuntime {
 		var trajectory = gestureSkipHold.take();
 		// Keep sample timing and corners, not merely the final pointer. This only
 		// seeds gesture history; machine eligibility still belongs to this frame.
-		opened.open(replay ? trajectory.pressTimeMillis() : now);
-		interactionAccess.inputFrame().ifPresent(frame -> constrainSelector(frame, replay ? trajectory.pressTimeMillis() : now));
+		long start = replay ? trajectory.pressTimeMillis() : now;
+		if (prepareWheel(token, Stage.OPEN, () -> opened.open(start)) == null) return;
+		// Constructing a session alone does not prove that its initial content can be opened.
+		wheelPrepared(Stage.OPEN);
+		var frame = wheelInputFrame();
+		if (!ownsWheel(token) || frame.isPresent() && !constrainSelector(frame.get(), start)) return;
 		if (replay) for (var sample : trajectory.samples()) {
 			if (selector != opened || context.token() != baselineToken || !activeInteraction.isCurrent(context.token())) return;
-			opened.moveGui(sample.deltaX(), sample.deltaY(), sample.timeMillis());
+			if (!navigateWheel(token, () -> opened.moveGui(sample.deltaX(), sample.deltaY(), sample.timeMillis()))) return;
 		}
 		if (selector != opened || context.token() != baselineToken || !activeInteraction.isCurrent(context.token())) return;
 		selectorInput = new NativeSelectorInput(opened);
@@ -1288,6 +1344,7 @@ public final class ClientPingRuntime {
 		baselineToken = null;
 		baselineHeld = false;
 		if (selectorInput != null) selectorInput.release();
+		lastSelectorFrame = null;
 		if (selector != null) selector.abort();
 		selector = null; selectorInput = null;
 		NativeSelectorContent old = selectorContent;
@@ -1300,51 +1357,200 @@ public final class ClientPingRuntime {
 		}
 	}
 
-	public Optional<SpatialSelectorSession.Snapshot> selectorSnapshot() {
-		interactionAccess.inputFrame().ifPresent(frame -> constrainSelector(frame, timeSource.nowMillis()));
-		return selector == null ? Optional.empty() : Optional.of(selector.snapshot());
+	private boolean ownsWheel(@Nullable InteractionToken token) {
+		return token != null && baselineToken == token && activeInteraction.isCurrent(token)
+			&& machine.phase() == PingInteractionPhase.WHEEL_OPEN;
 	}
-	private void constrainSelector(NativeSelectorInput.Frame frame, long nowMillis) {
-		if (selector == null) return;
-		prepareInventoryGeometry(frame, nowMillis);
-		selector.constrainPointer(selectorPaint.lastViewport(frame.guiWidth(), frame.guiHeight()), nowMillis);
+
+	private void clearWheelRecovery() {
+		interruptedStages.clear();
+	}
+
+	private void wheelFailed(@Nullable InteractionToken token, WheelLayoutFailure failure) {
+		boolean aborted = ownsWheel(token);
+		boolean tail = token == null && baselineToken == null && selector == null;
+		if (aborted) {
+			// Fence the token and release every input/preview owner before diagnostics or chat can re-enter.
+			abort(true);
+		} else if (tail) selectorPaint.reset();
+		if (failure.report(aborted, tail) && aborted) interruptedStages.add(failure.stage());
+		if (aborted) WheelFailureNotice.showOnce(failure.getCause());
+	}
+
+	private void wheelPrepared(Stage stage) {
+		if (!interruptedStages.remove(stage)) return;
+		stage.recovered();
+	}
+
+	/** Only CPU-side layout, metrics, viewport and immutable projection work may enter here. */
+	private <T> @Nullable T prepareWheel(@Nullable InteractionToken token, Stage stage, Supplier<T> work) {
+		if (!ownsWheel(token) || preparingWheel == token) return null;
+		@Nullable InteractionToken previous = preparingWheel;
+		preparingWheel = token;
+		try {
+			T result = work.get();
+			if (interruptedStages.contains(stage) && stage != Stage.OPEN && ownsWheel(token)
+				&& !(result instanceof Optional<?> frame && frame.isEmpty())) wheelPrepared(stage);
+			return ownsWheel(token) ? result : null;
+		} catch (RuntimeException | LinkageError | AssertionError failure) {
+			wheelFailed(token, WheelLayoutFailure.at(stage, failure));
+			return null;
+		} finally { preparingWheel = previous; }
+	}
+
+	/** A stored measurement callback can run again inside navigation, including stay-open packet updates. */
+	private boolean navigateWheel(@Nullable InteractionToken token, Runnable navigation) {
+		if (!ownsWheel(token) || preparingWheel == token) return false;
+		@Nullable InteractionToken previous = preparingWheel;
+		preparingWheel = token;
+		try { navigation.run(); }
+		catch (WheelLayoutFailure failure) { wheelFailed(token, failure); return false; }
+		finally { preparingWheel = previous; }
+		return ownsWheel(token);
+	}
+
+	private boolean tickSelector(long now) {
+		@Nullable var opened = selector;
+		return opened != null && navigateWheel(baselineToken, () -> opened.tick(now));
+	}
+
+	private Optional<NativeSelectorInput.Frame> wheelInputFrame() {
+		if (machine.phase() != PingInteractionPhase.WHEEL_OPEN) return interactionAccess.inputFrame();
+		@Nullable var frame = prepareWheel(baselineToken, Stage.WINDOW, interactionAccess::inputFrame);
+		if (frame == null) return Optional.empty(); // abort or replacement: never overwrite a new owner's sample
+		lastSelectorFrame = frame.orElse(null);
+		return frame;
+	}
+
+	public Optional<SpatialSelectorSession.Snapshot> selectorSnapshot() {
+		@Nullable var opened = selector;
+		if (opened == null) return Optional.empty();
+		var frame = wheelInputFrame();
+		if (selector != opened || frame.isPresent() && !constrainSelector(frame.get(), timeSource.nowMillis())) return Optional.empty();
+		return Optional.ofNullable(prepareWheel(baselineToken, Stage.SNAPSHOT, opened::snapshot));
+	}
+
+	private boolean constrainSelector(NativeSelectorInput.Frame frame, long nowMillis) {
+		if (!prepareInventoryGeometry(frame, nowMillis)) return false;
+		return prepareWheel(baselineToken, Stage.VIEWPORT, () -> {
+			selector.constrainPointer(selectorPaint.lastViewport(frame.guiWidth(), frame.guiHeight()), nowMillis);
+			return true;
+		}) != null;
+	}
+
+	/** The interaction frame samples the pan once. Navigation retargets that projection, paint only consumes it. */
+	private boolean projectSelector(NativeSelectorInput.Frame frame, long nowMillis, boolean retarget) {
+		@Nullable var snapshot = prepareWheel(baselineToken, Stage.SNAPSHOT, selector::snapshot);
+		if (snapshot == null) return false;
+		long nanos = java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(nowMillis);
+		return prepareWheel(baselineToken, Stage.VIEWPORT, () -> {
+			selector.constrainPointer(retarget ? selectorPaint.retargetViewport(snapshot.radial(), selectorStyle, nanos)
+				: selectorPaint.prepareViewport(snapshot.radial(), frame.guiWidth(), frame.guiHeight(), selectorStyle, nanos), nowMillis);
+			return true;
+		}) != null;
 	}
 	/**
 	 * Interaction geometry is measured before viewport confinement and before
 	 * move/scroll/release/tick paths. Paint-only frames use the same preparation
 	 * without advancing interaction time.
 	 */
-	private void prepareInventoryGeometry(NativeSelectorInput.Frame frame, long nowMillis) {
-		if (selector == null || selectorStyle == null) return;
+	private boolean prepareInventoryGeometry(NativeSelectorInput.Frame frame, long nowMillis) {
+		@Nullable var opened = selector;
+		@Nullable var token = baselineToken;
+		if (opened == null || selectorStyle == null || token == null) return false;
 		ClientMonitorCollector collector = monitor.collector();
 		boolean measuring = collector.enabled();
 		if (measuring) collector.begin(Lane.PREVIEW, Phase.PREPARE);
 		try {
-			selector.prepareInventoryGeometry(view -> interactionAccess.listGeometry(selectorStyle, frame, view),
-				interactionAccess::inventoryDisplay, nowMillis);
+			return prepareWheel(token, Stage.INVENTORY, () -> {
+				opened.prepareInventoryGeometry(view -> {
+					try {
+						var geometry = interactionAccess.listGeometry(selectorStyle, frame, view);
+						if (interruptedStages.contains(Stage.ROW) && !view.rows().isEmpty() && ownsWheel(token)) wheelPrepared(Stage.ROW);
+						return geometry;
+					} catch (RuntimeException | LinkageError | AssertionError failure) {
+						throw WheelLayoutFailure.at(Stage.INVENTORY, failure);
+					}
+				}, this::inventoryDisplay, nowMillis);
+				return true;
+			}) != null;
 		} finally { if (measuring) collector.end(Lane.PREVIEW, Phase.PREPARE); }
 	}
-	public void drawSelector(GuiGraphics graphics) {
+
+	private SpatialInventoryView.@Nullable RowDisplay inventoryDisplay(SpatialInventoryView.Row row) {
+		try { return interactionAccess.inventoryDisplay(row); }
+		catch (RuntimeException | LinkageError | AssertionError unavailable) {
+			Diagnostics.client().atNormal().rateLimited(INVENTORY_ROW_DISPLAY_FAILURE).report(Level.WARN,
+				"selector/inventory-row-display", "text-only",
+				"The selector could not resolve the display for an inventory row, so it will show a fallback label without an icon.",
+				() -> "stage=row-display lane=" + row.resourceKind() + " rowId=" + row.key() + " itemId=" + row.itemId(), unavailable);
+			return new SpatialInventoryView.RowDisplay(
+				row.resourceKind() == nx.pingwheel.common.presentation.inventory.InventoryResourceKind.FLUID
+					? nx.pingwheel.common.presentation.inventory.client.ClientFluidDisplay.fallbackName(row.label()) : Component.translatable(row.label()));
+		}
+	}
+
+	public void drawSelector(@Nullable GuiGraphics graphics) {
+		drawSelector(graphics, SpatialOverlayRenderer.FrameEntry.UNKNOWN);
+	}
+
+	public void drawSelector(@Nullable GuiGraphics graphics, SpatialOverlayRenderer.FrameEntry entry) {
+		// Even a replacement token must not enter the shared painter inside a recoverable layout callback.
+		if (preparingWheel != null || drawingSelector) return;
 		ClientMonitorCollector collector = monitor.collector();
 		boolean measuring = collector.enabled();
 		if (measuring) collector.begin(Lane.PREVIEW, Phase.DRAW);
-		try { drawSelectorUnmeasured(graphics); }
-		finally { if (measuring) collector.end(Lane.PREVIEW, Phase.DRAW); }
+		drawingSelector = true;
+		try { drawSelectorUnmeasured(graphics, entry); }
+		finally {
+			drawingSelector = false;
+			if (measuring) collector.end(Lane.PREVIEW, Phase.DRAW);
+		}
 	}
-	private void drawSelectorUnmeasured(GuiGraphics graphics) {
-		var inputFrame = interactionAccess.inputFrame();
-		if (inputFrame.isEmpty()) return;
-		if (selectorStyle == null || (selector == null && !selectorPaint.isAnimating())) return;
-		constrainSelector(inputFrame.get(), timeSource.nowMillis());
-		var opened = selector;
-		var snapshot = opened == null ? null : opened.snapshot();
-		Function<SpatialController.ChoiceView, Component> details = snapshot == null ? null
-			: new SelectorPreciseTargetLabels(snapshot, selectorTargetNames::resolve)::detail;
-		selectorPaint.drawFrame(graphics, snapshot == null ? null : snapshot.radial(),
-			snapshot == null ? null : snapshot.inventoryView(), this::selectorChoiceLabel, details, selectorStyle,
-			java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(timeSource.nowMillis()),
-			snapshot == null ? selectorPaint.lastViewport(inputFrame.get().guiWidth(), inputFrame.get().guiHeight()) : snapshot.viewport());
-		acknowledgeSelectorPaint(opened, snapshot, selectorPaint.paintedChoiceIds());
+	private void drawSelectorUnmeasured(@Nullable GuiGraphics graphics, SpatialOverlayRenderer.FrameEntry entry) {
+		@Nullable var opened = selector;
+		@Nullable var token = baselineToken;
+		if (selectorStyle == null || (opened == null && !selectorPaint.isAnimating())) return;
+		Optional<NativeSelectorInput.Frame> inputFrame;
+		try { inputFrame = wheelInputFrame(); }
+		catch (RuntimeException | LinkageError | AssertionError failure) {
+			if (opened != null) throw failure;
+			wheelFailed(token, WheelLayoutFailure.at(Stage.WINDOW, failure));
+			return;
+		}
+		if (inputFrame.isEmpty() || selector != opened || baselineToken != token) return;
+		var frame = inputFrame.get();
+		if (opened != null && !constrainSelector(frame, timeSource.nowMillis())) return;
+		@Nullable var snapshot = opened == null ? null : prepareWheel(token, Stage.SNAPSHOT, opened::snapshot);
+		if (opened != null && snapshot == null) return;
+		@Nullable Function<SpatialController.ChoiceView, @Nullable Component> details;
+		SpatialController.@Nullable Viewport viewport;
+		try {
+			details = snapshot == null ? null : new SelectorPreciseTargetLabels(snapshot, selectorTargetNames::resolve)::detail;
+			viewport = snapshot == null ? selectorPaint.lastViewport(frame.guiWidth(), frame.guiHeight()) : snapshot.viewport();
+		} catch (RuntimeException | LinkageError | AssertionError failure) {
+			wheelFailed(token, WheelLayoutFailure.at(Stage.FRAME, failure));
+			return;
+		}
+		if (selector != opened || baselineToken != token) return;
+		@Nullable InteractionToken previous = preparingWheel;
+		preparingWheel = token;
+		try {
+			selectorPaint.drawFrame(graphics, snapshot == null ? null : snapshot.radial(),
+				snapshot == null ? null : snapshot.inventoryView(), this::selectorChoiceLabel, details, selectorStyle,
+				java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(timeSource.nowMillis()), viewport, entry);
+		} catch (WheelLayoutFailure failure) {
+			// Only a failure proven to precede the first paint/flush can reach this branch.
+			wheelFailed(token, failure);
+			return;
+		} finally { preparingWheel = previous; }
+		if (opened == null || snapshot == null || selector != opened || !ownsWheel(token)) return;
+		@Unmodifiable Set<String> paintedChoiceIds = selectorPaint.paintedChoiceIds();
+		acknowledgeSelectorPaint(opened, snapshot, paintedChoiceIds);
+		if (!interruptedStages.isEmpty() && !paintedChoiceIds.isEmpty()) {
+			wheelPrepared(Stage.FRAME);
+			wheelPrepared(Stage.NODE);
+		}
 	}
 
 	/**
@@ -1381,38 +1587,75 @@ public final class ClientPingRuntime {
 		try { prepareInventoryTrackingUnmeasured(frame); }
 		finally { if (measuring) collector.end(Lane.TRACKING, Phase.PREPARE); }
 	}
+	private void clearTrackingPaint() {
+		trackingPaint = List.of();
+		InventoryTrackingDiagnostics.unavailable();
+	}
 	private void prepareInventoryTrackingUnmeasured(nx.pingwheel.common.render.WorldRenderContext frame) {
-		if (inventory == null || Game == null || Game.level == null) { trackingPaint = List.of(); return; }
-		String dimension = Game.level.dimension().location().toString();
-		var lines = new java.util.ArrayList<nx.pingwheel.common.render.InventoryTrackingRenderer.MarkerLines>();
-		for (var marker : markerStore.hudRenderMarkers()) {
-			if (!dimension.equals(marker.target().dimensionId())) continue;
-			var entries = nx.pingwheel.common.render.InventoryTrackingRenderer.lines(inventory.tracking(marker.id()));
-			if (entries.isEmpty()) continue;
-			MarkerOverlayState.@Nullable MarkerPresentation sample = MarkerOverlayState.INSTANCE
-				.lookupPresentation(marker.id(), marker.target(), dimension).orElse(null);
-			WorldVector point = sample != null ? sample.position()
-				: candidatePosition(marker, dimension, ClientPingRuntime::liveMarkerEntityPosition);
-			Vec3 position = new Vec3(point.x(), point.y(), point.z());
-			var screen = nx.pingwheel.common.math.MathUtils.worldToScreen(position, frame.modelViewMatrix, frame.projectionMatrix);
-			if (screen == null || screen.isBehindCamera()) continue;
-			double distance = frame.camera.getPosition().distanceTo(position);
-			lines.add(new nx.pingwheel.common.render.InventoryTrackingRenderer.MarkerLines(
-				screen.x, screen.y, MarkerView.distanceFactor(distance), sample != null && sample.hasItemIcon(), entries));
+		// Neither a failed lookup nor a reentrant draw can see the preceding frame.
+		trackingPaint = List.of();
+		if (inventory == null || Game == null || Game.level == null) {
+			InventoryTrackingDiagnostics.unavailable();
+			return;
 		}
-		trackingPaint = List.copyOf(lines);
+		String stage = "setup";
+		boolean markerFailed = false;
+		try {
+			String dimension = Game.level.dimension().location().toString();
+			var lines = new java.util.ArrayList<InventoryTrackingRenderer.MarkerLines>();
+			stage = "iterate";
+			for (var marker : markerStore.hudRenderMarkers()) {
+				if (!dimension.equals(marker.target().dimensionId())) continue;
+				var id = marker.id();
+				String markerStage = "lines";
+				try {
+					@Unmodifiable List<InventoryTrackingRenderer.Line> entries = InventoryTrackingRenderer.lines(inventory.tracking(id));
+					if (entries.isEmpty()) {
+						InventoryTrackingDiagnostics.markerUnavailable(id.value());
+						continue;
+					}
+					markerStage = "presentation";
+					MarkerOverlayState.@Nullable MarkerPresentation sample = MarkerOverlayState.INSTANCE
+						.lookupPresentation(id, marker.target(), dimension).orElse(null);
+					markerStage = "position";
+					WorldVector point = sample != null ? sample.position()
+						: candidatePosition(marker, dimension, ClientPingRuntime::liveMarkerEntityPosition);
+					Vec3 position = new Vec3(point.x(), point.y(), point.z());
+					markerStage = "projection";
+					@Nullable var screen = nx.pingwheel.common.math.MathUtils.worldToScreen(position, frame.modelViewMatrix, frame.projectionMatrix);
+					if (screen == null || screen.isBehindCamera()) continue;
+					markerStage = "distance";
+					double distance = frame.camera.getPosition().distanceTo(position);
+					lines.add(new InventoryTrackingRenderer.MarkerLines(
+						screen.x, screen.y, MarkerView.distanceFactor(distance), sample != null && sample.hasItemIcon(), entries));
+				} catch (RuntimeException | LinkageError | AssertionError failure) {
+					markerFailed = true;
+					InventoryTrackingDiagnostics.markerPrepareFailed(id.value(), markerStage, failure);
+					continue;
+				}
+				InventoryTrackingDiagnostics.markerPrepared(id.value());
+			}
+			stage = "publish";
+			trackingPaint = List.copyOf(lines);
+		} catch (RuntimeException | LinkageError | AssertionError failure) {
+			InventoryTrackingDiagnostics.framePrepareFailed(stage, failure);
+			return;
+		}
+		if (!trackingPaint.isEmpty()) InventoryTrackingDiagnostics.framePrepared();
+		else if (!markerFailed) InventoryTrackingDiagnostics.unavailable();
 	}
 	public void drawInventoryTracking(GuiGraphics graphics) {
 		ClientMonitorCollector collector = monitor.collector();
 		boolean measuring = collector.enabled();
 		if (measuring) collector.begin(Lane.TRACKING, Phase.DRAW);
-		try { nx.pingwheel.common.render.InventoryTrackingRenderer.draw(graphics, trackingPaint); }
+		try { InventoryTrackingRenderer.draw(graphics, trackingPaint); }
 		finally { if (measuring) collector.end(Lane.TRACKING, Phase.DRAW); }
 	}
 	public void onPresentationPreview(PresentationPreviewS2CPacket packet) {
 		if (contentPreview != null && selectorContent != null && observeInteractionLifecycle()) contentPreview.accept(packet);
 	}
 	public void rePrimeSelectorInput() {
+		lastSelectorFrame = null;
 		if (selectorInput != null) selectorInput.rePrime();
 		gestureSkipHold.rePrime();
 	}
@@ -1422,20 +1665,21 @@ public final class ClientPingRuntime {
 	private final WheelMouseCapture.InputTransition mouseInputTransition = new WheelMouseCapture.InputTransition() {
 		public void before() { rePrimeSelectorInput(); }
 		public void after(double x, double y) {
-			if (selectorInput != null) interactionAccess.inputFrame().ifPresentOrElse(
-				frame -> selectorInput.prime(x, y, frame), selectorInput::rePrime);
+			@Nullable var input = selectorInput;
+			if (input != null) wheelInputFrame().ifPresentOrElse(
+				frame -> input.prime(x, y, frame), input::rePrime);
 		}
 	};
 	public boolean isSelectorMouseTransition() { return selectorInput != null || wheelMouseCapture.isTransitioning(); }
 	private void synchronizeNativeInput() {
-		if (selectorInput == null) {
-			interactionAccess.inputFrame().ifPresentOrElse(gestureSkipHold::synchronize, gestureSkipHold::rePrime);
+		@Nullable var input = selectorInput;
+		if (input == null) {
+			if (gestureSkipHold.active()) interactionAccess.inputFrame().ifPresentOrElse(gestureSkipHold::synchronize, gestureSkipHold::rePrime);
 			return;
 		}
-		interactionAccess.inputFrame().ifPresentOrElse(frame -> {
-			constrainSelector(frame, timeSource.nowMillis());
-			selectorInput.synchronize(frame);
-		}, selectorInput::rePrime);
+		wheelInputFrame().ifPresentOrElse(frame -> {
+			if (selectorInput == input && constrainSelector(frame, timeSource.nowMillis())) input.synchronize(frame);
+		}, input::rePrime);
 	}
 	public void onMouseMove(long window, double x, double y) {
 		if (!observeInteractionLifecycle()) return;
@@ -1450,11 +1694,15 @@ public final class ClientPingRuntime {
 			return;
 		}
 		if (machine.phase() != PingInteractionPhase.WHEEL_OPEN) return;
-		interactionAccess.inputFrame().ifPresentOrElse(frame -> {
+		var input = selectorInput;
+		var current = wheelInputFrame();
+		if (selectorInput != input) return;
+		if (current.isEmpty()) input.rePrime();
+		else {
+			var frame = current.get();
 			long now = timeSource.nowMillis();
-			constrainSelector(frame, now);
-			selectorInput.onMove(window, x, y, frame, now);
-		}, selectorInput::rePrime);
+			if (!constrainSelector(frame, now) || !navigateWheel(baselineToken, () -> input.onMove(window, x, y, frame, now))) return;
+		}
 		synchronizePreciseBranch();
 		checkInventoryStayPath();
 	}
@@ -1462,10 +1710,27 @@ public final class ClientPingRuntime {
 		if (!observeInteractionLifecycle()) return false;
 		checkInventoryStayPath();
 		if (selectorInput == null || machine.phase() != PingInteractionPhase.WHEEL_OPEN) return false;
-		var frame = interactionAccess.inputFrame();
-		if (frame.isEmpty()) { selectorInput.rePrime(); return false; }
-		constrainSelector(frame.get(), timeSource.nowMillis());
-		return selectorInput.onScroll(window, horizontal, vertical, frame.get(), timeSource.nowMillis());
+		var input = selectorInput;
+		NativeSelectorInput.@Nullable Frame previous = lastSelectorFrame;
+		// A nested callback cannot sample or navigate while its owner is preparing this frame.
+		if (preparingWheel != null && preparingWheel == baselineToken) return previous != null && ownsScroll(previous, window);
+		var frame = wheelInputFrame();
+		if (frame.isEmpty()) {
+			// A failed read disposed the owner. A merely absent viewport still passes through as before.
+			if (selectorInput != input) return previous != null && ownsScroll(previous, window);
+			input.rePrime();
+			return false;
+		}
+		var current = frame.get();
+		if (selectorInput != input || !constrainSelector(current, timeSource.nowMillis())) {
+			// This callback belonged to the old wheel. Do not leak an owned scroll to the hotbar.
+			return ownsScroll(current, window);
+		}
+		return input.onScroll(window, horizontal, vertical, current, timeSource.nowMillis());
+	}
+
+	private static boolean ownsScroll(NativeSelectorInput.Frame frame, long window) {
+		return window == frame.window() && frame.focused() && !frame.grabbed() && frame.nativeOwned();
 	}
 
 	private final class RuntimeInteractionPort implements LongPressCompatibilityController.InteractionPort {
@@ -1633,28 +1898,18 @@ public final class ClientPingRuntime {
 		}
 		public SpatialSelectorSession.ListGeometry listGeometry(SpatialOverlayRenderer.Style style, NativeSelectorInput.Frame frame,
 			nx.pingwheel.common.render.SpatialInventoryView view) {
-			return SpatialSelectorSession.ListGeometry.fromMetrics(nx.pingwheel.common.render.SpatialInventoryLayout.measure(
+			return SpatialSelectorSession.ListGeometry.fromMetrics(nx.pingwheel.common.render.SpatialInventoryLayout.measureForInput(
 				view, frame.guiWidth(), frame.guiHeight(), Game.font.lineHeight, style.inventoryTextScale(),
 				style.inventoryMaxWidthFraction(), style.inventoryMaxHeightFraction(), Game.font::width),
 				measuredItemMenuClearance(style, frame.guiWidth(), frame.guiHeight()));
 		}
-		public nx.pingwheel.common.render.SpatialInventoryView.RowDisplay inventoryDisplay(
-			nx.pingwheel.common.render.SpatialInventoryView.Row row) {
-			try {
-				if (row.resourceKind() == nx.pingwheel.common.presentation.inventory.InventoryResourceKind.FLUID) {
-					var fluid = nx.pingwheel.common.presentation.inventory.client.ClientFluidDisplay.resolve(row.itemId(), row.label(), row.displayJson());
-					return new nx.pingwheel.common.render.SpatialInventoryView.RowDisplay(fluid.name(), fluid.fluid());
-				}
-				var display = nx.pingwheel.common.presentation.inventory.client.ClientItemDisplay.resolve(row.itemId(), row.label(), row.displayJson());
-				return new nx.pingwheel.common.render.SpatialInventoryView.RowDisplay(display.name(), display.stack());
-			} catch (RuntimeException | LinkageError unavailable) {
-				Diagnostics.client().atDetailed().rateLimited(INVENTORY_ROW_DISPLAY_FAILURE).failure(Level.WARN,
-					"selector/inventory-row-display", "client",
-					() -> "itemId=" + row.itemId() + " label=" + row.label(), unavailable);
-				return new nx.pingwheel.common.render.SpatialInventoryView.RowDisplay(
-					row.resourceKind() == nx.pingwheel.common.presentation.inventory.InventoryResourceKind.FLUID
-						? nx.pingwheel.common.presentation.inventory.client.ClientFluidDisplay.fallbackName(row.label()) : Component.translatable(row.label()));
+		public SpatialInventoryView.RowDisplay inventoryDisplay(SpatialInventoryView.Row row) {
+			if (row.resourceKind() == nx.pingwheel.common.presentation.inventory.InventoryResourceKind.FLUID) {
+				var fluid = nx.pingwheel.common.presentation.inventory.client.ClientFluidDisplay.resolve(row.itemId(), row.label(), row.displayJson());
+				return new SpatialInventoryView.RowDisplay(fluid.name(), fluid.fluid());
 			}
+			var display = nx.pingwheel.common.presentation.inventory.client.ClientItemDisplay.resolve(row.itemId(), row.label(), row.displayJson());
+			return new SpatialInventoryView.RowDisplay(display.name(), display.stack());
 		}
 		private SpatialSelectorSession.ListGeometry measuredListGeometry(SpatialOverlayRenderer.Style style, int width, int height) {
 			return SpatialSelectorSession.ListGeometry.fromMetrics(nx.pingwheel.common.render.SpatialInventoryLayout.measure(
@@ -1672,6 +1927,7 @@ public final class ClientPingRuntime {
 		public void resetInput() {
 			InputUtils.resetPingInteraction();
 		}
+		public void interruptInput() { InputUtils.interruptPingInteraction(); }
 		public void applyToggle(SelectorIntent.CaptureToggle toggle, long timeMillis) { InputUtils.applySelectorToggle(toggle, timeMillis); }
 	}
 
@@ -2052,7 +2308,7 @@ public final class ClientPingRuntime {
 		// removed, so cleanup follows final record removal rather than sync loss.
 		forgetRemovedMarkers(expired);
 
-		logger.debug(() -> "marker client lifetime ended: count=" + expired.size()
+		logger.debug(() -> "The client ended the local lifetime of expired markers: count=" + expired.size()
 			+ " ids=" + expired.stream().map(marker -> Long.toString(marker.id().value())).toList()
 			+ " tick=" + localTick);
 	}
@@ -2130,6 +2386,7 @@ public final class ClientPingRuntime {
 	private @Nullable ClientInventory inventory;
 	public void inventory(@Nullable ClientInventory inventory) {
 		if (this.inventory != null && this.inventory != inventory) {
+			clearTrackingPaint();
 			this.inventory.monitor(null);
 			this.inventory.trackingFailureSink(ignored -> {});
 		}
@@ -2382,13 +2639,17 @@ public final class ClientPingRuntime {
 	}
 
 	static void reportChatTemplateLookupFailure(String pingTypeId, Throwable failure) {
-		Diagnostics.client().atNormal().rateLimited(CHAT_TEMPLATE_LOOKUP_FAILURE).failure(Level.WARN,
-			"chat/template-lookup", "legacy-template", () -> "pingType=" + pingTypeId, failure);
+		Diagnostics.client().atNormal().rateLimited(CHAT_TEMPLATE_LOOKUP_FAILURE).report(Level.WARN,
+			"chat/template-lookup", "legacy-template",
+			"Selecting the localized chat template failed, so this receipt will use the legacy chat template.",
+			() -> "pingType=" + pingTypeId, failure);
 	}
 
 	static void reportMarkerDisplayFailure(MarkerId markerId, Throwable failure) {
-		Diagnostics.client().atNormal().rateLimited(MARKER_DISPLAY_FAILURE).failure(Level.WARN,
-			"chat/marker-display", "receipt-not-displayed", () -> "markerId=" + markerId.value(), failure);
+		Diagnostics.client().atNormal().rateLimited(MARKER_DISPLAY_FAILURE).report(Level.WARN,
+			"chat/marker-display", "receipt-not-displayed",
+			"The marker receipt could not be displayed in chat, so the receipt line was skipped.",
+			() -> "markerId=" + markerId.value(), failure);
 	}
 
 	/**
@@ -2418,7 +2679,7 @@ public final class ClientPingRuntime {
 			dismissExpiredUnping(unping);
 		}
 
-		logger.debug("marker removed applied: markerId={} reason={}", markerId.value(), reason);
+		logger.debug("The client applied the marker removal: markerId={} reason={}", markerId.value(), reason);
 	}
 
 	private void forgetMarkerDisplay(MarkerId id) {
@@ -2455,6 +2716,7 @@ public final class ClientPingRuntime {
 		contentChat.cancel(id);
 		nameStore.onRemoved(id);
 		presentation.evict(id);
+		InventoryTrackingDiagnostics.markerUnavailable(id.value());
 		if (inventory != null) inventory.markerRemoved(id);
 	}
 
@@ -2468,7 +2730,7 @@ public final class ClientPingRuntime {
 		@Unmodifiable List<ClientMarker> superseded = markerStore.onWinnerChanged(targetKey, winnerId);
 		forgetRemovedMarkers(superseded);
 
-		logger.debug(() -> "marker winner applied: kind=" + targetKindOf(targetKey)
+		logger.debug(() -> "The client applied the marker winner change: kind=" + targetKindOf(targetKey)
 			+ " winner=" + winnerId.map(id -> Long.toString(id.value())).orElse("none"));
 	}
 
@@ -2498,17 +2760,17 @@ public final class ClientPingRuntime {
 				errorSink.showLocalError(
 					PingInteractionAction.TargetGone.TARGET_GONE_MESSAGE_KEY,
 					PingInteractionAction.TargetGone.TARGET_GONE_COLOR);
-				logger.debug("marker rejected target gone: requestId={} requestKind={}",
+				logger.debug("The marker request was rejected because the target is gone and local feedback was shown: requestId={} requestKind={}",
 					requestId, requestKind);
 			} else {
-				logger.debug("marker rejected target gone stale: requestId={} requestKind={}",
+				logger.debug("A marker request rejection for a gone target was logged as stale without showing local feedback: requestId={} requestKind={}",
 					requestId, requestKind);
 			}
 
 			return;
 		}
 
-		logger.debug("marker rejected: requestId={} requestKind={} reason={}",
+		logger.debug("The marker request was rejected: requestId={} requestKind={} reason={}",
 			requestId, requestKind, reason);
 	}
 

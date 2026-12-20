@@ -10,8 +10,14 @@ import net.minecraft.server.Bootstrap;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.phys.Vec3;
+import nx.pingwheel.common.diagnostics.LoggingProfile;
+import nx.pingwheel.common.domain.MarkerId;
+import nx.pingwheel.common.domain.Target;
+import nx.pingwheel.common.marker.MarkerAnchor;
+import nx.pingwheel.common.marker.MarkerSnapshot;
 import nx.pingwheel.common.math.EntityFrameResolution;
 import nx.pingwheel.common.math.EntityParentFrame;
+import nx.pingwheel.common.testing.DiagnosticLogCapture;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.joml.Matrix4d;
 import org.joml.Quaterniond;
@@ -21,6 +27,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @NotNullByDefault
 class EntityMarkerPointTest {
@@ -118,6 +125,28 @@ class EntityMarkerPointTest {
 			(value, partialTick) -> {
 				throw new NoClassDefFoundError("optional render pose unavailable");
 			}));
+	}
+
+	@Test
+	void anUnavailableFrameReportsOnlyTheTransitionAndTheNextTrustedPoint() {
+		var snapshot = new MarkerSnapshot(new MarkerId(38), new UUID(0, 13),
+			new Target.EntityTarget("minecraft:overworld", new UUID(0, 20)), "entity", "attention",
+			new MarkerAnchor(1, 2, 3), 0, 100);
+		var view = new MarkerView(ClientMarker.withLocalDuration(snapshot, 0, 1, 100));
+		var entity = new TestEntity();
+		entity.setPos(3, 4, 5);
+		try (var logs = new DiagnosticLogCapture(LoggingProfile.DEEP)) {
+			for (int i = 0; i < 2; i++) {
+				assertNull(EntityMarkerPoint.forLiveEntity(entity, 1, (e, tick) -> EntityFrameResolution.unavailable(), view));
+			}
+			for (int i = 0; i < 2; i++) {
+				assertEquals(EntityMarkerPoint.topCenter(entity.position(), entity.getBoundingBox().getYsize()),
+					EntityMarkerPoint.forLiveEntity(entity, 1, (e, tick) -> EntityFrameResolution.world(), view));
+			}
+			assertEquals(2, logs.operation("site=marker-hud/entity").size());
+			assertEquals(1, logs.operation("handling=frame-unavailable").size());
+			assertTrue(logs.operation("handling=recovered").getFirst().getMessage().getFormattedMessage().contains("marker=38"));
+		}
 	}
 
 	@Test

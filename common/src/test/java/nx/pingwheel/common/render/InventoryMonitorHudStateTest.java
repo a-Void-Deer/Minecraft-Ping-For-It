@@ -66,7 +66,9 @@ class InventoryMonitorHudStateTest {
 				if (failure.equals("none")) InventoryMonitorHud.draw(prepared, new InventoryMonitorHud.Viewport(1, 1), 9, state, host, painter);
 				else assertThrows(PaintFailure.class, () -> InventoryMonitorHud.draw(prepared, new InventoryMonitorHud.Viewport(1, 1), 9, state, host, painter));
 				assertEquals(1, host.captures, "one state capture, not one capture per row");
-				assertEquals(1, painter.events.stream().filter("flush"::equals).count());
+				assertEquals(failure.equals("none") || failure.equals("flush") ? 1 : 0,
+					painter.events.stream().filter("flush"::equals).count(),
+					"only complete geometry can be submitted, and a failed flush must not be retried");
 				assertEquals("disableScissor", painter.events.getLast());
 				assertFalse(painter.scissorActive);
 				assertEquals(initiallyEnabled, host.depthTest); assertEquals(!initiallyEnabled, host.depthMask);

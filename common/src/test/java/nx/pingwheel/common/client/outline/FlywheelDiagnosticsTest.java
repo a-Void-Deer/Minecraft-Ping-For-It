@@ -14,6 +14,7 @@ import nx.pingwheel.common.diagnostics.LoggingProfile;
 import nx.pingwheel.common.integration.IntegrationDiagnosticCapture;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
+import org.jetbrains.annotations.Unmodifiable;
 import nx.pingwheel.common.diagnostics.DiagnosticFaultReporter.Stage;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -60,9 +61,37 @@ class FlywheelDiagnosticsTest {
 				capture.events().stream().map(event -> event.getLevel()).toList());
 			assertEquals(0, details.get());
 			String mixed = capture.events().getLast().getMessage().getFormattedMessage();
-			assertTrue(mixed.contains("instance-resolution"));
-			assertTrue(mixed.contains("rendered-degraded-fallback-suppressed"));
+			assertTrue(mixed.contains("site=create-flywheel/instance-resolution"));
+			assertTrue(mixed.contains("handling=rendered-degraded"));
+			assertTrue(mixed.contains("post-processing is pending"));
 			assertTrue(capture.events().stream().noneMatch(event -> event.getMessage().getFormattedMessage().contains("private")));
+		}
+	}
+
+	@Test
+	void renderedOutcomesReportSubmittedGeometryAndPendingPostProcessing() {
+		try (IntegrationDiagnosticCapture capture = new IntegrationDiagnosticCapture(Level.ALL, LoggingProfile.DEBUG)) {
+			FlywheelDiagnostics diagnostics = FlywheelDiagnostics.global();
+			var failure = new IllegalStateException("rendered original");
+			assertTrue(diagnostics.report("partial", FlywheelDiagnosticReason.MASK_PARTIAL_EMISSION,
+				EntityBlockGeometryOutcome.RENDERED, FlywheelDiagnostics.FailureCategory.PARTIAL_EMISSION,
+				() -> "target", () -> "partial details", failure));
+			assertTrue(diagnostics.report("mixed", FlywheelDiagnosticReason.INSTANCE_RESOLUTION_FAILED,
+				EntityBlockGeometryOutcome.RENDERED, FlywheelDiagnostics.FailureCategory.INSTANCE_RESOLUTION,
+				() -> "target", () -> "mixed details", failure));
+			assertTrue(diagnostics.report("rendered", FlywheelDiagnosticReason.RENDERED,
+				EntityBlockGeometryOutcome.RENDERED, FlywheelDiagnostics.FailureCategory.NONE,
+				() -> "target", () -> "rendered details", null));
+			assertEquals(3, capture.events().size());
+			@Unmodifiable List<String> handlings = List.of("rendered-degraded", "rendered-degraded", "rendered");
+			for (int index = 0; index < capture.events().size(); index++) {
+				String message = capture.events().get(index).getMessage().getFormattedMessage();
+				assertTrue(message.contains("outcome=RENDERED"));
+				assertTrue(message.contains("submitted"));
+				assertTrue(message.contains("post-processing is pending"));
+				assertTrue(message.contains("handling=" + handlings.get(index)));
+				assertFalse(message.contains("fallback-suppressed"));
+			}
 		}
 	}
 

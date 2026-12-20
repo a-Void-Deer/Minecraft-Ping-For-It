@@ -197,9 +197,12 @@ public final class SimulatedDockingConnectorPresentationResolver implements Bloc
 		try {
 			return lookup.get().orElse(null);
 		} catch (Exception | LinkageError | AssertionError failure) {
-			Diagnostics.client().atNormal().rateLimited(operation.equals("simulated-block-entity-lookup") ? ENTITY_LOOKUP : BLOCK_LOOKUP)
-				.failure(org.apache.logging.log4j.Level.WARN, operation,
-				"resolver-lookup-unavailable", () -> "resolver=" + RESOLVER_ID + " id=" + id, failure);
+			boolean entityLookup = operation.equals("simulated-block-entity-lookup");
+			Diagnostics.client().atNormal().rateLimited(entityLookup ? ENTITY_LOOKUP : BLOCK_LOOKUP)
+				.report(org.apache.logging.log4j.Level.WARN, operation, "resolver-lookup-unavailable",
+					entityLookup ? "The Simulated connector resolver could not look up the block entity type needed to verify the owner."
+						: "A block registry lookup failed, so the Simulated resolver could not verify the docking connector pair.",
+					() -> "resolver=" + RESOLVER_ID + " id=" + id, failure);
 			return null;
 		}
 	}

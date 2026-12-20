@@ -11,6 +11,7 @@ import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import nx.pingwheel.common.diagnostics.Diagnostics;
+import org.apache.logging.log4j.Level;
 import org.jetbrains.annotations.Nullable;
 import nx.pingwheel.common.domain.Target;
 import nx.pingwheel.common.network.PresentationPreviewC2SPacket;
@@ -136,9 +137,11 @@ public final class ClientPresentationPreview {
 				local = reader.observe(binding.target, adapter.getValue().fields().keySet(), context);
 				if (local == null) local = Map.of();
 			} catch (RuntimeException | LinkageError unavailable) {
-				Diagnostics.client().atNormal().rateLimited(READER_FAILURE).warn("presentation/preview-reader",
-					"local-field-unavailable/server-preview-eligible", unavailable,
-					() -> "adapter=" + adapter.getKey() + " target=" + binding.target + " fields=" + adapter.getValue().fields().keySet());
+				Diagnostics.client().atNormal().rateLimited(READER_FAILURE).report(Level.WARN, "presentation/preview-reader",
+					"local-field-unavailable/server-preview-eligible",
+					"The local preview reader failed, so those field values are treated as unavailable and the server preview path remains eligible.",
+					() -> "adapter=" + adapter.getKey() + " target=" + binding.target + " fields=" + adapter.getValue().fields().keySet(),
+					unavailable);
 				local = Map.of();
 			}
 			for (var field : adapter.getValue().fields().entrySet()) {
@@ -160,8 +163,10 @@ public final class ClientPresentationPreview {
 		@Nullable RetainedSnapshot cached;
 		try { cached = retained.observed(binding.target, binding.targetTypeId).orElse(null); }
 		catch (RuntimeException | LinkageError unavailable) {
-			Diagnostics.client().atNormal().rateLimited(CACHE_FAILURE).warn("presentation/preview-cache",
-				"cache-unavailable/server-preview-eligible", unavailable, () -> "target=" + binding.target);
+			Diagnostics.client().atNormal().rateLimited(CACHE_FAILURE).report(Level.WARN, "presentation/preview-cache",
+				"cache-unavailable/server-preview-eligible",
+				"Reading the retained marker preview cache failed, so those cached values are unavailable and the server preview path remains eligible.",
+				() -> "target=" + binding.target, unavailable);
 			cached = null;
 		}
 		if (cached != null && binding.target.equals(cached.target()) && binding.targetTypeId.equals(cached.targetTypeId())

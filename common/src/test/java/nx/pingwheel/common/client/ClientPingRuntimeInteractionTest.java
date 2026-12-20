@@ -11,6 +11,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Predicate;
 
 import net.minecraft.SharedConstants;
+import net.minecraft.client.gui.Font;
 import net.minecraft.server.Bootstrap;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -30,6 +31,7 @@ import nx.pingwheel.common.client.spatial.SpatialSelectorSession;
 import nx.pingwheel.common.client.spatial.SelectorIntent;
 import nx.pingwheel.common.client.spatial.PreciseCaptureRefresh;
 import nx.pingwheel.common.config.ClientConfig;
+import nx.pingwheel.common.diagnostics.LoggingProfile;
 import nx.pingwheel.common.domain.BlockFace;
 import nx.pingwheel.common.domain.MarkerId;
 import nx.pingwheel.common.domain.ResolvedTarget;
@@ -64,6 +66,10 @@ import nx.pingwheel.common.presentation.preview.ClientPresentationPreview;
 import nx.pingwheel.common.presentation.preview.PreviewFieldAccess;
 import nx.pingwheel.common.presentation.preview.PreviewObservation;
 import nx.pingwheel.common.render.SpatialOverlayRenderer;
+import nx.pingwheel.common.render.SpatialInventoryView;
+import nx.pingwheel.common.render.RecordingWheelGraphics;
+import nx.pingwheel.common.testing.DiagnosticLogCapture;
+import nx.pingwheel.common.util.ClaimedInputState;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 
@@ -159,7 +165,13 @@ class ClientPingRuntimeInteractionTest {
 		final List<PreciseCaptureRefresh.Request> liveRequests = new ArrayList<>();
 		final List<java.util.function.Consumer<PreciseCaptureRefresh.Outcome>> distantCompletions = new ArrayList<>();
 		final List<SelectorIntent.CaptureToggle> toggles = new ArrayList<>();
+		final ClaimedInputState<String> rawClaim = new ClaimedInputState<>();
 		SpatialOverlayRenderer.Style selectorStyle;
+		Runnable measuring = () -> {};
+		Runnable readingFrame = () -> {};
+		Runnable preparingDisplay = () -> {};
+		java.util.function.Supplier<@Nullable Font> font = () -> null;
+		java.util.function.Consumer<SpatialInventoryView> measuringView = view -> {};
 		NativeSelectorInput.Frame frame = new NativeSelectorInput.Frame(1, 2000, 1400, 1000, 700, true, true);
 		double mouseX = 1000, mouseY = 700;
 		public Optional<GestureSkipHold.Position> mousePosition() { return Optional.of(new GestureSkipHold.Position(mouseX, mouseY)); }
@@ -207,14 +219,27 @@ class ClientPingRuntimeInteractionTest {
 		public void syncMouse(PingInteractionPhase phase) { grabbed = phase != PingInteractionPhase.WHEEL_OPEN; }
 		public void disposeMouse(boolean screenTransition) { disposals++; screenDisposal = screenTransition; grabbed = !screenTransition; }
 		public Optional<NativeSelectorInput.Frame> inputFrame() {
+			readingFrame.run();
 			return validFrame ? Optional.of(new NativeSelectorInput.Frame(frame.window(), frame.windowWidth(), frame.windowHeight(),
 				frame.guiWidth(), frame.guiHeight(), focus, grabbed, nativeOwned)) : Optional.empty();
 		}
 		public SpatialSelectorSession.ListGeometry listGeometry(SpatialOverlayRenderer.Style style) {
+			measuring.run();
 			selectorStyle = style;
 			return new SpatialSelectorSession.ListGeometry(5, 220, 18, 24, 20, 40);
 		}
-		public void resetInput() { resets++; }
+		@Override public @Nullable Font selectorFont() { return font.get(); }
+		@Override public SpatialSelectorSession.ListGeometry listGeometry(SpatialOverlayRenderer.Style style,
+			NativeSelectorInput.Frame frame, SpatialInventoryView view) {
+			measuringView.accept(view);
+			return listGeometry(style, frame);
+		}
+		@Override public SpatialInventoryView.@Nullable RowDisplay inventoryDisplay(SpatialInventoryView.Row row) {
+			preparingDisplay.run();
+			return null;
+		}
+		public void resetInput() { resets++; rawClaim.reset(); }
+		public void interruptInput() { resets++; rawClaim.interrupt(); }
 		public void applyToggle(SelectorIntent.CaptureToggle toggle, long timeMillis) { toggles.add(toggle); }
 	}
 	private static TargetSnapshot surface(TargetSnapshot value, WorldVector hit) {
@@ -1103,6 +1128,371 @@ class ClientPingRuntimeInteractionTest {
 
 	private static PresentationS2CPacket expired(MarkerId id) {
 		return PresentationS2CPacket.removed(100, 1, id, MarkerRemovalReason.EXPIRED);
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"open", "frame", "viewport", "cursor", "move", "scroll", "snapshot", "draw", "release",
+		"unping", "toggle", "list", "stay", "stay-packet", "precise"})
+	void requiredLayoutFailureAbortsTheOwnedWheelAndNeverCommitsOnRelease(String path) {
+		boolean stay = path.startsWith("stay");
+		ClientConfig.HANDLER.getConfig().getSpatialSelector().setInventorySelectionStayOpenEnabled(stay);
+		Fixture f = new Fixture();
+		if (stay || path.equals("list")) {
+			f.openList();
+			if (stay) { f.release(700); f.press(710); }
+		} else {
+			f.press(0);
+			if (!path.equals("open")) {
+				f.frame(250, true); f.prime();
+				switch (path) {
+					case "toggle" -> { f.enter("settings", 260); f.focus("settings:FLUIDS", 460); }
+					case "precise" -> { f.enter("precise", 260); f.focus("precise:entity_block", 460); f.paint(); }
+					case "unping" -> f.focus("cancel-marker", 260);
+					default -> f.focus("danger", 260);
+				}
+			}
+		}
+		long request = f.request();
+		Runnable failure = () -> { throw new IllegalStateException("private-layout-sentinel"); };
+		if (path.equals("viewport")) f.access.readingFrame = failure;
+		else f.access.measuring = failure;
+		switch (path) {
+			case "open" -> f.frame(250, true);
+			case "frame", "viewport" -> f.frame(480, true);
+			case "cursor" -> f.runtime.onMouseCursorEntered();
+			case "move" -> f.move(1, 0, 480);
+			case "scroll" -> assertTrue(f.runtime.onMouseScroll(1, 0, -1));
+			case "snapshot" -> assertTrue(f.runtime.selectorSnapshot().isEmpty());
+			case "draw" -> f.runtime.drawSelector(null);
+			case "stay-packet" -> f.runtime.onInventoryPacket(null);
+			default -> f.release(720);
+		}
+		f.access.measuring = f.access.readingFrame = () -> {};
+		assertEquals(PingInteractionPhase.IDLE, f.runtime.phase());
+		assertEquals(1, f.access.disposals);
+		assertEquals(1, f.access.resets);
+		assertTrue(f.access.grabbed);
+		assertFalse(f.runtime.isSelectorMouseTransition());
+		assertFalse(f.runtime.hasCompatibilityState());
+		assertTrue(f.runtime.selectorSnapshot().isEmpty());
+		assertEquals(0, f.inventory.stats().previewChannels());
+		assertEquals(1, f.sent.stream().filter(p -> p instanceof InventoryC2SPacket c
+			&& c.kind() == InventoryC2SPacket.Kind.CLOSE && c.requestId() == request).count());
+		int preciseReads = f.access.liveRequests.size();
+		f.access.completions.getFirst().run(); f.release(730); f.tick(760); f.frame(780, false);
+		assertEquals(preciseReads, f.access.liveRequests.size());
+		assertTrue(f.creates().isEmpty() && f.selects().isEmpty() && removals(f).isEmpty());
+		assertTrue(f.access.toggles.isEmpty() && f.validations.isEmpty());
+		f.press(900); f.frame(1150, true); f.prime(); f.focus("danger", 1160); f.release(1170);
+		assertEquals(1, f.creates().size());
+		assertEquals("danger", f.creates().getFirst().pingType());
+	}
+
+	@Test void enteringListCanFailDuringTheSecondMeasurementInsideNavigation() {
+		Fixture f = new Fixture(); f.press(0); f.inventoryRows(); f.frame(250, true); f.prime(); f.enter("content", 260);
+		String list = f.menu().choices().stream().filter(choice -> choice.id().endsWith(":inventory")).findFirst().orElseThrow().id();
+		f.focus(list, 460);
+		f.access.measuringView = view -> { if (view.open()) throw new LinkageError("new-list-layout"); };
+		f.frame(460 + FIXTURE_DWELL_MILLIS, true);
+		assertEquals(PingInteractionPhase.IDLE, f.runtime.phase());
+		assertEquals(0, f.inventory.stats().previewChannels());
+		f.release(700);
+		assertTrue(f.creates().isEmpty() && f.selects().isEmpty());
+	}
+
+	@Test void aRowDisplayFailureRetainsTheQuantityAndOriginalSelectionWithoutAborting() {
+		Fixture f = new Fixture();
+		f.access.preparingDisplay = () -> { throw new IllegalArgumentException("display-sentinel"); };
+		try (var logs = new DiagnosticLogCapture(LoggingProfile.DEEP)) {
+			f.openList();
+			var row = f.snapshot().inventoryView().rows().getFirst();
+			assertEquals(7L, row.count());
+			assertFalse(row.display().hasIcon());
+			assertFalse(row.display().name().getString().isEmpty());
+			f.release(700);
+			assertEquals("opaque", f.selects().getFirst().entryKey());
+			assertEquals(0, f.access.disposals);
+			assertEquals(1, logs.operation("display-sentinel").size());
+			String text = logs.operation("display-sentinel").getFirst().getMessage().getFormattedMessage();
+			assertTrue(text.contains("rowId=ITEM:opaque") && text.contains("itemId=minecraft:stone"));
+		}
+	}
+
+	@Test void oldMeasurementCannotAbortOrReleaseItsReentrantReplacement() {
+		Fixture f = new Fixture(); f.press(0); f.frame(250, true); f.prime(); f.focus("danger", 260);
+		long old = f.request();
+		f.access.measuring = () -> {
+			f.access.measuring = () -> {};
+			f.runtime.abort(); f.press(300); f.frame(550, true);
+			throw new IllegalArgumentException("stale-layout-sentinel");
+		};
+		f.release(270);
+		assertNotEquals(old, f.request());
+		assertTrue(f.runtime.selectorSnapshot().isPresent());
+		assertEquals(1, f.inventory.stats().previewChannels());
+		assertEquals(1, f.access.disposals);
+		assertTrue(f.creates().isEmpty());
+		f.prime(); f.focus("danger", 560); f.release(570);
+		assertEquals(1, f.creates().size());
+	}
+
+	@Test void aNestedReleaseCannotCommitThePreviousFocusWhileGeometryIsBeingMeasured() {
+		Fixture f = new Fixture(); f.press(0); f.frame(250, true); f.prime(); f.focus("danger", 260);
+		f.access.measuring = () -> {
+			f.access.measuring = () -> {};
+			f.release(270);
+			throw new IllegalStateException("abandoned-measurement");
+		};
+		f.runtime.drawSelector(null);
+		assertEquals(1, f.access.disposals);
+		assertTrue(f.validations.isEmpty() && f.creates().isEmpty());
+	}
+
+	@Test void selectorValidationExceptionsAreNotHandledAsLayoutFailures() {
+		Fixture f = new Fixture(); f.press(0); f.frame(250, true); f.prime(); f.focus("danger", 260);
+		var failure = new IllegalStateException("validator");
+		f.validationHook = () -> { throw failure; };
+		assertSame(failure, assertThrows(IllegalStateException.class, () -> f.release(270)));
+		assertEquals(0, f.access.disposals);
+		assertTrue(f.creates().isEmpty());
+	}
+
+	@ParameterizedTest @ValueSource(booleans = {false, true})
+	void preparingTheActualPainterAbortsOnlyALiveWheelAndDiscardsAnExitOnce(boolean exiting) throws ReflectiveOperationException {
+		Fixture f = new Fixture(); f.press(0); f.frame(250, true); f.prime(); f.focus("danger", 260);
+		f.access.font = RecordingWheelGraphics::markerFont;
+		var graphics = new RecordingWheelGraphics();
+		f.runtime.drawSelector(graphics);
+		if (exiting) f.release(270);
+		var attempts = new AtomicInteger();
+		f.access.font = () -> { attempts.incrementAndGet(); throw new IllegalStateException("painter-font"); };
+		try (var logs = new DiagnosticLogCapture(LoggingProfile.DEEP)) {
+			f.runtime.drawSelector(graphics);
+			f.runtime.drawSelector(graphics);
+			assertEquals(1, attempts.get(), "the failed animation is not retried on subsequent frames");
+			assertEquals(1, logs.operation("painter-font").size());
+			String report = logs.operation("painter-font").getFirst().getMessage().getFormattedMessage();
+			assertTrue(report.contains(exiting ? "handling=exit-discarded" : "handling=interaction-aborted"));
+			assertEquals(exiting ? 0 : 1, f.access.disposals);
+			assertEquals(exiting ? 0 : 1, f.access.resets);
+			f.release(280);
+			assertEquals(exiting ? 1 : 0, f.creates().size());
+		}
+	}
+
+	@Test void runtimeDoesNotTreatAnEscapingGuiSubmissionAsAnotherLayoutFailure() throws ReflectiveOperationException {
+		Fixture f = new Fixture(); f.press(0); f.frame(250, true);
+		f.access.font = RecordingWheelGraphics::markerFont;
+		var graphics = new RecordingWheelGraphics();
+		f.runtime.drawSelector(graphics);
+		f.frame(950, true);
+		graphics.failWhenSubmitting(0xFFFFFFFF); // the fully visible white centre pointer
+		try (var logs = new DiagnosticLogCapture(LoggingProfile.DEEP)) {
+			assertThrows(IllegalStateException.class, () -> f.runtime.drawSelector(graphics));
+			assertEquals(1, logs.operation("site=selector/draw").size());
+			assertTrue(logs.operation("interaction-aborted").isEmpty());
+			assertEquals(0, f.access.disposals);
+			assertEquals(PingInteractionPhase.WHEEL_OPEN, f.runtime.phase());
+		}
+		f.runtime.abort();
+	}
+
+	@Test void interruptedVirtualWheelCannotSeedOrReplayAnAdjacentPress() {
+		ClientConfig.HANDLER.getConfig().setLongPressCompatibilityMode(true);
+		Fixture f = new Fixture(); f.press(0); f.release(10); f.press(115); f.release(116); f.press(230); f.release(231);
+		f.frame(250, false); f.prime(); f.focus("cancel-marker", 260);
+		f.access.measuring = () -> { throw new IllegalStateException("ending-virtual-wheel"); };
+		f.press(400); // beyond the slice, ending the virtual wheel inside the compatibility press router
+		assertFalse(f.runtime.hasCompatibilityState());
+		assertEquals(PingInteractionPhase.IDLE, f.runtime.phase());
+		assertEquals(2, f.access.captures);
+		f.release(410); assertEquals(1, f.creates().size()); assertTrue(removals(f).isEmpty());
+	}
+
+	@Test void keyboardRepeatClicksAfterInterruptionDoNotArmAnotherTapBeforePhysicalRelease() {
+		Fixture f = new Fixture();
+		var claim = f.access.rawClaim;
+		assertTrue(claim.tryArm("ping")); f.press(0); f.frame(250, true);
+		f.access.measuring = () -> { throw new IllegalStateException("interrupt-held-key"); };
+		f.runtime.drawSelector(null);
+		f.access.measuring = () -> {};
+		assertEquals(PingInteractionPhase.IDLE, f.runtime.phase());
+		assertFalse(claim.isArmed());
+		assertFalse(claim.observe("unrelated", false));
+		for (int repeat = 0; repeat < 2; repeat++) {
+			assertFalse(claim.observe("ping", true));
+			if (claim.tryArm("ping")) f.press(300 + repeat);
+		}
+		assertFalse(claim.observe("ping", false), "the interrupted press has no release action");
+		f.frame(340, claim.isArmed());
+		assertEquals(1, f.access.captures);
+		assertTrue(f.creates().isEmpty());
+		assertTrue(claim.tryArm("ping")); f.press(400);
+		assertTrue(claim.observe("ping", false)); f.release(410);
+		assertEquals(1, f.creates().size());
+	}
+
+	@Test void expiredCompatibilityPressDuringMeasurementCannotReleaseOrReplayTheVirtualWheel() {
+		ClientConfig.HANDLER.getConfig().setLongPressCompatibilityMode(true);
+		Fixture f = new Fixture(); f.press(0); f.release(10); f.press(115); f.release(116); f.press(230); f.release(231);
+		f.frame(250, false); f.prime(); f.focus("danger", 260);
+		assertEquals("danger", f.menu().focusId());
+		f.access.measuring = () -> {
+			f.access.measuring = () -> {};
+			f.press(400);
+			throw new IllegalStateException("virtual-wheel-measurement");
+		};
+		f.runtime.drawSelector(null);
+		f.release(410);
+		assertEquals(PingInteractionPhase.IDLE, f.runtime.phase());
+		assertFalse(f.runtime.hasCompatibilityState());
+		assertEquals(2, f.access.captures, "no replayed third capture");
+		assertEquals(1, f.creates().size(), "only the original short press was dispatched");
+		assertEquals(1, f.validations.size());
+	}
+
+	@Test void replacementPaintWaitsOutsideTheOldReleaseMeasurementAndEscapesAtItsOwnBoundary() throws ReflectiveOperationException {
+		Fixture f = new Fixture(); f.press(0); f.frame(250, true); f.prime(); f.focus("danger", 260);
+		var graphics = new RecordingWheelGraphics();
+		var paints = new AtomicInteger();
+		f.access.font = () -> { paints.incrementAndGet(); return RecordingWheelGraphics.markerFont(); };
+		f.access.measuring = () -> {
+			f.access.measuring = () -> {};
+			f.runtime.abort(); f.press(300); f.frame(550, true);
+			f.runtime.drawSelector(graphics);
+			throw new IllegalArgumentException("old-measurement");
+		};
+		try (var logs = new DiagnosticLogCapture(LoggingProfile.DEEP)) {
+			f.release(270);
+			assertEquals(0, paints.get());
+			assertEquals(PingInteractionPhase.WHEEL_OPEN, f.runtime.phase());
+			f.runtime.drawSelector(graphics);
+			assertEquals(1, paints.get());
+			f.frame(1250, true); graphics.failWhenSubmitting(0xFFFFFFFF);
+			assertThrows(IllegalStateException.class, () -> f.runtime.drawSelector(graphics));
+			assertEquals(1, logs.operation("site=selector/draw").size());
+			assertEquals(1, logs.operation("handling=stale-layout").size());
+			assertTrue(f.creates().isEmpty());
+		}
+		f.runtime.abort();
+	}
+
+	@Test void abortInsideFontLookupCannotRepopulateAnExitAnimation() throws ReflectiveOperationException {
+		Fixture f = new Fixture(); f.press(0); f.frame(250, true);
+		var graphics = new RecordingWheelGraphics();
+		var reads = new AtomicInteger();
+		f.access.font = () -> {
+			if (reads.incrementAndGet() == 1) f.runtime.abort();
+			return RecordingWheelGraphics.markerFont();
+		};
+		f.runtime.drawSelector(graphics);
+		f.runtime.drawSelector(graphics);
+		assertEquals(1, reads.get(), "an aborted frame has no retained animation to draw");
+		assertEquals(PingInteractionPhase.IDLE, f.runtime.phase());
+		f.release(300); assertTrue(f.creates().isEmpty());
+	}
+
+	@ParameterizedTest @ValueSource(strings = {"owned", "foreign", "handoff", "grabbed", "reprimed"})
+	void failedScrollFrameConsumesOnlyThePreviouslyOwnedWindow(String state) {
+		Fixture f = new Fixture(); f.press(0); f.frame(250, true);
+		if (state.equals("handoff")) f.access.nativeOwned = false;
+		if (state.equals("grabbed")) f.access.grabbed = true;
+		f.runtime.onMouseCursorEntered();
+		if (state.equals("reprimed")) f.runtime.rePrimeSelectorInput();
+		long window = state.equals("foreign") ? 2 : 1;
+		var nested = new ArrayList<Boolean>();
+		f.access.readingFrame = () -> {
+			f.access.readingFrame = () -> {};
+			nested.add(f.runtime.onMouseScroll(window, 0, -1));
+			throw new IllegalStateException("scroll-frame");
+		};
+		assertEquals(state.equals("owned"), f.runtime.onMouseScroll(window, 0, -1));
+		assertEquals(List.of(state.equals("owned")), nested);
+		assertEquals(PingInteractionPhase.IDLE, f.runtime.phase());
+		assertFalse(f.runtime.onMouseScroll(1, 0, -1));
+		assertTrue(f.creates().isEmpty());
+	}
+
+	@Test void layoutAdmissionNeverSuppressesCleanupOrHidesAnIndependentStage() {
+		try (var logs = new DiagnosticLogCapture(LoggingProfile.DEEP)) {
+			Fixture f = new Fixture();
+			for (int time : List.of(0, 500)) {
+				f.press(time);
+				f.access.measuring = () -> { throw new IllegalStateException("layout-rate-sentinel"); };
+				f.frame(time + 250, true);
+			}
+			assertEquals(2, f.access.disposals);
+			assertEquals(1, logs.operation("layout-rate-sentinel").size());
+			f.access.measuring = () -> {};
+			f.press(1000); f.frame(1250, true);
+			assertEquals(1, logs.operation("site=selector/open").stream()
+				.filter(event -> event.getMessage().getFormattedMessage().contains("handling=recovered")).count());
+			f.access.readingFrame = () -> { throw new IllegalStateException("viewport-rate-sentinel"); };
+			f.frame(1260, true);
+			assertEquals(1, logs.operation("viewport-rate-sentinel").size());
+			f.access.readingFrame = () -> {};
+			f.access.measuring = () -> { throw new IllegalStateException("layout-rate-sentinel"); };
+			f.press(1500); f.frame(1750, true);
+			assertEquals(PingInteractionPhase.IDLE, f.runtime.phase());
+			f.access.measuring = () -> {};
+			f.press(2000); f.frame(2250, true);
+			assertEquals(PingInteractionPhase.WHEEL_OPEN, f.runtime.phase());
+			assertEquals(2, logs.operation("site=selector/open ").size(), "one warning and one recovery; a suppressed failure adds neither");
+			f.runtime.abort();
+		}
+	}
+
+	@Test void eachInterruptedStageRetainsItsOwnRecoveryAcrossLaterInteractions() {
+		try (var logs = new DiagnosticLogCapture(LoggingProfile.DEEP)) {
+			Fixture f = new Fixture();
+			f.press(0);
+			f.access.measuringView = view -> { throw new IllegalStateException("inventory-stage-sentinel"); };
+			f.frame(250, true);
+			f.access.measuringView = view -> {};
+			assertEquals(PingInteractionPhase.IDLE, f.runtime.phase());
+			assertEquals(1, logs.operation("site=selector/inventory-layout").stream()
+				.filter(event -> event.getMessage().getFormattedMessage().contains("handling=interaction-aborted")).count());
+			f.press(500);
+			f.access.measuring = () -> { throw new IllegalStateException("open-stage-sentinel"); };
+			f.frame(750, true);
+			f.access.measuring = () -> {};
+			assertEquals(PingInteractionPhase.IDLE, f.runtime.phase());
+			assertEquals(1, logs.operation("site=selector/open").stream()
+				.filter(event -> event.getMessage().getFormattedMessage().contains("handling=interaction-aborted")).count());
+			f.press(1000); f.frame(1250, true);
+			assertEquals(PingInteractionPhase.WHEEL_OPEN, f.runtime.phase());
+			assertEquals(2, logs.operation("handling=recovered").size());
+			assertEquals(1, logs.operation("site=selector/open").stream()
+				.filter(event -> {
+					var text = event.getMessage().getFormattedMessage();
+					return text.contains("handling=recovered") && text.contains("stage=open");
+				}).count());
+			assertEquals(1, logs.operation("site=selector/inventory-layout").stream()
+				.filter(event -> {
+					var text = event.getMessage().getFormattedMessage();
+					return text.contains("handling=recovered") && text.contains("stage=inventory-layout");
+				}).count());
+			f.runtime.abort();
+		}
+	}
+
+	@Test void worldChangeDropsPendingStageRecoveryWithoutClaimingItLater() {
+		try (var logs = new DiagnosticLogCapture(LoggingProfile.DEEP)) {
+			Fixture f = new Fixture();
+			f.press(0);
+			f.access.measuring = () -> { throw new IllegalStateException("open-lifecycle-sentinel"); };
+			f.frame(250, true);
+			f.access.measuring = () -> {};
+			assertEquals(PingInteractionPhase.IDLE, f.runtime.phase());
+			assertEquals(1, logs.operation("site=selector/open").stream()
+				.filter(event -> event.getMessage().getFormattedMessage().contains("handling=interaction-aborted")).count());
+			f.access.world = new Object();
+			f.runtime.onClientLevelChanged();
+			f.press(1000); f.frame(1250, true);
+			assertEquals(PingInteractionPhase.WHEEL_OPEN, f.runtime.phase());
+			assertTrue(logs.operation("handling=recovered").isEmpty());
+			f.runtime.abort();
+		}
 	}
 
 	@Test void listReleaseSendsSelectBeforeExactCloseAndNeverOrdinaryCreate() {

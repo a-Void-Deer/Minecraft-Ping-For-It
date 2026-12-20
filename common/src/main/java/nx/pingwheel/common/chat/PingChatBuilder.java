@@ -194,15 +194,19 @@ public final class PingChatBuilder {
 
 			return message;
 		} catch (RuntimeException unavailable) {
-			Diagnostics.client().atDetailed().rateLimited(WHOLE_TEMPLATE_FAILURE).failure(Level.WARN,
-				"chat/whole-template-build", "template", () -> "using legacy template", unavailable);
+			Diagnostics.client().atDetailed().rateLimited(WHOLE_TEMPLATE_FAILURE).report(Level.WARN,
+				"chat/whole-template-build", "template",
+				"The client could not build the ping chat message from its template, so it will use the legacy chat template.",
+				null, unavailable);
 			return build(playerName, pingType, targetName);
 		}
 	}
 
 	private static Component rejectedTemplate(String reason, String playerName, PingType pingType, Component targetName) {
-		Diagnostics.client().atDebug().rateLimited(WHOLE_TEMPLATE_REJECT).event(Level.DEBUG,
-			"chat/whole-template", reason, () -> "using legacy template");
+		Diagnostics.client().atDebug().rateLimited(WHOLE_TEMPLATE_REJECT).report(Level.DEBUG,
+			"chat/whole-template", reason,
+			"The client rejected the malformed ping chat template, so it will use the legacy chat template.",
+			null, null);
 		return build(playerName, pingType, targetName);
 	}
 

@@ -7,6 +7,7 @@ import org.jetbrains.annotations.Unmodifiable;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * Pure, bounded exception diagnostics with unredacted throwable messages.
@@ -36,6 +37,8 @@ public final class SafeExceptionReport {
 	public static final int MAX_MESSAGE_CHARACTERS = 800;
 	/** Context cannot consume the exception's source-frame budget. */
 	public static final int MAX_CONTEXT_CHARACTERS = 1200;
+	/** Readable delimiter that replaces structural line breaks in one-line reports. */
+	public static final String SINGLE_LINE_SEPARATOR = " | ";
 
 	private static final String TRUNCATED = "[truncated]";
 	private static final String NODE_TRUNCATED = "    [node truncated]\n";
@@ -45,6 +48,7 @@ public final class SafeExceptionReport {
 	private static final String CYCLE = "[cycle]";
 	private static final String UNAVAILABLE = "[unavailable]";
 	private static final String NULL_VALUE = "[null]";
+	private static final Pattern LINE_BREAK = Pattern.compile("\\R[\\h\\v]*");
 	private static final FailureObserver NO_OBSERVER = (accessor, failure) -> {};
 
 	/** Controlled accessor labels only; the failure is attempt-local and must not be retained. */
@@ -97,9 +101,24 @@ public final class SafeExceptionReport {
 			context == null ? "[null context]" : context,
 			MAX_CONTEXT_CHARACTERS, "[context truncated]"
 		);
-		String separator = ":\n";
+		String separator = "\n";
 		return boundedContext + separator
 			+ format(throwable, MAX_CHARACTERS - boundedContext.length() - separator.length(), observer);
+	}
+
+	/**
+	 * Flattens structural line breaks in an already formatted report into a
+	 * readable single line. Existing scalar escapes are left untouched, each
+	 * line-break sequence and its following horizontal indentation is replaced
+	 * with {@link #SINGLE_LINE_SEPARATOR}, consecutive structural lines collapse
+	 * to one separator, and a trailing break leaves no trailing separator. The
+	 * result is bounded by {@link #MAX_CHARACTERS}.
+	 */
+	public static String singleLine(String formatted) {
+		String flattened = LINE_BREAK.matcher(formatted).replaceAll(
+			match -> match.end() == formatted.length() ? "" : SINGLE_LINE_SEPARATOR);
+		return flattened.length() <= MAX_CHARACTERS ? flattened
+			: flattened.substring(0, MAX_CHARACTERS - TRUNCATED.length()) + TRUNCATED;
 	}
 
 	private static void renderNode(
@@ -459,6 +478,8 @@ public final class SafeExceptionReport {
 					case '\t' -> append("\\t");
 					case '\b' -> append("\\b");
 					case '\f' -> append("\\f");
+					case '\u2028' -> append("\\u2028");
+					case '\u2029' -> append("\\u2029");
 					default -> {
 						if (Character.isISOControl(character)) {
 							String hex = Integer.toHexString(character);

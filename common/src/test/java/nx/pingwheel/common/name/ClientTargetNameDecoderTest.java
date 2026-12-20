@@ -2,6 +2,7 @@ package nx.pingwheel.common.name;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.network.chat.Component;
@@ -16,6 +17,7 @@ import nx.pingwheel.common.domain.MarkerId;
 import nx.pingwheel.common.util.SafeExceptionReport;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -78,7 +80,8 @@ class ClientTargetNameDecoderTest {
 
 		assertTrue(record.message().contains("markerId=42"));
 		assertTrue(record.message().contains("Exception"));
-		assertTrue(record.message().contains("\n    at "));
+		assertFalse(Pattern.compile("\\R").matcher(record.message()).find(),
+			"DEBUG report must stay on one physical line");
 		assertTrue(record.message().contains("ClientTargetNameDecoder.decode"));
 		assertTrue(record.message().length() <= SafeExceptionReport.MAX_CHARACTERS);
 		assertEquals(0, record.args().length, "No second, unbounded throwable argument");

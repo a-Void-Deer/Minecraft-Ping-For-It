@@ -57,7 +57,6 @@ public class InputUtils {
 		boolean sharedWithPick = KEY_BINDING_PING.same(Game.options.keyPickItem);
 		boolean currentlyEligible = !sharedWithPick || isSharedPickEligible();
 		PingClickArbitration.Plan plan = PingClickArbitration.plan(sharedWithPick, currentlyEligible);
-		boolean alreadyArmed = PING_INPUT_STATE.isArmed();
 
 		// The plan is decided before either counter is consumed.  A shared
 		// eligible event drains both counters and claims if either mapping got the
@@ -69,12 +68,7 @@ public class InputUtils {
 		// than one mapping entry. Drain the counters for each callback, but only
 		// the first callback may arm one physical hold; otherwise a shared binding
 		// would start two interactions for one press.
-		if (!alreadyArmed && plan.claims(pickConsumed, customConsumed)) {
-			arm(rawKey);
-			return true;
-		}
-
-		return false;
+		return plan.claims(pickConsumed, customConsumed) && PING_INPUT_STATE.tryArm(ClaimedKey.from(rawKey));
 	}
 
 	/** Applies the persistent toggles matching a claimed physical press. */
@@ -167,8 +161,9 @@ public class InputUtils {
 		};
 	}
 
-	private static void arm(InputConstants.Key rawKey) {
-		PING_INPUT_STATE.arm(ClaimedKey.from(rawKey));
+	/** A failed wheel is no longer held; GLFW repeat clicks still belong to its original physical press. */
+	public static void interruptPingInteraction() {
+		PING_INPUT_STATE.interrupt();
 	}
 
 	/** Observes a raw mapping state transition and claims only the matching release. */

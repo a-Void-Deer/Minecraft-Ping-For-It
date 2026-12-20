@@ -108,7 +108,8 @@ models the GAME → SERVICE → MC-BOOTSTRAP chain.
 | --- | --- |
 | Source, capture and cleanup | `InventoryCaptureDiagnosticsTest`, `InventoryRuntimeSourceDiagnosticsTest`, `InventorySourceUnavailableExceptionTest`, `InventoryMinecraftDiagnosticsTest`, `InventoryContainerReadsTest` and loader `PlatformInventoryDiagnosticsTest`: expected denial vs thrown failures, stage context, paid failed prefixes and close/cause handling. |
 | Certified and component paths | `InventoryCertifiedFailureDiagnosticsTest`, `InventoryItemFailureDiagnosticsTest`, `InventoryFluidFreezerTest`, `ClientItemDisplayOpaqueComponentsTest`: charged failure/retirement, surviving authorized peers, typed payload-free refusal and fallback. |
-| Backend, client and transport | `InventoryBackendDiagnosticsTest`, `ClientInventoryDiagnosticsTest`, `InventoryFluidRouteDiagnosticsTest`, `InventoryFluidWorldTest`, `InventorySyncPublisherTest`, `InventoryAuthorityOrderTest`: lane outcomes, rejection/report isolation, retry and committed-create publication failures. |
+| Preview requests and transport | `InventoryBackendDiagnosticsTest` and `ClientInventoryDiagnosticsTest`: separate open and selection preflight failures, server `READY` before client assembly, and a failed close notification after a successful selection. |
+| Lane outcomes and publication | `InventoryFluidRouteDiagnosticsTest`, `InventoryFluidWorldTest`, `InventorySyncPublisherTest`, `InventoryAuthorityOrderTest`: lane outcomes, rejection/report isolation, retry and committed-create publication failures. |
 
 ### Tracking projection
 
@@ -116,6 +117,16 @@ models the GAME → SERVICE → MC-BOOTSTRAP chain.
 zero versus unknown, status/grey state and bounded localized lines. Its eight
 locale fixtures include quantities above double precision and `Long.MAX_VALUE`.
 This is CPU text evidence; see [rendering verification](rendering.md).
+
+`InventoryTrackingPreparationDiagnosticsTest` checks that a failed marker
+does not suppress its neighbors and a failed frame does not reuse previous
+annotations. It also covers recovery and diagnostic disclosure.
+`InventoryTrackingRendererDiagnosticsTest` checks that a failed width
+measurement leaves the affected row blank without moving the next row. When
+every measurement fails after a layout error, it checks that recovery waits
+until a label and its background are drawn. An empty marker list clears the
+pending report. The fixture also checks that submission and cleanup failures
+are each reported once with the original exception.
 
 ## Logical container quotas and scan sharing
 
@@ -432,6 +443,11 @@ across eight bundled resources. `InventoryMonitorHudTest`,
 `InventoryMonitorHudAbiTest` locate painter/layout/cache and hook ABI; loader
 transformer smoke exercises bytecode. Painter tests use a computed viewport and
 top-left row placement.
+
+`InventoryMonitorPreparationDiagnosticsTest` checks invalidation after failed
+layout and recovery on retry. `InventoryMonitorHudDiagnosticsTest` exercises
+text, flush and scissor cleanup failures, including a second failure during
+cleanup. A recording painter supplies the graphics boundary.
 
 ### Stable semantic HUD wrapping coverage
 

@@ -95,8 +95,9 @@ public final class EntityLocalGeometryRegistry {
 		// not delay registrations or removals, and the duplicate still leaves the
 		// first owner untouched.
 		int firstPriority = existingPriority;
-		warnOnce("duplicate:" + sourceId, "duplicate-first-kept", null,
-			() -> "entity local geometry source registration ignored; id=" + sourceId
+		warnOnce("duplicate:" + sourceId, "duplicate-first-kept",
+			"An entity local geometry source registration was ignored because that source ID is already registered; the first registration remains active.",
+			null, () -> "entity local geometry source registration ignored; id=" + sourceId
 				+ "; priority=" + firstPriority + "; rejectedPriority=" + priority);
 		return Registration.rejected(this, sourceId);
 	}
@@ -152,11 +153,12 @@ public final class EntityLocalGeometryRegistry {
 		warnOnce(
 			"callback:" + sourceId + ':' + failure.getClass().getName(),
 			"callback-failed-candidate-rejected",
+			"An entity local geometry source callback failed, so that entity candidate was rejected.",
 			failure,
 			() -> "entity local geometry source failed; id=" + sourceId + "; priority=" + priority);
 	}
 
-	private void warnOnce(String key, String handling, @Nullable Throwable failure,
+	private void warnOnce(String key, String handling, String sentence, @Nullable Throwable failure,
 		Supplier<@Nullable String> detail) {
 		boolean enabled;
 		try {
@@ -168,11 +170,7 @@ public final class EntityLocalGeometryRegistry {
 			return;
 		}
 		if (warnedDiagnosticKeys.add(key)) {
-			if (failure == null) {
-				Diagnostics.client().atNormal().event(Level.WARN, "entity-local-geometry", handling, detail);
-			} else {
-				Diagnostics.client().atNormal().failure(Level.WARN, "entity-local-geometry", handling, detail, failure);
-			}
+			Diagnostics.client().atNormal().report(Level.WARN, "entity-local-geometry", handling, sentence, detail, failure);
 		}
 	}
 
@@ -229,8 +227,9 @@ public final class EntityLocalGeometryRegistry {
 				@Nullable EntityLocalGeometryResult result = entry.resolver().trace(candidate, request);
 				if (result == null) {
 					registry.warnOnce("null-result:" + entry.sourceId(),
-						"null-result-candidate-rejected", null,
-						() -> "entity local geometry source returned null; id=" + entry.sourceId()
+						"null-result-candidate-rejected",
+						"An entity local geometry source returned no result, so that entity candidate was rejected.",
+						null, () -> "entity local geometry source returned null; id=" + entry.sourceId()
 							+ "; priority=" + entry.priority());
 					return EntityLocalGeometryResult.failed();
 				}

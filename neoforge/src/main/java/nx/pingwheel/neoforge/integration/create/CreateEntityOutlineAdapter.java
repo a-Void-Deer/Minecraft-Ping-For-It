@@ -68,8 +68,9 @@ public final class CreateEntityOutlineAdapter {
 				nx.pingwheel.common.diagnostics.SafeDiagnosticValue.code(SOURCE_ID),
 				nx.pingwheel.common.diagnostics.SafeDiagnosticValue.code(state));
 		} else {
-			LOG.atNormal().event(Level.WARN, "create-entity-register", "registration-rejected",
-				() -> "handleState=" + state);
+			LOG.atNormal().report(Level.WARN, "create-entity-register", "registration-rejected",
+				"The outline registry rejected the Create entity source registration, so this handle owns no outline source.",
+				() -> "handleState=" + state, null);
 		}
 	}
 

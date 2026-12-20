@@ -27,7 +27,8 @@ public class CommonServer {
 	private boolean serverEventsRegistered;
 
 	public void onInit() {
-		Diagnostics.server().atDetailed().info(() -> "server init: mod_id=" + MOD_ID + " mod_version=" + MOD_VERSION);
+		Diagnostics.server().atDetailed().info(
+			() -> "The server is initializing PingForIt (mod_id=" + MOD_ID + ", mod_version=" + MOD_VERSION + ").");
 
 		ServerConfig.HANDLER.load();
 

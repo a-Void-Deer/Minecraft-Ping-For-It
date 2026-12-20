@@ -34,7 +34,8 @@ public final class IntegrationLinkGuard {
 			if (warned) return;
 			warned = true;
 		}
-		logger.atNormal().failure(Level.WARN, "integration-link", "integration-disabled",
+		logger.atNormal().report(Level.WARN, "integration-link", "integration-disabled",
+			"The optional integration could not link against its installed mod and was disabled for this session; its remaining features stay unavailable.",
 			() -> integration + " integration disabled", error);
 	}
 

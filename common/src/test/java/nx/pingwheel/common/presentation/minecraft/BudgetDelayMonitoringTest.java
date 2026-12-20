@@ -349,7 +349,7 @@ class BudgetDelayMonitoringTest {
 			assertTrue(line.contains("LOGICAL_GLOBAL=" + total));
 			assertTrue(line.contains("stage_9:"));
 			assertFalse(line.contains("stage_10:"));
-			assertEquals(total == 11, line.contains("and 1 more work items"));
+			assertEquals(total == 11, line.contains("and 1 more work item"));
 			assertFalse(line.contains("[PingForIt]"), "Global's production logger adds the prefix once");
 			assertFalse(line.contains("\n"));
 			assertFalse(line.contains("\u0000"));

@@ -160,8 +160,9 @@ public final class ExternalBlockReferenceIndex {
 			try {
 				removePoint.accept(entry.stableId);
 			} catch (RuntimeException failure) {
-				Diagnostics.server().atNormal().failure(org.apache.logging.log4j.Level.WARN,
+				Diagnostics.server().atNormal().report(org.apache.logging.log4j.Level.WARN,
 					"external-block/reference-close", "reference-cleanup-failed",
+					"The external block provider could not remove a retired tracking point during shutdown, so cleanup continued with the remaining points.",
 					() -> "stableId=" + entry.stableId + " locator=" + entry.locator, failure);
 				// One provider cleanup failure must not prevent later points from
 				// being retired during server teardown.

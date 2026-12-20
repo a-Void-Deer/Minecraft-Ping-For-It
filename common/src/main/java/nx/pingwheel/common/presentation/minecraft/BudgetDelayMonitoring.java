@@ -60,8 +60,9 @@ public final class BudgetDelayMonitoring {
 
 	/** Each closed delayed cycle has already passed the monitor's domain frequency gate. */
 	static void reportSummary(CycleSummary summary) {
-		Diagnostics.server().atNormal().event(Level.WARN, "budget/delay", cycleReason(summary.module()),
-			() -> formatSummary(summary));
+		Diagnostics.server().atNormal().report(Level.WARN, "budget/delay", cycleReason(summary.module()),
+			"Resource limits delayed work during this cycle.",
+			() -> formatSummary(summary), null);
 	}
 
 	/** Finite module distinction in a NORMAL-safe code; the raw summary stays lazy. */
@@ -98,18 +99,19 @@ public final class BudgetDelayMonitoring {
 			first = false;
 			line.append(entry.getKey()).append('=').append(count(entry.getValue()));
 		}
-		line.append("} context=[");
+		line.append('}');
+		long more = summary.observedWorkItems().amount() - summary.samples().size();
+		if (more > 0 || summary.observedWorkItems().saturated()) {
+			line.append(" samples=").append(summary.samples().size()).append(" and ")
+				.append(summary.observedWorkItems().saturated() ? ">=" : "")
+				.append(Math.max(0, more)).append(more == 1 ? " more work item" : " more work items");
+		}
+		line.append(" context=[");
 		first = true;
 		for (WorkItem sample : summary.samples()) {
 			if (!first) line.append("; ");
 			first = false;
 			line.append(sample.identity()).append(": ").append(sample.description());
-		}
-		long more = summary.observedWorkItems().amount() - summary.samples().size();
-		if (more > 0 || summary.observedWorkItems().saturated()) {
-			if (!first) line.append("; ");
-			line.append("and ").append(summary.observedWorkItems().saturated() ? ">=" : "")
-				.append(Math.max(0, more)).append(" more work items");
 		}
 		return line.append(']').toString();
 	}
@@ -172,7 +174,8 @@ public final class BudgetDelayMonitoring {
 			boolean enabled = false;
 			try { enabled = port.notificationsEnabled(server); }
 			catch (RuntimeException | LinkageError ignored) {
-				Diagnostics.server().atDetailed().rateLimited(NOTICE_CONFIG).warn("budget/notice-config", "accounting-active", ignored, () -> "notification setting unavailable; accounting remains active");
+				Diagnostics.server().atDetailed().rateLimited(NOTICE_CONFIG).warn("budget/notice-config", "accounting-active", ignored,
+					() -> "The budget-delay notification setting could not be read, so notices were treated as disabled while accounting remains active.");
 			}
 			try { lifetime.monitor.finishTick(port.serverTick(server), enabled); }
 			catch (RuntimeException | LinkageError failure) {
@@ -191,7 +194,8 @@ public final class BudgetDelayMonitoring {
 			@Nullable UUID host = null;
 			try { if (!port.dedicated(server)) host = port.hostId(server); }
 			catch (RuntimeException | LinkageError ignored) {
-				Diagnostics.server().atDetailed().rateLimited(NOTICE_HOST).warn("budget/notice-host", "host-unavailable", ignored, () -> "host eligibility unavailable");
+				Diagnostics.server().atDetailed().rateLimited(NOTICE_HOST).warn("budget/notice-host", "host-unavailable", ignored,
+					() -> "The integrated-server host could not be evaluated for budget-delay notices, so only permission-eligible recipients were considered.");
 			}
 			boolean delivered = false;
 			try {
@@ -202,11 +206,13 @@ public final class BudgetDelayMonitoring {
 							delivered = true;
 						}
 					} catch (RuntimeException | LinkageError ignored) {
-						Diagnostics.server().atDetailed().rateLimited(NOTICE_RECIPIENT).warn("budget/notice-recipient", "skip-recipient", ignored, () -> "modules=" + modules);
+						Diagnostics.server().atDetailed().rateLimited(NOTICE_RECIPIENT).warn("budget/notice-recipient", "skip-recipient", ignored,
+							() -> "Handling the budget-delay notice for one recipient failed, so that recipient was skipped; modules=" + modules);
 					}
 				}
 			} catch (RuntimeException | LinkageError ignored) {
-				Diagnostics.server().atDetailed().rateLimited(NOTICE_RECIPIENTS).warn("budget/notice-recipients", "skip-notice", ignored, () -> "modules=" + modules);
+				Diagnostics.server().atDetailed().rateLimited(NOTICE_RECIPIENTS).warn("budget/notice-recipients", "skip-notice", ignored,
+					() -> "The budget-delay notice recipient list failed while being read, so the notice pass was aborted; modules=" + modules);
 			}
 			return delivered;
 		}

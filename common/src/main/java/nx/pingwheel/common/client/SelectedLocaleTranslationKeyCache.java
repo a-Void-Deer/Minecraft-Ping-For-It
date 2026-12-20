@@ -169,8 +169,9 @@ public final class SelectedLocaleTranslationKeyCache {
 		Set<String> keys = new HashSet<>();
 		for (T resource : resources) {
 			if (resource == null) {
-				Diagnostics.client().atDebug().event(Level.DEBUG, "locale/resource", "null-resource",
-					() -> RESOURCE_PARSE_FAILED);
+				Diagnostics.client().atDebug().report(Level.DEBUG, "locale/resource", "null-resource",
+					"The selected locale resource stack contained a null entry, so that resource was skipped while collecting translation keys.",
+					() -> RESOURCE_PARSE_FAILED, null);
 				continue;
 			}
 
@@ -196,6 +197,10 @@ public final class SelectedLocaleTranslationKeyCache {
 	private static void logFailure(String reason, Throwable exception) {
 		// Cache rebuild/resource traversal already gates attempts to this reload.
 		String handling = reason.equals(STACK_LOOKUP_FAILED) ? "stack-lookup" : "resource-parse";
-		Diagnostics.client().atNormal().failure(Level.WARN, "locale/resource", handling, () -> reason, exception);
+		String sentence = reason.equals(STACK_LOOKUP_FAILED)
+			? "The selected locale translation resource stack could not be read, so the selected locale's key cache was left empty for this reload."
+			: "A selected locale translation resource could not be parsed, so that resource was skipped while collecting translation keys.";
+		Diagnostics.client().atNormal().report(Level.WARN, "locale/resource", handling, sentence,
+			() -> reason, exception);
 	}
 }

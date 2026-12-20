@@ -5,6 +5,10 @@ import java.util.Objects;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.level.block.state.BlockState;
+import nx.pingwheel.common.diagnostics.DiagnosticChannel;
+import nx.pingwheel.common.diagnostics.Diagnostics;
+import org.apache.logging.log4j.Level;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * Validation shared by the model and late native-shape presentation passes.
@@ -17,19 +21,38 @@ import net.minecraft.world.level.block.state.BlockState;
  * a widened context API.</p>
  */
 final class BlockPresentationSubjectValidation {
+	private static final DiagnosticChannel READ_FAILURES = DiagnosticChannel.interval(
+		"block-outline/subject-state", java.time.Duration.ofSeconds(10));
 
 	private BlockPresentationSubjectValidation() {}
 
 	/** Returns false for an unloaded subject or a live block-type replacement. */
-	static boolean isLoadedAndCurrent(ClientLevel level, BlockRenderSubject subject) {
+	static boolean isLoadedAndCurrent(ClientLevel level, BlockRenderSubject subject,
+		@Nullable BlockOutlineDiagnostics.Subject trace, boolean model) {
 		Objects.requireNonNull(level, "level");
 		Objects.requireNonNull(subject, "subject");
 
-		if (!level.hasChunkAt(subject.blockPos())) {
+		try {
+			if (!level.hasChunkAt(subject.blockPos())) {
+				if (trace != null) trace.skip("subject-chunk-unloaded", model);
+				return false;
+			}
+			boolean current = hasExpectedRegistryId(subject, level.getBlockState(subject.blockPos()));
+			if (!current && trace != null) trace.skip("subject-registry-mismatch", model);
+			return current;
+		} catch (RuntimeException | LinkageError failure) {
+			readFailed(subject, trace, model, false, failure);
 			return false;
 		}
+	}
 
-		return hasExpectedRegistryId(subject, level.getBlockState(subject.blockPos()));
+	static void readFailed(BlockRenderSubject subject, @Nullable BlockOutlineDiagnostics.Subject trace,
+		boolean model, boolean external, Throwable failure) {
+		if (trace != null) trace.skip("subject-read-failed", model);
+		Diagnostics.client().atNormal().rateLimited(READ_FAILURES).report(Level.WARN,
+			"block-outline/subject-state", model ? "model-skipped" : "fallback-skipped",
+			"The renderer could not validate the live block state and skipped this subject in the current pass.",
+			() -> "external=" + external + "; subject=" + subject.subjectId() + "; position=" + subject.blockPos(), failure);
 	}
 
 	/** Checks the registry id of a live state against the frozen subject identity. */

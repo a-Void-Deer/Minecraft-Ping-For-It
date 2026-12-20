@@ -3,6 +3,7 @@ package nx.pingwheel.common.presentation.preview.client;
 import java.util.ArrayList;
 import java.util.List;
 import nx.pingwheel.common.diagnostics.Diagnostics;
+import org.apache.logging.log4j.Level;
 import org.jetbrains.annotations.Unmodifiable;
 import nx.pingwheel.common.presentation.preview.PreviewFieldAccess;
 
@@ -23,7 +24,9 @@ public final class PreviewLocalReaders {
 		} catch (ClassNotFoundException absent) {
 			// Optional loader/reader classes may be absent.
 		} catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
-			Diagnostics.client().atNormal().rateLimited(REGISTRATION).warn("presentation/optional-preview-registration", "basic-only", unavailable, () -> "client reader registration");
+			Diagnostics.client().atNormal().rateLimited(REGISTRATION).report(Level.WARN, "presentation/optional-preview-registration", "basic-only",
+				"The optional client preview reader failed to register, so the optional integration is unavailable and the Basic preview reader remains available.",
+				() -> "client reader registration", unavailable);
 			// Optional integration absence/drift must not affect Basic.
 		}
 		return List.copyOf(readers);

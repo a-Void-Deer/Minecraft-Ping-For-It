@@ -228,6 +228,7 @@
 	"pingforit.chat.request.template.override": "{playerName} {pingType}s {targetName}",
 	"pingforit.chat.local_error.prefix": "[ping for it] ",
 	"pingforit.chat.target_gone": "Target disappeared or died",
+	"pingforit.chat.wheel_failure": "The wheel couldn't be displayed because of %s. The mod may be unstable (check the log for details).",
 
 	"pingforit.ping_type.attention": "Attention",
 	"pingforit.ping_type.attention.phrase": "ATTENTION",

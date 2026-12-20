@@ -16,6 +16,10 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.server.packs.resources.ResourceProvider;
 import net.minecraft.util.FastColor;
+import nx.pingwheel.common.diagnostics.DiagnosticSide;
+import nx.pingwheel.common.diagnostics.Diagnostics;
+import nx.pingwheel.common.diagnostics.LoggingProfile;
+import org.apache.logging.log4j.Level;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
@@ -50,13 +54,28 @@ public final class DirectionArrowTexture {
 	static final float GRID_CORNER_UNIT = 0x1p36f;
 	private static final int MIN_MASK_BODY_SIDE = 64;
 	private static @Nullable Pass pass;
+	private static boolean reportedMissingPass;
 
 	private DirectionArrowTexture() {}
 
 	/** Decodes the active resource on the preparation executor; returns its render-thread publication. */
 	public static Runnable prepareReload(ResourceManager resources) {
 		final var mask = loadMask(resources);
-		return () -> applyReload(resources, mask);
+		return () -> {
+			try {
+				applyReload(resources, mask);
+			} catch (RuntimeException | LinkageError | AssertionError failure) {
+				Diagnostics.client().atNormal().report(Level.ERROR, "marker-arrow/reload", "publish-failed",
+					"The direction-arrow shader pass could not be published. The reload failure is propagating for host rollback.",
+					() -> "shader=" + SHADER_NAME + " mask=" + MASK_ID + " size=" + mask.width() + "x" + mask.height(), failure);
+				throw failure;
+			}
+			if (reportedMissingPass) {
+				reportedMissingPass = false;
+				Diagnostics.client().atDetailed().report(Level.DEBUG, "marker-arrow/pass", "recovered",
+					"The direction-arrow shader pass is available again.", () -> "shader=" + SHADER_NAME, null);
+			}
+		};
 	}
 
 	private static Mask loadMask(ResourceManager resources) {
@@ -82,8 +101,10 @@ public final class DirectionArrowTexture {
 			}
 			dilate(alpha, width, height, reachX, reachY);
 			return new Mask(alpha, width, height, padX / (float)width, padY / (float)height);
-		} catch (IOException ignored) {
-			// Let vanilla resolve/report a missing or malformed original texture as usual.
+		} catch (IOException | RuntimeException | LinkageError | AssertionError failure) {
+			Diagnostics.client().atNormal().report(Level.WARN, "marker-arrow/mask", "transparent-mask",
+				"The arrow outline mask could not be prepared. The client will use a transparent mask and leave the original texture to Minecraft.",
+				() -> "texture=" + ARROW_TEXTURE_ID + " mask=" + MASK_ID, failure);
 			return new Mask(new byte[1], 1, 1, 0, 0);
 		}
 	}
@@ -139,7 +160,8 @@ public final class DirectionArrowTexture {
 				mask.upload();
 				pass = new Pass(shader, rimColor);
 			} catch (RuntimeException | Error failure) {
-				shader.close();
+				try { shader.close(); }
+				catch (RuntimeException | LinkageError | AssertionError cleanup) { failure.addSuppressed(cleanup); }
 				throw failure;
 			}
 		} catch (IOException failure) {
@@ -184,6 +206,11 @@ public final class DirectionArrowTexture {
 			// The HUD can draw before vanilla rolls back a failed shader reload that
 			// this listener reported. Drop the mesh without GPU access; callers own
 			// the mesh lifetime.
+			if (!reportedMissingPass && Diagnostics.profile(DiagnosticSide.CLIENT) != LoggingProfile.NORMAL) {
+				reportedMissingPass = Diagnostics.client().atDetailed().report(Level.DEBUG, "marker-arrow/pass", "no-shader",
+					"The direction-arrow shader is unavailable. The HUD will skip the arrow mesh.",
+					() -> "shader=" + SHADER_NAME + " tint=" + tint, null);
+			}
 			return;
 		}
 		final @Nullable ShaderInstance previousShader = RenderSystem.getShader();
@@ -230,7 +257,8 @@ public final class DirectionArrowTexture {
 				final var texture = new DynamicTexture(image);
 				Minecraft.getInstance().getTextureManager().register(MASK_ID, texture);
 			} catch (RuntimeException | Error failure) {
-				image.close();
+				try { image.close(); }
+				catch (RuntimeException | LinkageError | AssertionError cleanup) { failure.addSuppressed(cleanup); }
 				throw failure;
 			}
 		}

@@ -40,8 +40,10 @@ public final class CreatePreviewMixinPlugin implements IMixinConfigPlugin {
 			// that lookup excludes Mixin and never initializes the Create class.
 			return compatibleTarget(bytecodeProvider.get().getClassNode(TARGET, true));
 		} catch (ClassNotFoundException | IOException | RuntimeException | LinkageError unavailable) {
-			Diagnostics.client().atNormal().rateLimited(diagnostics).failure(org.apache.logging.log4j.Level.WARN,
-				"create/preview-mixin-gate", "mixin-gate-unavailable", () -> "target=" + target + " mixin=" + mixin, unavailable);
+			Diagnostics.client().atNormal().rateLimited(diagnostics).report(org.apache.logging.log4j.Level.WARN,
+				"create/preview-mixin-gate", "mixin-gate-unavailable",
+				"The Create compatibility check failed, so the client skipped the mixin that confirms receipt of kinetic updates for local previews.",
+				() -> "target=" + target + " mixin=" + mixin, unavailable);
 			return false;
 		}
 	}

@@ -168,13 +168,15 @@ public final class ClientPingActionDispatcher {
 				presentation.epoch(), requestId, target, create.pingType().id(), properties));
 		} catch (RuntimeException failed) {
 			createRequestTracker.failedDispatch(attempt);
-			Diagnostics.client().atNormal().rateLimited(CREATE_TRANSPORT_FAILURE).failure(Level.WARN,
+			Diagnostics.client().atNormal().rateLimited(CREATE_TRANSPORT_FAILURE).report(Level.WARN,
 				"client-send/create", "transport",
+				"The client could not send the create ping packet to the server, so the attempt failed without a retry or rate-limit refund.",
 				() -> "requestId=" + requestId + " kind=" + target.kind() + " pingType=" + create.pingType().id(),
 				failed);
 			return DispatchOutcome.TRANSPORT_FAILED;
 		}
-		logger.debug("dispatch create: requestId={} kind={} pingType={}", requestId, target.kind(), create.pingType().id());
+		logger.debug("The client handed the create ping packet to the network layer: requestId={} kind={} pingType={}",
+			requestId, target.kind(), create.pingType().id());
 		return DispatchOutcome.CREATE_SENT;
 	}
 	public ClientInventory.DispatchOutcome dispatchInventory(@Nullable InventoryC2SPacket packet) {
@@ -202,8 +204,9 @@ public final class ClientPingActionDispatcher {
 		}
 		try { packetSender.sendToServer(packet); }
 		catch (RuntimeException failed) {
-			Diagnostics.client().atNormal().rateLimited(SELECT_TRANSPORT_FAILURE).failure(Level.WARN,
+			Diagnostics.client().atNormal().rateLimited(SELECT_TRANSPORT_FAILURE).report(Level.WARN,
 				"client-send/select", "transport",
+				"Sending the inventory selection raised an error. The client will check whether the server already accepted it.",
 				() -> "commitId=" + packet.commitId() + " epoch=" + packet.presentationEpoch() + " view=" + packet.view(),
 				failed);
 			if (terminalAccepted.getAsBoolean()) {
@@ -234,7 +237,7 @@ public final class ClientPingActionDispatcher {
 
 		packetSender.sendToServer(PresentationC2SPacket.remove(presentation.epoch(), markerId));
 
-		logger.debug("dispatch cancel: markerId={}", markerId.value());
+		logger.debug("The client dispatched a marker cancel request: markerId={}", markerId.value());
 	}
 
 	private void dispatchTargetGone(PingInteractionAction.TargetGone gone) {
@@ -242,12 +245,12 @@ public final class ClientPingActionDispatcher {
 			PingInteractionAction.TargetGone.TARGET_GONE_MESSAGE_KEY,
 			PingInteractionAction.TargetGone.TARGET_GONE_COLOR);
 
-		logger.debug("dispatch target gone: kind={} reason={}",
+		logger.debug("The client showed local target-gone feedback without sending a packet: kind={} reason={}",
 			gone.context().resolvedTarget().target().kind(), gone.reason());
 	}
 
 	private void rejectSelectorRelease(SelectorReleaseRejection rejection, long token, long revision, String route) {
-		logger.debug(() -> "selector release rejected: reason=" + rejection.code()
+		logger.debug(() -> "The client rejected the selector release before sending any packet: reason=" + rejection.code()
 			+ " token=" + token + " revision=" + revision + " route=" + route + " sent=false");
 	}
 }

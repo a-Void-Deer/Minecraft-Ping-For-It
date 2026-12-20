@@ -71,8 +71,9 @@ public final class CreatePresentationMixinPlugin implements IMixinConfigPlugin {
 				.getClassNode(TARGET, true);
 			return compatibleTarget(target);
 		} catch (ClassNotFoundException | IOException | RuntimeException | LinkageError failure) {
-			Diagnostics.bootstrap().atNormal().rateLimited(diagnostics).failure(org.apache.logging.log4j.Level.WARN,
+			Diagnostics.bootstrap().atNormal().rateLimited(diagnostics).report(org.apache.logging.log4j.Level.WARN,
 				"create/presentation-mixin-gate", "mixin-gate-unavailable",
+				"The Create compatibility check failed, so the loader skipped the mixin that reads cached stress and capacity.",
 				() -> "target=" + targetClassName + " mixin=" + mixinClassName, failure);
 			return false;
 		}

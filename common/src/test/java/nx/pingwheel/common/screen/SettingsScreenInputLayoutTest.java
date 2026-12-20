@@ -689,6 +689,86 @@ class SettingsScreenInputLayoutTest {
 		});
 	}
 
+	@ParameterizedTest
+	@ValueSource(ints = {0, -10})
+	void keyboardScaleReflowKeepsOriginallyVisibleFocusedSliderInsideViewport(int originalTopOffset) throws Exception {
+		withScreen(fixture -> {
+			var screen = fixture.screen();
+			var config = fixture.config();
+			config.setDirectionIndicatorPosition(DirectionIndicatorPosition.CROSSHAIR);
+			config.setPingTargetTextScale(BigDecimal.ONE);
+			config.setPingIconScale(BigDecimal.ONE);
+			config.setPingDistanceTextScale(BigDecimal.ONE);
+			config.setPingExtraTextScale(new BigDecimal("4.1234567890123456789"));
+			config.setPingAuthorLabelScale(BigDecimal.ONE);
+			openMarkers(screen);
+			var list = optionsList(screen);
+			var distance = pageWidget(screen, DISTANCE_TEXT_SCALE_ID, AbstractSliderButton.class);
+			var extra = pageWidget(screen, EXTRA_TEXT_SCALE_ID, AbstractSliderButton.class);
+			assertStacked(screen, distance, extra);
+			keyboardFocus(screen, extra);
+			list.setClampedScrollAmount(
+				list.getScrollAmount() + extra.getY() - list.getY() - originalTopOffset);
+			assertEquals(list.getY() + originalTopOffset, extra.getY(),
+				"the regression starts with the focused extra scale slider intersecting the viewport top");
+			assertTrue(extra.getBottom() > list.getY() && extra.getY() < list.getBottom());
+			double initialScroll = list.getScrollAmount();
+			// Reveal authorization comes from this keyboard dispatch, not a possibly stale global input type.
+			Minecraft.getInstance().setLastInputType(InputType.MOUSE);
+
+			pressArrow(screen, GLFW_KEY_RIGHT);
+
+			BigDecimal expectedScale = new BigDecimal("5");
+			assertEquals(0, expectedScale.compareTo(config.getPingExtraTextScale()));
+			assertMarkerScaleCaption(extra, EXTRA_TEXT_SCALE_ID, expectedScale);
+			assertPaired(screen, distance, extra);
+			assertFocused(screen, extra);
+			assertTrue(list.getScrollAmount() < initialScroll,
+				"reflow must recover the clipped part of the viewport without resetting the page");
+			assertTrue(list.getScrollAmount() > 0, "the scrolled page must stay scrolled");
+			assertEquals(list.getY(), extra.getY(),
+				"the focused slider is revealed with only the necessary scroll correction");
+			assertTrue(extra.getBottom() <= list.getBottom());
+		});
+	}
+
+	@Test
+	void keyboardStackingReflowKeepsBottomAlignedFocusInsideViewport() throws Exception {
+		withScreen(fixture -> {
+			var screen = fixture.screen();
+			var config = fixture.config();
+			openMarkers(screen);
+			var list = optionsList(screen);
+			var player = cycleButton(screen, PlayerInfoMode.HOLD);
+			var team = cycleButton(screen, TeamColorMode.FULL);
+			assertPaired(screen, player, team);
+			keyboardFocus(screen, team);
+			for (TeamColorMode expected : List.of(TeamColorMode.DISABLED, TeamColorMode.PING_ONLY)) {
+				assertTrue(screen.keyPressed(32, 0, 0));
+				screen.keyReleased(32, 0, 0);
+				assertEquals(expected, config.getTeamColorMode());
+				assertPaired(screen, player, team);
+			}
+			list.setClampedScrollAmount(list.getScrollAmount() + team.getBottom() - list.getBottom());
+			assertEquals(list.getBottom(), team.getBottom(),
+				"the regression starts with the focused team control at the bottom of the list viewport");
+			double bottomAlignedScroll = list.getScrollAmount();
+			Minecraft.getInstance().setLastInputType(InputType.MOUSE);
+
+			assertTrue(screen.keyPressed(32, 0, 0));
+			screen.keyReleased(32, 0, 0);
+
+			assertEquals(TeamColorMode.LABELS_ONLY, config.getTeamColorMode());
+			assertStacked(screen, player, team);
+			assertFocused(screen, team);
+			assertTrue(list.getScrollAmount() > bottomAlignedScroll,
+				"stacking must reveal a previously visible focus that would move below the viewport");
+			assertEquals(list.getBottom(), team.getBottom(),
+				"the focused control remains visible at its original bottom-aligned position");
+			assertTrue(team.getY() >= list.getY());
+		});
+	}
+
 	@Test
 	void mountedMarkerScaleSliderUsesEvenStartFortyPercentAndEndPositions() throws Exception {
 		withScreen(fixture -> {

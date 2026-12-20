@@ -9,6 +9,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.state.BlockState;
 
+import nx.pingwheel.common.client.outline.BlockDisplayPolicy.Decision;
 import nx.pingwheel.common.config.ConfigDefaults;
 import nx.pingwheel.common.config.ConfigValidationException;
 import nx.pingwheel.common.resolve.BlockEntityClassification;
@@ -151,12 +152,16 @@ public final class BlockDisplayWhitelist {
 	 * route and matches this list.
 	 */
 	public boolean matchesOrdinaryBlock(BlockState state, BlockTagLookup tagLookup) {
+		return ordinaryDecision(state, tagLookup) == Decision.ELIGIBLE;
+	}
+
+	Decision ordinaryDecision(BlockState state, BlockTagLookup tagLookup) {
 		Objects.requireNonNull(state, "state");
 		Objects.requireNonNull(tagLookup, "tagLookup");
 
-		return !BlockEntityClassification.hasBlockEntity(state.getBlock())
-			&& state.getRenderShape() == RenderShape.MODEL
-			&& matches(BuiltInRegistries.BLOCK.getKey(state.getBlock()), tagLookup);
+		if (BlockEntityClassification.hasBlockEntity(state.getBlock())) return Decision.HAS_BLOCK_ENTITY;
+		if (state.getRenderShape() != RenderShape.MODEL) return Decision.NOT_MODEL;
+		return matches(state, tagLookup) ? Decision.ELIGIBLE : Decision.WHITELIST_MISS;
 	}
 
 	/**
@@ -165,11 +170,15 @@ public final class BlockDisplayWhitelist {
 	 * pass before any native glow is recorded.
 	 */
 	public boolean matchesEntityBlock(BlockState state, BlockTagLookup tagLookup) {
+		return entityDecision(state, tagLookup) == Decision.ELIGIBLE;
+	}
+
+	Decision entityDecision(BlockState state, BlockTagLookup tagLookup) {
 		Objects.requireNonNull(state, "state");
 		Objects.requireNonNull(tagLookup, "tagLookup");
 
-		return BlockEntityClassification.hasBlockEntity(state.getBlock())
-			&& matches(BuiltInRegistries.BLOCK.getKey(state.getBlock()), tagLookup);
+		if (!BlockEntityClassification.hasBlockEntity(state.getBlock())) return Decision.NOT_ENTITY_BLOCK;
+		return matches(state, tagLookup) ? Decision.ELIGIBLE : Decision.WHITELIST_MISS;
 	}
 
 	/**

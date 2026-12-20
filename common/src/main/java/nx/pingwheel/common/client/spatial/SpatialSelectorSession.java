@@ -295,6 +295,10 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 	/** Diagnostic-only transition key; never participates in content or navigation decisions. */
 	private @Nullable String loggedInventoryDisableKey;
 
+	/** Bounded DEEP/DEBUG list and row-projection diagnostics; never drives behavior. */
+	private final SpatialInventoryDiagnostics inventoryDiagnostics = new SpatialInventoryDiagnostics();
+	private boolean inventoryProjectionDirty;
+
 	/** Precise allocations are copied as-is in catalog order; acquisition/nonreuse is external. */
 	public SpatialSelectorSession(CapturedTarget ordinary, Map<String, CapturedTarget> precise,
 		SpatialSelectorSettings.Snapshot settings, ContentFence fence, ContentPort<R> contentPort,
@@ -327,6 +331,8 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		if (opened) return false;
 		opened = true; active = true;
 		loggedInventoryDisableKey = null;
+		inventoryDiagnostics.clear();
+		inventoryProjectionDirty = false;
 		radial.start(nowMillis);
 		pollContent(nowMillis);
 		return true;
@@ -435,6 +441,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 			|| (revisionSeen && update.revision() <= revision)) return false;
 		int previousSize = list.size(), previousIndex = list.selectedIndex();
 		revisionSeen = true; revision = update.revision();
+		inventoryProjectionDirty = true;
 		boolean unavailable = unavailable(update.status());
 		boolean sourceUnavailable = update.inventory() != null
 			&& update.inventory().terminalReason() == InventoryFailureReason.SOURCE_UNAVAILABLE;
@@ -444,7 +451,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 			rows.clear();
 			displays.clear();
 			if (statusOnly && !unavailable && !sourceUnavailable) list.applyProjection(List.of(), Set.of(), Set.of());
-			else list.close();
+			else { list.close(); inventoryDiagnostics.clear(); }
 			if (itemKey != null && itemMenu().equals(activeMenuId())) radial.backProgrammatically(nowMillis);
 		}
 		projection = unavailable ? new ContentProjection<>(fence, revision, true, update.status(), List.of(), null) : update;
@@ -472,6 +479,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 			// the nearest valid ancestor while its failure reason remains published.
 			for (int guard = 0; inventoryPathActive() && guard < 8; guard++) radial.backProgrammatically(nowMillis);
 			list.close(); listWasActive = false; itemKey = null; itemAnchorY = Double.NaN;
+			inventoryDiagnostics.clear();
 		}
 		if (itemKey != null && itemMenu().equals(activeMenuId())) {
 			if (!rows.containsKey(itemKey) || preview == null || allowedFor(itemKey).isEmpty()) radial.backProgrammatically(nowMillis);
@@ -570,6 +578,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		active = false; list.close(); rows.clear(); actions.clear(); projection = null; preview = null;
 		displays.clear(); geometryMeasurement = null; displayProjection = null;
 		itemKey = null; itemAnchorY = Double.NaN; listWasActive = false;
+		inventoryDiagnostics.clear(); inventoryProjectionDirty = false;
 		precise = Map.of(); preciseFrame = null; issuedPreciseFrame = null; presentedPreciseFrame = null; liveToken = null; liveLevel = null;
 	}
 
@@ -867,6 +876,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		if (!hasList) {
 			boolean listExited = listWasActive;
 			list.close(); listWasActive = false; itemKey = null; itemAnchorY = Double.NaN;
+			inventoryDiagnostics.clear(); inventoryProjectionDirty = false;
 			// A user return already rigidly placed the returned parent at the
 			// pointer; only a programmatic exit keeps the old circumference path.
 			if (listExited && !userReturn) returnToContent(nowMillis);
@@ -882,6 +892,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 				radial.useExternalSurface();
 				radial.rebase(menu.origin().x(), menu.origin().y(), nowMillis);
 				listAlignmentPending = true;
+				inventoryProjectionDirty = true;
 			} else if (userReturn) {
 				// Item-to-list return: the model was translated by the applied
 				// rigid vector; rebase the gesture without reopening the model.
@@ -902,6 +913,17 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 			alignListPointer(nowMillis);
 		} else listWasActive = false;
 		refreshInventoryGeometry(nowMillis);
+		if (list.isOpen()) {
+			if (inventoryProjectionDirty) {
+				inventoryProjectionDirty = false;
+				inventoryDiagnostics.observe(fence, list.status(), list.size(), preview, rows, key -> {
+					@Nullable PreparedDisplay cached = displays.get(key);
+					return cached == null ? null : cached.display();
+				});
+			}
+		} else {
+			inventoryDiagnostics.clear(); inventoryProjectionDirty = false;
+		}
 	}
 
 	/**
@@ -955,6 +977,8 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 				|| !prepared.label().equals(row.label()) || !Objects.equals(prepared.json(), row.displayJson()))) {
 				prepared = new PreparedDisplay(row.itemId(), row.label(), row.displayJson(), displayProjection.apply(paint));
 				displays.put(row.key(), prepared);
+				SpatialInventoryView.@Nullable RowDisplay display = prepared.display();
+				if (display != null && active && list.isOpen()) inventoryDiagnostics.observeDisplay(row, display);
 			}
 			paintRows.add(new SpatialInventoryView.Row(row.resourceKind(), row.key(), row.label(), row.count(), row.itemId(), row.displayJson(),
 				row.quality(), outline, prepared == null ? null : prepared.display()));

@@ -39,7 +39,13 @@ final class CreateContraptionNativeBounds {
 	}
 
 	private static void report(Class<?> type, Throwable failure, DiagnosticLogger diagnostics) {
-		diagnostics.atNormal().rateLimited(REPORTS).failure(org.apache.logging.log4j.Level.WARN, "create-contraption-native-bounds",
-			"native-bounds-unavailable", () -> "class=" + type.getName(), failure);
+		diagnostics.atNormal().rateLimited(REPORTS).report(org.apache.logging.log4j.Level.WARN, "create-contraption-native-bounds",
+			"native-bounds-unavailable",
+			switch (failure) {
+				case NoSuchMethodException ignored -> "The Create contraption world getter was missing, so the exact raycast could not read native bounds.";
+				case IllegalAccessException ignored -> "Access to the Create contraption world getter was denied, so the exact raycast could not read native bounds.";
+				default -> "The Create contraption world getter threw an exception, so the exact raycast could not read native bounds.";
+			},
+			() -> "class=" + type.getName(), failure);
 	}
 }

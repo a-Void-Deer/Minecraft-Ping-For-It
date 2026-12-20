@@ -63,16 +63,30 @@ public record PresentationPreviewS2CPacket(int protocol, long epoch, long view, 
 				return rejectSection("field-kind");
 			return section;
 		} catch (RuntimeException invalid) {
-			Diagnostics.client().atDebug().rateLimited(DECODE_FAILURE).debug("presentation/preview-section-decode", "discard-section", invalid, () -> "adapter=" + adapterId
-				+ " schema=" + schema + " request=" + requestId + " bytes=" + sectionBytes.length);
+			Diagnostics.client().atDebug().rateLimited(DECODE_FAILURE).report(Level.DEBUG,
+				"presentation/preview-section-decode", "discard-section",
+				"The presentation preview section could not be decoded, so it was discarded.",
+				() -> "adapter=" + adapterId + " schema=" + schema + " request=" + requestId + " bytes=" + sectionBytes.length,
+				invalid);
 			return null;
 		}
 		finally { buf.release(); }
 	}
 	private @Nullable PresentationSection rejectSection(String reason) {
-		Diagnostics.client().atDebug().rateLimited(SECTION_REJECTION).event(Level.DEBUG, "presentation/preview-section-reject", "discard-section",
-			() -> "reason=" + reason + " adapter=" + adapterId + " schema=" + schema + " request=" + requestId + " bytes=" + sectionBytes.length);
+		Diagnostics.client().atDebug().rateLimited(SECTION_REJECTION).report(Level.DEBUG,
+			"presentation/preview-section-reject", "discard-section", rejectSentence(reason),
+			() -> "reason=" + reason + " adapter=" + adapterId + " schema=" + schema + " request=" + requestId + " bytes=" + sectionBytes.length,
+			null);
 		return null;
+	}
+	private static String rejectSentence(String reason) {
+		return switch (reason) {
+			case "header-or-view" -> "The presentation preview section was discarded because its header or view did not match the active request.";
+			case "adapter-or-schema" -> "The presentation preview section was discarded because its adapter or schema was not accepted for this request.";
+			case "section-metadata-or-annotations" -> "The presentation preview section was discarded because its metadata did not match or it carried annotations.";
+			case "field-kind" -> "The presentation preview section was discarded because a field value did not match its accepted field kind.";
+			default -> "The presentation preview section was discarded because it did not pass the active request's acceptance checks.";
+		};
 	}
 	@Override public void write(FriendlyByteBuf buf) {
 		if (isCorrupt()) throw new IllegalArgumentException("corrupt preview response");

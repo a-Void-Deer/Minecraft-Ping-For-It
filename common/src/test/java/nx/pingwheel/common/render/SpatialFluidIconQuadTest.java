@@ -29,6 +29,12 @@ import net.minecraft.client.resources.metadata.animation.FrameSize;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.server.packs.resources.ResourceMetadata;
+import net.minecraft.world.level.material.Fluids;
+import nx.pingwheel.common.diagnostics.LoggingProfile;
+import nx.pingwheel.common.integration.IntegrationDiagnosticCapture;
+import nx.pingwheel.common.render.SpatialFluidIconRendererTest.NativeSprites;
+import nx.pingwheel.common.render.WheelRenderAttempt.Cleanup;
+import org.apache.logging.log4j.Level;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
@@ -67,7 +73,7 @@ class SpatialFluidIconQuadTest {
 			String fragment = fragmentFor(fixture.shader);
 			var graphics = graphics();
 			var pass = new RecordingPass(fixture.shader, graphics);
-			SpatialFluidIconQuad.draw(graphics, new Sprite(contents), 0, 0, 1, 1, 1, .05f, pass);
+			assertNull(SpatialFluidIconQuad.draw(graphics, new Sprite(contents), 0, 0, 1, 1, 1, .05f, pass));
 			assertEquals(.05f, stockAlpha(fragment, 1, pass.vertexAlpha, pass.modulatorAlpha), 1e-7f);
 		}
 	}
@@ -80,9 +86,9 @@ class SpatialFluidIconQuadTest {
 		state.enabled.put(GL11.GL_DEPTH_TEST, false); state.enabled.put(GL11.GL_BLEND, true); state.enabled.put(GL11.GL_CULL_FACE, false);
 		state.active = GL13.GL_TEXTURE0 + 5;
 		var expectedColor = state.color.clone();
-		Runnable restore = SpatialFluidIconQuad.captureState(state);
+		var restore = SpatialFluidIconQuad.captureState(state);
 		state.color[3] = .05f; state.enabled.replaceAll((key, value) -> !value); state.failTexture = true;
-		assertThrows(IllegalStateException.class, restore::run);
+		assertThrows(IllegalStateException.class, restore::close);
 		assertArrayEquals(expectedColor, state.color);
 		assertFalse(state.enabled.get(GL11.GL_DEPTH_TEST)); assertTrue(state.enabled.get(GL11.GL_BLEND)); assertFalse(state.enabled.get(GL11.GL_CULL_FACE));
 		assertEquals(GL13.GL_TEXTURE0 + 5, state.active);
@@ -111,7 +117,7 @@ class SpatialFluidIconQuadTest {
 	@Test void minecraftGetterReallyLoadsTheStockNewEntityShaderAndNativeSubmissionConfiguresAfterDefaults() throws Exception {
 		var renderer = bytecode(SpatialFluidIconRenderer.class);
 		var entry = renderer.methods.stream().filter(method -> method.name.equals("draw")
-			&& org.objectweb.asm.Type.getArgumentTypes(method.desc).length == 6).findFirst().orElseThrow();
+			&& (method.access & Opcodes.ACC_STATIC) != 0).findFirst().orElseThrow();
 		assertTrue(java.util.Arrays.stream(entry.instructions.toArray()).anyMatch(instruction -> instruction instanceof InvokeDynamicInsnNode dynamic
 			&& java.util.Arrays.stream(dynamic.bsmArgs).anyMatch(argument -> argument instanceof org.objectweb.asm.Handle handle
 				&& handle.getOwner().equals(SpatialFluidIconQuad.class.getName().replace('.', '/')) && handle.getName().equals("draw"))),
@@ -162,7 +168,7 @@ class SpatialFluidIconQuadTest {
 			for (float opacity : new float[] {.05f, .099f, .1f, .37f, .75f, 1}) {
 				var graphics = graphics();
 				var pass = new RecordingPass(fixture.shader, graphics);
-				SpatialFluidIconQuad.draw(graphics, new Sprite(contents), 4, 7, .65f, .4f, .2f, opacity, pass);
+				assertNull(SpatialFluidIconQuad.draw(graphics, new Sprite(contents), 4, 7, .65f, .4f, .2f, opacity, pass));
 				assertEquals(1, pass.vertexAlpha, "transition is not quantized into the vertex alpha byte");
 				assertEquals(opacity, pass.modulatorAlpha);
 				for (float sampled : new float[] {0, .05f, .099f, .1f, .5f, 1}) {
@@ -173,7 +179,7 @@ class SpatialFluidIconQuadTest {
 			}
 			var graphics = graphics();
 			var pass = new RecordingPass(fixture.shader, graphics);
-			SpatialFluidIconQuad.draw(graphics, new Sprite(contents), 0, 0, 1, 1, 1, 0, pass);
+			assertNull(SpatialFluidIconQuad.draw(graphics, new Sprite(contents), 0, 0, 1, 1, 1, 0, pass));
 			assertTrue(graphics.events.isEmpty(), "opacity zero contributes nothing and cannot flush/change GUI state");
 			SpatialFluidIconQuad.configureShader(fixture.shader, 0);
 			assertEquals(0, stockAlpha(fragment, 1, 1, fixture.shader.COLOR_MODULATOR.getFloatBuffer().get(3)));
@@ -187,13 +193,13 @@ class SpatialFluidIconQuadTest {
 			var sprite = new Sprite(contents);
 			var graphics = graphics();
 			var pass = new RecordingPass(fixture.shader, graphics);
-			SpatialFluidIconQuad.draw(graphics, sprite, 0, 0, .65f, .4f, .2f,
-				(float) SpatialOverlayRenderer.targetAlpha(.5, style), pass);
+			assertNull(SpatialFluidIconQuad.draw(graphics, sprite, 0, 0, .65f, .4f, .2f,
+				(float) SpatialOverlayRenderer.targetAlpha(.5, style), pass));
 			assertEquals(.75f, pass.modulatorAlpha, "apply the boost after computing the current transition sample");
 			assertEquals(.375f, stockAlpha(fragment, .5f, pass.vertexAlpha, pass.modulatorAlpha));
 			int red = Byte.toUnsignedInt(pass.bytes[SpatialFluidIconQuad.format().getOffset(VertexFormatElement.COLOR)]);
-			SpatialFluidIconQuad.draw(graphics, sprite, 0, 0, .65f, .4f, .2f,
-				(float) SpatialOverlayRenderer.targetAlpha(1, style), pass);
+			assertNull(SpatialFluidIconQuad.draw(graphics, sprite, 0, 0, .65f, .4f, .2f,
+				(float) SpatialOverlayRenderer.targetAlpha(1, style), pass));
 			assertEquals(1, pass.modulatorAlpha);
 			assertEquals(.5f, stockAlpha(fragment, .5f, pass.vertexAlpha, pass.modulatorAlpha));
 			assertEquals(red, Byte.toUnsignedInt(pass.bytes[SpatialFluidIconQuad.format().getOffset(VertexFormatElement.COLOR)]),
@@ -209,7 +215,7 @@ class SpatialFluidIconQuadTest {
 			var before = new Matrix4f(graphics.pose.last().pose());
 			var sprite = new Sprite(contents);
 			var pass = new RecordingPass(fixture.shader, graphics);
-			SpatialFluidIconQuad.draw(graphics, sprite, 4, 7, .65f, .4f, .2f, .05f, pass);
+			assertNull(SpatialFluidIconQuad.draw(graphics, sprite, 4, 7, .65f, .4f, .2f, .05f, pass));
 			assertSame(TextureAtlas.LOCATION_BLOCKS, pass.atlas);
 			assertEquals(before, graphics.pose.last().pose());
 			assertTrue(graphics.pose.clear());
@@ -251,7 +257,7 @@ class SpatialFluidIconQuadTest {
 			float[] originalLight = read(fixture.shader.LIGHT0_DIRECTION);
 			float[] globalColor = RenderSystem.getShaderColor().clone();
 			float fogStart = RenderSystem.getShaderFogStart(), fogEnd = RenderSystem.getShaderFogEnd();
-			Runnable restore = SpatialFluidIconQuad.captureUniforms(fixture.shader);
+			var restore = SpatialFluidIconQuad.captureUniforms(fixture.shader);
 			SpatialFluidIconQuad.configureShader(fixture.shader, .05f);
 			assertArrayEquals(new float[] {1, 1, 1, .05f}, read(fixture.shader.COLOR_MODULATOR));
 			assertArrayEquals(new float[] {0, 0, 1}, read(fixture.shader.LIGHT0_DIRECTION));
@@ -262,7 +268,7 @@ class SpatialFluidIconQuadTest {
 			assertEquals(1, Math.min(1, (1 + 0) * .6 + .4), 1e-7);
 			assertTrue(fixture.shader.FOG_START.getFloatBuffer().get(0) > 1e10f);
 			assertEquals(fixture.shader.FOG_START.getFloatBuffer().get(0), fixture.shader.FOG_END.getFloatBuffer().get(0));
-			restore.run();
+			restore.close();
 			assertArrayEquals(original, read(fixture.shader.COLOR_MODULATOR));
 			assertArrayEquals(originalLight, read(fixture.shader.LIGHT0_DIRECTION));
 			assertEquals(.2f, fixture.shader.FOG_START.getFloatBuffer().get(0));
@@ -273,29 +279,77 @@ class SpatialFluidIconQuadTest {
 	}
 
 	@Test void submissionFlushOrderingResourceDisposalAndRestorationSurviveFailuresAndNextIcon() throws Exception {
-		try (var fixture = new ShaderFixture(); var contents = contents()) {
-			for (boolean failFlush : List.of(false, true)) {
-				var graphics = graphics();
-				graphics.failFlush = failFlush;
-				var pass = new RecordingPass(fixture.shader, graphics);
-				pass.failSubmit = !failFlush;
-				assertThrows(IllegalStateException.class, () -> SpatialFluidIconQuad.draw(graphics, new Sprite(contents),
-					0, 0, 1, 1, 1, .05f, pass));
-				assertEquals(failFlush ? List.of("capture", "gui flush", "restore")
-					: List.of("capture", "gui flush", "submit", "restore"), graphics.events);
+		try (var fixture = new ShaderFixture(); var contents = contents();
+			var capture = new IntegrationDiagnosticCapture(Level.ALL, LoggingProfile.DEEP)) {
+			var graphics = graphics();
+			var pass = new RecordingPass(fixture.shader, graphics);
+			var renderer = new SpatialFluidIconRenderer();
+			NativeSprites.sprite = new Sprite(contents);
+			try {
+				pass.submitFailure = new IllegalStateException("isolated submit");
+				renderer.draw(graphics, Fluids.EMPTY, "test:fluid", 0, 0, 1, .05f, pass::draw);
+				assertEquals(List.of("capture", "gui flush", "submit", "clear", "restore"), graphics.events);
+				assertEquals(1, capture.events().size());
+				assertEquals(Level.ERROR, capture.events().getFirst().getLevel());
+				String message = capture.events().getFirst().getMessage().getFormattedMessage();
+				assertTrue(message.contains("handling=text-only"));
+				assertTrue(message.contains("native=usable; legacy=not-attempted-native; resolution=native-sprite"));
+				assertTrue(message.contains("isolated submit"));
 				assertTrue(graphics.depth, "capture precedes GUI flush and restores caller state");
 				assertEquals(.8f, graphics.alpha, "following GUI/icon cannot inherit transition alpha");
 				assertArrayEquals(new float[] {.2f, .3f, .4f, .8f}, read(fixture.shader.COLOR_MODULATOR));
 				assertArrayEquals(new float[] {.3f, .4f, .5f}, read(fixture.shader.LIGHT0_DIRECTION));
-				if (!failFlush) assertThrows(IllegalStateException.class, () -> pass.submitted.vertexBuffer(), "isolated native buffer disposed even on submit failure");
-				graphics.events.clear(); graphics.failFlush = false; pass.failSubmit = false;
-				SpatialFluidIconQuad.draw(graphics, new Sprite(contents), 0, 0, 1, 1, 1, .37f, pass);
-				assertEquals(List.of("capture", "gui flush", "submit", "restore"), graphics.events);
+				assertThrows(IllegalStateException.class, () -> pass.submitted.vertexBuffer(), "isolated native buffer disposed even on submit failure");
+				renderer.draw(graphics, Fluids.EMPTY, "test:fluid", 0, 0, 1, .05f, pass::draw);
+				assertEquals(1, capture.events().size(), "native selection alone cannot recover a failed submission");
+				graphics.events.clear(); pass.submitFailure = null;
+				renderer.draw(graphics, Fluids.EMPTY, "test:fluid", 0, 0, 1, .37f, pass::draw);
+				assertEquals(List.of("capture", "gui flush", "submit", "clear", "restore"), graphics.events);
 				assertEquals(.37f, pass.modulatorAlpha);
 				assertEquals(.8f, graphics.alpha);
 				assertArrayEquals(new float[] {.2f, .3f, .4f, .8f}, read(fixture.shader.COLOR_MODULATOR));
 				assertThrows(IllegalStateException.class, () -> pass.submitted.vertexBuffer());
-			}
+				assertEquals(2, capture.events().size());
+				assertEquals(Level.DEBUG, capture.events().getLast().getLevel());
+				String recovery = capture.events().getLast().getMessage().getFormattedMessage();
+				assertTrue(recovery.contains("handling=drawn"));
+				assertTrue(recovery.contains("change=recovered; previousStage=quad"));
+				renderer.draw(graphics, Fluids.EMPTY, "test:fluid", 0, 0, 1, .37f, pass::draw);
+				assertEquals(2, capture.events().size(), "drawing recovery is reported once");
+			} finally { NativeSprites.sprite = null; }
+		}
+	}
+
+	@Test void hostAndCleanupFailuresReachTheWheelWithOriginalIdentityAndSuppressedFailures() throws Exception {
+		try (var fixture = new ShaderFixture(); var contents = contents();
+			var capture = new IntegrationDiagnosticCapture(Level.ALL, LoggingProfile.DEEP)) {
+			var graphics = graphics();
+			var pass = new RecordingPass(fixture.shader, graphics);
+			var renderer = new SpatialFluidIconRenderer();
+			Runnable draw = () -> renderer.draw(graphics, Fluids.EMPTY, "test:fluid", 0, 0, 1, .05f, pass::draw);
+			NativeSprites.sprite = new Sprite(contents);
+			try {
+				pass.captureFailure = new IllegalStateException("capture");
+				assertSame(pass.captureFailure, assertThrows(IllegalStateException.class, draw::run));
+				assertEquals(List.of("capture"), graphics.events);
+				graphics.events.clear(); pass.captureFailure = null;
+				graphics.flushFailure = new IllegalStateException("host flush");
+				assertSame(graphics.flushFailure, assertThrows(IllegalStateException.class, draw::run));
+				assertEquals(List.of("capture", "gui flush", "restore"), graphics.events);
+				assertTrue(graphics.depth); assertEquals(.8f, graphics.alpha);
+				graphics.flushFailure = null;
+				pass.clearFailure = new IllegalStateException("clear");
+				assertSame(pass.clearFailure, assertThrows(IllegalStateException.class, draw::run));
+				pass.clearFailure = null;
+				pass.restoreFailure = new IllegalStateException("restore");
+				assertSame(pass.restoreFailure, assertThrows(IllegalStateException.class, draw::run));
+				pass.clearFailure = new IllegalStateException("clear");
+				pass.submitFailure = new IllegalStateException("submit");
+				var primary = assertThrows(IllegalStateException.class, draw::run);
+				assertSame(pass.submitFailure, primary);
+				assertArrayEquals(new Throwable @Unmodifiable [] {pass.clearFailure, pass.restoreFailure}, primary.getSuppressed());
+				assertTrue(capture.events().isEmpty(), "only the outer wheel may report an unsafe failure");
+			} finally { NativeSprites.sprite = null; }
 		}
 	}
 
@@ -304,7 +358,7 @@ class SpatialFluidIconQuadTest {
 			set(GameRenderer.class, null, "rendertypeEntityTranslucentEmissiveShader", null);
 			var graphics = graphics();
 			var pass = new RecordingPass(fixture.shader, graphics);
-			assertThrows(NullPointerException.class, () -> SpatialFluidIconQuad.draw(graphics, new Sprite(contents),
+			assertInstanceOf(NullPointerException.class, SpatialFluidIconQuad.draw(graphics, new Sprite(contents),
 				0, 0, 1, 1, 1, .05f, pass));
 			assertEquals(List.of("capture", "gui flush", "restore"), graphics.events);
 			assertNull(pass.submitted);
@@ -329,12 +383,12 @@ class SpatialFluidIconQuadTest {
 				state.shaderTextures[0] = 61; state.shaderTextures[1] = 62; state.shaderTextures[2] = 63;
 				var expectedIntegers = new HashMap<>(state.integers); var expectedEnabled = new HashMap<>(state.enabled);
 				var expectedColor = state.color.clone();
-				Runnable restore = SpatialFluidIconQuad.captureState(state);
+				var restore = SpatialFluidIconQuad.captureState(state);
 				assertEquals(GL13.GL_TEXTURE0 + 5, state.active, "capture cannot leak its sampler enumeration");
 				state.integers.replaceAll((key, value) -> 0); state.enabled.replaceAll((key, value) -> !value);
 				state.shader = null; state.color[3] = .05f; state.active = GL13.GL_TEXTURE0;
 				java.util.Arrays.fill(state.textures, 0); java.util.Arrays.fill(state.shaderTextures, 0);
-				restore.run();
+				restore.close();
 				assertEquals(expectedIntegers, state.integers); assertEquals(expectedEnabled, state.enabled);
 				assertSame(enabled ? fixture.shader : null, state.shader);
 				assertArrayEquals(expectedColor, state.color);
@@ -390,17 +444,21 @@ class SpatialFluidIconQuadTest {
 	private static final class RecordingGraphics extends GuiGraphics {
 		private PoseStack pose;
 		private List<String> events;
-		private boolean depth, failFlush;
+		private boolean depth;
 		private float alpha;
+		private @Nullable RuntimeException flushFailure;
 		private RecordingGraphics() { super(null, null); throw new AssertionError("allocated without native GUI"); }
 		@Override public PoseStack pose() { return pose; }
-		@Override public void flush() { events.add("gui flush"); depth = false; if (failFlush) throw new IllegalStateException("flush"); }
+		@Override public void flush() {
+			events.add("gui flush"); depth = false;
+			if (flushFailure != null) throw flushFailure;
+		}
 	}
 	@NotNullByDefault
 	private static final class RecordingPass implements SpatialFluidIconQuad.Pass {
 		private final ShaderInstance shader;
 		private final RecordingGraphics graphics;
-		private boolean failSubmit;
+		private @Nullable RuntimeException captureFailure, submitFailure, clearFailure, restoreFailure;
 		private @Nullable MeshData submitted;
 		private @Nullable ResourceLocation atlas;
 		private VertexFormat.@Nullable Mode mode;
@@ -408,10 +466,18 @@ class SpatialFluidIconQuadTest {
 		private byte[] bytes = new byte[0];
 		private float vertexAlpha, modulatorAlpha;
 		RecordingPass(ShaderInstance shader, RecordingGraphics graphics) { this.shader = shader; this.graphics = graphics; }
-		@Override public Runnable capture() {
+		private @Nullable Throwable draw(GuiGraphics gui, TextureAtlasSprite sprite, int x, int y,
+			float red, float green, float blue, float alpha) {
+			return SpatialFluidIconQuad.draw(gui, sprite, x, y, red, green, blue, alpha, this);
+		}
+		@Override public Cleanup capture() {
 			graphics.events.add("capture");
+			if (captureFailure != null) throw captureFailure;
 			boolean depth = graphics.depth; float alpha = graphics.alpha;
-			return () -> { graphics.events.add("restore"); graphics.depth = depth; graphics.alpha = alpha; };
+			return () -> {
+				graphics.events.add("restore"); graphics.depth = depth; graphics.alpha = alpha;
+				if (restoreFailure != null) throw restoreFailure;
+			};
 		}
 		@Override public void submit(ShaderInstance selected, ResourceLocation atlas, MeshData mesh, Runnable configure) {
 			assertSame(shader, selected, "selected shader comes from the production draw, not the recording port");
@@ -420,7 +486,11 @@ class SpatialFluidIconQuadTest {
 			modulatorAlpha = shader.COLOR_MODULATOR.getFloatBuffer().get(3); graphics.alpha = modulatorAlpha;
 			bytes = new byte[mesh.vertexBuffer().remaining()]; mesh.vertexBuffer().get(0, bytes);
 			vertexAlpha = Byte.toUnsignedInt(bytes[SpatialFluidIconQuad.format().getOffset(VertexFormatElement.COLOR) + 3]) / 255f;
-			if (failSubmit) throw new IllegalStateException("submit");
+			if (submitFailure != null) throw submitFailure;
+		}
+		@Override public void clear(ShaderInstance shader) {
+			graphics.events.add("clear");
+			if (clearFailure != null) throw clearFailure;
 		}
 	}
 

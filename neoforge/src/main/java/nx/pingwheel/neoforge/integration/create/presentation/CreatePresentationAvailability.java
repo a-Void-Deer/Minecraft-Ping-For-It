@@ -27,8 +27,10 @@ public final class CreatePresentationAvailability {
 			return mods != null && mods.getMods().stream().anyMatch(mod ->
 				"create".equals(mod.getModId()) && testedVersion(mod.getVersion().toString()));
 		} catch (RuntimeException | LinkageError failure) {
-			diagnostics.atNormal().rateLimited(DIAGNOSTICS).failure(org.apache.logging.log4j.Level.WARN,
-				"create/presentation-availability", "integration-unavailable", () -> "tested Create version lookup", failure);
+			diagnostics.atNormal().rateLimited(DIAGNOSTICS).report(org.apache.logging.log4j.Level.WARN,
+				"create/presentation-availability", "integration-unavailable",
+				"The Create version lookup failed, so features requiring a tested version are unavailable for this check.",
+				null, failure);
 			return false;
 		}
 	}

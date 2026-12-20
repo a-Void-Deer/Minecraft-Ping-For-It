@@ -7,6 +7,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.state.BlockState;
 import nx.pingwheel.common.config.ConfigDefaults;
+import org.jetbrains.annotations.NotNullByDefault;
 
 import static nx.pingwheel.common.client.outline.BlockModelOutlineRoute.TARGET_TYPE_BLOCK;
 import static nx.pingwheel.common.client.outline.BlockModelOutlineRoute.TARGET_TYPE_ENTITY_BLOCK;
@@ -17,6 +18,8 @@ import static nx.pingwheel.common.client.outline.BlockModelOutlineRoute.TARGET_T
  * during a render frame.
  */
 public final class BlockDisplayPolicy {
+	@NotNullByDefault
+	enum Decision { ELIGIBLE, UNSUPPORTED_TYPE, HAS_BLOCK_ENTITY, NOT_ENTITY_BLOCK, NOT_MODEL, WHITELIST_MISS, BLACKLIST_MATCH }
 	private final BlockDisplayWhitelist whitelist;
 	private final BlockDisplayWhitelist blacklist;
 
@@ -59,16 +62,21 @@ public final class BlockDisplayPolicy {
 	 * BlockEntity/renderer and falls back when that native path fails.
 	 */
 	public boolean shouldUseNativeGlow(String targetTypeId, BlockState state) {
+		return decision(targetTypeId, state) == Decision.ELIGIBLE;
+	}
+
+	Decision decision(String targetTypeId, BlockState state) {
 		Objects.requireNonNull(targetTypeId, "targetTypeId");
 		Objects.requireNonNull(state, "state");
 
-		boolean whitelistMatches = switch (targetTypeId) {
-			case TARGET_TYPE_BLOCK -> whitelist.matchesOrdinaryBlock(state, BlockTagLookup.minecraft());
-			case TARGET_TYPE_ENTITY_BLOCK -> whitelist.matchesEntityBlock(state, BlockTagLookup.minecraft());
-			default -> false;
+		Decision decision = switch (targetTypeId) {
+			case TARGET_TYPE_BLOCK -> whitelist.ordinaryDecision(state, BlockTagLookup.minecraft());
+			case TARGET_TYPE_ENTITY_BLOCK -> whitelist.entityDecision(state, BlockTagLookup.minecraft());
+			default -> Decision.UNSUPPORTED_TYPE;
 		};
 
-		return whitelistMatches && !blacklist.matches(state, BlockTagLookup.minecraft());
+		return decision == Decision.ELIGIBLE && blacklist.matches(state, BlockTagLookup.minecraft())
+			? Decision.BLACKLIST_MATCH : decision;
 	}
 
 	/**

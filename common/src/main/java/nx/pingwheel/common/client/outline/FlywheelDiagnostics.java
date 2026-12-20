@@ -195,16 +195,57 @@ public final class FlywheelDiagnostics {
 	public synchronized int trackedTargetCount() { return states.size(); }
 
 	private static void logGlobally(DiagnosticLogger diagnostics, Event event) {
-		Supplier<String> message = () -> "create/flywheel silhouette diagnostic: kind=" + event.kind()
+		Supplier<@Nullable String> message = () -> "create/flywheel silhouette diagnostic: kind=" + event.kind()
 			+ "; reason=" + event.reason().diagnosticId() + "; outcome=" + event.outcome() + "; category=" + event.category()
 			+ "; target=" + event.target() + "; details=" + event.details();
 		Level level = severity(event.reason(), event.category());
 		String site = "create-flywheel/" + event.reason().diagnosticId();
 		String handling = event.outcome() == EntityBlockGeometryOutcome.RENDERED
-			? event.category() == FailureCategory.NONE ? "rendered" : "rendered-degraded-fallback-suppressed"
+			? event.category() == FailureCategory.NONE ? "rendered" : "rendered-degraded"
 			: event.category() == FailureCategory.RENDER ? "source-render-failed-fallback-eligible" : "next-source-fallback-eligible";
-		if (event.failure() == null) selection(diagnostics, level).event(level, site, handling, message);
-		else selection(diagnostics, level).failure(level, site, handling, message, event.failure());
+		selection(diagnostics, level).report(level, site, handling, sentence(event), message, event.failure());
+	}
+
+	private static String sentence(Event event) {
+		if (event.outcome() == EntityBlockGeometryOutcome.RENDERED) {
+			String submission = switch (event.reason()) {
+				case MASK_PARTIAL_EMISSION -> "Flywheel submitted part of the silhouette before failing.";
+				case RENDERED -> event.kind() == EventKind.RECOVERY
+					? "Flywheel recovered and submitted silhouette geometry."
+					: "Flywheel submitted silhouette geometry.";
+				default -> event.reason() == FlywheelDiagnosticReason.INSTANCE_RESOLUTION_FAILED
+					|| event.category() == FailureCategory.INSTANCE_RESOLUTION
+					? "Flywheel could not resolve some instances, but another instance submitted silhouette geometry."
+					: "Flywheel submitted silhouette geometry despite a source failure.";
+			};
+			return submission + " Outline post-processing is pending.";
+		}
+		return "The Flywheel silhouette source " + nonRenderingCause(event.reason())
+			+ (event.outcome() == EntityBlockGeometryOutcome.FAILED
+				? " and failed before committing any geometry." : " and emitted no geometry.")
+			+ " The VoxelShape fallback remains eligible if no source rendered this target.";
+	}
+
+	private static String nonRenderingCause(FlywheelDiagnosticReason reason) {
+		return switch (reason) {
+			case ADAPTER_NOT_REGISTERED -> "was not registered for this target";
+			case MODE_OR_POLICY -> "was disabled by the current entity-block mode or policy";
+			case CONTEXT_UNAVAILABLE -> "did not receive a usable geometry context";
+			case MANAGER_NULL -> "could not obtain a live Flywheel visualization manager";
+			case MANAGER_STORAGE_UNAVAILABLE -> "could not access Flywheel's block-entity visual storage";
+			case VISUAL_NULL -> "could not obtain a live Flywheel visual for the target";
+			case NO_INSTANCES -> "found no live Flywheel instances with usable geometry";
+			case INSTANCE_RESOLUTION_FAILED -> "could not resolve its live Flywheel instances";
+			case UNSUPPORTED_TYPE -> "encountered an unsupported Flywheel instance type";
+			case MODEL_UNAVAILABLE -> "could not obtain a usable Flywheel model";
+			case MESH_EXTRACTION_FAILED -> "could not extract usable mesh geometry from the Flywheel model";
+			case MATERIAL_INCOMPATIBLE -> "could not use a Flywheel model material or texture";
+			case BUDGET_EXCEEDED -> "exceeded its Flywheel instance, mesh or triangle budget";
+			case TRANSFORM_UNAVAILABLE -> "could not obtain a valid Flywheel instance or render transform";
+			case MASK_EMISSION_FAILED -> "could not emit a complete Flywheel silhouette mask";
+			case MASK_PARTIAL_EMISSION, RENDERED -> "reported the " + reason.diagnosticId()
+				+ " condition without a rendered outcome";
+		};
 	}
 
 	public static Level severity(FlywheelDiagnosticReason reason, @Nullable Throwable failure) {

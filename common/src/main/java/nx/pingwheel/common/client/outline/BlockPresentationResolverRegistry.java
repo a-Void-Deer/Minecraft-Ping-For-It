@@ -122,9 +122,14 @@ public final class BlockPresentationResolverRegistry {
 	 * resolvers that explicitly support provider-scoped reads.
 	 */
 	public BlockPresentation resolve(BlockPresentationContext context) {
+		return resolve(context, null);
+	}
+
+	BlockPresentation resolve(BlockPresentationContext context, @Nullable BlockOutlineDiagnostics.Target trace) {
 		Objects.requireNonNull(context, "context");
 
 		if (!context.sourceBlockMatches()) {
+			if (trace != null) trace.resolution = "source-registry-mismatch";
 			return new BlockPresentation(context.sourceSpec(), List.of());
 		}
 
@@ -137,23 +142,29 @@ public final class BlockPresentationResolverRegistry {
 				}
 				result = resolver.resolve(context);
 			} catch (Exception | LinkageError | AssertionError failure) {
-				Diagnostics.client().atNormal().rateLimited(RESOLUTION_FAILURES).failure(Level.WARN, "block-presentation-resolve",
-					"resolver-failed", () -> "source=" + context.sourceSpec() + "; resolverClass=" + resolver.getClass().getName(), failure);
+				Diagnostics.client().atNormal().rateLimited(RESOLUTION_FAILURES).report(Level.WARN, "block-presentation-resolve",
+					"resolver-failed",
+					"A block presentation resolver failed while resolving the target, so the registry skipped it and will try later resolvers before using direct presentation.",
+					() -> "source=" + context.sourceSpec() + "; resolverClass=" + resolver.getClass().getName(), failure);
 				continue;
 			}
 			if (result == null) {
-				Diagnostics.client().atNormal().rateLimited(RESOLUTION_FAILURES).event(Level.WARN, "block-presentation-resolve",
-					"null-resolution", () -> "source=" + context.sourceSpec());
+				Diagnostics.client().atNormal().rateLimited(RESOLUTION_FAILURES).report(Level.WARN, "block-presentation-resolve",
+					"null-resolution",
+					"A block presentation resolver returned no resolution result, so the registry ignored it and will try later resolvers before using direct presentation.",
+					() -> "source=" + context.sourceSpec(), null);
 			}
 
 			if (result != null && result.handled()) {
+				if (trace != null && result.subjects().isEmpty()) trace.resolution = "resolver-handled-empty";
 				return new BlockPresentation(
 					context.sourceSpec(), result.subjects(), result.coverageRelations());
 			}
 		}
 
-		return new BlockPresentation(context.sourceSpec(),
-			context.directResolution().subjects());
+		BlockPresentationResolution direct = context.directResolution();
+		if (trace != null && direct.subjects().isEmpty()) trace.resolution = "direct-registry-mismatch";
+		return new BlockPresentation(context.sourceSpec(), direct.subjects());
 	}
 
 	private void close(Registration registration) {

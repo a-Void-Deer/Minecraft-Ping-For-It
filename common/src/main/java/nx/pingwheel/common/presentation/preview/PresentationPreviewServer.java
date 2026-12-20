@@ -85,7 +85,8 @@ public final class PresentationPreviewServer {
 			return host.access(player, request.targetTypeId()).filter(value -> value.epoch() == request.epoch()
 				&& value.view() == request.view() && value.targetTypeId().equals(request.targetTypeId()));
 		} catch (RuntimeException | LinkageError denied) {
-			Diagnostics.server().atDetailed().rateLimited(ACCESS_FAILURE).warn("presentation/preview-access", "deny-request", denied, () -> "player=" + player + " request=" + request);
+			Diagnostics.server().atDetailed().rateLimited(ACCESS_FAILURE).warn("presentation/preview-access", "deny-request", denied,
+				() -> "Reading fresh preview access failed, so the request was denied; player=" + player + " request=" + request);
 			return Optional.empty();
 		}
 	}
@@ -162,7 +163,8 @@ public final class PresentationPreviewServer {
 			@Nullable Capture captured;
 			try { captured = host.capture(player, request, authorized.narrow(request.adapterId(), request.fields()), budget); }
 			catch (RuntimeException | LinkageError unavailable) {
-				Diagnostics.server().atDetailed().rateLimited(CAPTURE_FAILURE).warn("presentation/preview-capture", "unavailable", unavailable, () -> "player=" + player + " request=" + request);
+				Diagnostics.server().atDetailed().rateLimited(CAPTURE_FAILURE).warn("presentation/preview-capture", "unavailable", unavailable,
+					() -> "Capturing the preview result failed, so the request falls back to an unavailable outcome; player=" + player + " request=" + request);
 				captured = null;
 			}
 			finally { for (int debit = allowance - budget.remaining(); debit > 0; debit--) work.scan(); }
@@ -188,7 +190,8 @@ public final class PresentationPreviewServer {
 			try { send(player, PresentationPreviewS2CPacket.result(request,
 				new PresentationSection(section.adapterId(), section.schema(), projected, false))); }
 			catch (RuntimeException | LinkageError unavailable) {
-				Diagnostics.server().atDetailed().rateLimited(ENCODE_FAILURE).warn("presentation/preview-result-encode", "unavailable", unavailable, () -> "request=" + request);
+				Diagnostics.server().atDetailed().rateLimited(ENCODE_FAILURE).warn("presentation/preview-result-encode", "unavailable", unavailable,
+					() -> "Constructing the preview result packet failed, so the request falls back to an unavailable status reply; request=" + request);
 				reply(player, request, adapter.schema(), PresentationPreviewS2CPacket.Status.UNAVAILABLE);
 			}
 		}
@@ -222,7 +225,7 @@ public final class PresentationPreviewServer {
 		try { return host.send(player, packet); }
 		catch (RuntimeException | LinkageError unavailable) {
 			Diagnostics.server().atDetailed().rateLimited(SEND_FAILURE).warn("presentation/preview-result-send", "delivery-failed", unavailable,
-				() -> "player=" + player + " request=" + packet.requestId() + " status=" + packet.status());
+				() -> "Delivering the preview response failed, so no further attempt is made; player=" + player + " request=" + packet.requestId() + " status=" + packet.status());
 			return false;
 		}
 	}

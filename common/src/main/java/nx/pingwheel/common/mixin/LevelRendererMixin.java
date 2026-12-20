@@ -12,12 +12,12 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.world.entity.Entity;
 import nx.pingwheel.common.CommonClient;
+import nx.pingwheel.common.client.outline.BlockModelOutlineState;
+import nx.pingwheel.common.client.outline.BlockOutlineDiagnostics;
 import nx.pingwheel.common.client.outline.BlockOutlineFrameState;
-import nx.pingwheel.common.client.outline.EntityOutlineFrameState;
+import nx.pingwheel.common.client.outline.EntityOutlineDiagnostics;
 import nx.pingwheel.common.client.outline.EntityOutlineRenderDecision;
 import nx.pingwheel.common.client.outline.EntityOutlineSourceRegistry;
-import nx.pingwheel.common.client.outline.EntityOutlineState;
-import nx.pingwheel.common.interaction.MinecraftEntityTargetAdapter;
 import nx.pingwheel.common.render.WorldRenderContext;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
@@ -111,12 +111,15 @@ public abstract class LevelRendererMixin {
 	private void pingForItRenderBlockModels(DeltaTracker deltaTracker, boolean bl, Camera camera, GameRenderer gameRenderer, LightTexture lightTexture, Matrix4f modelViewMatrix, Matrix4f projectionMatrix, CallbackInfo ci) {
 		boolean outlinePipelineAvailable = this.shouldShowEntityOutlines()
 			|| CommonClient.INSTANCE.entityOutlineRequestSucceededThisFrame();
+		EntityOutlineDiagnostics.INSTANCE.pipeline(outlinePipelineAvailable);
 
 		if (outlinePipelineAvailable) {
 			CommonClient.INSTANCE.renderModelOutlines(
 				camera,
 				deltaTracker.getGameTimeDeltaPartialTick(true),
 				deltaTracker.getGameTimeDeltaPartialTick(false));
+		} else {
+			BlockModelOutlineState.INSTANCE.diagnostics().models(BlockOutlineDiagnostics.Models.PIPELINE_UNAVAILABLE);
 		}
 
 		if (outlinePipelineAvailable) {
@@ -146,8 +149,9 @@ public abstract class LevelRendererMixin {
 			return;
 		}
 
-		this.entityEffect.process(deltaTracker.getGameTimeDeltaTicks());
-		this.minecraft.getMainRenderTarget().bindWrite(false);
+		BlockModelOutlineState.INSTANCE.diagnostics().runPostProcess(
+			() -> this.entityEffect.process(deltaTracker.getGameTimeDeltaTicks()),
+			() -> this.minecraft.getMainRenderTarget().bindWrite(false));
 		this.modelOutlinesProcessed = true;
 	}
 
@@ -180,19 +184,7 @@ public abstract class LevelRendererMixin {
 	 */
 	@Redirect(method = "renderLevel", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Minecraft;shouldEntityAppearGlowing(Lnet/minecraft/world/entity/Entity;)Z"))
 	private boolean pingForItShouldEntityAppearGlowing(Minecraft minecraft, Entity entity) {
-		if (minecraft.shouldEntityAppearGlowing(entity)) {
-			return true;
-		}
-
-		boolean pingOutline = EntityOutlineState.INSTANCE.shouldOutline(
-			MinecraftEntityTargetAdapter.locatorFor(entity));
-		boolean sourceHandlesEntity = pingOutline
-			&& EntityOutlineSourceRegistry.INSTANCE.handlesAny(entity);
-
-		return EntityOutlineRenderDecision.shouldShowPingOutline(
-			pingOutline,
-			EntityOutlineFrameState.INSTANCE.requestSucceeded(),
-			sourceHandlesEntity);
+		return EntityOutlineRenderDecision.shouldAppearGlowing(minecraft, entity);
 	}
 
 	/**
@@ -201,12 +193,6 @@ public abstract class LevelRendererMixin {
 	 */
 	@Redirect(method = "renderLevel", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;getTeamColor()I"))
 	private int pingForItGetTeamColor(Entity entity) {
-		int outlineColor = EntityOutlineState.INSTANCE.colorFor(MinecraftEntityTargetAdapter.locatorFor(entity));
-
-		if (outlineColor != 0) {
-			return outlineColor;
-		}
-
-		return entity.getTeamColor();
+		return EntityOutlineRenderDecision.teamColor(entity);
 	}
 }

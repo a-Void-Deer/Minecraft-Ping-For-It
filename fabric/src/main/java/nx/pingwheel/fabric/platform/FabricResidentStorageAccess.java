@@ -10,6 +10,7 @@ import nx.pingwheel.fabric.mixin.inventory.InventoryStorageResidentAccessor;
 import nx.pingwheel.common.platform.IPlatformInventoryService.ResidentReads;
 import nx.pingwheel.common.diagnostics.Diagnostics;
 import nx.pingwheel.common.diagnostics.DiagnosticChannel;
+import org.apache.logging.log4j.Level;
 import org.jetbrains.annotations.Nullable;
 import java.time.Duration;
 
@@ -32,8 +33,10 @@ interface FabricResidentStorageAccess {
 			return slot instanceof SingleStackStorage storage ? storage : null;
 		} catch (ClassNotFoundException absent) { return null; }
 		catch (LinkageError failure) {
-			Diagnostics.server().atNormal().rateLimited(RESIDENT_SLOT_DIAGNOSTICS).warn("inventory-resident-slot",
-				"resident-slot-unavailable", failure, () -> "viewClass=" + view.getClass().getName());
+			Diagnostics.server().atNormal().rateLimited(RESIDENT_SLOT_DIAGNOSTICS).report(Level.WARN,
+				"inventory-resident-slot", "resident-slot-unavailable",
+				"A linkage error prevented Fabric from mapping the sided storage view to its backing slot.",
+				() -> "viewClass=" + view.getClass().getName(), failure);
 			return null;
 		}
 	}

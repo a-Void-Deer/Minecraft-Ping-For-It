@@ -61,7 +61,8 @@ public final class MinecraftBlockReadSources {
 				member -> !level.isOutsideBuildHeight(member) && level.isLoaded(member)));
 		} catch (nx.pingwheel.common.presentation.inventory.minecraft.InventoryItemBudget.CaptureLimitException deferred) { throw deferred;
 		} catch (RuntimeException | LinkageError unavailable) {
-			Diagnostics.server().atDetailed().rateLimited(READ_FAILURE).warn("presentation/block-read-source", "unavailable", unavailable, () -> "target=" + target);
+			Diagnostics.server().atDetailed().rateLimited(READ_FAILURE).warn("presentation/block-read-source", "unavailable", unavailable,
+				() -> "Resolving the Minecraft block read source failed, so the target has no read source; target=" + target);
 			return Optional.empty();
 		}
 	}

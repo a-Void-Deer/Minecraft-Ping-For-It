@@ -8,6 +8,7 @@ import java.util.Set;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.function.ToIntFunction;
 
 import net.minecraft.client.Minecraft;
@@ -30,6 +31,8 @@ import nx.pingwheel.common.config.ClientConfigBounds;
 import nx.pingwheel.common.config.SpatialSelectorSettings;
 import nx.pingwheel.common.domain.PingTypeCatalog;
 import nx.pingwheel.common.presentation.inventory.client.ClientItemDisplay;
+import nx.pingwheel.common.render.WheelRenderAttempt.Cleanup;
+import nx.pingwheel.common.render.WheelRenderAttempt.Stage;
 
 /**
  * Native Minecraft overlay for the spatial selector read models.
@@ -785,8 +788,20 @@ public final class SpatialOverlayRenderer {
 		offset.sample(nowNanos);
 	}
 
+	/** Only the vanilla Gui.render HEAD hook is known to run outside drawManaged. */
+	@org.jetbrains.annotations.NotNullByDefault
+	public enum FrameEntry { UNKNOWN, UNMANAGED_HUD_HEAD }
+
 	/** Per-native-session render state, main-thread confined and finitely retained. */
 	public static final class Session {
+		private final Supplier<@Nullable Font> fontSource;
+		/** A host font or metric callback can synchronously dispose this session. */
+		private long generation;
+		private final SpatialItemIconRenderer.Observations itemIcons = new SpatialItemIconRenderer.Observations();
+
+		public Session() { this(SpatialOverlayRenderer::font); }
+		public Session(Supplier<@Nullable Font> fontSource) { this.fontSource = fontSource; }
+
 		private Set<String> paintedChoiceIds = Set.of();
 		/** Current active nodes whose visible paint completed successfully, never detached exit nodes. */
 		public Set<String> paintedChoiceIds() { return paintedChoiceIds; }
@@ -843,6 +858,8 @@ public final class SpatialOverlayRenderer {
 		}
 
 		public void reset() {
+			generation++;
+			itemIcons.clear();
 			transitions.clear();
 			trail.clear();
 			labelAvoidance.clear();
@@ -879,14 +896,31 @@ public final class SpatialOverlayRenderer {
 			@Nullable SpatialInventoryView inventory, @Nullable Function<SpatialController.ChoiceView, Component> labels,
 			@Nullable Function<SpatialController.ChoiceView, Component> details, @Nullable Style style, long nowNanos,
 			SpatialController.@Nullable Viewport viewport) {
+			return drawFrame(graphics, radial, inventory, labels, details, style, nowNanos, viewport, FrameEntry.UNKNOWN);
+		}
+
+		public RowLayout drawFrame(@Nullable GuiGraphics graphics, SpatialController.@Nullable Snapshot radial,
+			@Nullable SpatialInventoryView inventory, @Nullable Function<SpatialController.ChoiceView, Component> labels,
+			@Nullable Function<SpatialController.ChoiceView, Component> details, @Nullable Style style, long nowNanos,
+			SpatialController.@Nullable Viewport viewport, FrameEntry entry) {
 			paintedChoiceIds = Set.of();
 			if (radial == null || !radial.active()) frozenTitle = null;
 			if (graphics == null || style == null) return RowLayout.NONE;
-			@Nullable Font font = font();
-			if (font == null) return RowLayout.NONE;
-			if (style.highContrastEnabled() && centerGuideStrokes == null) centerGuideStrokes = new GuideStrokeRaster.Cache();
-			return drawFrame(radial, inventory, labels, details, style, nowNanos, viewport,
-				graphics.guiWidth(), graphics.guiHeight(), nativePainter(graphics, font, centerGuideStrokes));
+			long owner = generation;
+			FramePainter painter;
+			int width, height;
+			try {
+				@Nullable Font font = fontSource.get();
+				if (font == null || owner != generation) return RowLayout.NONE;
+				if (style.highContrastEnabled() && centerGuideStrokes == null) centerGuideStrokes = new GuideStrokeRaster.Cache();
+				width = graphics.guiWidth();
+				height = graphics.guiHeight();
+				painter = nativePainter(new WheelQuadBatch(graphics, entry), font, centerGuideStrokes);
+			} catch (RuntimeException | LinkageError | AssertionError failure) {
+				throw WheelLayoutFailure.at(WheelLayoutFailure.Stage.FRAME, failure);
+			}
+			if (owner != generation) return RowLayout.NONE;
+			return drawFrame(radial, inventory, labels, details, style, nowNanos, viewport, width, height, painter);
 		}
 
 		/** Headless production frame seam; successful paint and actual title visibility gate acknowledgement. */
@@ -895,6 +929,22 @@ public final class SpatialOverlayRenderer {
 			@Nullable Function<SpatialController.ChoiceView, @Nullable Component> details, Style style, long nowNanos,
 			SpatialController.@Nullable Viewport viewport, double width, double height, FramePainter painter) {
 			paintedChoiceIds = Set.of();
+			var attempt = painter.attempt();
+			attempt.begin();
+			attempt.itemIcons = itemIcons;
+			try {
+				return paintFrame(radial, inventory, labels, details, style, nowNanos, viewport, width, height, painter, attempt);
+			} catch (RuntimeException | LinkageError | AssertionError | java.util.ServiceConfigurationError failure) {
+				attempt.failed(failure);
+				throw failure;
+			}
+		}
+
+		private RowLayout paintFrame(SpatialController.@Nullable Snapshot radial, @Nullable SpatialInventoryView inventory,
+			@Nullable Function<SpatialController.ChoiceView, @Nullable Component> labels,
+			@Nullable Function<SpatialController.ChoiceView, @Nullable Component> details, Style style, long nowNanos,
+			SpatialController.@Nullable Viewport viewport, double width, double height, FramePainter painter, WheelRenderAttempt attempt) {
+			long owner = generation;
 			// The active list keeps its moving crosshair but hides every trail
 			// paint; an item radial keeps the ordinary follower/trail rules.
 			boolean listActive = activeInventoryList(radial, inventory);
@@ -910,7 +960,9 @@ public final class SpatialOverlayRenderer {
 				origin != null && inventory != null && inventory.open() && inventory.retainedRowKey() != null
 					? radial.menus().getLast().menuId() : null, origin,
 				SpatialInventoryLayout.measure(inventory, guiWidth, guiHeight, painter.lineHeight(), style.inventoryTextScale(),
-					style.inventoryMaxWidthFraction(), style.inventoryMaxHeightFraction(), inventoryWidths(inventory, painter::width)));
+					style.inventoryMaxWidthFraction(), style.inventoryMaxHeightFraction(), inventoryWidths(inventory, painter::width), attempt));
+			if (owner != generation) return RowLayout.NONE;
+			attempt.plan(Stage.FRAME);
 			boolean relayout = geometry.relayoutFrom(frameGeometry);
 			if (frameGeometry != null && (guiWidth != frameGeometry.width() || guiHeight != frameGeometry.height())
 				&& (origin != null || inventory != null && inventory.open())) {
@@ -936,14 +988,18 @@ public final class SpatialOverlayRenderer {
 				: activeMenu == null ? null : radial.menus().getLast().focusId();
 			branchProgress.begin(radial, listOwner, dwellFocus, relayout, nowNanos, style.reduceMotion());
 			if (radial != null && radial.active()) {
+				attempt.plan(Stage.NODE_LAYOUT);
 				addRadial(targets, radial, labels == null ? TRANSLATION_KEY_LABELS : labels, details,
 					centerX, centerY, orbitFor(Math.min(guiWidth, guiHeight)), style.rootDistance(), style.submenuRadiusScale(),
 					geometryShiftX, geometryShiftY, branchLengths);
 			}
 			if (inventory != null && inventory.open()) {
-				addInventory(targets, inventory, painter, style, guiWidth, guiHeight, listActive);
+				addInventory(targets, inventory, painter, style, guiWidth, guiHeight, listActive, attempt);
 			}
+			attempt.plan(Stage.NODE_LAYOUT);
 			avoidLabels(targets, radial, inventory, centerX, centerY, style, painter);
+			if (owner != generation) return RowLayout.NONE; // do not repopulate cleared animation history
+			attempt.plan(Stage.FRAME);
 			VisualKey desiredOwner = targets.stream().filter(target -> target.data() instanceof NodePaint node && node.follower() != null)
 				.map(SpatialOverlayTransitions.Target::key).findFirst().orElse(null);
 			List<SpatialOverlayTransitions.State<VisualKey, Paint>> states = new ArrayList<>(
@@ -990,9 +1046,11 @@ public final class SpatialOverlayRenderer {
 			Map<InventoryGeometry, SpatialInventoryLayout> inventoryLayouts = new java.util.IdentityHashMap<>();
 			@Nullable Map<VisualKey, NodePaint> branchCommits = null;
 			boolean underlayBatch = false;
+			boolean started = false;
 			for (var candidate : states.stream().sorted(Comparator.comparingInt(value -> paintRank(value, activeMenu))).toList()) {
+				attempt.plan(Stage.FRAME);
 				SpatialOverlayTransitions.@Nullable State<VisualKey, Paint> state =
-					remeasureInventory(candidate, guiWidth, guiHeight, painter, style, inventoryLayouts);
+					remeasureInventory(candidate, guiWidth, guiHeight, painter, style, inventoryLayouts, attempt);
 				if (state == null) continue;
 				// While an item submenu is active every other row, including its
 				// detached exit tail, is suppressed: only the entered item row paints.
@@ -1075,11 +1133,18 @@ public final class SpatialOverlayRenderer {
 				if (underlay != underlayBatch) {
 					// Earlier GUI queues finish before direct-buffer underlays; the whole
 					// underlay batch finishes before any vanilla fill, text or icon can flush.
+					if (!started && owner != generation) return RowLayout.NONE;
+					started = true;
+					attempt.submitting();
 					painter.flush();
 					underlayBatch = underlay;
 				}
+				if (state.data() instanceof NodePaint) attempt.plan(Stage.NODE_LAYOUT);
 				@Nullable NodeLayout layout = state.data() instanceof NodePaint node
 					? nodeLayout(node, painter::width, painter.lineHeight(), style, painter.splitter()) : null;
+				if (!started && owner != generation) return RowLayout.NONE;
+				started = true;
+				attempt.paint(displayed.data());
 				if (!painter.paint(displayed, layout, style)) continue;
 				// The stacked footprint protects the connector, but never certifies
 				// a title on its own for the pointer, trail or release acknowledgement.
@@ -1120,8 +1185,12 @@ public final class SpatialOverlayRenderer {
 					}
 				}
 			}
+			if (!started && owner != generation) return RowLayout.NONE;
+			attempt.submitting();
 			if (underlayBatch) painter.flush();
 			painter.finish();
+			if (owner != generation) return RowLayout.NONE;
+			attempt.plan(Stage.COMMIT);
 			// Commit only completed frames. Missing keys already carry their frozen
 			// payload through the ordinary detached transitions.
 			if (paintedIce != null) frozenTitle = paintedIce;
@@ -1243,6 +1312,7 @@ public final class SpatialOverlayRenderer {
 
 	/** Production frame port: the same planned layout is painted and used by its connector. */
 	interface FramePainter {
+		default WheelRenderAttempt attempt() { return new WheelRenderAttempt(); }
 		int lineHeight();
 		int width(FormattedText text);
 		StringSplitter splitter();
@@ -1260,9 +1330,13 @@ public final class SpatialOverlayRenderer {
 	}
 
 	static FramePainter nativePainter(GuiGraphics graphics, Font font, GuideStrokeRaster.@Nullable Cache centerGuideStrokes) {
+		return nativePainter(new WheelQuadBatch(graphics), font, centerGuideStrokes);
+	}
+
+	private static FramePainter nativePainter(WheelQuadBatch batch, Font font, GuideStrokeRaster.@Nullable Cache centerGuideStrokes) {
 		return new FramePainter() {
-			private final WheelQuadBatch batch = new WheelQuadBatch(graphics);
 			private final List<TitleBounds> titles = new ArrayList<>();
+			@Override public WheelRenderAttempt attempt() { return batch.attempt; }
 			@Override public int lineHeight() { return font.lineHeight; }
 			@Override public int width(FormattedText text) { return font.width(text); }
 			@Override public StringSplitter splitter() { return font.getSplitter(); }
@@ -1767,9 +1841,10 @@ public final class SpatialOverlayRenderer {
 	}
 
 	private static void addInventory(List<SpatialOverlayTransitions.Target<VisualKey, Paint>> targets,
-		SpatialInventoryView view, FramePainter painter, Style style, double guiWidth, double guiHeight, boolean listActive) {
+		SpatialInventoryView view, FramePainter painter, Style style, double guiWidth, double guiHeight, boolean listActive,
+		WheelRenderAttempt attempt) {
 		var metrics = SpatialInventoryLayout.measure(view, guiWidth, guiHeight, painter.lineHeight(), style.inventoryTextScale(),
-			style.inventoryMaxWidthFraction(), style.inventoryMaxHeightFraction(), inventoryWidths(view, painter::width));
+			style.inventoryMaxWidthFraction(), style.inventoryMaxHeightFraction(), inventoryWidths(view, painter::width), attempt);
 		view = metrics.window(view);
 		SpatialInventoryLayout layout = metrics.layout(view, guiWidth / 2.0, guiHeight / 2.0);
 		var source = new InventoryGeometry(view, metrics.layout(view, 0, 0));
@@ -1843,7 +1918,7 @@ public final class SpatialOverlayRenderer {
 	/** Re-measure detached content under the same viewport, retaining its finite fade and rigid projection. */
 	private static SpatialOverlayTransitions.@Nullable State<VisualKey, Paint> remeasureInventory(
 		SpatialOverlayTransitions.State<VisualKey, Paint> state, double width, double height, FramePainter painter, Style style,
-		Map<InventoryGeometry, SpatialInventoryLayout> layouts) {
+		Map<InventoryGeometry, SpatialInventoryLayout> layouts, WheelRenderAttempt attempt) {
 		if (state.present()) return state; // current targets already share the freshly measured metrics
 		@Nullable InventoryGeometry source = switch (state.data()) {
 			case PanelPaint value -> value.geometry();
@@ -1857,7 +1932,7 @@ public final class SpatialOverlayRenderer {
 		if (source == null) return state;
 		var next = layouts.computeIfAbsent(source, value -> SpatialInventoryLayout.measure(value.view(), width, height,
 			painter.lineHeight(), style.inventoryTextScale(), style.inventoryMaxWidthFraction(), style.inventoryMaxHeightFraction(),
-			inventoryWidths(value.view(), painter::width)).layout(value.view(), 0, 0));
+			inventoryWidths(value.view(), painter::width), attempt).layout(value.view(), 0, 0));
 		var previous = source.layout();
 		if (next.equals(previous) && !(state.data() instanceof InventoryBackPaint)
 			&& !(state.data() instanceof InventoryBackSectorPaint)) return state;
@@ -2023,7 +2098,7 @@ public final class SpatialOverlayRenderer {
 		}
 		var pose = batch.graphics().pose();
 		pose.pushPose();
-		try {
+		try (Cleanup pop = pose::popPose) {
 			pose.translate(state.x(), state.y(), 0.0);
 			pose.scale((float) state.scale(), (float) state.scale(), 1.0f);
 			if (state.data() instanceof IceShards shards) {
@@ -2082,8 +2157,6 @@ public final class SpatialOverlayRenderer {
 				drawText(batch, font, back.label(), left + NODE_TEXT_INSET, -font.lineHeight * style.optionTextScale() / 2.0,
 					style.optionTextScale(), textColor, alpha);
 			}
-		} finally {
-			pose.popPose();
 		}
 	}
 
@@ -2096,6 +2169,7 @@ public final class SpatialOverlayRenderer {
 		// Both native icon routes cap the composed fade when writing their shader state.
 		float iconAlpha = (float) alpha;
 		Component name;
+		batch.attempt.stage = Stage.ICON;
 		if (row.resourceKind() == nx.pingwheel.common.presentation.inventory.InventoryResourceKind.FLUID) {
 			nx.pingwheel.common.presentation.inventory.client.ClientFluidDisplay.@org.jetbrains.annotations.Nullable Display display = row.display() == null
 				? nx.pingwheel.common.presentation.inventory.client.ClientFluidDisplay.resolve(row.itemId(), row.label(), row.displayJson()) : null;
@@ -2105,24 +2179,32 @@ public final class SpatialOverlayRenderer {
 			if (fluid != null) {
 				if (iconAlpha > 0.0f) {
 					batch.beforeForeign();
-					SpatialFluidIconRenderer.draw(batch.graphics(), fluid, (int) textLeft, -ITEM_ICON_SIZE / 2,
+					// The fluid port may propagate a shared GUI drain or state restoration failure.
+					// It does not certify that an escaping failure belongs to this particular row.
+					batch.attempt.plan(Stage.FLUID_PASS);
+					SpatialFluidIconRenderer.draw(batch.graphics(), fluid, row.itemId(), (int) textLeft, -ITEM_ICON_SIZE / 2,
 						paint.grey() ? 0.65f : 1f, iconAlpha);
+					batch.attempt.row = row;
 				}
 				textLeft += ITEM_ICON_SIZE + 3.0;
 			}
 		} else {
-			ClientItemDisplay.Display display = rowDisplay(row);
+			if (batch.attempt.itemIcons == null) batch.attempt.itemIcons = new SpatialItemIconRenderer.Observations();
+			ClientItemDisplay.Display display = rowDisplay(row, batch.attempt.itemIcons);
 			name = display.name();
 			ItemStack stack = display.stack();
-			if (!stack.isEmpty()) {
-				if (iconAlpha > 0.0f) {
+			boolean reservesIcon = !stack.isEmpty() || row.display() != null && row.display().hasIcon();
+			if (reservesIcon) {
+				if (!stack.isEmpty() && iconAlpha > 0.0f) {
 					batch.beforeForeign();
 					float tint = paint.grey() ? 0.65f : 1.0f;
-					SpatialItemIconRenderer.draw(batch.graphics(), stack, (int) textLeft, -ITEM_ICON_SIZE / 2, tint, iconAlpha);
+					SpatialItemIconRenderer.draw(batch.graphics(), stack, (int) textLeft, -ITEM_ICON_SIZE / 2, tint, iconAlpha,
+						row, batch.attempt);
 				}
 				textLeft += ITEM_ICON_SIZE + 3.0;
 			}
 		}
+		batch.attempt.stage = Stage.ROW_TEXT;
 		paintRowText(paint, name, textLeft, style, font.lineHeight, font::width, font.getSplitter(),
 			(text, x, y, color) -> drawInventoryText(batch, font, text, x, y, color, alpha));
 	}
@@ -2224,19 +2306,28 @@ public final class SpatialOverlayRenderer {
 		int color, double alpha) {
 		double width = text.width(), scale = text.scale();
 		if (width <= 0.0) return;
+		// Pure text ordering cannot touch the host scissor; order before any clip is applied.
+		FormattedCharSequence ordered = Language.getInstance().getVisualOrder(text.text());
 		GuiGraphics graphics = batch.graphics();
 		var transform = graphics.pose().last().pose();
 		var near = transform.transformPosition((float) x, (float) y, 0.0f, new org.joml.Vector3f());
 		var far = transform.transformPosition((float) (x + width), (float) (y + font.lineHeight * scale), 0.0f, new org.joml.Vector3f());
 		batch.beforeForeign();
+		Stage textStage = batch.attempt.stage;
+		batch.attempt.stage = Stage.CLIP;
 		graphics.enableScissor((int) Math.ceil(near.x()), (int) Math.floor(near.y()),
 			Math.max((int) Math.ceil(near.x()), (int) Math.floor(far.x())), (int) Math.ceil(far.y()));
+		batch.attempt.stage = textStage;
 		try {
-			drawText(batch, font, Language.getInstance().getVisualOrder(text.text()), x, y, text.scale(), color, alpha);
-		} finally {
-			// Only native text is submitted inside the clip; vanilla owns its scissor flush.
-			graphics.disableScissor();
+			drawText(batch, font, ordered, x, y, text.scale(), color, alpha);
+		} catch (RuntimeException | Error failure) {
+			batch.restoreClipAfterTextFailure(failure);
+			throw failure;
 		}
+		// Normal close may flush managed text. A failure here must not retry the pop.
+		batch.attempt.stage = Stage.CLIP;
+		graphics.disableScissor();
+		batch.attempt.stage = textStage;
 	}
 
 	private static void drawText(WheelQuadBatch batch, Font font, Component label, double x, double y,
@@ -2258,13 +2349,11 @@ public final class SpatialOverlayRenderer {
 		GuiGraphics graphics = batch.graphics();
 		var pose = graphics.pose();
 		pose.pushPose();
-		try {
+		try (Cleanup pop = pose::popPose) {
 			pose.translate(x, y, 0.0);
 			pose.scale((float) scale, (float) scale, 1.0f);
 			graphics.drawString(font, label, 0, 0, faded, false);
 			batch.afterText();
-		} finally {
-			pose.popPose();
 		}
 	}
 
@@ -2289,7 +2378,7 @@ public final class SpatialOverlayRenderer {
 		var pose = batch.graphics().pose();
 		pose.pushPose();
 
-		try {
+		try (Cleanup pop = pose::popPose) {
 			pose.translate(state.x(), state.y(), 0.0);
 			pose.scale((float) state.scale(), (float) state.scale(), 1.0f);
 			// Independent background coverage: the box's 60% layer by itself,
@@ -2327,8 +2416,6 @@ public final class SpatialOverlayRenderer {
 						detail.scale(), textColor, alpha);
 				}
 			}
-		} finally {
-			pose.popPose();
 		}
 	}
 
@@ -2366,7 +2453,7 @@ public final class SpatialOverlayRenderer {
 		GuiGraphics graphics = batch.graphics();
 		var pose = graphics.pose();
 		pose.pushPose();
-		try {
+		try (Cleanup pop = pose::popPose) {
 			pose.translate(state.x(), state.y(), 0.0);
 			pose.scale((float) state.scale(), (float) state.scale(), 1.0f);
 			paintRadialUnderlay(state, style, (radius, start, span, rgb, coverage, opacity) -> {
@@ -2374,8 +2461,6 @@ public final class SpatialOverlayRenderer {
 				batch.beforeForeign();
 				RadialGradient.draw(graphics, radius, start, span, rgb, coverage, opacity);
 			});
-		} finally {
-			pose.popPose();
 		}
 	}
 
@@ -2401,7 +2486,7 @@ public final class SpatialOverlayRenderer {
 		}
 		var pose = batch.graphics().pose();
 		pose.pushPose();
-		try {
+		try (Cleanup pop = pose::popPose) {
 			pose.translate(state.x(), state.y(), 0.0);
 			pose.scale((float) state.scale(), (float) state.scale(), 1.0f);
 			if (highContrastEnabled) {
@@ -2422,8 +2507,6 @@ public final class SpatialOverlayRenderer {
 			for (GuideLine segment : guide.strokeCircle()) {
 				line(batch, segment.x1(), segment.y1(), segment.x2(), segment.y2(), color, BORDER_THICKNESS);
 			}
-		} finally {
-			pose.popPose();
 		}
 	}
 
@@ -2655,7 +2738,13 @@ public final class SpatialOverlayRenderer {
 	 * registry translation key.
 	 */
 	static ClientItemDisplay.Display rowDisplay(SpatialInventoryView.Row row) {
-		if (row.display() != null) return new ClientItemDisplay.Display(row.display().icon(), row.display().name());
+		return rowDisplay(row, new SpatialItemIconRenderer.Observations());
+	}
+
+	static ClientItemDisplay.Display rowDisplay(SpatialInventoryView.Row row,
+		SpatialItemIconRenderer.Observations observations) {
+		SpatialInventoryView.@org.jetbrains.annotations.Nullable RowDisplay display = row.display();
+		if (display != null) return new ClientItemDisplay.Display(observations.icon(row, display::icon), display.name());
 		if (row.resourceKind() == nx.pingwheel.common.presentation.inventory.InventoryResourceKind.FLUID)
 			return new ClientItemDisplay.Display(ItemStack.EMPTY,
 				nx.pingwheel.common.presentation.inventory.client.ClientFluidDisplay.resolve(row.itemId(), row.label(), row.displayJson()).name());
@@ -2668,7 +2757,7 @@ public final class SpatialOverlayRenderer {
 		return ClientItemDisplay.resolve(registryAccess, row.itemId(), row.label(), row.displayJson());
 	}
 
-	private static @Nullable Font font() {
+	public static @Nullable Font font() {
 		@Nullable Minecraft game = Minecraft.getInstance();
 		return game == null ? null : game.font;
 	}

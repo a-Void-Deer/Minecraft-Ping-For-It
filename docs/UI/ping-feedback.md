@@ -1,7 +1,7 @@
 # Ping interaction feedback
 
-This topic owns the local feedback a player receives while committing a ping or
-when the server rejects an authoritative create. Rejection outcomes themselves
+This topic owns local feedback for wheel interruption, ping submission and
+server rejection of an authoritative create. Rejection outcomes themselves
 are owned by [target validation](../architecture/authority/target_validation.md);
 new-marker receipt sound/chat and receipt de-duplication remain owned by
 [names and chat](../architecture/rendering/names_chat.md).
@@ -83,6 +83,19 @@ this section owns its local presentation.
 A creation that stored its marker but later failed to publish is a committed
 creation, not a creation failure, and does not show this line. The presentation
 `CREATE` rejection rules above remain separate.
+
+## Wheel interruption
+
+Only a preparation failure that interrupts the
+[active wheel](../architecture/picking/wheel.md#native-selector-presentation)
+triggers a localized red `[ping for it]` line in the affected player's chat.
+It appears at most once per game launch. Recovery, changing worlds and
+reconnecting do not renew the notice. It identifies the exception by type,
+says that the wheel cannot be displayed and the mod may be unstable, and
+points to the log. It includes no
+exception message, stack trace or claim about the player's selection.
+
+The notice is independent of diagnostic admission and disclosure.
 
 ## Presentation
 

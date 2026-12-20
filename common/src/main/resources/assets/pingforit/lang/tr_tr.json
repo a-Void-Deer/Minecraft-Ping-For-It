@@ -185,6 +185,7 @@
 	"pingforit.chat.pingmsg.template": "{playerName}: {pingType}: {targetName}",
 	"pingforit.chat.local_error.prefix": "[ping for it] ",
 	"pingforit.chat.target_gone": "Hedef kayboldu veya öldü",
+	"pingforit.chat.wheel_failure": "Çark %s nedeniyle gösterilemedi. Mod kararsız olabilir (ayrıntılar için günlüğe bakın).",
 
 	"pingforit.ping_type.attention": "Dikkat",
 	"pingforit.ping_type.attention.phrase": "DİKKAT",

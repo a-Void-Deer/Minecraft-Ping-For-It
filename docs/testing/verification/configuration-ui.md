@@ -293,6 +293,8 @@ and handle projection through resize and category re-entry, and persistence
 after selecting the last stop. The layout cases check a full row for each of
 the first two controls, a pair, and a left half-row with no focusable neighbor.
 They exercise narrow windows and a caption too long for a half-width slider.
+Keyboard edits that join or split a pair check focus and scroll position at
+both edges of the list viewport.
 For live rendering and interaction, see
 [marker target presentation](manual-integration.md#marker-target-presentation).
 

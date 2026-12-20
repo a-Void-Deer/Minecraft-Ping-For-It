@@ -18,11 +18,14 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 @NotNullByDefault
 class DiagnosticPolicyTest {
+	private static final Pattern LINE_BREAK = Pattern.compile("\\R");
+
 	@Test
 	void reentryStorageIsAbsentUntilARealReentryAndDetachesWithoutCopying() {
 		DiagnosticLogger.Attempt attempt = new DiagnosticLogger.Attempt();
@@ -49,15 +52,56 @@ class DiagnosticPolicyTest {
 				Diagnostics.setProfile(DiagnosticSide.CLIENT, effective);
 				for (LoggingProfile minimum : LoggingProfile.values()) {
 					DiagnosticLogger logger = select(Diagnostics.client(), minimum);
-					for (Level level : List.of(Level.DEBUG, Level.INFO, Level.WARN, Level.ERROR)) {
+					for (Level level : List.of(Level.TRACE, Level.DEBUG, Level.INFO, Level.WARN, Level.ERROR)) {
 						int before = fixture.sink.events.size();
 						assertEquals(effective.includes(minimum), logger.isEnabled(level));
 						logger.event(level, "stable status");
 						assertEquals(before + (effective.includes(minimum) ? 1 : 0), fixture.sink.events.size());
-						if (effective.includes(minimum)) assertEquals(level, fixture.sink.events.getLast().level);
+						if (effective.includes(minimum)) {
+							Event event = fixture.sink.events.getLast();
+							assertEquals(level, event.level);
+							assertTrue(event.text.contains("stable status"));
+							if (List.of(Level.TRACE, Level.DEBUG, Level.INFO).contains(level)) assertSingleLine(event.text);
+						}
 					}
 				}
 			}
+		}
+	}
+
+	@Test
+	void severityControlsFullDisclosureLineLayoutAndKeepsExceptionEvidence() {
+		try (Fixture fixture = new Fixture()) {
+			Throwable failure = lineBreakFailure();
+			String context = lineBreakContext();
+			for (LoggingProfile profile : List.of(LoggingProfile.DEEP, LoggingProfile.DEBUG)) {
+				Diagnostics.setProfile(DiagnosticSide.CLIENT, profile);
+				for (Level level : List.of(Level.TRACE, Level.DEBUG, Level.INFO, Level.WARN, Level.ERROR)) {
+					int before = fixture.sink.events.size();
+					Diagnostics.client().atNormal().failure(level, "line-failure", "fallback",
+						() -> context, failure);
+					assertEquals(before + 1, fixture.sink.events.size(), "One report submission per call");
+					Event event = fixture.sink.events.getLast();
+					assertEquals(level, event.level, "The profile must not alter backend severity");
+					assertLineBreakEvidence(event);
+					if (List.of(Level.TRACE, Level.DEBUG, Level.INFO).contains(level)) {
+						assertSingleLine(event.text);
+					} else {
+						assertTrue(event.text.contains("\n    at provider.Top.topFrame"),
+							"WARN and above keep structural line breaks in exception reports");
+					}
+				}
+			}
+			Diagnostics.setProfile(DiagnosticSide.CLIENT, LoggingProfile.DEEP);
+			int beforeLarge = fixture.sink.events.size();
+			Diagnostics.client().atNormal().failure(Level.DEBUG, "line-large", "fallback",
+				() -> "y".repeat(30_000), new RuntimeException("x".repeat(30_000)));
+			assertEquals(beforeLarge + 1, fixture.sink.events.size(), "One report submission per call");
+			Event large = fixture.sink.events.getLast();
+			assertEquals(Level.DEBUG, large.level);
+			assertSingleLine(large.text);
+			assertTrue(large.text.length() <= SafeExceptionReport.MAX_CHARACTERS);
+			assertTrue(large.text.contains("truncated"));
 		}
 	}
 
@@ -163,6 +207,7 @@ class DiagnosticPolicyTest {
 
 	@Test
 	void domainBeforeBackendKeepsDeepSnapshotAcrossDowngradeAndConsumesDisabledGateWithoutDetail() throws Exception {
+		String sentence = "The domain gate admitted the snapshot report before the profile changed.";
 		for (boolean backendEnabled : List.of(true, false)) {
 			try (Fixture fixture = new Fixture()) {
 				Diagnostics.setProfile(DiagnosticSide.CLIENT, LoggingProfile.DEEP);
@@ -173,7 +218,7 @@ class DiagnosticPolicyTest {
 				CountDownLatch continueReport = new CountDownLatch(1);
 				DiagnosticLogger logger = Diagnostics.client().atDetailed();
 				try (var executor = Executors.newFixedThreadPool(2)) {
-					var terminal = executor.submit(() -> logger.domainBeforeBackend(Level.WARN, "domain-downgrade", () -> {
+					var terminal = executor.submit(() -> logger.domainBeforeBackend(Level.WARN, "domain-downgrade", sentence, () -> {
 						admissions.incrementAndGet();
 						consumed.countDown();
 						await(continueReport);
@@ -194,10 +239,12 @@ class DiagnosticPolicyTest {
 				assertEquals(backendEnabled ? 1 : 0, details.get());
 				assertEquals(backendEnabled ? 1 : 0, fixture.sink.events.size());
 				if (backendEnabled) {
-					assertTrue(fixture.sink.events.getFirst().text.contains("deep-secret"));
-					assertTrue(fixture.sink.events.getFirst().text.contains("original-secret"));
+					String text = fixture.sink.events.getFirst().text;
+					assertTrue(text.contains(sentence), "The caller sentence survives the concurrent downgrade");
+					assertTrue(text.contains("deep-secret"));
+					assertTrue(text.contains("original-secret"));
 				}
-				logger.domainBeforeBackend(Level.WARN, "domain-downgrade", () -> {
+				logger.domainBeforeBackend(Level.WARN, "domain-downgrade", sentence, () -> {
 					throw new AssertionError("Next NORMAL snapshot must reject a DEEP minimum before the domain gate");
 				});
 				assertEquals(1, admissions.get());
@@ -210,6 +257,7 @@ class DiagnosticPolicyTest {
 	@Test
 	void domainBeforeBackendKeepsNormalDisclosureAcrossUpgradeAndOnlyNextReportReadsHighDetail() throws Exception {
 		try (Fixture fixture = new Fixture()) {
+			String sentence = "The domain gate admitted the snapshot report before the profile upgrade.";
 			AtomicInteger admissions = new AtomicInteger();
 			AtomicInteger detailReads = new AtomicInteger();
 			AtomicInteger throwableReads = new AtomicInteger();
@@ -218,12 +266,13 @@ class DiagnosticPolicyTest {
 			CountDownLatch continueReport = new CountDownLatch(1);
 			Supplier<String> detail = () -> { detailReads.incrementAndGet(); return "upgraded-secret"; };
 			try (var executor = Executors.newFixedThreadPool(2)) {
-				var terminal = executor.submit(() -> Diagnostics.client().atNormal().domainBeforeBackend(Level.ERROR, "domain-upgrade", () -> {
-					admissions.incrementAndGet();
-					consumed.countDown();
-					await(continueReport);
-					return new DiagnosticLogger.DomainReport("fallback", failure, detail);
-				}));
+				var terminal = executor.submit(() -> Diagnostics.client().atNormal().domainBeforeBackend(
+					Level.ERROR, "domain-upgrade", sentence, () -> {
+						admissions.incrementAndGet();
+						consumed.countDown();
+						await(continueReport);
+						return new DiagnosticLogger.DomainReport("fallback", failure, detail);
+					}));
 				try {
 					assertTrue(consumed.await(5, TimeUnit.SECONDS));
 					executor.submit(() -> Diagnostics.setProfile(DiagnosticSide.CLIENT, LoggingProfile.DEBUG)).get(5, TimeUnit.SECONDS);
@@ -235,9 +284,13 @@ class DiagnosticPolicyTest {
 			assertEquals(1, admissions.get());
 			assertEquals(0, throwableReads.get());
 			assertEquals(0, detailReads.get());
-			assertTrue(fixture.sink.events.getFirst().text.contains("site=domain-upgrade handling=fallback"));
-			assertFalse(fixture.sink.events.getFirst().text.contains("secret"));
-			Diagnostics.client().atNormal().domainBeforeBackend(Level.ERROR, "domain-upgrade", () -> {
+			String normal = fixture.sink.events.getFirst().text;
+			assertTrue(normal.contains("site=domain-upgrade handling=fallback"));
+			assertTrue(normal.contains(sentence), "The caller sentence remains in the NORMAL report");
+			assertTrue(normal.indexOf(sentence) < normal.indexOf("failure="),
+				"The sentence precedes the NORMAL failure token");
+			assertFalse(normal.contains("secret"));
+			Diagnostics.client().atNormal().domainBeforeBackend(Level.ERROR, "domain-upgrade", sentence, () -> {
 				admissions.incrementAndGet();
 				return new DiagnosticLogger.DomainReport("fallback", failure, detail);
 			});
@@ -245,8 +298,10 @@ class DiagnosticPolicyTest {
 			assertEquals(1, detailReads.get());
 			assertTrue(throwableReads.get() > 0);
 			assertEquals(2, fixture.sink.events.size());
-			assertTrue(fixture.sink.events.getLast().text.contains("upgraded-secret"));
-			assertTrue(fixture.sink.events.getLast().text.contains("original-secret"));
+			String upgraded = fixture.sink.events.getLast().text;
+			assertTrue(upgraded.contains(sentence), "The caller sentence remains after the profile upgrade");
+			assertTrue(upgraded.contains("upgraded-secret"));
+			assertTrue(upgraded.contains("original-secret"));
 		}
 	}
 
@@ -533,6 +588,55 @@ class DiagnosticPolicyTest {
 	}
 
 	@Test
+	void reportExplainsTheOutcomeBeforeProfileSpecificEvidence() {
+		try (Fixture fixture = new Fixture()) {
+			String sentence = "The provider failed to read the target. The cached name was used.";
+			for (LoggingProfile profile : LoggingProfile.values()) {
+				Diagnostics.setProfile(DiagnosticSide.CLIENT, profile);
+				AtomicInteger reads = new AtomicInteger();
+				int before = fixture.sink.events.size();
+				assertTrue(Diagnostics.client().report(Level.INFO, "provider-read", "fallback", sentence,
+					() -> { reads.incrementAndGet(); return "detail-secret"; }, hostile(reads)));
+				assertEquals(before + 1, fixture.sink.events.size());
+				String text = fixture.sink.events.getLast().text;
+				assertSingleLine(text);
+				assertTrue(text.contains(sentence));
+				if (profile == LoggingProfile.NORMAL) {
+					assertEquals(0, reads.get());
+					assertFalse(text.contains("secret"));
+					assertTrue(text.indexOf(sentence) < text.indexOf("failure="));
+				} else {
+					assertTrue(text.indexOf(sentence) < text.indexOf("detail-secret"));
+					assertTrue(text.indexOf(sentence) < text.indexOf("original-secret"));
+				}
+			}
+		}
+	}
+
+	@Test
+	void reportKeepsSentenceAndOriginalEvidenceWhenOptionalDetailFailsOrIsEmpty() {
+		try (Fixture fixture = new Fixture()) {
+			Diagnostics.setProfile(DiagnosticSide.CLIENT, LoggingProfile.DEEP);
+			String sentence = "The provider could not read the target name.";
+			IllegalStateException failure = new IllegalStateException("original-secret");
+			DiagnosticLogger logger = Diagnostics.client().atNormal();
+			logger.report(Level.WARN, "provider-read", "fallback", sentence,
+				() -> { throw new IllegalStateException("detail-secret"); }, failure);
+			logger.report(Level.WARN, "provider-read", "fallback", sentence, () -> null, failure);
+			logger.report(Level.WARN, "provider-read", "fallback", sentence, null, failure);
+			assertEquals(3, fixture.sink.events.size());
+			for (Event event : fixture.sink.events) {
+				assertTrue(event.text.contains(sentence));
+				assertTrue(event.text.contains("original-secret"));
+				assertFalse(event.text.contains("detail-secret"));
+			}
+			assertTrue(fixture.sink.events.getFirst().text.contains("context unavailable"));
+			assertEquals(1, fixture.faults.observations().size());
+			assertEquals(DiagnosticFaultReporter.Stage.CONTEXT, fixture.faults.observations().getFirst().key().stage());
+		}
+	}
+
+	@Test
 	void reportByProfileDoesNotReadDetailAtNormalAndUsesTheFixedSummary() {
 		try (Fixture fixture = new Fixture()) {
 			AtomicInteger reads = new AtomicInteger();
@@ -727,6 +831,46 @@ class DiagnosticPolicyTest {
 	private static DiagnosticLogger.NormalSummary summary(String template,
 		SafeDiagnosticValue @Unmodifiable ... values) {
 		return new DiagnosticLogger.NormalSummary(template, values);
+	}
+
+	private static void assertSingleLine(String text) {
+		assertFalse(LINE_BREAK.matcher(text).find(), () -> "Physical line break in: " + text);
+	}
+
+	private static void assertLineBreakEvidence(Event event) {
+		assertTrue(event.text.contains("side=CLIENT"));
+		assertTrue(event.text.contains("site=line-failure"));
+		assertTrue(event.text.contains("handling=fallback"));
+		assertTrue(event.text.contains("context\\r\\nfirst\\u2028second\\u2029third\\u0085fourth\\n"));
+		assertTrue(event.text.contains(IllegalArgumentException.class.getName()));
+		assertTrue(event.text.contains("top\\rmessage\\nwith\\u2028separators\\tend\\u0000"));
+		assertTrue(event.text.contains(IllegalStateException.class.getName()));
+		assertTrue(event.text.contains("cause-message\\r\\nline\\n\\u2028cause-tail\\n"));
+		assertTrue(event.text.contains("suppressed-message\\u2029end-token"));
+		assertTrue(event.text.contains("provider.Top.topFrame (Top.java:11)"));
+	}
+
+	private static Throwable lineBreakFailure() {
+		IllegalStateException cause = new IllegalStateException(
+			"cause-message\r\nline\n\u2028cause-tail\n");
+		cause.setStackTrace(new StackTraceElement @Unmodifiable [] {
+			new StackTraceElement("provider.Cause", "causeFrame", "Cause.java", 22)
+		});
+		RuntimeException suppressed = new RuntimeException("suppressed-message\u2029end-token");
+		suppressed.setStackTrace(new StackTraceElement @Unmodifiable [] {
+			new StackTraceElement("provider.Suppressed", "close", "Close.java", 33)
+		});
+		IllegalArgumentException top = new IllegalArgumentException(
+			"top\rmessage\nwith\u2028separators\tend" + (char) 0, cause);
+		top.setStackTrace(new StackTraceElement @Unmodifiable [] {
+			new StackTraceElement("provider.Top", "topFrame", "Top.java", 11)
+		});
+		top.addSuppressed(suppressed);
+		return top;
+	}
+
+	private static String lineBreakContext() {
+		return "context\r\nfirst\u2028second\u2029third" + (char) 0x85 + "fourth\n";
 	}
 
 	private static Throwable hostile(AtomicInteger reads) {

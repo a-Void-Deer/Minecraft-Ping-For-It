@@ -296,23 +296,23 @@ public class SettingsScreen extends OptionsSubScreen {
 	@Override
 	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
 		if (keyCode == GLFW_KEY_ESCAPE && this.escapeAwaitingRelease) return true;
-		return this.dispatchInput(() -> this.dispatchKeyPressed(keyCode, scanCode, modifiers));
+		return this.dispatchInput(true, () -> this.dispatchKeyPressed(keyCode, scanCode, modifiers));
 	}
 
 	@Override
 	public boolean keyReleased(int keyCode, int scanCode, int modifiers) {
 		if (keyCode == GLFW_KEY_ESCAPE) this.escapeAwaitingRelease = false;
-		return this.dispatchInput(() -> super.keyReleased(keyCode, scanCode, modifiers));
+		return this.dispatchInput(true, () -> super.keyReleased(keyCode, scanCode, modifiers));
 	}
 
 	@Override
 	public boolean charTyped(char character, int modifiers) {
-		return this.dispatchInput(() -> super.charTyped(character, modifiers));
+		return this.dispatchInput(true, () -> super.charTyped(character, modifiers));
 	}
 
 	@Override
 	public boolean mouseReleased(double mouseX, double mouseY, int button) {
-		return this.dispatchInput(() -> super.mouseReleased(mouseX, mouseY, button));
+		return this.dispatchInput(false, () -> super.mouseReleased(mouseX, mouseY, button));
 	}
 
 	private boolean dispatchKeyPressed(int keyCode, int scanCode, int modifiers) {
@@ -331,21 +331,21 @@ public class SettingsScreen extends OptionsSubScreen {
 
 	@Override
 	public boolean mouseClicked(double mouseX, double mouseY, int button) {
-		return this.dispatchInput(() -> super.mouseClicked(mouseX, mouseY, button));
+		return this.dispatchInput(false, () -> super.mouseClicked(mouseX, mouseY, button));
 	}
 
 	@Override
 	public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
-		return this.dispatchInput(() -> super.mouseDragged(mouseX, mouseY, button, dragX, dragY));
+		return this.dispatchInput(false, () -> super.mouseDragged(mouseX, mouseY, button, dragX, dragY));
 	}
 
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-		return this.dispatchInput(() -> super.mouseScrolled(mouseX, mouseY, scrollX, scrollY));
+		return this.dispatchInput(false, () -> super.mouseScrolled(mouseX, mouseY, scrollX, scrollY));
 	}
 
 	/** Complete native focus/callback dispatch before changing row membership, and never move a live drag. */
-	private boolean dispatchInput(Supplier<Boolean> callback) {
+	private boolean dispatchInput(boolean keyboardInput, Supplier<Boolean> callback) {
 		final boolean outermost = !this.dispatchingInput;
 		if (outermost) {
 			this.refreshClientConfig();
@@ -362,7 +362,7 @@ public class SettingsScreen extends OptionsSubScreen {
 				this.refreshClientConfig();
 				if (!this.isDragging()) {
 					this.rebuildAfterSizeSliderEdit();
-					if (this.settingsList != null) this.settingsList.reflowRowsIfNeeded();
+					if (this.settingsList != null) this.settingsList.reflowRowsIfNeeded(keyboardInput);
 				}
 			}
 			return handled;
@@ -2383,8 +2383,10 @@ public class SettingsScreen extends OptionsSubScreen {
 		try {
 			Util.getPlatform().openFile(ClientConfig.HANDLER.getConfigPath().toFile());
 		} catch (Exception | LinkageError failure) {
-			Diagnostics.client().atNormal().failure(Level.WARN, "settings/open-client-config",
-				"open-file-unavailable", () -> "path=" + ClientConfig.HANDLER.getConfigPath(), failure);
+			Diagnostics.client().atNormal().report(Level.WARN, "settings/open-client-config",
+				"open-file-unavailable",
+				"The client could not open the client configuration file with the system file browser.",
+				() -> "path=" + ClientConfig.HANDLER.getConfigPath(), failure);
 		}
 	}
 
@@ -3450,12 +3452,30 @@ public class SettingsScreen extends OptionsSubScreen {
 		}
 
 		/** Current native captions can cross a pair's threshold without a viewport change. */
-		private void reflowRowsIfNeeded() {
+		private void reflowRowsIfNeeded(boolean keyboardInput) {
 			final var nextRows = SettingsRowWidgets.layoutRows(
 				SettingsScreenLayout.contentFor(this.getWidth()), this.declaredRows, this::textWidth);
-			if (!nextRows.equals(this.physicalRows)) {
-				this.updateSizeAndPosition(this.getWidth(), this.getHeight(), this.getY());
+			if (nextRows.equals(this.physicalRows)) {
+				return;
 			}
+			final @Nullable AbstractWidget focused = keyboardInput ? this.focusedWidgetInViewport() : null;
+			this.updateSizeAndPosition(this.getWidth(), this.getHeight(), this.getY());
+			if (focused == null) {
+				return;
+			}
+			// Restore only the clipped part of a previously intersecting keyboard focus.
+			if (focused.getY() < this.getY()) {
+				this.setClampedScrollAmount(this.getScrollAmount() + focused.getY() - this.getY());
+			} else if (focused.getBottom() > this.getBottom()) {
+				this.setClampedScrollAmount(this.getScrollAmount() + focused.getBottom() - this.getBottom());
+			}
+		}
+
+		private @Nullable AbstractWidget focusedWidgetInViewport() {
+			final @Nullable AbstractWidget focused = this.focusedWidget();
+			return focused != null && focused.visible && focused.active
+				&& focused.getBottom() > this.getY() && focused.getY() < this.getBottom()
+				? focused : null;
 		}
 
 		boolean hasUsableViewport() {

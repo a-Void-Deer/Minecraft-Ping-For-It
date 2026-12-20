@@ -92,7 +92,8 @@ final class MinecraftPresentationPreview implements PresentationPreviewServer.Ho
 		// second world read.
 		try { if (!memberGate.test(position)) return null; }
 		catch (RuntimeException | LinkageError unavailable) {
-			Diagnostics.server().atDetailed().rateLimited(MEMBER_FAILURE).warn("presentation/preview-member-gate", "deny-member", unavailable, () -> "target=" + target + " member=" + position);
+			Diagnostics.server().atDetailed().rateLimited(MEMBER_FAILURE).warn("presentation/preview-member-gate", "deny-member", unavailable,
+				() -> "The preview member gate failed for an external block candidate, so the candidate preview is unavailable; target=" + target + " member=" + position);
 			return null;
 		}
 		BlockState state = null;

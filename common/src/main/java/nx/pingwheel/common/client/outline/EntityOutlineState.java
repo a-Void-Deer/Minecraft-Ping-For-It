@@ -81,6 +81,9 @@ public final class EntityOutlineState {
 				added++;
 			} else if (!previous.equals(entry.getValue())) {
 				changed++;
+				if (!previous.markerId().equals(entry.getValue().markerId())) {
+					EntityOutlineDiagnostics.INSTANCE.forget(entry.getKey());
+				}
 			}
 		}
 
@@ -89,10 +92,12 @@ public final class EntityOutlineState {
 		for (EntityLocator locator : specs.keySet()) {
 			if (!next.containsKey(locator)) {
 				removed++;
+				EntityOutlineDiagnostics.INSTANCE.forget(locator);
 			}
 		}
 
 		specs = Collections.unmodifiableMap(new LinkedHashMap<>(next));
+		EntityOutlineDiagnostics.INSTANCE.selectionChanged();
 		logger.transition(added, removed, changed, next.size());
 	}
 
@@ -153,6 +158,7 @@ public final class EntityOutlineState {
 	 * non-empty and does nothing (and logs nothing) otherwise.
 	 */
 	public void clear() {
+		EntityOutlineDiagnostics.INSTANCE.clear();
 		if (specs.isEmpty()) {
 			return;
 		}

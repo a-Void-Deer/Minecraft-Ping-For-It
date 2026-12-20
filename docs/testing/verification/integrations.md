@@ -18,6 +18,13 @@ logger levels, the emergency writer over the real standard-error descriptor,
 and the public explicit-side and `Global` routes. Fixtures use recording sinks,
 a test appender, an injected output stream and a child JVM.
 
+`DiagnosticPolicyTest` checks complete messages from `TRACE` through `ERROR`
+across disclosure profiles. The exception fixture checks single-line output
+below `WARN`, structured stack frames at higher severities, escaped scalar
+separators and retained cause and suppressed exception details. Separate
+fixtures check that the caller's explanation precedes optional evidence and
+survives an unavailable detail supplier or a profile change during admission.
+
 ## Optional failure diagnostics
 
 `IntegrationFailureDiagnosticsTest` covers once-only integration disable, the
@@ -192,7 +199,9 @@ positive geometry output, coordinate transforms and environment policy.
 `CreateEntityOutlineDiagnosticGateTest` and
 `CreateEntityOutlineBackendProbeTest` cover attempt-local resolution,
 geometry/diagnostic evidence, admission/heartbeat behavior and the cached
-backend probe. Static guards cover optional reflective registration,
+backend probe. The Flywheel reports distinguish instance resolution failures
+from a missing visual and leave the final fallback decision open after geometry
+submission. Static guards cover optional reflective registration,
 loader-specific host API bindings, integration wiring, and the optional
 visualization mixin's target and injection signature.
 

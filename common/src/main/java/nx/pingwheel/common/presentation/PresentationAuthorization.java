@@ -1,6 +1,7 @@
 package nx.pingwheel.common.presentation;
 
 import nx.pingwheel.common.diagnostics.Diagnostics;
+import org.apache.logging.log4j.Level;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.UUID;
@@ -26,8 +27,11 @@ public interface PresentationAuthorization {
 		try {
 			return Holder.provider.allows(recipient, field, actualLevel, requiredLevel);
 		} catch (RuntimeException | LinkageError ex) {
-			Diagnostics.server().atNormal().rateLimited(Holder.PERMISSION).warn("presentation/permission", "deny-field", ex,
-				() -> "recipient=" + recipient + " field=" + field.id() + " actual=" + actualLevel + " required=" + requiredLevel);
+			Diagnostics.server().atNormal().rateLimited(Holder.PERMISSION).report(Level.WARN,
+				"presentation/permission", "deny-field",
+				"The recipient permission provider failed while checking a presentation field, so the field was denied.",
+				() -> "recipient=" + recipient + " field=" + field.id() + " actual=" + actualLevel + " required=" + requiredLevel,
+				ex);
 			return false;
 		}
 	}
@@ -47,7 +51,7 @@ public interface PresentationAuthorization {
 					settings.permission(field.id(), field.permissionLevel()));
 		} catch (RuntimeException | LinkageError ex) {
 			Diagnostics.server().atDetailed().rateLimited(Holder.POLICY).warn("presentation/policy", "deny-field", ex,
-				() -> "targetType=" + targetTypeId + " field=" + field.id());
+				() -> "The presentation policy check failed while authorizing a field, so the field was denied; targetType=" + targetTypeId + " field=" + field.id());
 			return false;
 		}
 	}

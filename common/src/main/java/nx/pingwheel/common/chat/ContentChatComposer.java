@@ -106,8 +106,10 @@ public final class ContentChatComposer {
 				try {
 					return templateValue.apply(key.get());
 				} catch (RuntimeException unavailable) {
-					Diagnostics.client().atNormal().rateLimited(LOCALE_LOOKUP_FAILURE).failure(Level.WARN,
-						"chat/content-locale-lookup", "templates", () -> "localized template unavailable", unavailable);
+					Diagnostics.client().atNormal().rateLimited(LOCALE_LOOKUP_FAILURE).report(Level.WARN,
+						"chat/content-locale-lookup", "templates",
+						"The client could not resolve a localized chat template, so the message will use the safe default template.",
+						null, unavailable);
 					return null;
 				}
 			}
@@ -151,8 +153,10 @@ public final class ContentChatComposer {
 			try {
 				return Optional.of(TargetNameJsonCodec.decode(new TargetNameJson(json), registryAccess));
 			} catch (RuntimeException malformed) {
-				Diagnostics.client().atDebug().rateLimited(NAME_DECODE_FAILURE).debug(
-					"chat/content-name-decode", "name-json", malformed, () -> "authoritative name unavailable");
+				Diagnostics.client().atDebug().rateLimited(NAME_DECODE_FAILURE).report(Level.DEBUG,
+					"chat/content-name-decode", "name-json",
+					"The client could not decode the authoritative target name JSON, so the name is treated as unavailable.",
+					null, malformed);
 				return Optional.empty();
 			}
 		};
@@ -297,8 +301,9 @@ public final class ContentChatComposer {
 		try {
 			return PresentationPropertyFormatter.valueComponent(view, ref);
 		} catch (RuntimeException unavailable) {
-			Diagnostics.client().atNormal().rateLimited(PROPERTY_FORMAT_FAILURE).failure(Level.WARN,
+			Diagnostics.client().atNormal().rateLimited(PROPERTY_FORMAT_FAILURE).report(Level.WARN,
 				"chat/content-property-format", "field-format",
+				"The client could not format the selected presentation property for chat, so it will omit the property content.",
 				() -> "adapter=" + ref.adapterId() + " field=" + ref.fieldId(), unavailable);
 			return null;
 		}
@@ -313,8 +318,9 @@ public final class ContentChatComposer {
 			try {
 				return nameJsonDecoder.apply(text).orElse(null);
 			} catch (RuntimeException malformed) {
-				Diagnostics.client().atNormal().rateLimited(NAME_FORMAT_FAILURE).failure(Level.WARN,
+				Diagnostics.client().atNormal().rateLimited(NAME_FORMAT_FAILURE).report(Level.WARN,
 					"chat/content-name-formatter", "name-format",
+					"The client could not format the target name for chat, so it will omit the property content.",
 					() -> "adapter=" + ref.adapterId() + " field=" + ref.fieldId(), malformed);
 				return null;
 			}
@@ -339,9 +345,10 @@ public final class ContentChatComposer {
 				if (decoded != null) return decoded;
 			} catch (RuntimeException malformed) {
 				// A malformed server display never becomes raw text or an exception.
-				Diagnostics.client().atNormal().rateLimited(ITEM_FORMAT_FAILURE).failure(Level.WARN,
+				Diagnostics.client().atNormal().rateLimited(ITEM_FORMAT_FAILURE).report(Level.WARN,
 					"chat/content-item-formatter", "item-display",
-					() -> "itemId=" + entry.itemId() + "; using localized base name", malformed);
+					"The client could not decode the item display name, so it will fall back to the localized label when available.",
+					() -> "itemId=" + entry.itemId(), malformed);
 			}
 		}
 		return entry.label() == null || entry.label().isBlank()

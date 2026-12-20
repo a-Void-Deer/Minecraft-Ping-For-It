@@ -1,0 +1,391 @@
+package nx.pingwheel.common.client;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
+
+import com.mojang.blaze3d.platform.Window;
+import net.minecraft.SharedConstants;
+import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.network.chat.FormattedText;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.Bootstrap;
+import net.minecraft.util.FormattedCharSequence;
+import nx.pingwheel.common.CommonClient;
+import nx.pingwheel.common.client.marker.ClientMarkerFixtures;
+import nx.pingwheel.common.client.marker.ClientMarkerStore;
+import nx.pingwheel.common.client.marker.MarkerOverlayState;
+import nx.pingwheel.common.client.rate.ClientRateLimitPolicy;
+import nx.pingwheel.common.client.spatial.NativeSelectorInput;
+import nx.pingwheel.common.client.spatial.SelectorIntent;
+import nx.pingwheel.common.client.spatial.SpatialSelectorSession;
+import nx.pingwheel.common.config.ClientConfig;
+import nx.pingwheel.common.diagnostics.LoggingProfile;
+import nx.pingwheel.common.domain.MarkerId;
+import nx.pingwheel.common.domain.Target;
+import nx.pingwheel.common.interaction.CapturedRay;
+import nx.pingwheel.common.interaction.InteractionToken;
+import nx.pingwheel.common.interaction.cancel.CancellationContext;
+import nx.pingwheel.common.interaction.state.PingInteractionLogger;
+import nx.pingwheel.common.interaction.state.PingInteractionPhase;
+import nx.pingwheel.common.interaction.state.TargetValidation;
+import nx.pingwheel.common.marker.MarkerAnchor;
+import nx.pingwheel.common.marker.MarkerSnapshot;
+import nx.pingwheel.common.monitor.MonitorSchema.Metric;
+import nx.pingwheel.common.monitor.MonitorSchema.Phase;
+import nx.pingwheel.common.monitor.MonitorTuning;
+import nx.pingwheel.common.monitor.client.ClientMonitorCollector;
+import nx.pingwheel.common.monitor.client.ClientMonitorState;
+import nx.pingwheel.common.presentation.inventory.InventoryResourceKind;
+import nx.pingwheel.common.presentation.inventory.client.ClientInventory;
+import nx.pingwheel.common.presentation.client.ClientPresentation;
+import nx.pingwheel.common.render.InventoryTrackingDiagnostics;
+import nx.pingwheel.common.render.InventoryTrackingRenderer;
+import nx.pingwheel.common.render.RecordingWheelGraphics;
+import nx.pingwheel.common.render.SpatialOverlayRenderer;
+import nx.pingwheel.common.render.WorldRenderContext;
+import nx.pingwheel.common.testing.DiagnosticLogCapture;
+import org.apache.logging.log4j.Level;
+import org.jetbrains.annotations.NotNullByDefault;
+import org.jetbrains.annotations.Nullable;
+import org.jetbrains.annotations.Unmodifiable;
+import org.joml.Matrix4f;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+@NotNullByDefault
+class InventoryTrackingPreparationDiagnosticsTest {
+	private static final String DIMENSION = "minecraft:overworld";
+
+	@BeforeAll static void bootstrap() { SharedConstants.tryDetectVersion(); Bootstrap.bootStrap(); }
+
+	@Test
+	void markerFailureIsIsolatedPerMarkerNeverPublishesStaleDataAndRecoversAtDeepOnly() throws Exception {
+		try (var fixture = new Fixture()) {
+			var stone = fixture.marker(501, 4, "Stone");
+			var dirt = fixture.marker(502, 8, "Dirt");
+			var frame = fixture.frame();
+			fixture.runtime.prepareInventoryTracking(frame);
+			assertEquals(List.of("Stone", "Dirt"), fixture.labels());
+
+			try (var logs = new DiagnosticLogCapture(LoggingProfile.DEEP)) {
+				stone.put("broken", null);
+				fixture.runtime.prepareInventoryTracking(frame);
+				assertEquals(List.of("Dirt"), fixture.labels(),
+					"only the failed marker is omitted; no old line or partially built line is published");
+				assertEquals(1, logs.events().size());
+				var warning = logs.operation("handling=marker-omitted").getFirst();
+				assertEquals(Level.WARN, warning.getLevel());
+				var text = warning.getMessage().getFormattedMessage();
+				assertTrue(text.contains("marker=501"), text);
+				assertTrue(text.contains("stage=lines"), text);
+				assertTrue(text.contains("NullPointerException") || text.contains("null-reference"), text);
+				assertFalse(text.contains("Stone") || text.contains("Dirt"), "the detail never lists normal items");
+
+				dirt.put("broken", null);
+				fixture.runtime.prepareInventoryTracking(frame);
+				assertTrue(fixture.labels().isEmpty());
+				assertEquals(1, logs.events().size(), "repeated and neighboring failures are rate-limited");
+
+				stone.remove("broken");
+				dirt.remove("broken");
+				fixture.runtime.prepareInventoryTracking(frame);
+				assertEquals(List.of("Stone", "Dirt"), fixture.labels());
+				var recovered = logs.operation("handling=recovered").getFirst();
+				var recoveryText = recovered.getMessage().getFormattedMessage();
+				assertTrue(recoveryText.contains("marker=501"), recoveryText);
+				assertTrue(recoveryText.contains("previousStage=lines"), recoveryText);
+				assertEquals(2, logs.events().size(), "only the admitted marker warning has a recovery");
+			}
+		}
+	}
+
+	@Test
+	void normalProfileKeepsOnlySafeSummaryAndDoesNotEmitRecovery() throws Exception {
+		try (var fixture = new Fixture()) {
+			var stone = fixture.marker(601, 4, "Stone");
+			fixture.marker(602, 8, "Dirt");
+			stone.put("broken", null);
+			var frame = fixture.frame();
+			try (var logs = new DiagnosticLogCapture()) {
+				fixture.runtime.prepareInventoryTracking(frame);
+				assertEquals(List.of("Dirt"), fixture.labels());
+				assertEquals(1, logs.events().size());
+				var event = logs.operation("handling=marker-omitted").getFirst();
+				assertEquals(Level.WARN, event.getLevel());
+				var text = event.getMessage().getFormattedMessage();
+				assertTrue(text.contains("failure=null-reference"), text);
+				assertFalse(text.contains("marker=601") || text.contains("stage=") || text.contains("NullPointerException"), text);
+				assertFalse(text.contains("Stone") || text.contains("Dirt"), text);
+				assertNull(event.getThrown());
+
+				stone.remove("broken");
+				fixture.runtime.prepareInventoryTracking(frame);
+				assertEquals(List.of("Stone", "Dirt"), fixture.labels());
+				assertEquals(1, logs.events().size(), "recovery detail/summary starts at DEEP");
+			}
+		}
+	}
+
+	@Test
+	void framePreparationFailureClearsPreviousPaintAndRecoversNextFrame() throws Exception {
+		try (var fixture = new Fixture()) {
+			fixture.marker(701, 4, "Stone");
+			var frame = fixture.frame();
+			fixture.runtime.prepareInventoryTracking(frame);
+			assertEquals(List.of("Stone"), fixture.labels());
+			try (var logs = new DiagnosticLogCapture(LoggingProfile.DEEP)) {
+				var graphics = new RecordingWheelGraphics();
+				fixture.level.duringLookup = () -> fixture.runtime.drawInventoryTracking(graphics);
+				fixture.level.dimensionFailure = new IllegalStateException("private-dimension");
+				fixture.runtime.prepareInventoryTracking(frame);
+				assertTrue(fixture.labels().isEmpty(), "a failed frame never publishes the previous frame's annotations");
+				var warning = logs.operation("handling=frame-skipped").getFirst();
+				assertEquals(Level.WARN, warning.getLevel());
+				var text = warning.getMessage().getFormattedMessage();
+				assertTrue(text.contains("stage=setup"), text);
+				assertTrue(text.contains("private-dimension"), text);
+				assertFalse(text.contains("Stone"), text);
+				assertEquals(1, logs.events().size(), "a reentrant draw must see an empty frame, not attempt a layout");
+
+				fixture.level.dimensionFailure = null;
+				fixture.runtime.prepareInventoryTracking(frame);
+				assertEquals(List.of("Stone"), fixture.labels());
+				var recovered = logs.operation("handling=recovered").getFirst().getMessage().getFormattedMessage();
+				assertTrue(recovered.contains("scope=frame"), recovered);
+				assertTrue(recovered.contains("previousStage=setup"), recovered);
+				assertEquals(2, logs.events().size());
+			}
+		}
+	}
+
+	@Test
+	void losingTrackingDataIsNotARecoveryForEitherTheFrameOrTheMarker() throws Exception {
+		try (var fixture = new Fixture(); var logs = new DiagnosticLogCapture(LoggingProfile.DEEP)) {
+			var stone = fixture.marker(801, 4, "Stone");
+			var frame = fixture.frame();
+			stone.put("broken", null);
+			fixture.runtime.prepareInventoryTracking(frame);
+			fixture.level.dimensionFailure = new IllegalStateException("private-dimension");
+			fixture.runtime.prepareInventoryTracking(frame);
+			assertEquals(2, logs.events().size());
+			fixture.level.dimensionFailure = null;
+			fixture.inventory.markerRemoved(new MarkerId(801));
+			fixture.runtime.prepareInventoryTracking(frame);
+			assertTrue(fixture.labels().isEmpty());
+			fixture.addTracking(801, "Stone");
+			fixture.runtime.prepareInventoryTracking(frame);
+			assertEquals(List.of("Stone"), fixture.labels());
+			assertEquals(2, logs.events().size(), "absence silently retires pending recoveries");
+		}
+	}
+
+	@Test
+	void timingSurvivesSkippedLayoutAndAFailedDrawIsNotARecovery() throws Exception {
+		try (var fixture = new Fixture(); var logs = new DiagnosticLogCapture(LoggingProfile.DEEP)) {
+			var stone = fixture.marker(801, 4, "Stone");
+			var frame = fixture.frame();
+			stone.put("broken", null);
+			fixture.runtime.prepareInventoryTracking(frame);
+			assertTrue(fixture.labels().isEmpty());
+			stone.remove("broken");
+			fixture.runtime.prepareInventoryTracking(frame);
+			assertEquals(List.of("Stone"), fixture.labels());
+
+			var failure = new IllegalStateException("private-glyph-draw");
+			var font = new TestFont(failure);
+			setField(Minecraft.class, fixture.game, "font", font);
+			setField(Minecraft.class, fixture.game, "window", null);
+			var graphics = new RecordingWheelGraphics();
+			fixture.runtime.drawInventoryTracking(graphics);
+			assertTrue(graphics.pose().clear());
+			var event = logs.operation("handling=layout-skipped").getFirst();
+			assertEquals(Level.WARN, event.getLevel());
+			var text = event.getMessage().getFormattedMessage();
+			assertTrue(text.contains("stage=window"), text);
+			assertFalse(text.contains("Stone"), text);
+
+			setField(Minecraft.class, fixture.game, "window", fixture.window);
+			assertSame(failure, assertThrows(IllegalStateException.class, () -> fixture.runtime.drawInventoryTracking(graphics)));
+			assertEquals(1, font.drawCalls, "the restored window reaches the injected font draw");
+			assertTrue(graphics.pose().clear());
+			assertEquals(1, logs.operation("site=inventory-tracking/layout").size());
+			assertEquals(1, logs.operation("site=inventory-tracking/draw").size());
+			assertEquals(Level.ERROR, logs.operation("handling=label-draw").getFirst().getLevel());
+			fixture.measurementClock.addAndGet(10);
+			fixture.monitor.tick(1);
+			@Nullable var local = fixture.monitor.view().local();
+			assertNotNull(local);
+			assertEquals(2, local.tracking().timing(Phase.PREPARE).count());
+			assertEquals(2, local.tracking().timing(Phase.DRAW).count());
+		}
+	}
+
+	@BeforeEach @AfterEach
+	void resetDiagnostics() {
+		InventoryTrackingDiagnostics.unavailable();
+	}
+
+	@NotNullByDefault
+	private static final class Fixture implements AutoCloseable {
+		final ClientMarkerStore store = ClientMarkerFixtures.localStore(20, 10_000);
+		final ClientInventory inventory = new ClientInventory(ignored -> {});
+		final TestLevel level = allocateInstance(TestLevel.class);
+		final Minecraft game = allocateInstance(Minecraft.class);
+		final Window window = allocateInstance(Window.class);
+		final GameRenderer renderer = allocateInstance(GameRenderer.class);
+		final Camera camera = new Camera();
+		final AtomicLong measurementClock = new AtomicLong();
+		final ClientMonitorCollector collector = new ClientMonitorCollector(new MonitorTuning(1, 1), () -> measurementClock.getAndAdd(10));
+		final ClientMonitorState monitor = new ClientMonitorState(collector, measurementClock::get);
+		final ClientPingRuntime runtime;
+		private final @Nullable Minecraft previousGame;
+		private final @Nullable Minecraft previousInstance;
+
+		private Fixture() throws Exception {
+			// First config-handler access publishes its default client profile; prime it before capture.
+			ClientConfig.HANDLER.getConfig();
+			previousGame = CommonClient.Game;
+			var instanceField = Minecraft.class.getDeclaredField("instance");
+			instanceField.setAccessible(true);
+			previousInstance = (Minecraft)instanceField.get(null);
+			instanceField.set(null, null);
+			setField(Window.class, window, "guiScaledWidth", 320);
+			setField(Window.class, window, "guiScaledHeight", 240);
+			setField(Minecraft.class, game, "window", window);
+			setField(GameRenderer.class, renderer, "mainCamera", camera);
+			setField(Minecraft.class, game, "gameRenderer", renderer);
+			setField(Minecraft.class, game, "level", level);
+			CommonClient.Game = game;
+			MarkerOverlayState.INSTANCE.clear();
+			monitor.configure(true, Metric.defaults());
+			runtime = ClientPingRuntime.createForInteraction((key, color) -> {}, ignored -> {}, ClientRateLimitPolicy.DEFAULT, () -> 0,
+				target -> TargetValidation.valid(), new Access(), new ClientPresentation(ignored -> {}), inventory, null, store, PingInteractionLogger.noop());
+			runtime.monitor(monitor);
+		}
+
+		Map<String, ClientInventory.@Nullable EntryView> marker(long id, int x, String label) throws Exception {
+			var target = new Target.BlockTarget(DIMENSION, x, 0, x, "minecraft:chest");
+			store.onCreated(new MarkerSnapshot(new MarkerId(id), new UUID(0, id), target, "entity_block", "attention",
+				new MarkerAnchor(x, 0, x), 1, 500), 1L);
+			return addTracking(id, label);
+		}
+
+		Map<String, ClientInventory.@Nullable EntryView> addTracking(long id, String label) throws Exception {
+			var markerId = new MarkerId(id);
+			var method = ClientInventory.class.getDeclaredMethod("trackingState", InventoryResourceKind.class, MarkerId.class);
+			method.setAccessible(true);
+			@Nullable var state = method.invoke(inventory, InventoryResourceKind.ITEM, markerId);
+			assertNotNull(state);
+			var metadataField = state.getClass().getDeclaredField("metadata");
+			metadataField.setAccessible(true);
+			@SuppressWarnings("unchecked")
+			var metadata = (Map<String, ClientInventory.@Nullable EntryView>)metadataField.get(state);
+			metadata.put("opaque:" + label, new ClientInventory.EntryView(InventoryResourceKind.ITEM, "opaque:" + label,
+				label.equals("Stone") ? "minecraft:stone" : "minecraft:dirt", label, null, 7L, false, null, "attention"));
+			return metadata;
+		}
+
+		WorldRenderContext frame() {
+			return WorldRenderContext.of(new Matrix4f(), new Matrix4f(), 0f, camera);
+		}
+
+		@SuppressWarnings("unchecked")
+		@Unmodifiable List<String> labels() throws Exception {
+			var field = ClientPingRuntime.class.getDeclaredField("trackingPaint");
+			field.setAccessible(true);
+			@Unmodifiable List<InventoryTrackingRenderer.MarkerLines> markers = (List<InventoryTrackingRenderer.MarkerLines>)field.get(runtime);
+			return markers.stream().map(marker -> marker.lines().getFirst().label()).toList();
+		}
+
+		@Override public void close() throws Exception {
+			runtime.close();
+			CommonClient.Game = previousGame;
+			var instanceField = Minecraft.class.getDeclaredField("instance");
+			instanceField.setAccessible(true);
+			instanceField.set(null, previousInstance);
+			MarkerOverlayState.INSTANCE.clear();
+		}
+	}
+
+	@NotNullByDefault
+	private static final class Access implements ClientPingRuntime.InteractionAccess {
+		@Override public Lifecycle lifecycle() { return new Lifecycle(new Object(), DIMENSION, null, true, true, false); }
+		@Override public Optional<CapturedRay> capturePressRay() { return Optional.empty(); }
+		@Override public void capture(InteractionToken token, CapturedRay ray, ClientPingRuntime.CaptureCompletion completion) {}
+		@Override public @Nullable CancellationContext cancellation(CapturedRay ray) { return null; }
+		@Override public void syncMouse(PingInteractionPhase phase) {}
+		@Override public void disposeMouse(boolean screenTransition) {}
+		@Override public Optional<NativeSelectorInput.Frame> inputFrame() { return Optional.empty(); }
+		@Override public SpatialSelectorSession.ListGeometry listGeometry(SpatialOverlayRenderer.Style style) {
+			throw new AssertionError("no selector geometry");
+		}
+		@Override public void resetInput() {}
+		@Override public void applyToggle(SelectorIntent.CaptureToggle toggle, long timeMillis) {}
+	}
+
+	@NotNullByDefault
+	private static final class TestLevel extends ClientLevel {
+		@Nullable RuntimeException dimensionFailure;
+		@Nullable Runnable duringLookup;
+
+		private TestLevel() { super(null, null, null, null, 0, 0, null, null, false, 0); }
+
+		@Override public ResourceKey<net.minecraft.world.level.Level> dimension() {
+			if (duringLookup != null) duringLookup.run();
+			@Nullable var failure = dimensionFailure;
+			if (failure != null) throw failure;
+			return net.minecraft.world.level.Level.OVERWORLD;
+		}
+	}
+
+	@NotNullByDefault
+	private static final class TestFont extends Font {
+		private final RuntimeException drawFailure;
+		int drawCalls;
+
+		private TestFont(RuntimeException drawFailure) {
+			super(id -> { throw new AssertionError("no glyph rasterization"); }, false);
+			this.drawFailure = drawFailure;
+		}
+
+		@Override public int width(String text) { return 10; }
+		@Override public int width(FormattedText text) { return 10; }
+		@Override public int width(FormattedCharSequence text) { return 10; }
+
+		@Override public int drawInBatch(FormattedCharSequence text, float x, float y, int color, boolean shadow,
+			Matrix4f pose, MultiBufferSource buffers, DisplayMode mode, int background, int light) {
+			drawCalls++;
+			throw drawFailure;
+		}
+	}
+
+	private static void setField(Class<?> owner, Object target, String name, @Nullable Object value) throws Exception {
+		var field = owner.getDeclaredField(name);
+		field.setAccessible(true);
+		field.set(target, value);
+	}
+
+	@SuppressWarnings("unchecked")
+	private static <T> T allocateInstance(Class<T> type) {
+		try {
+			var unsafe = Class.forName("sun.misc.Unsafe");
+			var field = unsafe.getDeclaredField("theUnsafe");
+			field.setAccessible(true);
+			return (T)unsafe.getMethod("allocateInstance", Class.class).invoke(field.get(null), type);
+		} catch (ReflectiveOperationException failure) {
+			throw new AssertionError(failure);
+		}
+	}
+}

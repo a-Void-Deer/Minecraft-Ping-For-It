@@ -135,7 +135,8 @@ public final class CreateVaultTopology {
 			@Nullable Throwable cause = invocation.getCause();
 			if (cause instanceof Error fatal && !(fatal instanceof LinkageError) && !(fatal instanceof AssertionError)) throw fatal;
 		}
-		diagnostics.atNormal().rateLimited(DIAGNOSTICS).failure(org.apache.logging.log4j.Level.WARN, "create/vault-topology", "using-physical-target",
+		diagnostics.atNormal().rateLimited(DIAGNOSTICS).report(org.apache.logging.log4j.Level.WARN, "create/vault-topology", "using-physical-target",
+			"The resolver could not verify the Create vault structure and will use the original physical block for this lookup.",
 			() -> "position=" + original, failure);
 	}
 

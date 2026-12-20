@@ -42,9 +42,9 @@ public class PingLocationRenderer {
 			m.translate(screenPos.x, screenPos.y, 0);
 			m.scale(factor, factor, 1f);
 
-			final var distanceText = LanguageUtils.UNIT_METERS.get("%,.1f".formatted(ping.getDistance()));
-			ctx.renderLabel(layout.font, distanceText, layout.distanceY - above, layout.distanceTextScale,
-				compactPlayerInfo, RenderColorPolicy.distanceTextColor());
+			final @Nullable Component distanceText = distanceLabel(ping);
+			if (distanceText != null) ctx.renderLabel(layout.font, distanceText, layout.distanceY - above,
+				layout.distanceTextScale, compactPlayerInfo, RenderColorPolicy.distanceTextColor());
 			m.pushPose();
 			try {
 				m.scale(layout.iconScale, layout.iconScale, 1f);
@@ -60,17 +60,35 @@ public class PingLocationRenderer {
 					layout.extraTextScale, null, RenderColorPolicy.targetTextColor());
 			}
 
-			final var isPlayerListHeld = config.getPlayerInfoMode() == PlayerInfoMode.HOLD && Game.options.keyPlayerList.isDown();
-			if (author != null && (config.getPlayerInfoMode() == PlayerInfoMode.ALWAYS || isPlayerListHeld)) {
-				var displayName = PlayerTeam.formatNameForTeam(author.getTeam(), Component.literal(author.getProfile().getName()));
-				if (config.getTeamColorMode() != TeamColorMode.FULL && config.getTeamColorMode() != TeamColorMode.LABELS_ONLY) {
-					displayName = displayName.withStyle(ChatFormatting.RESET);
-				}
+			final @Nullable Component displayName = author == null ? null : authorLabel(ping, config, author);
+			if (displayName != null) {
 				float below = layout.iconHalfHeight(icon, factor, ctx.framebufferScale, layout.authorLabelScale);
 				ctx.renderLabel(layout.font, displayName, layout.authorY + below, layout.authorLabelScale, author, WHITE);
 			}
 		} finally {
 			m.popPose();
+		}
+	}
+
+	private static @Nullable Component distanceLabel(MarkerView ping) {
+		try {
+			return LanguageUtils.UNIT_METERS.get("%,.1f".formatted(ping.getDistance()));
+		} catch (RuntimeException | LinkageError | AssertionError failure) {
+			MarkerHudDraw.Preparation.LABEL.failed(failure, () -> ping.diagnosticContext() + " row=distance");
+			return null;
+		}
+	}
+
+	private static @Nullable Component authorLabel(MarkerView ping, ClientConfig config, PlayerInfo author) {
+		try {
+			var mode = config.getPlayerInfoMode();
+			if (mode != PlayerInfoMode.ALWAYS && !(mode == PlayerInfoMode.HOLD && Game.options.keyPlayerList.isDown())) return null;
+			var name = PlayerTeam.formatNameForTeam(author.getTeam(), Component.literal(author.getProfile().getName()));
+			return config.getTeamColorMode() == TeamColorMode.FULL || config.getTeamColorMode() == TeamColorMode.LABELS_ONLY
+				? name : name.withStyle(ChatFormatting.RESET);
+		} catch (RuntimeException | LinkageError | AssertionError failure) {
+			MarkerHudDraw.Preparation.LABEL.failed(failure, () -> ping.diagnosticContext() + " row=author");
+			return null;
 		}
 	}
 }

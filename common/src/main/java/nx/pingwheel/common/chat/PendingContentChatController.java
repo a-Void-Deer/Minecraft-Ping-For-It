@@ -225,9 +225,10 @@ public final class PendingContentChatController {
 						.map(ClientItemDisplay::freezeComponent);
 				}
 			} catch (RuntimeException unavailable) {
-				Diagnostics.client().atNormal().rateLimited(COMPOSE_FAILURE).failure(Level.WARN,
+				Diagnostics.client().atNormal().rateLimited(COMPOSE_FAILURE).report(Level.WARN,
 					"chat/content-compose", "receipt",
-					() -> "markerId=" + id.value() + " kind=" + capture.content().kind() + "; receipt remains pending",
+					"The client could not compose the marker content receipt, so the receipt remains pending.",
+					() -> "markerId=" + id.value() + " kind=" + capture.content().kind(),
 					unavailable);
 				return false; // No partial or ordinary fallback on formatting failure.
 			}

@@ -55,8 +55,12 @@ final class CreateEntityOutlineBackendProbe {
 		}
 		if (failure != null) {
 			String description = current.description();
-			Diagnostics.client().atNormal().failure(org.apache.logging.log4j.Level.WARN,
-				"create-entity-backend-probe", "backend-unavailable", () -> description, failure);
+			Diagnostics.client().atNormal().report(org.apache.logging.log4j.Level.WARN,
+				"create-entity-backend-probe", "backend-unavailable",
+				failure instanceof NoSuchMethodException
+					? "The Flywheel visualization method was missing, so the Create outline probe cached the backend as unavailable."
+					: "The Create outline probe could not resolve Flywheel visualization support and cached the backend as unavailable.",
+				() -> "backendProbeState=" + description, failure);
 		}
 		return current;
 	}

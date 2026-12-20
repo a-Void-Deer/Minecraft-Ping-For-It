@@ -51,7 +51,7 @@ class PingCaptureCoordinatorTest {
 		InteractionToken token = coordinator.begin();
 
 		assertTrue(interaction.isCurrent(token));
-		assertTrue(logger.messages().stream().anyMatch(m -> m.contains("capture begin: token=0")));
+		assertTrue(logger.messages().stream().anyMatch(m -> m.contains("capture started") && m.contains("token=0")));
 	}
 
 	@Test
@@ -174,15 +174,13 @@ class PingCaptureCoordinatorTest {
 
 		List<String> messages = logger.messages();
 
-		assertTrue(messages.stream().anyMatch(m -> m.contains("capture reject: resolve failure")));
+		// useful: the failure report identifies its stage, token, kind, dimension, and failure class
+		assertTrue(messages.stream().anyMatch(m -> m.contains("resolution failed")
+			&& m.contains("token=0") && m.contains("kind=ENTITY")
+			&& m.contains("dimension=minecraft:overworld")
+			&& m.contains("cause=IllegalStateException")));
 
 		String joined = String.join("|", messages);
-
-		// useful: identifies token sequence, kind, dimension, and failure class
-		assertTrue(joined.contains("token=0"));
-		assertTrue(joined.contains("kind=ENTITY"));
-		assertTrue(joined.contains("dimension=minecraft:overworld"));
-		assertTrue(joined.contains("cause=IllegalStateException"));
 
 		// private: never the exception message or target identity
 		assertFalse(joined.contains("secret-detail-do-not-log"), "exception message must not be logged");
@@ -455,10 +453,10 @@ class PingCaptureCoordinatorTest {
 
 		List<String> messages = logger.messages();
 
-		assertTrue(messages.stream().anyMatch(m -> m.contains("capture begin: token=0")));
-		assertTrue(messages.stream().anyMatch(m -> m.contains("capture resolve start: token=0")));
-		assertTrue(messages.stream().anyMatch(m -> m.contains("capture accepted: token=0")));
-		assertTrue(messages.stream().anyMatch(m -> m.contains("capture reject: stale token=0")));
+		assertTrue(messages.stream().anyMatch(m -> m.contains("capture started") && m.contains("token=0")));
+		assertTrue(messages.stream().anyMatch(m -> m.contains("started resolving") && m.contains("token=0")));
+		assertTrue(messages.stream().anyMatch(m -> m.contains("accepted the capture") && m.contains("token=0")));
+		assertTrue(messages.stream().anyMatch(m -> m.contains("stale capture") && m.contains("token=0")));
 
 		String joined = String.join("|", messages);
 

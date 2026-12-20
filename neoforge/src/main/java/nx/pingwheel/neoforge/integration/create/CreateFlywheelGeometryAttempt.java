@@ -63,6 +63,12 @@ final class CreateFlywheelGeometryAttempt {
 		return batch;
 	}
 
+	/** Classification for a failure while collecting live instances from an existing visual. */
+	static Result visualInstanceCollectionFailure(Supplier<String> target, Supplier<String> details, Throwable failure) {
+		return new Result(EntityBlockGeometryOutcome.FAILED, FlywheelDiagnosticReason.INSTANCE_RESOLUTION_FAILED,
+			target, details, failure);
+	}
+
 	/** The production model loop, including its zero-geometry and target-budget early exits. */
 	<R, G, E extends Exception> Result models(List<R> instances, ModelLoader<R, G, E> load, ToLongFunction<G> triangles,
 		BiFunction<FlywheelDiagnosticReason, Supplier<String>, Result> empty,
