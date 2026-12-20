@@ -348,7 +348,10 @@ public final class SpatialOverlayRenderer {
 
 	record VisualKey(String kind, String owner, String entry) {}
 	sealed interface Paint permits NodePaint, PanelPaint, RowPaint, HeaderPaint, FooterPaint, ChromePaint,
-		SectorPaint, InventoryBackPaint, InventoryBackSectorPaint, GuidePaint, TrailPaint, LinkPaint {}
+		SectorPaint, InventoryBackPaint, InventoryBackSectorPaint, GuidePaint, TrailPaint, LinkPaint, IceShards {}
+	/** Frame-only decorations: neither the cover nor its burst is a transition target. */
+	record IceCover(SpatialController.BackFreeze freeze, double melt) {}
+	record IceShards(NodeLayout frame, long ageMillis) implements Paint {}
 	/** Immutable prior-frame visual history, painted once below every text-bearing surface. */
 	record TrailPaint(List<SpatialController.Point> points) implements Paint {
 		TrailPaint { points = List.copyOf(points); }
@@ -367,7 +370,14 @@ public final class SpatialOverlayRenderer {
 	 */
 	record NodePaint(SpatialController.ChoiceView choice, @Nullable Component label, @Nullable Component targetDetail,
 		boolean selected, double maxExtent, @Nullable Follower follower,
-		double ownerX, double ownerY, double progressCoverage, @Nullable WheelBranchTitle branchTitle) implements Paint {
+		double ownerX, double ownerY, double progressCoverage, @Nullable WheelBranchTitle branchTitle,
+		@Nullable IceCover ice) implements Paint {
+
+		NodePaint(SpatialController.ChoiceView choice, @Nullable Component label, @Nullable Component targetDetail,
+			boolean selected, double maxExtent, @Nullable Follower follower,
+			double ownerX, double ownerY, double progressCoverage, @Nullable WheelBranchTitle branchTitle) {
+			this(choice, label, targetDetail, selected, maxExtent, follower, ownerX, ownerY, progressCoverage, branchTitle, null);
+		}
 
 		NodePaint(SpatialController.ChoiceView choice, @Nullable Component label, @Nullable Component targetDetail,
 			boolean selected, double maxExtent, @Nullable Follower follower) {
@@ -400,9 +410,13 @@ public final class SpatialOverlayRenderer {
 		}
 
 		NodePaint withTitlePaint(@Nullable WheelBranchTitle direction, double coverage) {
-			if (direction == branchTitle && coverage == progressCoverage) return this;
+			return withTitlePaint(direction, coverage, null);
+		}
+
+		NodePaint withTitlePaint(@Nullable WheelBranchTitle direction, double coverage, @Nullable IceCover cover) {
+			if (direction == branchTitle && coverage == progressCoverage && cover == ice) return this;
 			return new NodePaint(choice, label, targetDetail, selected, maxExtent, follower,
-				ownerX, ownerY, coverage, direction);
+				ownerX, ownerY, coverage, direction, cover);
 		}
 	}
 	/** Logical source retained with exit paint so a resize can remeasure, not scale, its content box. */
@@ -782,6 +796,11 @@ public final class SpatialOverlayRenderer {
 		private final SpatialVisualTrail<VisualKey> trail = new SpatialVisualTrail<>(TRANSITION_NANOS);
 		private final SpatialLabelAvoidance labelAvoidance = new SpatialLabelAvoidance();
 		private final WheelBranchProgress branchProgress = new WheelBranchProgress(TRANSITION_CAPACITY);
+		/** Last successfully submitted visible frozen title, in projected GUI space. */
+		private record FrozenTitle(SpatialController.BackFreeze freeze, NodeLayout frame,
+			double x, double y, double scale, double alpha) {}
+		private @Nullable FrozenTitle frozenTitle;
+		private long iceMillis;
 		/** Only admitted, non-resting last paint values; detached values travel in transition payloads. */
 		private final Map<VisualKey, Double> branchLengths = new LinkedHashMap<>();
 		/** Branch owner centers share the same GUI-center rebases as the transition poses. */
@@ -829,6 +848,7 @@ public final class SpatialOverlayRenderer {
 			labelAvoidance.clear();
 			branchProgress.clear();
 			branchLengths.clear();
+			frozenTitle = null;
 			geometryShiftX = geometryShiftY = 0.0;
 			viewOffset.clear();
 			centerGuideStrokes = null;
@@ -860,6 +880,7 @@ public final class SpatialOverlayRenderer {
 			@Nullable Function<SpatialController.ChoiceView, Component> details, @Nullable Style style, long nowNanos,
 			SpatialController.@Nullable Viewport viewport) {
 			paintedChoiceIds = Set.of();
+			if (radial == null || !radial.active()) frozenTitle = null;
 			if (graphics == null || style == null) return RowLayout.NONE;
 			@Nullable Font font = font();
 			if (font == null) return RowLayout.NONE;
@@ -947,6 +968,8 @@ public final class SpatialOverlayRenderer {
 					chrome.x(), chrome.y(), chrome.scale(), chrome.alpha(), chrome.present(), historicalTrail,
 					chrome.backgroundAlpha()));
 			}
+			@Nullable IceCover ice = sampleIce(states, radial, activeMenu, nowNanos, style.reduceMotion());
+			@Nullable FrozenTitle paintedIce = null;
 			SpatialController.Point trailOrigin = trailOrigin(states, viewport, centerX, centerY, viewX, viewY);
 			if (origin == null && transitions.isEmpty()) {
 				// The exit tail is gone: hard-reset so a later session starts centered.
@@ -999,14 +1022,18 @@ public final class SpatialOverlayRenderer {
 					}
 				} else if (data instanceof NodePaint node && node.drawsBackProgress() && activeTitle) {
 					progressId = node.choice().id();
-					data = node.withTitlePaint(null, branchProgress.coverage(progressId));
+					// Protection can start short of the stroke, before the selected appearance.
+					data = node.withTitlePaint(null, branchProgress.coverage(progressId),
+						ice != null && ice.freeze().choiceId().equals(progressId) ? ice : null);
 				} else if (data instanceof InventoryBackPaint back && state.present()
 					&& listBackId != null && state.key().owner().equals(listOwner)) {
 					progressId = listBackId;
 					data = back.withProgressCoverage(branchProgress.coverage(progressId));
 				}
-				var displayed = new SpatialOverlayTransitions.State<>(state.key(), displayX, displayY,
-					state.scale(), state.alpha(), state.present(), data, state.backgroundAlpha());
+				// Debris is already in screen space: a new menu's pan must not carry it away.
+				var displayed = data instanceof IceShards ? state
+					: new SpatialOverlayTransitions.State<>(state.key(), displayX, displayY,
+						state.scale(), state.alpha(), state.present(), data, state.backgroundAlpha());
 				// A detached former selection still fades. Clear its cached border
 				// too, so closing the list cannot restore the canceled decoration.
 				if (listActive && state.data() instanceof RowPaint row && row.outlineColor() != null
@@ -1059,6 +1086,10 @@ public final class SpatialOverlayRenderer {
 				boolean frontVisible = layout != null && titleFrameIntersectsViewport(displayed, layout, guiWidth, guiHeight);
 				boolean foregroundVisible = (withAlpha(BORDER_COLOR, targetAlpha(state.alpha(), style)) >>> 24) != 0;
 				if (state.present() && foregroundVisible) {
+					if (frontVisible && layout != null && displayed.data() instanceof NodePaint node && node.ice() != null) {
+						paintedIce = new FrozenTitle(node.ice().freeze(), layout, displayed.x(), displayed.y(),
+							displayed.scale(), displayed.alpha());
+					}
 					if (layout != null && displayed.data() instanceof NodePaint node && (node.branchTitle() != null || progressId != null)
 						&& growthVisible(displayed, layout, node.progressCoverage(), guiWidth, guiHeight)) {
 						if (node.branchTitle() != null) {
@@ -1093,6 +1124,7 @@ public final class SpatialOverlayRenderer {
 			painter.finish();
 			// Commit only completed frames. Missing keys already carry their frozen
 			// payload through the ordinary detached transitions.
+			if (paintedIce != null) frozenTitle = paintedIce;
 			branchLengths.clear();
 			if (branchCommits != null) {
 				for (var entry : branchCommits.entrySet()) {
@@ -1105,6 +1137,38 @@ public final class SpatialOverlayRenderer {
 			paintedChoiceIds = Set.copyOf(painted);
 			if (!listActive) trail.commit(radial, desiredOwner, followerPoint, nowNanos, style.reduceMotion());
 			return selected;
+		}
+
+		/** Only the controller's matching thaw releases debris; a lost or replaced freeze is not a thaw. */
+		private @Nullable IceCover sampleIce(List<SpatialOverlayTransitions.State<VisualKey, Paint>> states,
+			SpatialController.@Nullable Snapshot radial, @Nullable String activeMenu, long nowNanos, boolean reduceMotion) {
+			if (radial == null || activeMenu == null) {
+				frozenTitle = null;
+				return null;
+			}
+			SpatialController.@Nullable BackFreeze freeze = radial.backFreeze();
+			if (freeze == null && frozenTitle == null) return null;
+			// The same menu and choice can be re-entered even within one millisecond.
+			if (freeze != null && frozenTitle != null && frozenTitle.freeze() != freeze) frozenTitle = null;
+			long nowMillis = nowNanos / 1_000_000L;
+			iceMillis = frozenTitle == null ? nowMillis : Math.max(iceMillis, nowMillis);
+			if (freeze != null && freeze.menuId().equals(activeMenu)) {
+				return new IceCover(freeze, freeze.linearProgress(iceMillis));
+			}
+			SpatialController.@Nullable BackThaw thaw = radial.backThaw();
+			if (frozenTitle != null && !reduceMotion && freeze == null && thaw != null && thaw.freeze() == frozenTitle.freeze()) {
+				// A thaw may remain published. Sample its absolute age, never a fresh interval per frame.
+				if (iceMillis < thaw.atMillis()) return null;
+				long age = iceMillis - thaw.atMillis();
+				if (age >= 0 && age < WheelBackIce.BURST_MILLIS) {
+					var key = new VisualKey("ice-shards", thaw.freeze().menuId(), thaw.freeze().choiceId());
+					states.add(new SpatialOverlayTransitions.State<>(key, frozenTitle.x(), frozenTitle.y(),
+						frozenTitle.scale(), frozenTitle.alpha(), false, new IceShards(frozenTitle.frame(), age), 0.0));
+					return null;
+				}
+			}
+			frozenTitle = null;
+			return null;
 		}
 
 		private static boolean growthVisible(SpatialOverlayTransitions.State<VisualKey, Paint> state, NodeLayout frame,
@@ -1690,7 +1754,7 @@ public final class SpatialOverlayRenderer {
 	static int paintRank(Object data) {
 		if (data instanceof SectorPaint || data instanceof InventoryBackSectorPaint) return 0;
 		if (data instanceof GuidePaint || data instanceof LinkPaint) return 1;
-		if (data instanceof TrailPaint) return 2;
+		if (data instanceof TrailPaint || data instanceof IceShards) return 2;
 		if (data instanceof PanelPaint) return 3;
 		if (data instanceof ChromePaint) return 6; // current-frame successful nodes decide pointer visibility
 		return 4;
@@ -1962,7 +2026,9 @@ public final class SpatialOverlayRenderer {
 		try {
 			pose.translate(state.x(), state.y(), 0.0);
 			pose.scale((float) state.scale(), (float) state.scale(), 1.0f);
-			if (state.data() instanceof PanelPaint panel) {
+			if (state.data() instanceof IceShards shards) {
+				WheelBackIce.burst(batch, shards.frame(), shards.ageMillis(), alpha);
+			} else if (state.data() instanceof PanelPaint panel) {
 				int left = (int) Math.round(-panel.width() / 2.0);
 				int top = (int) Math.round(-panel.height() / 2.0);
 				int right = (int) Math.round(panel.width() / 2.0);
@@ -2231,6 +2297,7 @@ public final class SpatialOverlayRenderer {
 			batch.fill(left, top, right, bottom,
 				withBackgroundAlpha(selected ? NODE_SELECTED_BACKGROUND : NODE_BACKGROUND,
 					state.backgroundAlpha(), style.targetOpacityPercent()));
+			if (node.ice() != null) WheelBackIce.cover(batch, layout, node.ice().melt(), alpha);
 			@Nullable WheelBranchTitle stack = node.branchTitle();
 			if (stack != null) {
 				stack.paintRear(batch, left, top, right, bottom,

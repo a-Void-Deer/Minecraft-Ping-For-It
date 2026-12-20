@@ -15,12 +15,16 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import nx.pingwheel.common.client.spatial.SpatialController;
+import nx.pingwheel.common.client.spatial.SpatialController.BackFreeze;
+import nx.pingwheel.common.client.spatial.SpatialController.BackThaw;
 import nx.pingwheel.common.client.spatial.SpatialController.ChoiceView;
 import nx.pingwheel.common.client.spatial.SpatialController.DwellWindow;
 import nx.pingwheel.common.client.spatial.SpatialController.MenuView;
 import nx.pingwheel.common.client.spatial.SpatialController.Point;
 import nx.pingwheel.common.client.spatial.SpatialController.Snapshot;
 import nx.pingwheel.common.client.spatial.SpatialController.Viewport;
+import nx.pingwheel.common.client.spatial.SpatialMenu;
 import nx.pingwheel.common.render.RecordingWheelGraphics.Batch;
 import nx.pingwheel.common.render.RecordingWheelGraphics.MarkerFont;
 import nx.pingwheel.common.render.RecordingWheelGraphics.Vertex;
@@ -29,6 +33,9 @@ import nx.pingwheel.common.render.SpatialOverlayRenderer.Style;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Production frame and native painter; terminal solid-quad evidence, not GPU readback. */
@@ -102,7 +109,7 @@ class SpatialOverlayRendererBranchCueTest {
 		var radial = snapshot(List.of(menu(ORIGIN, null, List.of())), ORIGIN, false, null);
 		Scene hidden = capture(new Session(), radial, inventory(false), 0, true, false);
 		Scene visible = capture(new Session(), radial, inventory(true), 0, true, false);
-		assertTrue(visible.textMarkers() > hidden.textMarkers(), "the footer's Forward hint actually painted");
+		assertTrue(visible.textMarkers().size() > hidden.textMarkers().size(), "the footer's Forward hint actually painted");
 		assertEquals(hidden.quads(), visible.quads(), "enabling the footer hint does not add frame or cue ink");
 	}
 
@@ -171,12 +178,16 @@ class SpatialOverlayRendererBranchCueTest {
 		boolean focused, long now, boolean reduced, Viewport viewport) throws ReflectiveOperationException {
 		var active = list ? new MenuView("surface", ORIGIN, ORIGIN, null, List.of())
 			: menu(MENU, focused ? back.id() : null, List.of(back));
-		return capture(session, snapshot(List.of(active), ORIGIN, false, dwell),
+		// The radial timer is admitted at full stroke; a list's side stroke is never a radial stroke.
+		var pointer = list ? ORIGIN : focused ? new Point(MENU.x() + 60, MENU.y()) : MENU;
+		return capture(session, snapshot(List.of(active), pointer, !list && focused, dwell),
 			list ? inventory(false).withBackAffordance(focused) : null, now, reduced, false, viewport);
 	}
 
 	private static Rect backFace(Scene frame) {
-		return frame.quads().stream().filter(q -> (q.argb() & 0xFFFFFF) == 0 && q.width() > 22 && q.height() > 7)
+		return frame.quads().stream().filter(q -> q.width() > 22 && q.height() > 7
+			&& ((q.argb() & 0xFFFFFF) == (SpatialOverlayRenderer.NODE_BACKGROUND & 0xFFFFFF)
+				|| (q.argb() & 0xFFFFFF) == (SpatialOverlayRenderer.NODE_SELECTED_BACKGROUND & 0xFFFFFF)))
 			.findFirst().orElseThrow();
 	}
 
@@ -197,6 +208,146 @@ class SpatialOverlayRendererBranchCueTest {
 		assertTrue(marks.stream().allMatch(mark -> mark.argb() >>> 24 == foregroundAlpha),
 			"the line shares the actual frame's foreground alpha");
 		return length / face.width();
+	}
+
+	/** Turn east then diagonally back into the west half of the child, before or beyond stroke. */
+	private static SpatialController frozenBack(boolean fullStroke) {
+		var child = SpatialMenu.of("child", SpatialMenu.Choice.leaf("send", "S", "send"));
+		var root = SpatialMenu.of("root", SpatialMenu.Choice.branch("open", "O", child).withSector(90, 180));
+		var controller = new SpatialController(root, new SpatialController.Tuning(12, 80, 800, true, 400, true));
+		controller.start(0);
+		controller.movePhysical(220, 0, 900);
+		controller.movePhysical(fullStroke ? -96 : -32, 40, 1_000);
+		var state = controller.snapshot();
+		assertEquals("child:back", state.focusId());
+		assertEquals(fullStroke, state.radialStrokeReached());
+		assertEquals(new BackFreeze("child", "child:back", 1_000), state.backFreeze());
+		assertNull(state.dwellWindow());
+		return controller;
+	}
+
+	/** Identical input, focus and timers; only the presentation evidence differs. */
+	private static Snapshot withoutIce(Snapshot state, @Nullable BackThaw thaw) {
+		return new Snapshot(state.active(), state.pointer(), state.trail(), state.focusId(), state.menus(), state.deadzone(),
+			state.entryStroke(), state.radialStrokeReached(), state.trailSequence(), state.trailEpoch(), state.trailAlignment(),
+			state.trailAlignmentSequence(), state.dwellWindow(), null, thaw);
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void frozenBackMeltsInsideItsOrdinaryTitleWithoutPayingAnyProgress(boolean reduced) throws ReflectiveOperationException {
+		var controller = frozenBack(true);
+		var frozen = controller.snapshot();
+		var session = new Session();
+		capture(session, frozen, 1_000, reduced, false);
+		Scene plain = capture(new Session(), withoutIce(frozen, null), 1_400, true, false);
+		assertEquals(.40, backCoverage(plain), EPS, "control: no admitted dwell, just two resting ends");
+		Rect face = backFace(plain);
+		int afterFace = plain.quads().indexOf(face) + 1;
+		double previous = Double.POSITIVE_INFINITY;
+		for (long now : List.of(1_400L, 3_500L, 6_000L)) {
+			Scene iced = capture(session, frozen, now, reduced, false);
+			assertEquals(plain.textMarkers(), iced.textMarkers(), "the title, sibling and breadcrumb retain their glyph poses and alpha");
+			assertEquals(plain.flushes(), iced.flushes());
+			assertEquals(plain.batches(), iced.batches(), "ice shares the ordinary GUI fill run");
+			int end = afterFace + iced.quads().size() - plain.quads().size();
+			assertTrue(end > afterFace, "ice is still visible at the inclusive five-second boundary");
+			assertEquals(plain.quads().subList(0, afterFace), iced.quads().subList(0, afterFace));
+			assertEquals(plain.quads().subList(afterFace, plain.quads().size()), iced.quads().subList(end, iced.quads().size()),
+				"ice goes under the unchanged resting line and border; crosshair, guides and other entries do not move");
+			@Unmodifiable List<Rect> ice = iced.quads().subList(afterFace, end);
+			assertTrue(ice.stream().allMatch(q -> q.within(face.expand(face.height()))), "only the actual Back frame gets ice");
+			if (now == 1_400) {
+				for (double fraction : List.of(.05, .5, .95)) {
+					assertTrue(ice.stream().anyMatch(q -> q.contains(face.left() + fraction * face.width(),
+						(face.top() + face.bottom()) / 2)), "the ice spans the measured title, not a fixed-size tile");
+				}
+				assertTrue(ice.stream().anyMatch(q -> q.bottom() > face.bottom()), "icicles hang below the frame");
+			}
+			// Alpha-weighted area is independent of the pixel pattern and of how like-coloured runs are batched.
+			double coverage = ice.stream().mapToDouble(q -> q.width() * q.height() * (q.argb() >>> 24)).sum();
+			assertTrue(coverage < previous, "melting exposes more of the original face over time");
+			previous = coverage;
+		}
+		assertEquals(frozen, controller.snapshot(), "presentation cannot advance a dwell or thaw the controller");
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void realThawBurstsOnceAtTheLastVisibleBackNotAtTheNewProjectionOrFollower(boolean reduced)
+		throws ReflectiveOperationException {
+		var controller = frozenBack(false);
+		var frozen = controller.snapshot();
+		var session = new Session();
+		var control = new Session();
+		capture(session, frozen, 1_000, reduced, false);
+		capture(control, withoutIce(frozen, null), 1_000, reduced, false);
+		Scene iced = capture(session, frozen, 1_400, reduced, false);
+		Scene plain = capture(control, withoutIce(frozen, null), 1_400, reduced, false);
+		assertTrue(iced.quads().size() > plain.quads().size(), "the below-stroke freeze really painted");
+		var oldFace = backFace(plain);
+		controller.movePhysical(152, -40, 1_500);
+		var departed = controller.snapshot();
+		assertEquals("send", departed.focusId());
+		assertSame(frozen.backFreeze(), assertInstanceOf(BackThaw.class, departed.backThaw()).freeze());
+		var moved = new Viewport(VIEW.width(), VIEW.height(), VIEW.viewX(), VIEW.viewY() + 120);
+		for (long now : List.of(1_500L, 1_600L, 5_000L, 5_100L)) {
+			Scene expected = capture(control, withoutIce(departed, null), null, now, reduced, false, moved);
+			Scene actual = capture(session, departed, null, now, reduced, false, moved);
+			assertEquals(expected.textMarkers(), actual.textMarkers());
+			assertEquals(control.paintedChoiceIds(), session.paintedChoiceIds(), "shards cannot take over acknowledgement");
+			var shards = new ArrayList<>(actual.quads());
+			for (Rect q : expected.quads()) assertTrue(shards.remove(q), "the new focus and ordinary chrome still paint");
+			if (reduced || now >= 5_000) {
+				assertTrue(shards.isEmpty(), "no motion in reduced mode and no replay of a retained thaw");
+			} else if (now == 1_500) {
+				assertTrue(shards.stream().anyMatch(q -> q.overlaps(oldFace)), "fragments launch from the previous painted title");
+				assertTrue(shards.stream().allMatch(q -> q.within(oldFace.expand(oldFace.height()))));
+			} else {
+				assertTrue(shards.stream().anyMatch(q -> !q.overlaps(oldFace.expand(oldFace.height()))), "fragments move away");
+			}
+		}
+		assertEquals(new SpatialController.Release.Committed("send", "send"), controller.release(5_101));
+	}
+
+	private static Session settledSession(Snapshot state, Viewport viewport) throws ReflectiveOperationException {
+		var session = new Session();
+		capture(session, state, null, 1_000, false, false, viewport);
+		capture(session, state, null, 1_400, false, false, viewport);
+		return session;
+	}
+
+	@Test
+	void shatteringRequiresTheSameFreezeToHaveBeenVisibleSinceReset() throws ReflectiveOperationException {
+		var controller = frozenBack(true);
+		var frozen = controller.snapshot();
+		controller.movePhysical(216, -40, 1_500);
+		var departed = controller.snapshot();
+		var otherVisit = new BackThaw(new BackFreeze("child", "child:back", 1_000), 1_500);
+		assertEquals(otherVisit, departed.backThaw(), "equal ids and clock values are not proof of the same freeze");
+		var offscreen = new Viewport(VIEW.width(), VIEW.height(), VIEW.viewX(), VIEW.height());
+		var plain = capture(settledSession(withoutIce(frozen, null), VIEW), withoutIce(departed, null), 1_500, false, false);
+		assertEquals(plain, capture(settledSession(frozen, offscreen), departed, 1_500, false, false),
+			"fully offscreen paint cannot seed a burst");
+		assertEquals(plain, capture(settledSession(frozen, VIEW), withoutIce(departed, otherVisit), 1_500, false, false),
+			"a thaw from another visit cannot release this title's ice");
+		var session = settledSession(frozen, VIEW);
+		capture(session, departed, 1_500, false, false);
+		session.reset();
+		assertEquals(capture(new Session(), withoutIce(departed, null), 1_510, false, false),
+			capture(session, departed, 1_510, false, false), "reset forgets an in-flight burst");
+	}
+
+	@Test
+	void cancellingAFrozenBackLeavesOnlyTheOrdinaryTitleExit() throws ReflectiveOperationException {
+		var controller = frozenBack(true);
+		var frozen = controller.snapshot();
+		var session = settledSession(frozen, VIEW);
+		var control = settledSession(withoutIce(frozen, null), VIEW);
+		controller.cancel();
+		var closed = controller.snapshot();
+		assertEquals(capture(control, closed, 1_500, false, false), capture(session, closed, 1_500, false, false),
+			"cancellation leaves only ordinary exit paint");
 	}
 
 	@Test
@@ -391,10 +542,10 @@ class SpatialOverlayRendererBranchCueTest {
 		else render.run();
 		var quads = new ArrayList<Rect>();
 		@Unmodifiable List<Batch> batches = graphics.batches();
-		int textMarkers = 0;
+		var textMarkers = new ArrayList<Vertex>();
 		for (var batch : batches) {
 			if (batch.type() == RecordingWheelGraphics.foreignType()) {
-				textMarkers += batch.vertices().size(); // Font markers are not rasterized glyphs.
+				textMarkers.addAll(batch.vertices()); // Font markers are not rasterized glyphs.
 				continue;
 			}
 			assertEquals(RenderType.gui(), batch.type());
@@ -405,7 +556,7 @@ class SpatialOverlayRendererBranchCueTest {
 				if ((rect.argb() >>> 24) != 0 && rect.width() > EPS && rect.height() > EPS) quads.add(rect);
 			}
 		}
-		return new Scene(List.copyOf(quads), graphics.flushCalls(), batches.size(), textMarkers);
+		return new Scene(List.copyOf(quads), graphics.flushCalls(), batches.size(), List.copyOf(textMarkers));
 	}
 
 	private static Rect title(Scene plain, Point logicalAnchor) {
@@ -567,7 +718,7 @@ class SpatialOverlayRendererBranchCueTest {
 	private static int light(int rgb) { return (rgb >> 16 & 255) + (rgb >> 8 & 255) + (rgb & 255); }
 
 	@NotNullByDefault
-	private record Scene(@Unmodifiable List<Rect> quads, int flushes, int batches, int textMarkers) {
+	private record Scene(@Unmodifiable List<Rect> quads, int flushes, int batches, @Unmodifiable List<Vertex> textMarkers) {
 		Scene withoutGuideInk() {
 			int guideRgb = SpatialOverlayRenderer.GUIDE_COLOR & 0xFFFFFF;
 			return new Scene(quads.stream().filter(q -> (q.argb() & 0xFFFFFF) != guideRgb).toList(),

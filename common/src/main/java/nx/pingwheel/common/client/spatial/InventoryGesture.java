@@ -27,6 +27,7 @@ public final class InventoryGesture {
 	// Distinguishes an exact landing from a strict crossing without retaining any reversal debt.
 	private boolean beyondSharedThreshold;
 	private double lastPointerX = Double.NaN;
+	private double visibleBackEdge = Double.NaN;
 	private double coordinateRoundoff;
 	private double progressRoundoff;
 	private double wheelRemainder;
@@ -57,6 +58,7 @@ public final class InventoryGesture {
 		horizontalProgress = 0;
 		beyondSharedThreshold = false;
 		lastPointerX = Double.NaN;
+		visibleBackEdge = Double.NaN;
 		coordinateRoundoff = 0;
 		progressRoundoff = 0;
 		wheelRemainder = 0;
@@ -95,9 +97,10 @@ public final class InventoryGesture {
 		boolean scaled = pointerSensitivity != 1.0;
 		boolean sharedThreshold = deadzone == stroke;
 		boolean trackRoundoff = scaled || sharedThreshold;
-		if (trackRoundoff && beforeX != lastPointerX) {
+		if (beforeX != lastPointerX) {
 			// Observe a system X correction without crediting its displacement or clearing earned progress.
 			lastPointerX = beforeX;
+			visibleBackEdge = Double.NaN;
 			coordinateRoundoff = 0;
 			progressRoundoff = 0;
 		}
@@ -122,9 +125,9 @@ public final class InventoryGesture {
 		boolean atScreenEdge = trackRoundoff && viewport != null && after == screenFar;
 		if (requestedDx == 0 && !atScreenEdge) return Action.NONE;
 		if (sharedThreshold && after == before && !atScreenEdge) return Action.NONE;
+		lastPointerX = afterX;
 		double coordinateBudget = 0;
 		if (trackRoundoff) {
-			lastPointerX = afterX;
 			if (after != before) {
 				// Bound delta conversion and pointer addition roundoff across accepted X updates, even inside the panel.
 				coordinateBudget = coordinateRoundoff + 4 * Math.ulp(requestedTravel);
@@ -135,6 +138,8 @@ public final class InventoryGesture {
 		}
 
 		double previous = horizontalProgress;
+		double previousBackEdge = visibleBackEdge;
+		visibleBackEdge = Double.NaN;
 		boolean previouslyBeyond = beyondSharedThreshold;
 		beyondSharedThreshold = false;
 		double progress = direction * previous;
@@ -164,6 +169,12 @@ public final class InventoryGesture {
 					earned = visibleSpan;
 					progressRoundoff = 0;
 				}
+			} else if (!sharedThreshold && direction == backSign && earned < stroke && after > Math.max(before, far)
+				&& (viewport == null || after < screenFar) && (before <= far || previousBackEdge == far)) {
+				// Split fractional requests can sum just short at the exact physical stroke.
+				// Trust the endpoint only for an uninterrupted visible approach from this edge.
+				if (after - far >= stroke) earned = stroke;
+				else visibleBackEdge = far;
 			}
 			double unspentRaw = 0;
 			double rawRoundoff = 0;
@@ -317,5 +328,6 @@ public final class InventoryGesture {
 
 	public boolean sideIntent() { return beyondSharedThreshold || Math.abs(horizontalProgress) > deadzone; }
 	public boolean isBackSideFocused() { return horizontalProgress * backSign > 0 && sideIntent(); }
+	public boolean backStrokeReached() { return isBackSideFocused() && horizontalProgress * backSign >= stroke; }
 	public double horizontalTravel() { return horizontalProgress; }
 }

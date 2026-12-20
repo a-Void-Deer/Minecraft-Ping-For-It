@@ -136,7 +136,7 @@ class SpatialControllerTest {
 
 	@Test
 	void panCorrectionRestartsPendingBackHoverDwell() {
-		var controller = enteredContent(true, 400, 200, 210);
+		var controller = enteredContent(new SpatialController.Tuning(10, 40, 200, true, 400), 210);
 		controller.movePhysical(-50, 0, 220);
 		controller.tick(520);
 		assertEquals(new SpatialController.DwellWindow("content:back", 220, 400), controller.snapshot().dwellWindow());
@@ -194,7 +194,10 @@ class SpatialControllerTest {
 		controller.constrainPointer(new SpatialController.Viewport(320, 240, 100, 600), 640);
 		controller.tick(650);
 		controller.constrainPointer(new SpatialController.Viewport(320, 240, 0, 0), 660);
-		controller.movePhysical(1, 0, 670);
+		controller.movePhysical(70, 120, 665); // 30 from the origin: short of the stroke, still in Back.
+		assertEquals("content:back", controller.snapshot().focusId());
+		assertFalse(controller.snapshot().radialStrokeReached());
+		controller.movePhysical(-69, -120, 670);
 		assertEquals("content:back", controller.snapshot().focusId());
 		controller.tick(1070);
 		assertEquals(2, controller.snapshot().menus().size(), "effective motion still inside Back is not a leave");
@@ -539,21 +542,43 @@ class SpatialControllerTest {
 	}
 
 	@Test
-	void heldBackDwellContinuesAcrossTheStrokeBoundaryAndPopsOneLevel() {
-		SpatialController controller = enteredContent(true, 400L, 200L, 210L);
-		SpatialController.Point contentOrigin = activeOrigin(controller);
-		moveToBearing(controller, contentOrigin, 270.0, 50.0, 220L);
-		assertEquals("content:back", controller.snapshot().focusId());
-		assertFalse(controller.snapshot().radialStrokeReached(), "Back dwell starts short of the branch stroke gate");
-		var window = new SpatialController.DwellWindow("content:back", 220, 400);
-		assertEquals(window, controller.snapshot().dwellWindow());
+	void backAtTheSharedStrokeAndDeadzoneBoundaryNeedsActualFocus() {
+		var controller = enteredContent(new SpatialController.Tuning(40, 40, 200, true, 400), 210);
+		controller.movePhysical(-40, 0, 220);
+		assertNull(controller.snapshot().focusId());
+		assertNull(controller.snapshot().dwellWindow());
+		controller.tick(620);
+		assertEquals(2, controller.snapshot().menus().size());
+		controller.movePhysical(-0.25, 0, 630);
+		assertEquals(new SpatialController.DwellWindow("content:back", 630, 400), controller.snapshot().dwellWindow());
+	}
 
-		moveToBearing(controller, contentOrigin, 270.0, 120.0, 320L);
-		assertTrue(controller.snapshot().radialStrokeReached());
-		assertEquals(window, controller.snapshot().dwellWindow(), "continuous Back focus keeps its original start");
+	@Test
+	void backDwellRequiresContinuousStrokeButNotAStationaryPointer() {
+		var controller = enteredContent(true, 400, 200, 210);
+		controller.movePhysical(-109, 0, 220);
+		assertEquals("content:back", controller.snapshot().focusId());
+		assertFalse(controller.snapshot().radialStrokeReached());
+		assertNull(controller.snapshot().dwellWindow());
+		controller.tick(620);
+		assertEquals(2, controller.snapshot().menus().size(), "focus alone cannot return");
+
+		controller.movePhysical(-1, 0, 630);
+		assertEquals(new SpatialController.DwellWindow("content:back", 630, 400), controller.snapshot().dwellWindow());
+		controller.movePhysical(1, 0, 1029);
+		assertEquals("content:back", controller.snapshot().focusId());
+		assertNull(controller.snapshot().dwellWindow(), "shrinking within Back discards the nearly complete dwell");
+		controller.tick(1030);
 		assertEquals(2, controller.snapshot().menus().size());
 
-		controller.tick(620L);
+		controller.movePhysical(-1, 0, 1040);
+		var restarted = new SpatialController.DwellWindow("content:back", 1040, 400);
+		assertEquals(restarted, controller.snapshot().dwellWindow());
+		controller.movePhysical(-20, 10, 1200);
+		assertEquals(restarted, controller.snapshot().dwellWindow(), "motion above the stroke does not restart Back");
+		controller.tick(1439);
+		assertEquals(2, controller.snapshot().menus().size());
+		controller.tick(1440);
 		assertEquals(1, controller.snapshot().menus().size(), "completed hover pops exactly one level");
 		assertNull(controller.snapshot().dwellWindow());
 
@@ -704,11 +729,12 @@ class SpatialControllerTest {
 		assertEquals(1, controller.snapshot().menus().size(), "the explicit Back dwell still pops one level");
 	}
 
-	@Test
-	void automaticBackEntryHasALocalizedLabelAndReleaseStaysNavigation() {
+	@ParameterizedTest
+	@CsvSource({"50", "130"})
+	void automaticBackEntryHasALocalizedLabelAndReleaseStaysNavigation(double radius) {
 		SpatialController controller = enteredContent(false, 500L, 200L, 210L);
 		SpatialController.Point contentOrigin = activeOrigin(controller);
-		moveToBearing(controller, contentOrigin, 282.0, 130.0, 220L);
+		moveToBearing(controller, contentOrigin, 282.0, radius, 220L);
 		assertEquals("content:back", controller.snapshot().focusId());
 
 		SpatialController.ChoiceView back = controller.snapshot().menus().get(1).choices().stream()
@@ -794,6 +820,7 @@ class SpatialControllerTest {
 		var controller = enteredContent(tuning(200, backGesturesDisabled, 5000, gestureAwarenessEnabled), 210);
 		controller.movePhysical(-120, 40, 220);
 		assertEquals("content:back", controller.snapshot().focusId());
+		assertNull(controller.snapshot().backFreeze(), "dwell entry never protects even an immediate off-axis Back");
 		assertEquals(2, controller.snapshot().menus().size(), "the approach stays outside the retrace corridor");
 
 		controller.movePhysical(0, 20, 260); // Qualified turn before dwell, still outside the retrace corridor.
@@ -817,6 +844,7 @@ class SpatialControllerTest {
 
 		controller.movePhysical(-50.0, 0.0, 220L);
 		assertEquals(2, controller.snapshot().menus().size(), "half the corridor is not enough");
+		assertNull(controller.snapshot().dwellWindow(), "the retrace can build up before the hover stroke");
 
 		controller.movePhysical(-20.0, 0.0, 230L);
 		if (gestureAwarenessEnabled && !backGesturesDisabled) {
@@ -824,10 +852,15 @@ class SpatialControllerTest {
 			assertNull(controller.snapshot().dwellWindow());
 		} else {
 			assertEquals(2, controller.snapshot().menus().size(), "the disabled retrace cannot preempt Back dwell");
-			assertEquals(new SpatialController.DwellWindow("content:back", 220, 500), controller.snapshot().dwellWindow());
-			controller.tick(719);
-			assertEquals(2, controller.snapshot().menus().size());
+			assertEquals("content:back", controller.snapshot().focusId());
+			assertNull(controller.snapshot().dwellWindow());
 			controller.tick(720);
+			assertEquals(2, controller.snapshot().menus().size());
+			controller.movePhysical(-40, 0, 730);
+			assertEquals(new SpatialController.DwellWindow("content:back", 730, 500), controller.snapshot().dwellWindow());
+			controller.tick(1229);
+			assertEquals(2, controller.snapshot().menus().size());
+			controller.tick(1230);
 			assertEquals(1, controller.snapshot().menus().size());
 		}
 	}
@@ -1087,8 +1120,9 @@ class SpatialControllerTest {
 		assertNull(controller.snapshot().dwellWindow());
 		// A genuine physical leave and re-entry still arms exactly one new return.
 		controller.movePhysical(90.0, 0.0, 1410L);
-		controller.movePhysical(-130.0, 0.0, 1420L);
+		controller.movePhysical(-140.0, 0.0, 1420L);
 		assertEquals("content:back", controller.snapshot().focusId());
+		assertEquals(new SpatialController.DwellWindow("content:back", 1420, 400), controller.snapshot().dwellWindow());
 		controller.tick(1821L);
 		assertEquals(1, controller.snapshot().menus().size(), "a deliberate leave/re-entry re-arms the held Back");
 	}
@@ -1124,7 +1158,7 @@ class SpatialControllerTest {
 	}
 
 	@ParameterizedTest
-	@CsvSource({"explicit,175,0", "retrace,130,0", "turn,80,60", "dwell,150,0"})
+	@CsvSource({"explicit,175,0", "retrace,130,0", "turn,80,60", "dwell,80,-40"})
 	void everyRadialUserReturnAlignsRootAtTheAdmittedTriggerAndImmediateReleaseAbandons(
 		String path, double triggerX, double triggerY) {
 		var controller = enteredContent(tuning(200, false, 400, true), 210);
@@ -1141,7 +1175,10 @@ class SpatialControllerTest {
 				controller.movePhysical(0, 20, 260); // a qualified turn, still outside the retrace corridor
 			}
 			case "dwell" -> {
-				controller.movePhysical(-50, 0, 220);
+				controller.movePhysical(-120, -40, 220); // Full stroke, outside the retrace corridor.
+				assertEquals(new SpatialController.DwellWindow("content:back", 220, 400), controller.snapshot().dwellWindow());
+				controller.tick(619);
+				assertEquals(2, controller.snapshot().menus().size());
 				controller.tick(620);
 			}
 			default -> throw new AssertionError("unknown return path");
@@ -1189,7 +1226,7 @@ class SpatialControllerTest {
 		controller.enterExternal(SpatialMenu.of("list"), new SpatialController.Point(430, -95),
 			new SpatialController.Point(280, -120), 430);
 		controller.useExternalSurface();
-		controller.alignExternalBack(true);
+		controller.alignExternalBack(true, true);
 		controller.enterExternal(SpatialMenu.of("item", SpatialMenu.Choice.leaf("item:leaf", "leaf", "a:leaf")),
 			new SpatialController.Point(550, -85), new SpatialController.Point(430, -85), 440);
 		var before = controller.snapshot();
@@ -1454,10 +1491,10 @@ class SpatialControllerTest {
 		controller.useExternalSurface();
 		var pointer = controller.snapshot().pointer();
 		if (dwellReturn) {
-			assertFalse(controller.updateExternalBack(true, 20));
+			assertFalse(controller.updateExternalBack(true, true, 20, false, false));
 			assertEquals(new SpatialController.DwellWindow("list:back", 20, 400), controller.snapshot().dwellWindow());
-			assertTrue(controller.updateExternalBack(true, 420));
-		} else assertTrue(controller.updateExternalBack(true, 20, false, true), "raw side travel may qualify a gesture");
+			assertTrue(controller.updateExternalBack(true, true, 420, false, false));
+		} else assertTrue(controller.updateExternalBack(true, true, 20, false, true), "an admitted gesture needs no pointer shift");
 		assertEquals(1, controller.snapshot().menus().size());
 		assertEquals(pointer, controller.snapshot().pointer());
 		assertEquals(pointer, activeOrigin(controller));
@@ -1475,13 +1512,17 @@ class SpatialControllerTest {
 		controller.enterExternal(SpatialMenu.of("list"), 120, 30, 10);
 		controller.useExternalSurface();
 		boolean expectedShortcut = gestureAwarenessEnabled && !backGesturesDisabled;
-		assertEquals(expectedShortcut, controller.updateExternalBack(true, 20, true, true));
+		assertEquals(expectedShortcut, controller.updateExternalBack(true, false, 20, true, true),
+			"a qualified retrace can precede the dwell stroke");
 		if (expectedShortcut) {
 			assertNull(controller.snapshot().dwellWindow());
 		} else {
-			assertEquals(new SpatialController.DwellWindow("list:back", 20, 400), controller.snapshot().dwellWindow());
-			assertFalse(controller.updateExternalBack(true, 419));
-			assertTrue(controller.updateExternalBack(true, 420));
+			assertEquals("list:back", controller.snapshot().focusId());
+			assertNull(controller.snapshot().dwellWindow());
+			assertFalse(controller.updateExternalBack(true, true, 30, true, true));
+			assertEquals(new SpatialController.DwellWindow("list:back", 30, 400), controller.snapshot().dwellWindow());
+			assertFalse(controller.updateExternalBack(true, true, 429, false, false));
+			assertTrue(controller.updateExternalBack(true, true, 430, false, false));
 		}
 		assertEquals(1, controller.snapshot().menus().size());
 	}
@@ -1497,14 +1538,15 @@ class SpatialControllerTest {
 		controller.movePhysical(-70, 0, 30);
 		assertEquals(2, controller.snapshot().menus().size(), "the item retraces to the list");
 
-		assertFalse(controller.updateExternalBack(false, 30, true, true), "the blocked list gesture ends outside Back");
-		assertFalse(controller.updateExternalBack(false, 40, false, false), "alignment cannot release the lock");
-		assertFalse(controller.updateExternalBack(true, 50, true, true), "the previous gesture did not unlock Back");
-		assertFalse(controller.updateExternalBack(true, 500));
+		assertFalse(controller.updateExternalBack(false, false, 30, true, true), "the blocked list gesture ends outside Back");
+		assertFalse(controller.updateExternalBack(false, false, 40, false, false), "alignment cannot release the lock");
+		assertFalse(controller.updateExternalBack(true, false, 45, true, false), "short Back focus is not a leave");
+		assertFalse(controller.updateExternalBack(true, true, 50, true, true), "the previous gesture did not unlock Back");
+		assertFalse(controller.updateExternalBack(true, true, 500, false, false));
 		assertNull(controller.snapshot().dwellWindow());
 
-		assertFalse(controller.updateExternalBack(false, 510, true, false), "physical leave only unlocks future samples");
-		assertTrue(controller.updateExternalBack(true, 520, true, true));
+		assertFalse(controller.updateExternalBack(false, false, 510, true, false), "physical leave only unlocks future samples");
+		assertTrue(controller.updateExternalBack(true, true, 520, true, true));
 		assertEquals(1, controller.snapshot().menus().size());
 	}
 
@@ -1514,13 +1556,15 @@ class SpatialControllerTest {
 		controller.start(0);
 		controller.enterExternal(SpatialMenu.of("list"), 100, 0, 10);
 		controller.useExternalSurface();
-		controller.alignExternalBack(true);
+		controller.alignExternalBack(true, false);
 		controller.enterExternal(SpatialMenu.of("item", SpatialMenu.Choice.leaf("item:leaf", "leaf", "a:leaf")),
 			200, 0, 20);
 		assertTrue(controller.backProgrammatically(30));
 		assertEquals(new SpatialController.Point(200, 0), controller.snapshot().pointer());
 		assertEquals(new SpatialController.Point(100, 0), activeOrigin(controller));
 		assertEquals("list:back", controller.snapshot().focusId(), "the old programmatic surface focus is not cleared");
+		assertFalse(controller.updateExternalBack(true, false, 500, false, false));
+		assertNull(controller.snapshot().dwellWindow(), "restoring focus does not invent a full side stroke");
 		assertEquals(new SpatialController.UserReturnPlacement(0, new SpatialController.Point(0, 0)),
 			controller.userReturnPlacement());
 	}
@@ -1530,7 +1574,7 @@ class SpatialControllerTest {
 		var controller = new SpatialController(root(), tuning(200, true, 400));
 		controller.start(0);
 		controller.enterExternal(SpatialMenu.of("external", SpatialMenu.Choice.leaf("x", "x", "a:x")), 200, 0, 10);
-		controller.movePhysical(-50, 0, 20);
+		controller.movePhysical(-120, 0, 20);
 		controller.tick(320);
 		assertEquals(new SpatialController.DwellWindow("external:back", 20, 400), controller.snapshot().dwellWindow());
 		var before = controller.snapshot();
@@ -1685,38 +1729,43 @@ class SpatialControllerTest {
 
 	@Test
 	void itemHoverReturnAndExternalRelayoutPreserveTheSharedHeldBackBlock() {
-		var controller = new SpatialController(root(), new SpatialController.Tuning(10, 40, 100, true, 400));
+		var controller = new SpatialController(root(), new SpatialController.Tuning(10, 40, 100, true, 400, true));
 		controller.start(0);
 		controller.enterExternal(SpatialMenu.of("list"), 100, 0, 10);
 		controller.useExternalSurface();
-		controller.alignExternalBack(true);
+		controller.alignExternalBack(true, true);
 		controller.enterExternal(SpatialMenu.of("item", SpatialMenu.Choice.leaf("item:leaf", "leaf", "a:leaf")),
 			new SpatialController.Point(200, 0), new SpatialController.Point(100, 0), 20);
-		controller.movePhysical(-50, 0, 30);
+		controller.movePhysical(-25, 12, 25);
+		assertEquals("item:back", controller.snapshot().focusId());
+		assertNull(controller.snapshot().backFreeze(), "off-axis Back after an external push is not a turn landing");
+		assertNull(controller.snapshot().dwellWindow());
+		controller.movePhysical(-25, -12, 30);
+		assertEquals(new SpatialController.DwellWindow("item:back", 30, 400), controller.snapshot().dwellWindow());
 		controller.tick(430);
 		assertEquals(2, controller.snapshot().menus().size());
 		assertEquals(new SpatialController.Point(150, 0), activeOrigin(controller));
 		assertNull(controller.snapshot().focusId(), "item return clears the list's old Back focus");
-		assertFalse(controller.updateExternalBack(true, 440));
-		controller.tick(840);
+		assertFalse(controller.updateExternalBack(true, true, 440, false, false));
+		assertFalse(controller.updateExternalBack(true, true, 840, false, false));
 		var returned = controller.snapshot();
 		var notification = controller.userReturnPlacement();
 		controller.repositionExternal(new SpatialController.Point(160, 20), new SpatialController.Point(50, 0), 850);
 		assertEquals(returned.pointer(), controller.snapshot().pointer());
 		assertEquals(returned.trail(), controller.snapshot().trail());
-		controller.tick(1250);
-		assertFalse(controller.updateExternalBack(false, 1260, false), "non-input focus loss is not a physical leave");
+		assertFalse(controller.updateExternalBack(true, true, 1250, false, false));
+		assertFalse(controller.updateExternalBack(false, false, 1260, false, false), "non-input focus loss is not a physical leave");
 		controller.repositionExternal(new SpatialController.Point(140, -20), new SpatialController.Point(50, 0), 1270);
-		assertFalse(controller.updateExternalBack(true, 1280, false));
-		controller.tick(1680);
+		assertFalse(controller.updateExternalBack(true, true, 1280, false, false));
+		assertFalse(controller.updateExternalBack(true, true, 1680, false, false));
 		assertEquals(2, controller.snapshot().menus().size(), "held Back cannot cascade through relayout or projection focus");
 		assertNull(controller.snapshot().dwellWindow());
 		assertEquals(notification, controller.userReturnPlacement());
-		controller.updateExternalBack(false, 1690, true);
-		controller.updateExternalBack(true, 1700, true);
-		controller.tick(2099);
+		assertFalse(controller.updateExternalBack(false, false, 1690, true, false));
+		assertFalse(controller.updateExternalBack(true, true, 1700, true, false));
+		assertFalse(controller.updateExternalBack(true, true, 2099, false, false));
 		assertEquals(2, controller.snapshot().menus().size());
-		controller.tick(2100);
+		assertTrue(controller.updateExternalBack(true, true, 2100, false, false));
 		assertEquals(1, controller.snapshot().menus().size(), "a genuine physical leave/re-entry still returns once");
 		assertEquals(new SpatialController.Point(150, 0), activeOrigin(controller));
 		assertEquals(new SpatialController.UserReturnPlacement(2, new SpatialController.Point(150, 0)),

@@ -18,7 +18,7 @@ public final class BackHoverController {
 	private @Nullable DwellWindow dwellWindow;
 	private boolean blocked;
 
-	/** Starts unblocked with the resolved continuous-focus duration. */
+	/** Starts unblocked with the resolved continuous-hover duration. */
 	public void start(long durationMillis) {
 		active = true;
 		this.durationMillis = Math.max(0L, durationMillis);
@@ -26,20 +26,26 @@ public final class BackHoverController {
 		blocked = false;
 	}
 
+	/** Settles one sample whose Back focus, if any, is eligible for dwell. */
+	public boolean update(@Nullable String choiceId, long nowMillis, boolean physicalMovement, boolean gestureHit) {
+		return update(choiceId, true, nowMillis, physicalMovement, gestureHit);
+	}
+
 	/**
-	 * Settles one sample, with a null choice denoting no Back focus. A gesture and
-	 * a dwell due on that sample can issue only one return. Even if a blocked
-	 * gesture ends outside Back, the gesture cannot also release the block.
+	 * Only a null choice denotes a leave: losing dwell eligibility inside Back
+	 * clears the timer, not the held lock. A gesture and a dwell due on the
+	 * same sample can issue only one return. Even if a blocked gesture ends
+	 * outside Back, the gesture cannot also release the block.
 	 * Only a separate effective physical sample outside Back releases it.
 	 */
-	public boolean update(@Nullable String choiceId, long nowMillis, boolean physicalMovement, boolean gestureHit) {
+	boolean update(@Nullable String choiceId, boolean dwellEligible, long nowMillis, boolean physicalMovement, boolean gestureHit) {
 		if (!active) return false;
 		if (blocked) {
 			if (choiceId == null && physicalMovement && !gestureHit) blocked = false;
 			return false;
 		}
 		if (!gestureHit) {
-			observeFocus(choiceId, nowMillis);
+			observeFocus(choiceId, dwellEligible, nowMillis);
 			if (dwellWindow == null || !dwellWindow.completeAt(nowMillis)) return false;
 		}
 		resetDwell();
@@ -48,16 +54,16 @@ public final class BackHoverController {
 	}
 
 	/** Learns a focus change without completing dwell or unlocking Back. */
-	void observeFocus(@Nullable String choiceId, long nowMillis) {
-		retainFocus(choiceId);
-		if (active && !blocked && choiceId != null && dwellWindow == null) {
+	void observeFocus(@Nullable String choiceId, boolean dwellEligible, long nowMillis) {
+		retainFocus(choiceId, dwellEligible);
+		if (active && !blocked && dwellEligible && choiceId != null && dwellWindow == null) {
 			dwellWindow = new DwellWindow(choiceId, nowMillis, durationMillis);
 		}
 	}
 
 	/** Invalidates stale dwell when focus changes without evaluating its replacement. */
-	void retainFocus(@Nullable String choiceId) {
-		if (dwellWindow != null && !dwellWindow.choiceId().equals(choiceId)) resetDwell();
+	void retainFocus(@Nullable String choiceId, boolean dwellEligible) {
+		if (dwellWindow != null && (!dwellEligible || !dwellWindow.choiceId().equals(choiceId))) resetDwell();
 	}
 
 	/** Relayout and surface changes discard timing without affecting the lock. */
