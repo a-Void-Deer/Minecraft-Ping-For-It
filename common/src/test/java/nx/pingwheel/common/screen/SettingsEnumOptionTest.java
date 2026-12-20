@@ -4,6 +4,7 @@ import net.minecraft.client.gui.narration.NarratedElementType;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.narration.NarrationThunk;
 import net.minecraft.network.chat.Component;
+import nx.pingwheel.common.config.ClientConfig;
 import nx.pingwheel.common.config.CooldownFeedbackMode;
 import nx.pingwheel.common.config.DirectionIndicatorPosition;
 import nx.pingwheel.common.config.EntityBlockRenderMode;
@@ -53,6 +54,22 @@ class SettingsEnumOptionTest {
 			pressKey(screen, GLFW_KEY_ESCAPE);
 			keyboardOpenCategory(screen, Category.CHANNEL_NOTICES);
 			assertChoices(screen, "cooldown_feedback", config::getCooldownFeedback, List.of(CooldownFeedbackMode.values()), saves);
+		});
+	}
+
+	@Test
+	void nullEnumSelectionsMountAsDefaultsWithoutExtraSaves() throws Exception {
+		withDropdownScreen((screen, config, saves) -> {
+			final @NotNull ClientConfig defaults = new ClientConfig();
+			config.setPlayerInfoMode(null);
+			config.setTeamColorMode(null);
+			int initialSaves = saves.getAsInt();
+			keyboardOpenCategory(screen, Category.MARKER_DISPLAY);
+			assertEquals(caption("settings.pingforit.player_info_mode", defaults.getPlayerInfoMode()),
+				dropdown(screen, defaults.getPlayerInfoMode()).getMessage().getString());
+			assertEquals(caption("settings.pingforit.team_color_mode", defaults.getTeamColorMode()),
+				dropdown(screen, defaults.getTeamColorMode()).getMessage().getString());
+			assertEquals(initialSaves, saves.getAsInt());
 		});
 	}
 

@@ -3012,7 +3012,7 @@ public class SettingsScreen extends OptionsSubScreen {
 			});
 	}
 
-	SettingsChoice<PlayerInfoMode> getPlayerInfoModeOption() {
+	@NotNull SettingsChoice<@NotNull PlayerInfoMode> getPlayerInfoModeOption() {
 		final var text = LanguageUtils.settings("player_info_mode");
 		return OptionUtils.ofEnum(
 			text.getKey(),
@@ -3031,7 +3031,7 @@ public class SettingsScreen extends OptionsSubScreen {
 			config::setPlayerInfoMode);
 	}
 
-	SettingsChoice<TeamColorMode> getTeamColorModeOption() {
+	@NotNull SettingsChoice<@NotNull TeamColorMode> getTeamColorModeOption() {
 		final var text = LanguageUtils.settings("team_color_mode");
 		return OptionUtils.ofEnum(
 			text.getKey(),
