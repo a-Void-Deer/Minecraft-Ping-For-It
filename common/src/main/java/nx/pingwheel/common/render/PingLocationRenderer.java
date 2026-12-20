@@ -13,6 +13,7 @@ import nx.pingwheel.common.config.PlayerInfoMode;
 import nx.pingwheel.common.config.TeamColorMode;
 import nx.pingwheel.common.math.ScreenPos;
 import nx.pingwheel.common.render.MarkerHudFrame.PropertyRow;
+import nx.pingwheel.common.render.RenderColorPolicy.LabelColor;
 import nx.pingwheel.common.resource.LanguageUtils;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.NotNullByDefault;
@@ -58,13 +59,21 @@ public class PingLocationRenderer {
 				ctx.renderPing(stack, icon, markerArgb);
 			} finally { m.popPose(); }
 
-			ctx.renderLabel(layout.font, ping.getTargetName(), layout.targetY - above, layout.targetTextScale,
-				null, hud.targetText(ping, markerArgb), null);
+			final @Nullable PropertyRow count = hud.itemCount(ping);
+			final @NotNull LabelColor nameColor = hud.targetText(ping, markerArgb);
+			if (count == null) {
+				ctx.renderLabel(layout.font, ping.getTargetName(), layout.targetY - above, layout.targetTextScale,
+					null, nameColor, null);
+			} else {
+				ctx.renderLabelWithSuffix(layout.font, layout.targetBottom - above,
+					ping.getTargetName(), layout.targetTextScale, nameColor,
+					Component.literal(count.property().text()), layout.extraTextScale, hud.propertyText(count));
+			}
 			@NotNull @Unmodifiable List<@NotNull PropertyRow> properties = hud.properties(ping);
 			int rows = hud.propertyRows(properties.size());
 			for (int row = 0; row < rows; row++) {
 				@NotNull PropertyRow property = properties.get(row);
-				ctx.renderLabel(layout.font, Component.literal(property.property().text()), layout.extraY(row) - above,
+				ctx.renderLabel(layout.font, Component.literal(property.property().text()), layout.extraY(row, count != null) - above,
 					layout.extraTextScale, null, hud.propertyText(property), null);
 			}
 

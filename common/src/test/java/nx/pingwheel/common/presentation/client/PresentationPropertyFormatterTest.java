@@ -5,7 +5,9 @@ import java.io.InputStream;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.stream.IntStream;
 import net.minecraft.SharedConstants;
 import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
@@ -253,19 +255,20 @@ class PresentationPropertyFormatterTest {
 		});
 	}
 
-	@Test void droppedItemCountTakesTheDefaultSlotWithoutChangingTheChatValue() throws IOException {
+	@Test void droppedItemSelectionsAreIndependentAndLeaveTheChatValuesIntact() throws IOException {
 		withEnglishTranslations(Map.of("block.minecraft.cobblestone", "Cobblestone"), () -> {
 			@NotNull ClientPresentation client = new ClientPresentation(packet -> fail("HUD must not send"));
-			assertEquals(List.of(new HudProperty(ITEM, "Cobblestone × 64", false, true)),
-				client.hudProperties(droppedItem(Map.of())));
-			assertEquals(List.of(new HudProperty(ITEM, "Danger: Cobblestone × 64", true, true)),
-				client.hudProperties(droppedItem(Map.of(ITEM, "danger"))));
-			@NotNull HudProperty count = new HudProperty(STACK_COUNT, "Attention: Cobblestone × 64", true, true);
+			@NotNull HudProperty neutral = new HudProperty(STACK_COUNT, " x 64", false, HudProperty.Placement.ITEM_COUNT);
+			@NotNull HudProperty count = new HudProperty(STACK_COUNT, " x 64", true, HudProperty.Placement.ITEM_COUNT);
+			@NotNull HudProperty name = new HudProperty(ITEM, "minecraft:cobblestone", true, HudProperty.Placement.ITEM_NAME);
+			assertEquals(List.of(neutral), client.hudProperties(droppedItem(Map.of())));
+			assertEquals(List.of(name, neutral), client.hudProperties(droppedItem(Map.of(ITEM, "danger"))));
 			assertEquals(List.of(count), client.hudProperties(droppedItem(Map.of(STACK_COUNT, "attention"))));
 			@NotNull PresentationView both = droppedItem(Map.of(ITEM, "danger", STACK_COUNT, "attention"));
-			assertEquals(List.of(count), client.hudProperties(both));
-			assertEquals(List.of("Attention: Cobblestone × 64"), client.labels(both));
-			assertEquals(List.of("Attention: Cobblestone × 64"), ClientPresentation.defaultLabels(both));
+			assertEquals(List.of(name, count), client.hudProperties(both));
+			assertTrue(client.labels(both).isEmpty());
+			assertTrue(ClientPresentation.defaultLabels(both).isEmpty());
+			assertEquals("Cobblestone × 64", PresentationPropertyFormatter.valueComponent(both, ITEM).getString());
 			assertEquals("Item count: 64", PresentationPropertyFormatter.valueComponent(both, STACK_COUNT).getString());
 		});
 	}
@@ -278,39 +281,90 @@ class PresentationPropertyFormatterTest {
 		return new PresentationView("dropped_item", ITEM, Map.of(BASIC, section));
 	}
 
-	@Test void splitMarkerGrantsCannotSupplyEachOthersItemOrCount() throws IOException {
-		withEnglishTranslations(Map.of("block.minecraft.cobblestone", "Cobblestone"), () -> {
-			@NotNull ClientPresentation client = new ClientPresentation(packet -> {});
-			client.tick(true);
-			assertTrue(client.offer(PresentationS2CPacket.offer(81, Map.of(BASIC, PresentationBasic.fields()), Map.of(BASIC, 1))));
-			assertTrue(client.reset(PresentationS2CPacket.reset(81, 1, Map.of())));
-			@NotNull PresentationSection source = droppedItem(Map.of(ITEM, "danger", STACK_COUNT, "attention"))
-				.sections().get(BASIC);
-			client.store().initial(81, 1, 1, "dropped_item", ITEM,
-				TestContentGrants.content(TestContentGrants.basic(Set.of(ITEM.fieldId()))), source, 1);
-			client.store().initial(81, 1, 2, "dropped_item", ITEM,
-				TestContentGrants.content(TestContentGrants.basic(Set.of(STACK_COUNT.fieldId()))), source, 1);
-			assertEquals(List.of(new HudProperty(ITEM, "Danger: Cobblestone", true, true)),
-				client.hudProperties(client.view(new MarkerId(1))));
-			assertEquals(List.of(new HudProperty(STACK_COUNT, "Attention: Item count: 64", true, true)),
-				client.hudProperties(client.view(new MarkerId(2))));
-			@NotNull PresentationView unselectedCount = new PresentationView("dropped_item", ITEM, Map.of(BASIC,
-				new PresentationSection(BASIC, 1, Map.of(STACK_COUNT.fieldId(), new PresentationValue.NumberValue(64)), false)));
-			assertTrue(client.hudProperties(unselectedCount).isEmpty(), "a count alone is not a default item");
+	@Test void splitMarkerGrantsCannotSupplyEachOthersItemOrCount() {
+		@NotNull ClientPresentation client = new ClientPresentation(packet -> {});
+		client.tick(true);
+		assertTrue(client.offer(PresentationS2CPacket.offer(81, Map.of(BASIC, PresentationBasic.fields()), Map.of(BASIC, 1))));
+		assertTrue(client.reset(PresentationS2CPacket.reset(81, 1, Map.of())));
+		@NotNull PresentationSection source = Objects.requireNonNull(droppedItem(Map.of(ITEM, "danger", STACK_COUNT, "attention"))
+			.sections().get(BASIC));
+		client.store().initial(81, 1, 1, "dropped_item", ITEM,
+			TestContentGrants.content(TestContentGrants.basic(Set.of(ITEM.fieldId()))), source, 1);
+		client.store().initial(81, 1, 2, "dropped_item", ITEM,
+			TestContentGrants.content(TestContentGrants.basic(Set.of(STACK_COUNT.fieldId()))), source, 1);
+		assertEquals(List.of(HudProperty.itemName("minecraft:cobblestone")), client.hudProperties(client.view(new MarkerId(1))));
+		assertEquals(List.of(HudProperty.itemCount("64", true)), client.hudProperties(client.view(new MarkerId(2))));
+	}
+
+	@Test void countWithoutAnIdUsesTheAuthorizedNumberRatherThanAnIconDefaultOrClamp() {
+		@NotNull PresentationSection noCount = new PresentationSection(BASIC, 1, Map.of(
+			PresentationBasic.NAME, new PresentationValue.Text("Cobblestone x 3"),
+			PresentationBasic.ITEM_ICON, new PresentationValue.Flag(true),
+			ITEM.fieldId(), new PresentationValue.Text("minecraft:cobblestone")), false);
+		assertTrue(PresentationPropertyFormatter.hudProperties(new PresentationView("dropped_item", ITEM,
+			Map.of(BASIC, noCount))).isEmpty());
+		Map.of(1.0, " x 1", 128.0, " x 128", 72.125, " x 72.13").forEach((@NotNull Double value, @NotNull String suffix) -> {
+			@NotNull PresentationSection count = new PresentationSection(BASIC, 1, Map.of(
+				STACK_COUNT.fieldId(), new PresentationValue.NumberValue(value)), false);
+			@NotNull PresentationView view = new PresentationView("dropped_item", null, Map.of(BASIC, count));
+			assertEquals(List.of(new HudProperty(STACK_COUNT, suffix, false, HudProperty.Placement.ITEM_COUNT)),
+				PresentationPropertyFormatter.hudProperties(view));
+			assertTrue(ClientPresentation.defaultLabels(view).isEmpty());
 		});
 	}
 
-	@Test void unusableItemIdKeepsTheAnnotatedCountFirstInItsNativeFormat() throws IOException {
+	@Test void unusableItemIdDoesNotSuppressTheCountOrAnOrdinaryProperty() throws IOException {
 		withEnglishTranslations(() -> {
 			@NotNull PresentationPropertyRef type = PresentationPropertyRef.root(BASIC, "minecraft:entity.type");
-			@NotNull PresentationSection section = new PresentationSection(BASIC, 1, Map.of(
-				ITEM.fieldId(), new PresentationValue.Text("not a valid id"),
-				STACK_COUNT.fieldId(), new PresentationValue.NumberValue(8),
-				type.fieldId(), new PresentationValue.Text("minecraft:item")), false,
-				Map.of(type, "danger", ITEM, "danger", STACK_COUNT, "attention"));
-			assertEquals(List.of(new HudProperty(STACK_COUNT, "Attention: Item count: 8", true, true),
-				new HudProperty(type, "Danger: Entity type: minecraft:item", true, false)),
-				PresentationPropertyFormatter.hudProperties(new PresentationView("dropped_item", ITEM, Map.of(BASIC, section))));
+			for (@NotNull String id : List.of("", " ", "minecraft:", "not a valid id")) {
+				@NotNull PresentationSection section = new PresentationSection(BASIC, 1, Map.of(
+					ITEM.fieldId(), new PresentationValue.Text(id),
+					STACK_COUNT.fieldId(), new PresentationValue.NumberValue(8),
+					type.fieldId(), new PresentationValue.Text("minecraft:item")), false,
+					Map.of(type, "danger", ITEM, "danger", STACK_COUNT, "attention"));
+				@NotNull PresentationView view = new PresentationView("dropped_item", ITEM, Map.of(BASIC, section));
+				assertEquals(List.of(HudProperty.itemCount("8", true),
+					new HudProperty(type, "Danger: Entity type: minecraft:item", true, false)),
+					PresentationPropertyFormatter.hudProperties(view));
+				assertEquals(List.of("Danger: Entity type: minecraft:item"), ClientPresentation.defaultLabels(view));
+			}
+		});
+	}
+
+	@Test void onlyDroppedItemBasicRootsLeaveTheOrdinaryPropertyRows() throws IOException {
+		withEnglishTranslations(Map.of("block.minecraft.cobblestone", "Cobblestone"), () -> {
+			@NotNull PresentationView item = droppedItem(Map.of(ITEM, "danger", STACK_COUNT, "attention"));
+			assertEquals(List.of("Attention: Item count: 64", "Danger: Cobblestone × 64"),
+				ClientPresentation.defaultLabels(new PresentationView("entity", HEALTH, item.sections())));
+			@NotNull PresentationPropertyRef other = PresentationPropertyRef.root(CREATE, STACK_COUNT.fieldId());
+			@NotNull PresentationSection create = new PresentationSection(CREATE, 1, Map.of(
+				other.fieldId(), new PresentationValue.NumberValue(7),
+				COUNT.fieldId(), new PresentationValue.RecordValue(Map.of("counts",
+					new PresentationValue.RecordValue(Map.of("minecraft:cobblestone", new PresentationValue.NumberValue(9)))))),
+				false, Map.of(other, "attention", COUNT, "danger"));
+			@NotNull PresentationView mixed = new PresentationView("dropped_item", ITEM,
+				Map.of(BASIC, Objects.requireNonNull(item.sections().get(BASIC)), CREATE, create));
+			assertEquals(List.of("Danger: Cobblestone × 9", "Attention: Item count: 7"), ClientPresentation.defaultLabels(mixed));
+		});
+	}
+
+	@Test void markedItemAndCountLeaveTheEntireOrdinaryCandidateBudgetAvailable() throws IOException {
+		withEnglishTranslations(Map.of("presentation.pingforit.type.danger.phrase", " ".repeat(64) + "%s"), () -> {
+			@NotNull ClientPresentation client = new ClientPresentation(packet -> fail("HUD must not send"));
+			@NotNull PresentationView item = droppedItem(Map.of(ITEM, "danger", STACK_COUNT, "attention"));
+			@NotNull PresentationView extra = overLimitView(false);
+			@NotNull PresentationView view = new PresentationView("dropped_item", ITEM, Map.of(
+				BASIC, Objects.requireNonNull(item.sections().get(BASIC)), LATE, Objects.requireNonNull(extra.sections().get(LATE))),
+				Map.of(), extra.childBlack());
+			int limit = ClientConfigBounds.MAX_TARGET_INFO_LINES;
+			@NotNull @Unmodifiable List<@NotNull HudProperty> candidates = client.hudProperties(view);
+			assertEquals(limit + 2, candidates.size());
+			assertTrue(candidates.contains(HudProperty.itemName("minecraft:cobblestone")));
+			assertTrue(candidates.contains(HudProperty.itemCount("64", true)));
+			@NotNull @Unmodifiable List<@NotNull String> expected = IntStream.rangeClosed(1, limit)
+				.mapToObj(i -> "value_%02d".formatted(i)).toList();
+			assertOrderedValues(client.labels(view), expected);
+			assertOrderedValues(ClientPresentation.defaultLabels(view), expected);
 		});
 	}
 

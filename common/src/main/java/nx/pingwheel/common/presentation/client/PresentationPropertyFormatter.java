@@ -13,7 +13,6 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.StringDecomposer;
 import nx.pingwheel.common.config.ClientConfigBounds;
 import nx.pingwheel.common.domain.PingType;
-import nx.pingwheel.common.presentation.PresentationBasic;
 import nx.pingwheel.common.presentation.PresentationKineticFormat;
 import nx.pingwheel.common.presentation.PresentationPropertyRef;
 import nx.pingwheel.common.presentation.PresentationSection;
@@ -21,6 +20,8 @@ import nx.pingwheel.common.presentation.PresentationValue;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
+import static nx.pingwheel.common.presentation.client.HudProperty.ITEM_COUNT;
+import static nx.pingwheel.common.presentation.client.HudProperty.ITEM_ID;
 
 /**
  * Formats only addressed, received properties; never samples client world state.
@@ -34,10 +35,7 @@ public final class PresentationPropertyFormatter {
 	private static final String PREFIX = "presentation.pingforit.";
 	private static final String HEALTH = "minecraft:entity.health";
 	private static final String MAX_HEALTH = "minecraft:entity.max_health";
-	private static final @NotNull PresentationPropertyRef ITEM =
-		PresentationPropertyRef.root(PresentationBasic.ID, PresentationBasic.ITEM_ID);
-	private static final @NotNull PresentationPropertyRef COUNT =
-		PresentationPropertyRef.root(PresentationBasic.ID, PresentationBasic.ITEM_COUNT);
+	private static final @NotNull String DROPPED_ITEM = "dropped_item";
 	private PresentationPropertyFormatter() {}
 	record LabelProperty(@NotNull PresentationPropertyRef ref, @Nullable String pingTypeId, boolean defaultRow) {}
 
@@ -47,15 +45,28 @@ public final class PresentationPropertyFormatter {
 
 	static @NotNull @Unmodifiable List<@NotNull String> labelText(
 		@NotNull @Unmodifiable List<@NotNull HudProperty> rows) {
-		return rows.stream().limit(ClientConfigBounds.MAX_TARGET_INFO_LINES).map(HudProperty::text).toList();
+		return rows.stream().filter(HudProperty::occupiesRow).limit(ClientConfigBounds.MAX_TARGET_INFO_LINES)
+			.map(HudProperty::text).toList();
 	}
 
 	static @NotNull @Unmodifiable List<@NotNull HudProperty> hudProperties(@NotNull PresentationView view) {
 		@NotNull List<@NotNull HudProperty> result = new ArrayList<>();
+		if (DROPPED_ITEM.equals(view.targetTypeId())) {
+			// The ID authorizes emphasis, not a lookup or a substitute for the primary's name.
+			if (annotation(view, ITEM_ID) != null && view.property(ITEM_ID) instanceof PresentationValue.@NotNull Text item
+				&& !item.value().isBlank()) {
+				@Nullable ResourceLocation id = ResourceLocation.tryParse(item.value());
+				if (id != null && !id.getPath().isEmpty()) result.add(HudProperty.itemName(item.value()));
+			}
+			if (view.property(ITEM_COUNT) instanceof PresentationValue.@NotNull NumberValue count)
+				result.add(HudProperty.itemCount(number(count.value()), annotation(view, ITEM_COUNT) != null));
+		}
 		int explicitRows = 0;
 		for (@NotNull LabelProperty property : plan(view)) {
-			@Nullable String value = hudValue(view, property);
-			if (value == null || value.isBlank()) continue;
+			@Nullable Component component = valueComponent(view, property.ref());
+			if (component == null) continue;
+			@NotNull String value = component.getString();
+			if (value.isBlank()) continue;
 			@Nullable String ping = property.pingTypeId();
 			@NotNull String label = ping == null ? value
 				: Component.translatable(PREFIX + "type." + ping + ".phrase", value).getString();
@@ -69,24 +80,19 @@ public final class PresentationPropertyFormatter {
 	}
 
 	/**
-	 * The default goes first, followed by distinct explicit server annotations in
-	 * ref order. The root {@code minecraft:target.name} is excluded: the HUD
-	 * renders the authoritative name on its own line, so neither a name default
-	 * reference nor a name annotation may add a duplicate property line.
+	 * Only ordinary rows: the default first, then distinct explicit annotations in
+	 * ref order. The name and either part of the dropped-item line take no slots.
 	 */
 	static @NotNull @Unmodifiable List<@NotNull LabelProperty> plan(@NotNull PresentationView view) {
 		@NotNull List<@NotNull LabelProperty> result = new ArrayList<>();
 		@NotNull Set<@NotNull PresentationPropertyRef> shown = new HashSet<>();
-		@Nullable PresentationPropertyRef def = view.defaultRef();
-		// A selected count owns the item slot even if the item itself is unavailable.
-		if ((ITEM.equals(def) || (def == null && "dropped_item".equals(view.targetTypeId())))
-			&& view.property(COUNT) instanceof PresentationValue.NumberValue && annotation(view, COUNT) != null) {
-			shown.add(ITEM);
-			def = COUNT;
+		if (DROPPED_ITEM.equals(view.targetTypeId())) {
+			shown.add(ITEM_ID);
+			shown.add(ITEM_COUNT);
 		}
-		if (def != null && displayable(view, def)) {
+		@Nullable PresentationPropertyRef def = view.defaultRef();
+		if (def != null && shown.add(def) && displayable(view, def)) {
 			result.add(new LabelProperty(def, annotation(view, def), true));
-			shown.add(def);
 		}
 		@NotNull @Unmodifiable List<@NotNull PresentationPropertyRef> annotated = view.sections().values().stream()
 			.flatMap(section -> section.annotations().keySet().stream())
@@ -102,7 +108,7 @@ public final class PresentationPropertyFormatter {
 		@Nullable PresentationValue value = view.property(ref);
 		if (value == null) return false;
 		if (ref.isRoot() && ClientPresentation.NAME.equals(ref.fieldId())) return false;
-		if (ITEM.equals(ref)) return value instanceof PresentationValue.Text id && !id.value().isBlank();
+		if (ITEM_ID.equals(ref)) return value instanceof PresentationValue.@NotNull Text id && !id.value().isBlank();
 		return !ref.isRoot() || !HEALTH.equals(ref.fieldId())
 			|| (value instanceof PresentationValue.NumberValue
 				&& view.field(ref.adapterId(), MAX_HEALTH) instanceof PresentationValue.NumberValue);
@@ -210,15 +216,6 @@ public final class PresentationPropertyFormatter {
 		if (value instanceof PresentationValue.Sequence sequence)
 			return format("record", named, Integer.toString(sequence.values().size()));
 		return null;
-	}
-
-	private static @Nullable String hudValue(@NotNull PresentationView view, @NotNull LabelProperty property) {
-		if (property.defaultRow() && COUNT.equals(property.ref()) && displayable(view, ITEM)) {
-			@Nullable Component stack = valueComponent(view, ITEM);
-			if (stack != null) return stack.getString();
-		}
-		@Nullable Component value = valueComponent(view, property.ref());
-		return value == null ? null : value.getString();
 	}
 
 	private static Component label(PresentationView view, String field, String adapter) {

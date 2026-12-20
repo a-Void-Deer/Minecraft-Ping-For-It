@@ -191,6 +191,7 @@ public final class InventoryTrackingRenderer {
 			float above = layout.iconHalfHeight(layout.icon(marker.hasItemIcon()), marker.distanceFactor(),
 				context.framebufferScale, layout.distanceTextScale);
 			int firstRow = hud.firstTrackingRow(marker);
+			boolean hasItemCount = hud.hasItemCount(marker);
 			for (int index = 0; index < rows.size(); index++) {
 				int row = firstRow + index;
 				@NotNull TrackingRow tracking = rows.get(index);
@@ -207,7 +208,7 @@ public final class InventoryTrackingRenderer {
 					continue;
 				}
 				attempt.stage = "label-draw";
-				drawn |= context.renderLabel(layout.font, text, layout.extraY(row) - above,
+				drawn |= context.renderLabel(layout.font, text, layout.extraY(row, hasItemCount) - above,
 					layout.extraTextScale, null, color, failure -> InventoryTrackingDiagnostics.labelFailed(row, "measure", failure));
 			}
 			attempt.stage = "cleanup";

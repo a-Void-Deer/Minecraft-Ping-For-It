@@ -14,6 +14,7 @@ import nx.pingwheel.common.client.marker.MarkerView;
 import nx.pingwheel.common.config.ClientConfig;
 import nx.pingwheel.common.config.ClientConfigBounds;
 import nx.pingwheel.common.domain.MarkerId;
+import nx.pingwheel.common.domain.Target;
 import nx.pingwheel.common.presentation.PresentationPropertyRef;
 import nx.pingwheel.common.presentation.client.HudProperty;
 import nx.pingwheel.common.render.InventoryTrackingRenderer.Line;
@@ -37,10 +38,11 @@ public final class MarkerHudFrame {
 	public record TrackingRow(@NotNull MarkerId sourceId, int markerArgb, @NotNull Line line) {}
 
 	@NotNullByDefault
-	private record Plan(@NotNull @Unmodifiable List<@NotNull PropertyRow> properties, boolean hasContent,
-		int firstTrackingRow, @NotNull @Unmodifiable List<@NotNull TrackingRow> trackingRows) {}
+	private record Plan(@NotNull @Unmodifiable List<@NotNull PropertyRow> properties,
+		@Nullable PropertyRow itemName, @Nullable PropertyRow itemCount, boolean hasContent,
+		@Nullable Target matchedTarget, int firstTrackingRow, @NotNull @Unmodifiable List<@NotNull TrackingRow> trackingRows) {}
 
-	private static final @NotNull Plan NO_ROWS = new Plan(List.of(), false, 0, List.of());
+	private static final @NotNull Plan NO_ROWS = new Plan(List.of(), null, null, false, null, 0, List.of());
 	private static final @NotNull MarkerHudFrame EMPTY = new MarkerHudFrame();
 	final @NotNull @Unmodifiable List<@NotNull MarkerView> views;
 	final @NotNull @Unmodifiable List<@NotNull MarkerLines> tracking;
@@ -105,7 +107,7 @@ public final class MarkerHudFrame {
 			@Nullable MarkerLines marker = pending.remove(id);
 			@NotNull @Unmodifiable List<@NotNull HudSource<@NotNull HudProperty>> group = sources.getOrDefault(id, List.of());
 			if (marker == null && group.isEmpty()) continue;
-			@NotNull Plan plan = plan(view, mergeProperties(id, group), marker);
+			@NotNull Plan plan = plan(view, group, marker);
 			plans.put(id, plan);
 			allocated |= !plan.trackingRows().isEmpty();
 		}
@@ -118,26 +120,48 @@ public final class MarkerHudFrame {
 		hasTrackingRows = allocated;
 	}
 
-	private static @Nullable PropertyRow defaultRow(@NotNull MarkerId primary,
-		@NotNull @Unmodifiable List<@NotNull HudSource<@NotNull HudProperty>> sources) {
-		@Nullable PropertyRow neutral = null;
+	private @NotNull Plan plan(@Nullable MarkerView view,
+		@NotNull @Unmodifiable List<@NotNull HudSource<@NotNull HudProperty>> sources, @Nullable MarkerLines marker) {
+		// Resolve each special position across all sources before bounding ordinary rows.
+		@Nullable PropertyRow first = null;
+		@Nullable PropertyRow itemName = null;
+		@Nullable PropertyRow itemCount = null;
 		for (@NotNull HudSource<@NotNull HudProperty> source : sources) {
+			boolean primary = view != null && view.getId().equals(source.sourceId());
 			for (@NotNull HudProperty property : source.rows()) {
-				if (!property.defaultRow()) continue;
-				if (property.explicit()) return new PropertyRow(source.sourceId(), source.markerArgb(), property);
-				if (primary.equals(source.sourceId())) neutral = new PropertyRow(primary, source.markerArgb(), property);
+				switch (property.placement()) {
+					case DEFAULT_ROW -> first = select(first, source, property, primary);
+					case ITEM_NAME -> itemName = select(itemName, source, property, false);
+					case ITEM_COUNT -> itemCount = select(itemCount, source, property, primary);
+					case ROW -> { }
+				}
 			}
 		}
-		return neutral;
+		@NotNull @Unmodifiable List<@NotNull PropertyRow> properties = mergeProperties(first, sources);
+		@Nullable MarkerLines matched = view != null && marker != null
+			&& view.matchesTarget(marker.target(), marker.target().dimensionId()) ? marker : null;
+		// Hidden content still affects name color. Neutral counts, like neutral defaults, do not.
+		boolean hasContent = itemName != null || (itemCount != null && itemCount.isContent())
+			|| properties.stream().anyMatch(PropertyRow::isContent) || (matched != null && !matched.sources().isEmpty());
+		int start = matched == null ? 0 : propertyRows(properties.size());
+		return new Plan(properties, itemName, itemCount, hasContent, matched == null ? null : matched.target(),
+			start, trackingRows(marker, start));
 	}
 
-	private static @NotNull @Unmodifiable List<@NotNull PropertyRow> mergeProperties(@NotNull MarkerId primary,
+	/** Sources arrive newest first. Only an explicit selection can displace a neutral fallback. */
+	private static @Nullable PropertyRow select(@Nullable PropertyRow selected, @NotNull HudSource<@NotNull HudProperty> source,
+		@NotNull HudProperty property, boolean allowNeutral) {
+		if (selected != null && selected.property().explicit()) return selected;
+		if (!property.explicit() && !allowNeutral) return selected;
+		return new PropertyRow(source.sourceId(), source.markerArgb(), property);
+	}
+
+	private static @NotNull @Unmodifiable List<@NotNull PropertyRow> mergeProperties(@Nullable PropertyRow first,
 		@NotNull @Unmodifiable List<@NotNull HudSource<@NotNull HudProperty>> sources) {
 		if (sources.isEmpty()) return List.of();
 		@NotNull List<@NotNull PropertyRow> rows = new ArrayList<>();
 		@NotNull Set<@NotNull PresentationPropertyRef> seen = new HashSet<>();
 		// Reserve the single closest slot before a newer source can fill the hard bound.
-		@Nullable PropertyRow first = defaultRow(primary, sources);
 		if (first != null) {
 			rows.add(first);
 			@Nullable PresentationPropertyRef ref = first.property().ref();
@@ -145,7 +169,7 @@ public final class MarkerHudFrame {
 		}
 		for (@NotNull HudSource<@NotNull HudProperty> source : sources) {
 			for (@NotNull HudProperty property : source.rows()) {
-				if (property.defaultRow()) continue;
+				if (property.placement() != HudProperty.Placement.ROW) continue;
 				@Nullable PresentationPropertyRef ref = property.ref();
 				if (ref != null && (!property.explicit() || !seen.add(ref))) continue;
 				rows.add(new PropertyRow(source.sourceId(), source.markerArgb(), property));
@@ -155,28 +179,30 @@ public final class MarkerHudFrame {
 		return List.copyOf(rows);
 	}
 
-	private @NotNull Plan plan(@Nullable MarkerView view, @NotNull @Unmodifiable List<@NotNull PropertyRow> properties,
-		@Nullable MarkerLines marker) {
-		boolean hasContent = properties.stream().anyMatch(PropertyRow::isContent);
-		if (marker == null) return new Plan(properties, hasContent, 0, List.of());
-		boolean matches = view != null && view.matchesTarget(marker.target(), marker.target().dimensionId());
-		int first = matches ? propertyRows(properties.size()) : 0;
-		// MarkerLines excludes empty sources. Even a completely hidden tracking row counts for name color.
-		hasContent |= matches && !marker.sources().isEmpty();
-		if (marker.sources().isEmpty() || first == limit) return new Plan(properties, hasContent, first, List.of());
+	private @NotNull @Unmodifiable List<@NotNull TrackingRow> trackingRows(@Nullable MarkerLines marker, int first) {
+		if (marker == null || marker.sources().isEmpty() || first == limit) return List.of();
 		@NotNull List<@NotNull TrackingRow> rows = new ArrayList<>();
 		for (@NotNull HudSource<@NotNull Line> source : marker.sources()) {
 			for (@NotNull Line line : source.rows()) {
 				rows.add(new TrackingRow(source.sourceId(), source.markerArgb(), line));
-				if (first + rows.size() == limit) return new Plan(properties, hasContent, first, List.copyOf(rows));
+				if (first + rows.size() == limit) return List.copyOf(rows);
 			}
 		}
-		return new Plan(properties, hasContent, first, List.copyOf(rows));
+		return List.copyOf(rows);
 	}
 
 	/** Bounded candidates, before applying the viewer's line limit. */
 	public @NotNull @Unmodifiable List<@NotNull PropertyRow> properties(@NotNull MarkerView view) {
 		return byId.getOrDefault(view.getId(), NO_ROWS).properties();
+	}
+
+	public @Nullable PropertyRow itemCount(@NotNull MarkerView view) {
+		return byId.getOrDefault(view.getId(), NO_ROWS).itemCount();
+	}
+
+	boolean hasItemCount(@NotNull MarkerLines marker) {
+		@NotNull Plan plan = byId.getOrDefault(marker.id(), NO_ROWS);
+		return plan.itemCount() != null && marker.target().equals(plan.matchedTarget());
 	}
 
 	int propertyRows(int candidates) {
@@ -206,7 +232,10 @@ public final class MarkerHudFrame {
 	}
 
 	@NotNull LabelColor targetText(@NotNull MarkerView view, int markerArgb) {
-		return RenderColorPolicy.targetText(markerArgb, hasContent(view), nameColor, preserveColoredNames);
+		@NotNull Plan plan = byId.getOrDefault(view.getId(), NO_ROWS);
+		@Nullable PropertyRow emphasis = plan.itemName();
+		return emphasis == null ? RenderColorPolicy.targetText(markerArgb, plan.hasContent(), nameColor, preserveColoredNames)
+			: propertyText(emphasis);
 	}
 
 	@NotNull LabelColor propertyText(@NotNull PropertyRow row) {
