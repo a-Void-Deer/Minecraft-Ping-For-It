@@ -199,7 +199,9 @@ positive geometry output, coordinate transforms and environment policy.
 `CreateEntityOutlineDiagnosticGateTest` and
 `CreateEntityOutlineBackendProbeTest` cover attempt-local resolution,
 geometry/diagnostic evidence, admission/heartbeat behavior and the cached
-backend probe. Static guards cover optional reflective registration,
+backend probe. The Flywheel reports distinguish instance resolution failures
+from a missing visual and leave the final fallback decision open after geometry
+submission. Static guards cover optional reflective registration,
 loader-specific host API bindings, integration wiring, and the optional
 visualization mixin's target and injection signature.
 

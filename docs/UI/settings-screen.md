@@ -46,8 +46,10 @@ Done and Escape at the root close the screen. Keyboard traversal uses the
 platform's native widget navigation in visual order. Scrollable content stays
 above the footer rather than covering it, and each page retains its scroll
 position and focus context, so returning to an overview and re-entering a
-category resumes where the player left. A window resize or GUI-scale change
-does not discard the session or a draft.
+category resumes where the player left. If a keyboard edit changes the row
+layout, the list scrolls only as far as needed to keep a previously visible
+focused control in view. A window resize or GUI-scale change does not discard
+the session or a draft.
 
 ## Category layout
 

@@ -19,35 +19,42 @@ Use a scoped local render pass or equivalent. Do not persistently mutate
 vanilla glowing, visibility, or scoreboard-team state, and do not clobber
 unrelated rendering state. Target names and chat remain required for block and
 entity pings regardless of outline route; see [names and chat](names_chat.md).
+When no entity outline is selected, the vanilla glowing and team-color
+decisions return without resolving an entity locator.
 
 ### Render entity UUID lookup
 
-One world-render pass shares a render-only UUID lookup between HUD marker
-updates and optional entity-outline resolution, so marker views prepared for the
-HUD and optional entity outlines use the same lookup work for that pass.
-Beginning this shared lookup is not a client-tick operation and is not coupled
-to an entity outline's success or reset state.
+HUD marker updates and optional entity outlines share UUID lookups within one
+world-render pass. Its lifetime is independent of client ticks and outline
+resets. A pass reads no entities through this lookup until the first UUID
+request. [World replacement or unload](#world-bound-render-state-lifetime)
+clears the lookup.
 
-Beginning it does not scan entities. A live positive result requested in the
-immediately preceding pass can be reused in the next pass, and a positive
-remains reusable only while it continues to be requested across adjacent
-passes; the cache does not acquire a positive merely because an entity appeared
-in a scan. A change in the client world object by identity (`!=`) clears this
-state; the
-[world-bound render state lifetime](#world-bound-render-state-lifetime) owns
-the replacement and unload release boundary.
+A hit satisfies the full live check when the entity is not removed, its current
+UUID equals the requested UUID, and `currentWorld.getEntity(entityId)` resolves
+to that same object.
 
-Every returned entity, whether reached through a positive or an index, must be
-live for this request: it must not be removed, its current UUID must equal the
-requested UUID, and `currentWorld.getEntity(entityId)` must still be that same
-object. An invalid positive is unresolved rather than stale. If a pass has no
-UUID requests, or every request is a live warm positive, it performs no entity
-scan. The first unresolved request performs at most one traversal of the
-current world's renderable entities and creates a complete UUID index local to
-that pass. All later hits and misses in that pass share that index. If multiple
-live entities expose the same UUID, the first valid one in traversal order is
-the result. The temporary index is discarded for the next pass, and misses are
-not retained as an independent cross-pass negative cache.
+On clients with access to Minecraft's UUID index, the first request for each UUID
+in a pass queries the index and checks the returned entity. Subsequent requests
+reuse the result and check only for removal. If an entity is replaced without
+being marked removed, the change may take until the next pass to appear.
+
+A miss, an invalid hit or a failed lookup leaves that UUID unresolved for the
+rest of the pass. A lookup exception reaches the first caller. The next pass
+can retry the UUID. The client trusts the native index and never scans for a
+replacement, even if a mod changes an entity's UUID after registration.
+
+Without the access bridge, the compatibility path retains only successful
+lookups requested across consecutive passes and performs the full live check
+before every return. The first unresolved request triggers the pass's only
+traversal of renderable entities. All later cold requests share the resulting
+index, which keeps the first valid entity in traversal order for each UUID.
+Entities added or replaced after that traversal can appear on the next pass,
+when the temporary index and misses expire.
+
+A recoverable error reading a single entity skips that entity. A failure of the
+traversal itself discards the partial index. Valid cached hits remain usable,
+and the next pass can retry the traversal.
 
 The cache stores raw entity objects only. Canonicalization and locator matching
 remain the resolver's responsibility, so dragon-parent handling, target
@@ -59,13 +66,6 @@ by a render-path miss. Render-time position, tick delta, and projection are
 still evaluated each frame, and the existing last-live fallback remains in
 place. The lookup-algorithm and locator-resolver seams are inventoried in
 [testing and verification](../../testing/verification/rendering.md#render-entity-lookup-and-locator-resolver-seams).
-
-An index represents what was available when it was built. An entity added or
-replaced after construction may not be visible until a later pass, while a removed
-or replaced cached object cannot be returned stale because of the live checks.
-An entity that becomes available before index construction can still be found
-in that same pass. Accordingly, a miss does not imply that every lookup must
-wait until the next frame; a later pass remains able to search again.
 
 When the optional entity-outline registry is empty, skip that entity's resolve
 and runner fragment. This does not change vanilla outline processing,

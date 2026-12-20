@@ -170,8 +170,9 @@ the qualified turn without dwell.
 headless world, cursor and clock ports; `ClientPingDispatchReceiptTest`,
 `WheelMouseCaptureLifecycleTest`, `WheelMouseCaptureTest` and
 `NativeSelectorMixinContractTest` add send receipts and transport-failure
-rollback, mouse ownership and the mapped mixin contract. The ownership contract
-is [wheel interaction](../../architecture/picking/wheel.md#mouse-ownership).
+rollback, mouse ownership and the mapped mixin contract. The lifecycle fixture
+checks that a reentrant handoff prevents a stale cursor acquisition report.
+The ownership contract is [wheel interaction](../../architecture/picking/wheel.md#mouse-ownership).
 `ClientPingRuntimeInteractionTest` also covers the high-contrast preference
 frozen into the native paint style at press, with an edited preference observed
 on the next hold.
@@ -179,7 +180,9 @@ on the next hold.
 The runtime fixture injects wheel measurement and presentation failures.
 It checks release after interruption, replacement of an interaction during a
 callback, scroll ownership during a failed frame read, inventory stay-open,
-virtual holds and recovery on a later press. `ClaimedInputStateTest` checks
+virtual holds and recovery on a later press. It checks independent recovery
+reports after successive inventory layout and opening failures and verifies
+that a world change clears pending reports. `ClaimedInputStateTest` checks
 that repeats of an interrupted key cannot rearm the hold and that a new key
 can still take ownership after a rebind.
 Exit animation failure and a local row display fallback exercise the distinction
