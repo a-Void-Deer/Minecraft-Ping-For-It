@@ -1,10 +1,12 @@
 package nx.pingwheel.common.client.marker;
 
+import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Unmodifiable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -26,6 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+@NotNullByDefault
 class ClientMarkerStoreTest {
 
 	private static final String OVERWORLD = "minecraft:overworld";
@@ -45,12 +48,27 @@ class ClientMarkerStoreTest {
 		return new MarkerSnapshot(id, owner, target, "entity", "attention", new MarkerAnchor(0, 0, 0), arrival, expires);
 	}
 
+	private static MarkerSnapshot keyedSnapshot(
+		MarkerId id, Target target, TargetKey key, long arrival, long expires
+	) {
+		return new MarkerSnapshot(id, OWNER, target, key, "block", "attention", new MarkerAnchor(0, 0, 0),
+			arrival, expires);
+	}
+
 	private static List<MarkerId> hudIds(ClientMarkerStore store) {
 		return store.hudRenderMarkers().stream().map(ClientMarker::id).toList();
 	}
 
 	private static List<MarkerId> renderIds(ClientMarkerStore store) {
 		return store.renderMarkers().stream().map(ClientMarker::id).toList();
+	}
+
+	private static @Unmodifiable List<MarkerId> primaryIds(@Unmodifiable List<ClientMarkerStore.HudGroup> groups) {
+		return groups.stream().map(group -> group.primary().id()).toList();
+	}
+
+	private static @Unmodifiable List<MarkerId> sourceIds(ClientMarkerStore.HudGroup group) {
+		return group.sources().stream().map(ClientMarker::id).toList();
 	}
 
 	private static Target entityTarget(String dimension, UUID entity) {
@@ -1032,6 +1050,186 @@ class ClientMarkerStoreTest {
 
 		assertTrue(store.winnerMarker(key).isEmpty());
 		assertEquals(List.of(remaining), hudIds(store));
+	}
+
+	// --- HUD groups ---
+
+	@Test
+	void hudGroupsIncludeAllSameTargetAuthorsAndOrderSourcesByArrivalThenMarkerId() {
+		ClientMarkerStore store = newStore();
+		Target target = locationTarget(OVERWORLD, 1);
+		MarkerId oldest = new MarkerId(6L);
+		MarkerId sameTickSmallerId = new MarkerId(2L);
+		MarkerId sameTickLargerId = new MarkerId(9L);
+		MarkerId newest = new MarkerId(4L);
+
+		// Creation order differs from arrival order; every record shares one TargetKey.
+		store.onCreated(snapshot(oldest, STRANGER, target, 10L, 110L), 0L);
+		store.onCreated(snapshot(sameTickSmallerId, OWNER, target, 20L, 120L), 0L);
+		store.onCreated(snapshot(newest, STRANGER, target, 30L, 130L), 0L);
+		store.onCreated(snapshot(sameTickLargerId, OWNER, target, 20L, 120L), 0L);
+
+		@Unmodifiable List<ClientMarkerStore.HudGroup> groups = store.hudGroups();
+
+		assertEquals(1, groups.size());
+		ClientMarkerStore.HudGroup group = groups.getFirst();
+		assertEquals(newest, group.primary().id());
+		assertEquals(List.of(newest, sameTickLargerId, sameTickSmallerId, oldest), sourceIds(group));
+		assertEquals(
+			List.of(STRANGER, OWNER, OWNER, STRANGER),
+			group.sources().stream().map(ClientMarker::owner).toList());
+		assertEquals(
+			1L,
+			group.sources().stream().filter(marker -> marker.id().equals(group.primary().id())).count());
+		assertEquals(List.of(group.primary()), store.hudRenderMarkers());
+	}
+
+	@Test
+	void hudGroupsSelectAnnouncedWinnerForPrimaryIndependentlyOfSourceOrder() {
+		ClientMarkerStore store = newStore();
+		Target target = locationTarget(OVERWORLD, 1);
+		TargetKey key = TargetKey.from(target);
+		MarkerId winner = new MarkerId(1L);
+		MarkerId newer = new MarkerId(2L);
+
+		store.onCreated(snapshot(winner, OWNER, target, 10L, 110L), 0L);
+		store.onCreated(snapshot(newer, STRANGER, target, 20L, 120L), 0L);
+		store.onWinnerChanged(key, Optional.of(winner));
+
+		ClientMarkerStore.HudGroup group = store.hudGroups().getFirst();
+
+		assertEquals(winner, group.primary().id());
+		assertEquals(List.of(newer, winner), sourceIds(group));
+		assertEquals(List.of(group.primary()), store.hudRenderMarkers());
+		assertEquals(winner, store.winnerMarker(key).orElseThrow().id());
+
+		store.onWinnerChanged(key, Optional.empty());
+		ClientMarkerStore.HudGroup fallback = store.hudGroups().getFirst();
+
+		assertEquals(newer, fallback.primary().id());
+		assertEquals(List.of(newer, winner), sourceIds(fallback));
+		assertTrue(store.winnerMarker(key).isEmpty());
+	}
+
+	@Test
+	void hudGroupsUseFrozenTargetKeysAndKeepDistinctKeysSeparate() {
+		ClientMarkerStore store = newStore();
+		Target leftChest = new Target.BlockTarget(OVERWORLD, 1, 64, 0, "minecraft:chest");
+		Target rightChest = new Target.BlockTarget(OVERWORLD, 2, 64, 0, "minecraft:chest");
+		TargetKey chestKey = new TargetKey.DoubleChestKey(
+			OVERWORLD, 1, 64, 0, 2, 64, 0, "minecraft:chest");
+		Target location = locationTarget(OVERWORLD, 1);
+		Target netherLocation = locationTarget(NETHER, 1);
+		MarkerId left = new MarkerId(9L);
+		MarkerId right = new MarkerId(4L);
+		MarkerId locationMarker = new MarkerId(2L);
+		MarkerId netherMarker = new MarkerId(6L);
+
+		store.onCreated(keyedSnapshot(left, leftChest, chestKey, 10L, 110L), 0L);
+		store.onCreated(snapshot(locationMarker, location, 5L, 105L), 0L);
+		store.onCreated(keyedSnapshot(right, rightChest, chestKey, 20L, 120L), 0L);
+		store.onCreated(snapshot(netherMarker, netherLocation, 7L, 107L), 0L);
+
+		@Unmodifiable List<ClientMarkerStore.HudGroup> groups = store.hudGroups();
+
+		assertEquals(List.of(locationMarker, right, netherMarker), primaryIds(groups));
+		assertEquals(List.of(locationMarker), sourceIds(groups.get(0)));
+		assertEquals(TargetKey.from(location), groups.get(0).primary().targetKey());
+		assertEquals(List.of(right, left), sourceIds(groups.get(1)));
+		assertEquals(chestKey, groups.get(1).primary().targetKey());
+		assertEquals(List.of(netherMarker), sourceIds(groups.get(2)));
+		assertEquals(TargetKey.from(netherLocation), groups.get(2).primary().targetKey());
+	}
+
+	@Test
+	void hudGroupsKeepAnAllowedStaleRecordUntilItsVisualDeadline() {
+		ClientMarkerStore store = localStore(10L, 200L);
+		Target target = locationTarget(OVERWORLD, 1);
+		TargetKey key = TargetKey.from(target);
+		MarkerId id = new MarkerId(1L);
+
+		store.onCreated(snapshot(id, target, 0L, 20L), 0L);
+		store.onWinnerChanged(key, Optional.of(id));
+		assertTrue(store.onRemoved(id, MarkerRemovalReason.EXPIRED, 1L).isEmpty());
+		assertTrue(store.marker(id).orElseThrow().isStale());
+
+		ClientMarkerStore.HudGroup group = store.hudGroups().getFirst();
+
+		assertEquals(id, group.primary().id());
+		assertTrue(group.primary().isStale());
+		assertEquals(List.of(id), sourceIds(group));
+		assertEquals(List.of(id), hudIds(store));
+
+		store.expireFallback(200L);
+
+		assertTrue(store.marker(id).isEmpty());
+		assertTrue(store.hudGroups().isEmpty());
+		assertTrue(store.hudRenderMarkers().isEmpty());
+	}
+
+	@Test
+	void hudGroupsDropInvalidatedAndVisuallyElapsedRecordsWithoutWritingBack() {
+		MarkerId winner = new MarkerId(1L);
+		MarkerId remaining = new MarkerId(2L);
+		MarkerId invalidated = new MarkerId(3L);
+		ClientMarkerStore store = new ClientMarkerStore(10L, new ObservedServerClock(),
+			snapshot -> ClientMarkerDisplayDuration.customTicks(snapshot.id().equals(winner) ? 5L : 100L));
+		Target target = locationTarget(OVERWORLD, 1);
+		TargetKey key = TargetKey.from(target);
+
+		store.onCreated(snapshot(winner, target, 10L, 110L), 0L);
+		store.onCreated(snapshot(remaining, target, 20L, 120L), 0L);
+		store.onCreated(snapshot(invalidated, target, 30L, 130L), 0L);
+		store.onWinnerChanged(key, Optional.of(winner));
+		store.onRemoved(invalidated, MarkerRemovalReason.TARGET_INVALID, 1L);
+
+		ClientMarkerStore.HudGroup active = store.hudGroups().getFirst();
+
+		assertEquals(winner, active.primary().id());
+		assertEquals(List.of(remaining, winner), sourceIds(active));
+		assertEquals(winner, store.winnerMarker(key).orElseThrow().id());
+
+		// Tick 5 elapses only the winner's visual deadline; its fallback is not
+		// due yet, so the record stays stored but leaves the renderable group.
+		assertTrue(store.expireFallback(5L).isEmpty());
+
+		@Unmodifiable List<ClientMarkerStore.HudGroup> groups = store.hudGroups();
+		assertEquals(1, groups.size());
+		assertEquals(remaining, groups.getFirst().primary().id());
+		assertEquals(List.of(remaining), sourceIds(groups.getFirst()));
+		assertTrue(store.marker(winner).isPresent());
+		assertTrue(store.winnerMarker(key).isEmpty());
+		assertEquals(List.of(remaining), hudIds(store));
+
+		store.onRemoved(remaining, MarkerRemovalReason.TARGET_INVALID, 6L);
+
+		assertTrue(store.hudGroups().isEmpty());
+		assertTrue(store.hudRenderMarkers().isEmpty());
+	}
+
+	@Test
+	void hudGroupsAndGroupSourcesAreImmutable() {
+		ClientMarkerStore store = newStore();
+		Target target = locationTarget(OVERWORLD, 1);
+		MarkerId first = new MarkerId(1L);
+		MarkerId second = new MarkerId(2L);
+
+		store.onCreated(snapshot(first, target, 10L, 110L), 0L);
+		store.onCreated(snapshot(second, target, 20L, 120L), 0L);
+
+		@Unmodifiable List<ClientMarkerStore.HudGroup> groups = store.hudGroups();
+		ClientMarkerStore.HudGroup group = groups.getFirst();
+
+		assertEquals(List.of(second, first), sourceIds(group));
+		assertThrows(UnsupportedOperationException.class, () -> groups.add(group));
+		assertThrows(UnsupportedOperationException.class, () -> group.sources().add(group.primary()));
+		assertThrows(UnsupportedOperationException.class, () -> group.sources().remove(0));
+
+		List<ClientMarker> mutableSources = new ArrayList<>(group.sources());
+		ClientMarkerStore.HudGroup copy = new ClientMarkerStore.HudGroup(group.primary(), mutableSources);
+		mutableSources.clear();
+
+		assertEquals(List.of(second, first), sourceIds(copy));
 	}
 
 	// --- clear / immutability / deterministic ordering ---

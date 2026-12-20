@@ -17,6 +17,7 @@ import nx.pingwheel.common.domain.MarkerId;
 import nx.pingwheel.common.marker.MarkerRemovalReason;
 import nx.pingwheel.common.marker.MarkerSnapshot;
 import nx.pingwheel.common.marker.TargetKey;
+import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 
@@ -27,8 +28,9 @@ import org.jetbrains.annotations.Unmodifiable;
  * snapshots, safe removal (including of never-seen ids), authoritative
  * same-target winner slots that may reference not-yet-known markers, separate
  * synchronization/display lifetime housekeeping for packet loss and
- * client-side visual expiry, and the one-record-per-target HUD render
- * selection that leaves the underlying records and winner slots untouched.
+ * client-side visual expiry, and the read-only HUD render selection and
+ * same-target presentation grouping that leave the underlying records and
+ * winner slots untouched.
  *
  * <p>Thread safety: this store is <strong>main-thread-confined</strong>. Every
  * method must be called from the client main thread (the same thread the S2C
@@ -56,13 +58,16 @@ import org.jetbrains.annotations.Unmodifiable;
  *
  * <h2>HUD selection</h2>
  *
- * <p>{@link #hudRenderMarkers} collapses the visually active records to at
- * most one record per canonical {@link TargetKey} for the world overlay. It
- * prefers the exposed HUD winner slot and otherwise falls back to the
- * same-target record with the latest arrival and then the larger marker id.
- * The selection is a read-only projection: {@link #renderMarkers()} still
- * returns every visually active record, and no record or winner slot is
- * changed by selecting it.
+ * <p>{@link #hudGroups()} groups the visually active records by canonical
+ * {@link TargetKey} for the world overlay. Each group exposes every
+ * same-target source record, including different authors and displayable
+ * stale records, ordered by descending arrival tick and then descending marker
+ * id. Its primary prefers the exposed HUD winner slot and otherwise falls back
+ * to the same-target record with the latest arrival and then the larger marker
+ * id. {@link #hudRenderMarkers} returns exactly the group primaries. These
+ * selections are read-only projections: {@link #renderMarkers()} still returns
+ * every visually active record, and no record or winner slot is changed by
+ * selecting it.
  *
  * <h2>Loss recovery</h2>
  *
@@ -73,17 +78,33 @@ import org.jetbrains.annotations.Unmodifiable;
  *
  * <h2>Determinism</h2>
  *
- * <p>Markers are held in a {@link LinkedHashMap} and every list handed to
- * callers is immutable and sorted by ascending {@link MarkerId}. Winner maps
- * are returned as unmodifiable {@link LinkedHashMap}s ordered by ascending
- * {@link MarkerId}.
+ * <p>Marker lists and winner maps are immutable and ordered by ascending
+ * {@link MarkerId}, except for the newest-first sources within a HUD group.
  */
+@NotNullByDefault
 public final class ClientMarkerStore {
 
 	/** Selects the display time domain and any custom duration for a first insertion. */
 	@FunctionalInterface
 	public interface DisplayModePolicy {
 		ClientMarkerDisplayDuration duration(MarkerSnapshot snapshot);
+	}
+
+	/** The primary supplies the visible marker. It also occurs once among the ordered sources. */
+	@NotNullByDefault
+	public record HudGroup(ClientMarker primary, @Unmodifiable List<ClientMarker> sources) {
+		public HudGroup {
+			Objects.requireNonNull(primary, "primary");
+			sources = List.copyOf(Objects.requireNonNull(sources, "sources"));
+			int matches = 0;
+			for (ClientMarker source : sources) {
+				if (!source.targetKey().equals(primary.targetKey())) {
+					throw new IllegalArgumentException("sources must share the primary target key");
+				}
+				if (source.equals(primary)) matches++;
+			}
+			if (matches != 1) throw new IllegalArgumentException("sources must contain primary exactly once");
+		}
 	}
 
 	/**
@@ -428,7 +449,7 @@ public final class ClientMarkerStore {
 	 * All records whose visual deadline has not elapsed in the applicable time
 	 * domain, regardless of synchronization state.
 	 */
-	public List<ClientMarker> renderMarkers() {
+	public @Unmodifiable List<ClientMarker> renderMarkers() {
 		return markers.values().stream()
 			.filter(marker -> marker.isVisuallyActiveAt(currentLocalTick))
 			.sorted(Comparator.comparing(ClientMarker::id))
@@ -436,8 +457,49 @@ public final class ClientMarkerStore {
 	}
 
 	/**
-	 * The world-HUD render selection: at most one visually active record per
-	 * canonical {@link TargetKey}.
+	 * The world-HUD presentation groups: every visually active record is placed
+	 * in the group for its canonical {@link TargetKey}, with all same-target
+	 * sources including different authors and displayable {@code STALE} records.
+	 *
+	 * <p>Group sources are immutable and ordered by descending {@code arrivalTick}
+	 * and then descending {@link MarkerId}; the group primary is selected
+	 * independently through the exposed HUD winner slot or that ordering. Groups
+	 * are immutable and ordered by ascending primary {@link MarkerId}. This
+	 * projection never writes back to the store, winner slots, or outlines.
+	 */
+	public @Unmodifiable List<HudGroup> hudGroups() {
+		return hudGroups(renderMarkers());
+	}
+
+	/**
+	 * Groups a renderable-record projection already held by a caller in one
+	 * pass. A HUD winner slot contributes a primary only when it is one of the
+	 * supplied sources.
+	 */
+	@Unmodifiable List<HudGroup> hudGroups(@Unmodifiable List<ClientMarker> renderable) {
+		Objects.requireNonNull(renderable, "renderable");
+		Map<TargetKey, List<ClientMarker>> sourcesByKey = new LinkedHashMap<>();
+
+		for (ClientMarker marker : renderable) {
+			sourcesByKey.computeIfAbsent(marker.targetKey(), ignored -> new ArrayList<>()).add(marker);
+		}
+
+		List<HudGroup> groups = new ArrayList<>(sourcesByKey.size());
+
+		for (Map.Entry<TargetKey, List<ClientMarker>> entry : sourcesByKey.entrySet()) {
+			List<ClientMarker> sources = entry.getValue();
+			sources.sort(ARRIVAL_THEN_ID.reversed());
+			ClientMarker primary = winnerMarker(entry.getKey()).filter(sources::contains).orElse(sources.getFirst());
+			groups.add(new HudGroup(primary, sources));
+		}
+
+		groups.sort(Comparator.comparing(group -> group.primary().id()));
+		return List.copyOf(groups);
+	}
+
+	/**
+	 * The world-HUD render selection: the primary of each {@link #hudGroups()}
+	 * entry, at most one visually active record per canonical {@link TargetKey}.
 	 *
 	 * <p>The exposed {@linkplain #winnerMarker HUD winner slot} is preferred.
 	 * When no slot is exposed, the visually active same-target record with the latest
@@ -449,20 +511,9 @@ public final class ClientMarkerStore {
 	 *
 	 * <p>The result is immutable and sorted by ascending {@link MarkerId}.
 	 */
-	public List<ClientMarker> hudRenderMarkers() {
-		Map<TargetKey, ClientMarker> selected = new LinkedHashMap<>();
-
-		for (ClientMarker marker : renderMarkers()) {
-			selected.merge(marker.targetKey(), marker, (current, candidate) ->
-				ARRIVAL_THEN_ID.compare(candidate, current) > 0 ? candidate : current);
-		}
-
-		for (Map.Entry<TargetKey, ClientMarker> entry : selected.entrySet()) {
-			winnerMarker(entry.getKey()).ifPresent(entry::setValue);
-		}
-
-		return selected.values().stream()
-			.sorted(Comparator.comparing(ClientMarker::id))
+	public @Unmodifiable List<ClientMarker> hudRenderMarkers() {
+		return hudGroups().stream()
+			.map(HudGroup::primary)
 			.toList();
 	}
 
