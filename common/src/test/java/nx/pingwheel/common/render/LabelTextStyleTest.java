@@ -6,6 +6,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FormattedText;
 import net.minecraft.network.chat.Style;
 import net.minecraft.util.FormattedCharSequence;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
@@ -16,6 +17,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BiConsumer;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -69,6 +71,26 @@ class LabelTextStyleTest {
 	}
 
 	@ParameterizedTest @ValueSource(booleans = {false, true})
+	void switchingItemEmphasisKeepsCachedNameStylesOutOfTheSuffix(boolean batch) throws Exception {
+		@NotNull Component name = Component.literal("A").append(Component.literal("B")
+			.withStyle(Style.EMPTY.withColor(0x123456).withBold(true).withItalic(true)));
+		@NotNull FormattedCharSequence cached = name.getVisualOrderText();
+		@NotNull Component suffix = Component.literal(" x 1");
+		int other = 0xFFFF8800;
+		for (boolean selectName : List.of(true, false)) {
+			@NotNull GlyphFont painted = draw(batch, (@NotNull DrawContext context, @NotNull GlyphFont font) ->
+				context.renderLabelWithSuffix(font, 0, name, 1.25f, RenderColorPolicy.contentText(MARKER, selectName, false),
+					suffix, 0.75f, RenderColorPolicy.contentText(other, !selectName, false)));
+			assertEquals("AB x 1", painted.text.toString());
+			assertEquals(selectName ? List.of(MARKER, MARKER, WHITE, WHITE, WHITE, WHITE)
+				: List.of(WHITE, 0xFF123456, other, other, other, other), painted.colors);
+			assertTrue(painted.styles.get(1).isBold() && painted.styles.get(1).isItalic());
+			assertTrue(painted.styles.stream().skip(2).noneMatch((@NotNull Style style) -> style.isBold() || style.isItalic()));
+			assertSame(cached, name.getVisualOrderText());
+		}
+	}
+
+	@ParameterizedTest @ValueSource(booleans = {false, true})
 	void contentUsesMarkerAlphaAndGreyTakesPrecedenceOverExplicitColors(boolean batch) throws Exception {
 		var line = Component.literal("A§cB");
 		int marker = 0x80336699;
@@ -79,14 +101,22 @@ class LabelTextStyleTest {
 		}
 	}
 
-	private static GlyphFont draw(Component text, RenderColorPolicy.LabelColor color, boolean batch) throws Exception {
-		var graphics = new RecordingWheelGraphics();
-		var font = new GlyphFont();
-		try (var queue = new MarkerHudBatch(graphics, (type, mesh, tint) -> {}, new NoDepth())) {
-			var context = batch ? new DrawContext(graphics, (ctx, stack) -> fail("no item"), DrawContext.LOCAL_STROKE_ONLY, queue)
+	private static @NotNull GlyphFont draw(@NotNull Component text, RenderColorPolicy.@NotNull LabelColor color, boolean batch)
+		throws Exception {
+		return draw(batch, (@NotNull DrawContext context, @NotNull GlyphFont font) ->
+			assertTrue(context.renderLabel(font, text, 0, 1, null, color, (@NotNull Throwable failure) -> fail(failure))));
+	}
+
+	private static @NotNull GlyphFont draw(boolean batch, @NotNull BiConsumer<@NotNull DrawContext, @NotNull GlyphFont> paint)
+		throws Exception {
+		@NotNull RecordingWheelGraphics graphics = new RecordingWheelGraphics();
+		@NotNull GlyphFont font = new GlyphFont();
+		try (@NotNull MarkerHudBatch queue = new MarkerHudBatch(graphics, (@NotNull var type, @NotNull var mesh, var tint) -> {}, new NoDepth())) {
+			@NotNull DrawContext context = batch
+				? new DrawContext(graphics, (@NotNull var ctx, @NotNull var stack) -> fail("no item"), DrawContext.LOCAL_STROKE_ONLY, queue)
 				: new DrawContext(graphics);
 			if (batch) queue.beginSlot();
-			assertTrue(context.renderLabel(font, text, 0, 1, null, color, failure -> fail(failure)));
+			paint.accept(context, font);
 			if (batch) queue.submit();
 		}
 		assertTrue(graphics.pose().clear());

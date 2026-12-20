@@ -26,6 +26,7 @@ import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import nx.pingwheel.common.CommonClient;
 import nx.pingwheel.common.chat.ContentChatComposer;
@@ -90,6 +91,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import static nx.pingwheel.common.client.marker.ClientMarkerFixtures.localStore;
 import static org.junit.jupiter.api.Assertions.*;
@@ -105,6 +107,12 @@ class ClientPingRuntimeContentReceiptTest {
  private static final PresentationPropertyRef CUSTOM = PresentationPropertyRef.root(BASIC, PresentationBasic.CUSTOM_NAME);
  private static final PresentationPropertyRef EXTRA_FIRST = PresentationPropertyRef.root(EXTRA, FIRST);
  private static final PresentationPropertyRef EXTRA_SECOND = PresentationPropertyRef.root(EXTRA, SECOND);
+ private static final @NotNull PresentationPropertyRef ITEM_REF =
+  PresentationPropertyRef.root(BASIC, PresentationBasic.ITEM_ID);
+ private static final @NotNull PresentationPropertyRef COUNT_REF =
+  PresentationPropertyRef.root(BASIC, PresentationBasic.ITEM_COUNT);
+ private static final Target.@NotNull EntityTarget DROPPED_TARGET =
+  new Target.EntityTarget("minecraft:overworld", new UUID(7, 9));
  private static final Target.BlockTarget TARGET = new Target.BlockTarget("minecraft:overworld", 1, 2, 3, "minecraft:chest");
  private static final MarkerSnapshot SNAPSHOT = new MarkerSnapshot(ID, new UUID(1, 2), TARGET, "entity_block", "attention",
   new MarkerAnchor(1, 2, 3), 1, 100);
@@ -490,6 +498,122 @@ class ClientPingRuntimeContentReceiptTest {
 		}
 	}
 
+	@Test void droppedItemNeutralCountUpdatesWithoutItemIdAndRestoresAfterExplicitTakeover() throws ReflectiveOperationException {
+		@NotNull Fixture f = new Fixture(200);
+		@NotNull MarkerSnapshot primary = droppedItemSnapshot(42, "attention", 1);
+		try (@NotNull PropertyHud hud = new PropertyHud(f.runtime)) {
+			f.created(1, primary, "Alice", ITEM_REF, PresentationReceiptContent.whole(),
+				droppedItemBasic(null, 64.0, Map.of()),
+				Set.of(PresentationBasic.NAME, PresentationBasic.ITEM_COUNT), Set.of());
+			assertItemCount(hud.itemCountFor(primary), primary, " x 64", false);
+			assertEquals("Cobblestone", MarkerOverlayState.INSTANCE.renderViews().getFirst().getTargetName().getString(),
+				"the suffix must not be written into the cached name");
+			assertEquals(1, f.feedback.ordinary.size());
+			assertTrue(f.feedback.content.isEmpty());
+
+			f.section(2, primary.id(), droppedItemBasic(null, 65.0, Map.of()));
+			assertItemCount(hud.itemCountFor(primary), primary, " x 65", false);
+
+			@NotNull MarkerSnapshot sibling = droppedItemSnapshot(43, "danger", 2);
+			f.winner(primary);
+			f.created(1, sibling, "Bob", ITEM_REF, PresentationReceiptContent.whole(),
+				droppedItemBasic(null, 99.0, Map.of()),
+				Set.of(PresentationBasic.NAME, PresentationBasic.ITEM_COUNT), Set.of());
+			assertItemCount(hud.itemCountFor(primary), primary, " x 65", false);
+
+			@NotNull MarkerSnapshot explicit = droppedItemSnapshot(44, "danger", 3);
+			f.created(1, explicit, "Carol", ITEM_REF, PresentationReceiptContent.properties(List.of(COUNT_REF)),
+				droppedItemBasic(null, 17.0, Map.of(COUNT_REF, "attention")),
+				Set.of(PresentationBasic.NAME, PresentationBasic.ITEM_COUNT), Set.of());
+			assertItemCount(hud.itemCountFor(primary), explicit, " x 17", true);
+			assertEquals(1, f.feedback.content.size());
+			@NotNull Component countChat = f.feedback.content.getFirst();
+			assertTrue(hasArgument(countChat, "17"), countChat::getString);
+			assertEquals(1, translationCount(countChat, "presentation.pingforit.type.attention.display"));
+
+			f.section(3, primary.id(), droppedItemBasic(null, 66.0, Map.of()));
+			assertItemCount(hud.itemCountFor(primary), explicit, " x 17", true);
+			f.cancel(explicit);
+			assertItemCount(hud.itemCountFor(primary), primary, " x 66", false);
+			f.section(4, primary.id(), new PresentationSection(BASIC, 1,
+				Map.of(PresentationBasic.ITEM_COUNT, new PresentationValue.NumberValue(1)), false));
+			assertItemCount(hud.itemCountFor(primary), primary, " x 1", false);
+			assertEquals(1, translationCount(MarkerOverlayState.INSTANCE.renderViews().getFirst().getTargetName(),
+				"pingforit.target.unknown"), "a count-only update cannot borrow a sibling's name");
+			assertEquals(1, f.feedback.content.size(),
+				"cancelling the suffix source never repeats or revokes its original chat");
+			assertTrue(hasArgument(f.feedback.content.getFirst(), "17"));
+			f.assertNoSourceOrNetworkWork();
+		}
+	}
+
+	@ParameterizedTest
+	@EnumSource(value = MarkerRemovalReason.class, names = {"CANCELLED", "EXPIRED"})
+	void droppedItemSelectionsStayIndependentAcrossCountUpdatesAndRemoval(@NotNull MarkerRemovalReason reason)
+		throws ReflectiveOperationException {
+		@NotNull Fixture f = new Fixture(200);
+		@NotNull MarkerSnapshot idMarker = droppedItemSnapshot(42, "attention", 1);
+		@NotNull MarkerSnapshot oldCount = droppedItemSnapshot(43, "take", 2);
+		@NotNull MarkerSnapshot newCount = droppedItemSnapshot(44, "danger", 3);
+		try (@NotNull PropertyHud hud = new PropertyHud(f.runtime)) {
+			f.created(1, idMarker, "Alice", ITEM_REF, PresentationReceiptContent.properties(List.of(ITEM_REF)),
+				droppedItemBasic("minecraft:cobblestone", null, Map.of(ITEM_REF, "danger")),
+				Set.of(PresentationBasic.NAME, PresentationBasic.ITEM_ID), Set.of());
+			assertEquals(1, f.feedback.content.size());
+			@NotNull Component idChat = f.feedback.content.getFirst();
+			assertTrue(idChat.getString().contains("Alice"), idChat::getString);
+			assertTrue(idChat.getString().contains("Cobblestone"), idChat::getString);
+			assertTrue(hasArgument(idChat, "minecraft:cobblestone"), idChat::getString);
+			assertEquals(1, translationCount(idChat, ContentChatTemplate.FIELD_KEY));
+			assertEquals(1, translationCount(idChat, "presentation.pingforit.type.danger.display"));
+			assertTrue(f.feedback.ordinary.isEmpty());
+			assertNull(hud.itemCountFor(idMarker), "an item-id selection supplies no count");
+			f.winner(idMarker);
+
+			f.created(1, oldCount, "Bob", ITEM_REF, PresentationReceiptContent.properties(List.of(COUNT_REF)),
+				droppedItemBasic(null, 31.0, Map.of(COUNT_REF, "danger")),
+				Set.of(PresentationBasic.NAME, PresentationBasic.ITEM_COUNT), Set.of());
+			assertEquals(2, f.feedback.content.size());
+			@NotNull Component oldChat = f.feedback.content.get(1);
+			assertTrue(oldChat.getString().contains("Bob"), oldChat::getString);
+			assertTrue(hasArgument(oldChat, "31"), oldChat::getString);
+			assertEquals(1, translationCount(oldChat, "presentation.pingforit.format.number"));
+			assertEquals(1, translationCount(oldChat, "presentation.pingforit.type.danger.display"));
+			assertItemCount(hud.itemCountFor(idMarker), oldCount, " x 31", true);
+
+			f.created(1, newCount, "Carol", ITEM_REF, PresentationReceiptContent.properties(List.of(COUNT_REF)),
+				droppedItemBasic(null, 17.0, Map.of(COUNT_REF, "attention")),
+				Set.of(PresentationBasic.NAME, PresentationBasic.ITEM_COUNT), Set.of());
+			assertEquals(3, f.feedback.content.size());
+			@NotNull Component newChat = f.feedback.content.get(2);
+			assertTrue(newChat.getString().contains("Carol"), newChat::getString);
+			assertTrue(hasArgument(newChat, "17"), newChat::getString);
+			assertEquals(1, translationCount(newChat, "presentation.pingforit.format.number"));
+			assertEquals(1, translationCount(newChat, "presentation.pingforit.type.attention.display"));
+			assertItemCount(hud.itemCountFor(idMarker), newCount, " x 17", true);
+
+			f.section(2, oldCount.id(), droppedItemBasic(null, 45.0, Map.of(COUNT_REF, "danger")));
+			f.section(2, newCount.id(), droppedItemBasic(null, 23.0, Map.of(COUNT_REF, "attention")));
+			f.section(2, idMarker.id(), droppedItemBasic("minecraft:diamond", null, Map.of(ITEM_REF, "danger")));
+			assertItemCount(hud.itemCountFor(idMarker), newCount, " x 23", true);
+			assertEquals(3, f.feedback.content.size(), "updates never resend content chat");
+			assertTrue(hasArgument(idChat, "minecraft:cobblestone"), "the sent id receipt keeps its original value");
+			assertTrue(hasArgument(oldChat, "31"), "the sent count receipt keeps its original value");
+			assertTrue(hasArgument(newChat, "17"), "the sent count receipt keeps its original value");
+
+			f.remove(newCount, reason);
+			assertItemCount(hud.itemCountFor(idMarker), oldCount, " x 45", true);
+			assertEquals(3, f.feedback.content.size(), "removing the newer source repeats no chat");
+			assertSame(newChat, f.feedback.content.get(2));
+
+			f.remove(oldCount, reason);
+			assertNull(hud.itemCountFor(idMarker), "without count selection or primary neutral count the suffix is omitted");
+			assertEquals(3, f.feedback.content.size());
+			assertTrue(f.feedback.ordinary.isEmpty());
+			f.assertNoSourceOrNetworkWork();
+		}
+	}
+
 	private static @NotNull PresentationSection selectedNumber(@NotNull PresentationPropertyRef ref, int value) {
 		return extra(Map.of(ref.fieldId(), new PresentationValue.NumberValue(value)), Map.of(ref, "request"));
 	}
@@ -511,6 +635,31 @@ class ClientPingRuntimeContentReceiptTest {
 		@NotNull String text = row.property().text();
 		assertTrue(text.contains(Integer.toString(value)), text);
 		assertFalse(text.contains("%"), "stress cannot borrow capacity from another marker: " + text);
+	}
+
+	private static @NotNull MarkerSnapshot droppedItemSnapshot(long id, @NotNull String pingType, long arrivalTick) {
+		return new MarkerSnapshot(new MarkerId(id), new UUID(id, 99), DROPPED_TARGET, "dropped_item", pingType,
+			new MarkerAnchor(1, 2, 3), arrivalTick, arrivalTick + 1000);
+	}
+
+	private static @NotNull PresentationSection droppedItemBasic(@Nullable String itemId, @Nullable Double count,
+		@NotNull @Unmodifiable Map<@NotNull PresentationPropertyRef, @NotNull String> annotations) {
+		@NotNull Map<@NotNull String, @NotNull PresentationValue> fields = new LinkedHashMap<>();
+		fields.put(PresentationBasic.NAME, new PresentationValue.Text("{\"text\":\"Cobblestone\"}"));
+		if (itemId != null) fields.put(PresentationBasic.ITEM_ID, new PresentationValue.Text(itemId));
+		if (count != null) fields.put(PresentationBasic.ITEM_COUNT, new PresentationValue.NumberValue(count));
+		return new PresentationSection(BASIC, 1, fields, false, annotations);
+	}
+
+	private static void assertItemCount(@Nullable PropertyRow row, @NotNull MarkerSnapshot source,
+		@NotNull String text, boolean explicit) {
+		assertNotNull(row);
+		assertEquals(source.id(), row.sourceId());
+		assertEquals(0xFF000000 | type(source.pingTypeId()).outlineColor(), row.markerArgb(),
+			"the suffix uses its own source marker color");
+		assertEquals(text, row.property().text());
+		assertEquals(explicit, row.property().explicit(),
+			"explicit() distinguishes an active count selection from the primary neutral count");
 	}
 
  @ParameterizedTest
@@ -1220,13 +1369,25 @@ class ClientPingRuntimeContentReceiptTest {
 			field.set(target, value);
 		}
 
-		private @NotNull @Unmodifiable List<@NotNull PropertyRow> rowsForOnlyBody(@NotNull MarkerSnapshot expected, int count) {
+		private @NotNull MarkerView prepareBody(@NotNull MarkerSnapshot expected) {
 			@NotNull MarkerOverlayState overlay = MarkerOverlayState.INSTANCE;
 			overlay.prepare(frame, runtime.store(), runtime.nameStore(), runtime.presentation(), runtime::refreshPresentationDisplay);
-			assertEquals(1, overlay.renderViews().size(), "both physical hits share one frozen chest key");
+			assertEquals(1, overlay.renderViews().size(), "same-target markers share one HUD body");
 			@NotNull MarkerView body = overlay.renderViews().getFirst();
 			assertEquals(expected.id(), body.getId());
 			assertEquals(0xFF000000 | type(expected.pingTypeId()).outlineColor(), body.getPingColor());
+			return body;
+		}
+
+		private @Nullable PropertyRow itemCountFor(@NotNull MarkerSnapshot expected) {
+			@NotNull MarkerView body = prepareBody(expected);
+			@NotNull MarkerHudFrame hud = MarkerHudFrame.capture(runtime.inventoryTracking());
+			assertTrue(hud.properties(body).isEmpty(), "the item ID and count share the name line");
+			return hud.itemCount(body);
+		}
+
+		private @NotNull @Unmodifiable List<@NotNull PropertyRow> rowsForOnlyBody(@NotNull MarkerSnapshot expected, int count) {
+			@NotNull MarkerView body = prepareBody(expected);
 			@NotNull @Unmodifiable List<@NotNull PropertyRow> rows = MarkerHudFrame.capture(runtime.inventoryTracking()).properties(body);
 			assertEquals(count, rows.size(), () -> "property sources for " + expected.id() + ": " + rows);
 			return rows;
@@ -1244,6 +1405,7 @@ class ClientPingRuntimeContentReceiptTest {
 		private HudLevel() { super(null, null, null, null, 0, 0, null, null, false, 0); }
 		@Override public @NotNull ResourceKey<@NotNull Level> dimension() { return Level.OVERWORLD; }
 		@Override public @NotNull RegistryAccess registryAccess() { return RegistryAccess.EMPTY; }
+		@Override public @NotNull @Unmodifiable Iterable<@NotNull Entity> entitiesForRendering() { return List.of(); }
 	}
 
  private static final class Fixture {
@@ -1289,7 +1451,10 @@ class ClientPingRuntimeContentReceiptTest {
     runtime.onPresentationPacket(wire(PresentationS2CPacket.winner(81, presentation.sessionView(), marker.targetKey(), Optional.of(marker.id()))));
   }
   void cancel(@NotNull MarkerSnapshot marker) {
-    runtime.onPresentationPacket(wire(PresentationS2CPacket.removed(81, presentation.sessionView(), marker.id(), MarkerRemovalReason.CANCELLED)));
+    remove(marker, MarkerRemovalReason.CANCELLED);
+  }
+  void remove(@NotNull MarkerSnapshot marker, @NotNull MarkerRemovalReason reason) {
+    runtime.onPresentationPacket(wire(PresentationS2CPacket.removed(81, presentation.sessionView(), marker.id(), reason)));
   }
   void created(long revision, @NotNull MarkerSnapshot marker, @NotNull String author, @NotNull PresentationReceiptContent content,
       @NotNull PresentationSection basic) {
@@ -1298,8 +1463,14 @@ class ClientPingRuntimeContentReceiptTest {
   }
   void created(long revision, @NotNull MarkerSnapshot marker, @NotNull String author, @NotNull PresentationReceiptContent content,
       @NotNull PresentationSection basic, @NotNull @Unmodifiable Set<@NotNull String> extraGranted) {
+    created(revision, marker, author, NAME, content, basic, basicGranted, extraGranted);
+  }
+  void created(long revision, @NotNull MarkerSnapshot marker, @NotNull String author,
+      @NotNull PresentationPropertyRef defaultRef, @NotNull PresentationReceiptContent content,
+      @NotNull PresentationSection basic, @NotNull @Unmodifiable Set<@NotNull String> basicFields,
+      @NotNull @Unmodifiable Set<@NotNull String> extraGranted) {
     @NotNull Map<@NotNull String, @NotNull @Unmodifiable Set<@NotNull String>> allowed = new LinkedHashMap<>();
-    allowed.put(BASIC, basicGranted);
+    allowed.put(BASIC, basicFields);
     allowed.put(EXTRA, extraGranted);
     @Nullable InventoryCreationSnapshot creation = content.inventorySnapshot();
     if (creation != null) allowed.put(nx.pingwheel.common.presentation.inventory.InventoryPresentation.ADAPTER_ID,
@@ -1308,7 +1479,8 @@ class ClientPingRuntimeContentReceiptTest {
       presentation.manifest().stream().collect(java.util.stream.Collectors.toMap(
         PresentationAdapter::adapterId, PresentationAdapter::fields))),
       creation == null ? null : creation.resourceKind());
-    runtime.onPresentationPacket(wire(PresentationS2CPacket.created(81, presentation.sessionView(), revision, marker, author, NAME, grant, content, basic)));
+    runtime.onPresentationPacket(wire(PresentationS2CPacket.created(81, presentation.sessionView(), revision, marker, author,
+      defaultRef, grant, content, basic)));
   }
   void section(long revision, MarkerId id, PresentationSection section) { section(revision, id, section, presentation.sessionView()); }
   void section(long revision, MarkerId id, PresentationSection section, long view) {
