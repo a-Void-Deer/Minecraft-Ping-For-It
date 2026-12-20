@@ -11,6 +11,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiConsumer;
+import java.util.function.Predicate;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.RegistryAccess;
@@ -148,21 +149,19 @@ public final class MarkerOverlayState {
 		@NotNull @Unmodifiable List<@NotNull HudGroup> groups = store.hudGroups(markers);
 		@NotNull SyncPlan plan = syncPlan(views.keySet(), markers);
 
-		@NotNull Map<@NotNull MarkerId, @NotNull ClientMarker> markersById = new LinkedHashMap<>();
-
-		for (@NotNull ClientMarker marker : markers) {
-			markersById.put(marker.id(), marker);
-		}
-
 		for (@NotNull MarkerId id : plan.toRemove()) {
 			views.remove(id);
 			appliedNames.remove(id);
 		}
 
-		for (@NotNull MarkerId id : plan.toAdd()) {
+		@NotNull Set<@NotNull MarkerId> failedCreations = new HashSet<>();
+		for (@NotNull ClientMarker marker : markers) {
+			@NotNull MarkerId id = marker.id();
+			if (!plan.toAdd().contains(id)) continue;
 			try {
-				views.put(id, new MarkerView(markersById.get(id)));
+				views.put(id, new MarkerView(marker));
 			} catch (@NotNull RuntimeException | LinkageError | AssertionError failure) {
+				failedCreations.add(id);
 				MarkerDisplayFailure.VIEW.report(failure, () -> "marker=" + id.value() + " stage=create");
 			}
 		}
@@ -178,11 +177,14 @@ public final class MarkerOverlayState {
 		@NotNull List<@NotNull MarkerView> sorted = new ArrayList<>(groups.size());
 		@NotNull Map<@NotNull MarkerId, @NotNull HudSource<@NotNull HudProperty>> prepared = new HashMap<>();
 
-		for (Map.@NotNull Entry<@NotNull MarkerId, @NotNull MarkerView> entry : views.entrySet()) {
-			@NotNull MarkerId id = entry.getKey();
-			@NotNull MarkerView view = entry.getValue();
+		// A provider can synchronously forget a marker during an update. Walk
+		// the frozen projection, not the live cache, and skip retired views.
+		for (@NotNull ClientMarker marker : markers) {
+			@NotNull MarkerId id = marker.id();
+			@Nullable MarkerView view = views.get(id);
+			if (view == null) continue;
 			try {
-				if (plan.toReplace().contains(id)) view.replacePayload(markersById.get(id));
+				if (plan.toReplace().contains(id)) view.replacePayload(marker);
 				syncName(id, view, registryAccess, nameStore);
 				if (view.getDimension().equals(currentDimension)) {
 					update.accept(id, view);
@@ -196,6 +198,14 @@ public final class MarkerOverlayState {
 			}
 		}
 
+		// All views were installed before callbacks began. Only a removal or
+		// failed creation can leave a gap; inventory may still use the latter.
+		if (views.size() != markers.size()) {
+			sorted.removeIf((@NotNull MarkerView view) -> views.get(view.getId()) != view);
+			prepared.keySet().retainAll(views.keySet());
+			groups = survivingGroups(groups, (@NotNull ClientMarker marker) -> views.containsKey(marker.id())
+				|| (failedCreations.contains(marker.id()) && store.marker(marker.id()).orElse(null) == marker));
+		}
 		sorted.sort((left, right) -> Double.compare(right.getDistance(), left.getDistance()));
 
 		// A failed primary has no ordinary HUD body. It must neither reserve
@@ -218,6 +228,18 @@ public final class MarkerOverlayState {
 		renderViews = List.copyOf(sorted);
 		frameReady = true;
 		return groups;
+	}
+
+	/** Keep the original primary or omit the group; selection runs only once per frame. */
+	private static @NotNull @Unmodifiable List<@NotNull HudGroup> survivingGroups(
+		@NotNull @Unmodifiable List<@NotNull HudGroup> groups, @NotNull Predicate<@NotNull ClientMarker> live) {
+		@NotNull List<@NotNull HudGroup> retained = new ArrayList<>(groups.size());
+		for (@NotNull HudGroup group : groups) {
+			if (!live.test(group.primary())) continue;
+			retained.add(group.sources().stream().allMatch(live) ? group
+				: new HudGroup(group.primary(), group.sources().stream().filter(live).toList()));
+		}
+		return List.copyOf(retained);
 	}
 
 	/**

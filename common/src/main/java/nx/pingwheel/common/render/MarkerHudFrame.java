@@ -44,7 +44,7 @@ public final class MarkerHudFrame {
 	private static final @NotNull MarkerHudFrame EMPTY = new MarkerHudFrame();
 	final @NotNull @Unmodifiable List<@NotNull MarkerView> views;
 	final @NotNull @Unmodifiable List<@NotNull MarkerLines> tracking;
-	private final @Nullable @Unmodifiable Map<@NotNull MarkerId,
+	private final @NotNull @Unmodifiable Map<@NotNull MarkerId,
 		@NotNull @Unmodifiable List<@NotNull HudSource<@NotNull HudProperty>>> capturedSources;
 	private final @NotNull @Unmodifiable Map<@NotNull MarkerId, @NotNull Plan> byId;
 	private final boolean hasTrackingRows;
@@ -55,7 +55,7 @@ public final class MarkerHudFrame {
 		@NotNull @Unmodifiable List<@NotNull MarkerView> views = MarkerOverlayState.INSTANCE.renderViews();
 		if (views.isEmpty() && tracking.isEmpty()) return EMPTY;
 		try {
-			return new MarkerHudFrame(views, tracking, ClientConfig.HANDLER.getConfig(), MarkerOverlayState.INSTANCE.propertySources(), true);
+			return new MarkerHudFrame(views, tracking, ClientConfig.HANDLER.getConfig(), MarkerOverlayState.INSTANCE.propertySources());
 		} catch (@NotNull RuntimeException | LinkageError | AssertionError failure) {
 			if (views.isEmpty()) InventoryTrackingDiagnostics.layoutFailed("config", failure);
 			else MarkerHudDraw.Preparation.HUD.failed(failure, () -> "views=" + views.size() + " tracking=" + tracking.size());
@@ -66,7 +66,7 @@ public final class MarkerHudFrame {
 	private MarkerHudFrame() {
 		views = List.of();
 		tracking = List.of();
-		capturedSources = null;
+		capturedSources = Map.of();
 		byId = Map.of();
 		hasTrackingRows = false;
 		limit = 0;
@@ -81,16 +81,9 @@ public final class MarkerHudFrame {
 	MarkerHudFrame(@NotNull @Unmodifiable List<@NotNull MarkerView> views,
 		@NotNull @Unmodifiable List<@NotNull MarkerLines> tracking, @NotNull ClientConfig config,
 		@NotNull @Unmodifiable Map<@NotNull MarkerId, @NotNull @Unmodifiable List<@NotNull HudSource<@NotNull HudProperty>>> sources) {
-		this(views, tracking, config, sources, false);
-	}
-
-	private MarkerHudFrame(@NotNull @Unmodifiable List<@NotNull MarkerView> views,
-		@NotNull @Unmodifiable List<@NotNull MarkerLines> tracking, @NotNull ClientConfig config,
-		@NotNull @Unmodifiable Map<@NotNull MarkerId, @NotNull @Unmodifiable List<@NotNull HudSource<@NotNull HudProperty>>> sources,
-		boolean captured) {
 		this.views = views;
 		this.tracking = tracking;
-		capturedSources = captured ? sources : null;
+		capturedSources = sources;
 		limit = config.getMaxTargetInfoLines();
 		nameColor = config.isMarkerNameColorEnabled();
 		contentColor = config.isMarkerContentColorEnabled();
@@ -192,8 +185,8 @@ public final class MarkerHudFrame {
 
 	/** A reentrant refresh or removal in either projection retires the shared allocation. */
 	public boolean usesTracking(@NotNull @Unmodifiable List<@NotNull MarkerLines> current) {
-		return tracking == current && (capturedSources == null || (views == MarkerOverlayState.INSTANCE.renderViews()
-			&& capturedSources == MarkerOverlayState.INSTANCE.propertySources()));
+		return tracking == current && views == MarkerOverlayState.INSTANCE.renderViews()
+			&& capturedSources == MarkerOverlayState.INSTANCE.propertySources();
 	}
 
 	public int firstTrackingRow(@NotNull MarkerLines marker) {

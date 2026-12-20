@@ -29,6 +29,7 @@ import nx.pingwheel.common.domain.PingTypeCatalog;
 import nx.pingwheel.common.domain.Target;
 import nx.pingwheel.common.interaction.cancel.WorldVector;
 import nx.pingwheel.common.marker.MarkerAnchor;
+import nx.pingwheel.common.marker.MarkerRemovalReason;
 import nx.pingwheel.common.marker.MarkerSnapshot;
 import nx.pingwheel.common.math.ScreenPos;
 import nx.pingwheel.common.name.ClientTargetNameStore;
@@ -135,6 +136,84 @@ class MarkerHudPreparationTest {
 		buffer.clear();
 		assertEquals(List.of("first"), source.rows());
 		assertThrows(UnsupportedOperationException.class, source.rows()::clear);
+	}
+
+	@Test void earlyRemovalDuringUpdateSkipsRetiredSiblingAndKeepsOtherTargets() {
+		@NotNull MarkerOverlayState overlay = MarkerOverlayState.INSTANCE;
+		@NotNull ClientMarkerStore store = ClientMarkerFixtures.localStore(1, 100);
+		@NotNull MarkerSnapshot first = snapshot(1, 1, "danger");
+		@NotNull MarkerSnapshot cancelled = snapshot(2, 1, "loot");
+		@NotNull MarkerSnapshot primary = snapshot(3, 1, "attention");
+		@NotNull MarkerSnapshot other = snapshot(4, 2, "take");
+		for (@NotNull MarkerSnapshot marker : List.of(first, cancelled, primary, other)) store.onCreated(marker, 0);
+		@NotNull List<@NotNull MarkerId> updated = new ArrayList<>();
+		overlay.clear();
+		try {
+			@NotNull @Unmodifiable List<@NotNull HudGroup> groups = overlay.prepareViews(store, new ClientTargetNameStore(),
+				RegistryAccess.EMPTY, WORLD, (@NotNull MarkerId id, @NotNull MarkerView view) -> {
+					updated.add(id);
+					if (id.equals(first.id())) {
+						store.onRemoved(cancelled.id(), MarkerRemovalReason.CANCELLED, 1);
+						overlay.forgetMarker(cancelled.id());
+					}
+					prepareCandidate(id, view);
+				});
+			assertEquals(first.id(), updated.getFirst());
+			assertFalse(updated.contains(cancelled.id()), "a view retired before its turn must not be updated");
+			assertEquals(List.of(other.id(), primary.id()), overlay.renderViews().stream().map(MarkerView::getId).toList());
+			assertEquals(List.of(primary.id(), other.id()), groups.stream().map(HudGroup::primary).map(ClientMarker::id).toList());
+			assertEquals(List.of(primary.id(), first.id()), groups.getFirst().sources().stream().map(ClientMarker::id).toList());
+			assertEquals(List.of(primary.id(), first.id()), Objects.requireNonNull(overlay.propertySources().get(primary.id()))
+				.stream().map(HudSource::sourceId).toList());
+			assertTrue(overlay.lookupPresentationPosition(cancelled.id(), cancelled.target(), WORLD).isEmpty());
+		} finally {
+			overlay.clear();
+		}
+	}
+
+	@Test void lastUpdateDropsPreparedSiblingAndPrimaryWithoutPromotingSurvivor() {
+		@NotNull MarkerOverlayState overlay = MarkerOverlayState.INSTANCE;
+		@NotNull ClientMarkerStore store = ClientMarkerFixtures.localStore(1, 100);
+		@NotNull MarkerSnapshot cancelled = snapshot(1, 1, "loot");
+		@NotNull MarkerSnapshot primary = snapshot(2, 1, "attention");
+		@NotNull MarkerSnapshot survivor = snapshot(3, 2, "danger");
+		@NotNull MarkerSnapshot retiredPrimary = snapshot(4, 2, "attention");
+		@NotNull MarkerSnapshot other = snapshot(5, 3, "take");
+		for (@NotNull MarkerSnapshot marker : List.of(cancelled, primary, survivor, retiredPrimary, other)) store.onCreated(marker, 0);
+		@NotNull List<@NotNull MarkerId> updated = new ArrayList<>();
+		overlay.clear();
+		try {
+			@NotNull @Unmodifiable List<@NotNull HudGroup> groups = overlay.prepareViews(store, new ClientTargetNameStore(),
+				RegistryAccess.EMPTY, WORLD, (@NotNull MarkerId id, @NotNull MarkerView view) -> {
+					prepareCandidate(id, view);
+					updated.add(id);
+					if (id.equals(other.id())) {
+						store.onRemoved(cancelled.id(), MarkerRemovalReason.CANCELLED, 1);
+						store.onRemoved(retiredPrimary.id(), MarkerRemovalReason.CANCELLED, 1);
+						overlay.forgetMarkers(List.of(cancelled.id(), retiredPrimary.id()));
+					}
+				});
+			assertEquals(other.id(), updated.getLast());
+			assertTrue(updated.containsAll(List.of(cancelled.id(), retiredPrimary.id())), "both removed views were already prepared");
+			assertEquals(List.of(other.id(), primary.id()), overlay.renderViews().stream().map(MarkerView::getId).toList());
+			assertEquals(Set.of(primary.id(), other.id()), overlay.propertySources().keySet());
+			assertEquals(List.of(primary.id()), Objects.requireNonNull(overlay.propertySources().get(primary.id()))
+				.stream().map(HudSource::sourceId).toList());
+			assertEquals(List.of(primary.id(), other.id()), groups.stream().map(HudGroup::primary).map(ClientMarker::id).toList());
+			assertEquals(List.of(primary.id(), other.id()), groups.stream().flatMap((@NotNull HudGroup group) -> group.sources().stream())
+				.map(ClientMarker::id).toList(), "inventory must not reintroduce a cancelled source or promote a sibling");
+			assertTrue(overlay.lookupPresentationPosition(cancelled.id(), cancelled.target(), WORLD).isEmpty());
+			assertTrue(overlay.lookupPresentationPosition(retiredPrimary.id(), retiredPrimary.target(), WORLD).isEmpty());
+			assertEquals(new WorldVector(8, 9, 10), overlay.lookupPresentationPosition(survivor.id(), survivor.target(), WORLD)
+				.orElseThrow(), "losing a primary does not evict a surviving sibling's trusted point");
+		} finally {
+			overlay.clear();
+		}
+	}
+
+	private static void prepareCandidate(@NotNull MarkerId id, @NotNull MarkerView view) {
+		view.replacePresentationLabels(List.of(new HudProperty(null, "custom", false, false)));
+		view.completeUpdate(view.entityPosition(ANCHOR, LIVE), new ScreenPos(20, 40, 1), id.value());
 	}
 
 	@Test void failedWinnerAndFailedRefreshHideOnlyUnusableSamplesAndPreserveEntityContinuity() {
