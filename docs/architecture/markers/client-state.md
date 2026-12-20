@@ -2,9 +2,9 @@
 
 This topic owns the client-side marker record and display contract: the
 synchronized record state, the independent visual deadline, synchronization
-fallback after packet loss, authoritative-removal tombstones, the temporary HUD
-winner projection, and the retained outline winner. The server's authoritative
-record lifetime is owned by
+fallback after packet loss, authoritative-removal tombstones, the per-target HUD
+presentation selection and winner projection, and the retained outline winner.
+The server's authoritative record lifetime is owned by
 [marker lifecycle](../authority/marker_lifecycle.md); recipient-scoped
 authoritative winner selection is owned by
 [ping winner](../authority/ping_winner.md). State-message acceptance is owned by
@@ -159,22 +159,21 @@ active same-target records (see [Temporary local winner](#temporary-local-winner
 a later authoritative update replaces it. The slot is exposed only while the
 referenced record is known, matches the key, and is visually active.
 
-The HUD presentation applies a separate, non-writing per-target selection over
-those renderable records: it presents at most one record per canonical target
-key, so several visually active same-target pings, whether from one sender or
-several, do not accumulate their displayed alpha. It prefers the exposed HUD
-winner slot. When no slot is exposed for the target — because no authoritative
-winner has arrived yet, or the winner record is unknown, mismatched, or its
-visual deadline has elapsed — while other same-target records remain visually
-active, the HUD instead presents the record selected by the authoritative
-ordering defined in
-[ping winner](../authority/ping_winner.md#deterministic-authoritative-ordering).
-A target with no visually active record contributes nothing to the HUD.
+The HUD groups renderable records by frozen logical target key. Within each
+group it considers sources from all senders, newest first in the
+[server's arrival and ID order](../authority/ping_winner.md#deterministic-authoritative-ordering).
+Each source contributes its own authorized information for as long as its
+record and content remain eligible. Updates and removals apply independently,
+subject to the sibling cleanup rules above.
 
-This presentation selection is not written back to the HUD winner slot or the
-outline history, and it does not modify stored records, synchronization state,
-or visual deadlines; it neither resurrects an expired record nor resets a
-display duration. It is separate from the fallback cleanup described above.
+Only one primary marker supplies the icon and position, so repeated pings do
+not accumulate opacity. The exposed winner takes precedence even if another
+source arrived later. If the assignment is missing, unknown, mismatched or
+past its visual deadline, the newest renderable record becomes primary.
+Without a renderable record the target contributes nothing.
+
+This read-only projection leaves records, visual deadlines, synchronization,
+the winner slot and outline history intact. Each marker keeps its own receipt.
 
 ## Outline target and retained last winner
 

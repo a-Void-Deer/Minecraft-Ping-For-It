@@ -12,10 +12,12 @@
 | [Policy and rule view](../../architecture/presentation/presentation_snapshot.md#server-policy-rule-view) | `PresentationSettingsPolicyTest`, `ConfigPresentationMigrationTest` and `ServerPresentationPolicyPacketsTest` cover policy reuse and edits, persistence inputs and rule-view codecs. |
 | Policy tick and diagnostics | `InventoryProductionPolicyTest` drives production reset and initial-baseline retry, including rule changes with an empty marker library. `PresentationDiagnosticsTest` and `PresentationServerDiagnosticsTest` exercise production warning paths with test appenders, including bounded client history. |
 
-`PresentationPropertyFormatterTest` checks the order of eligible rows in an
-overfull projection, including a translation whose visible prefix is blank.
-`ClientPresentationTest` exercises truncation and blank filtering with a
-custom provider, including rows made up of legacy formatting codes. See
+`PresentationPropertyFormatterTest` compares default and explicitly selected
+health and dropped-item quantities, including split grants and a missing or
+unusable item ID. Its overfull projection includes a translation with a blank
+visible prefix. Distinct references can still produce identical truncated text.
+`ClientPresentationTest` checks truncation, blank and formatting-only rows,
+plain provider text without an annotation, and provider failure. See
 [HUD layout](rendering.md#marker-sizes-and-label-layout)
 for allocation between properties and inventory.
 
@@ -55,8 +57,15 @@ See the [receipt lifecycle contract](../../architecture/rendering/names_chat.md#
 | --- | --- |
 | Receipt projection | `PresentationReceiptContentTest` and `PresentationReceiptProjectorTest` cover codec and pure projection; `PresentationServerReceiptTest` reaches production initial-send with headless fixtures. |
 | Message and pending completion | `ContentChatComposerTest` and `ContentChatLocalizationTest` cover composition and bundled locale inputs. `PendingContentChatControllerTest` covers callback failure and reentry; `PendingContentChatAcceptedStoresTest` drives lifecycle fences with actual stores headlessly. |
-| Runtime delivery | `ClientPingRuntimeContentReceiptTest` drives the packet-dispatched runtime and selected-locale composer with recording effects, including replay fences and grouped-key matching. Its tank fluid receipt is a separate path from the immediate inventory snapshot. |
+| Runtime delivery | `ClientPingRuntimeContentReceiptTest` drives the packet-dispatched runtime and selected-locale composer with recording effects, including single- and multi-property receipts, replay fences and grouped-key matching. Its tank fluid receipt is a separate path from the immediate inventory snapshot. |
 | Diagnostics | `ChatDiagnosticsTest` covers malformed-template fallback and locale lookup faults; `ClientBusinessDiagnosticsTest` checks locale-key cache warning and recovery with recording logs. |
+
+In `ClientPingRuntimeContentReceiptTest`, separate players mark opposite
+halves of a double chest. The fixture delivers encoded property updates and
+winner changes, then inspects the shared HUD rows. Separate grants for stress
+and capacity expose any attempt to combine the values into a percentage.
+The checks distinguish each source's color and updated value, restore the
+older selection on cancellation and keep each original chat receipt intact.
 
 ### Immediate inventory creation snapshot coverage
 
@@ -111,7 +120,9 @@ for the chat overlay and game restart.
 - Observe installed Create or Sable targets in a real world, including
   loaded-sublevel sampling cost and packet ordering.
 - Deliver a live receipt and completion in multiplayer, including the immediate
-  creation snapshot, rendered HUD/marker and chat overlay, audible feedback,
-  resource reload and locale switching. Trigger the [local invalid-target path](../../UI/ping-feedback.md#local-pre-commit-target-loss)
+  creation snapshot, grouped same-target property and tracking rows, rendered
+  HUD/marker and chat overlay, audible feedback, resource reload and locale
+  switching. See [marker names and extra information](manual-integration.md#marker-names-and-extra-information).
+  Trigger the [local invalid-target path](../../UI/ping-feedback.md#local-pre-commit-target-loss)
   in game and inspect the GUI; `MinecraftLocalErrorSinkTest` covers component
   composition.

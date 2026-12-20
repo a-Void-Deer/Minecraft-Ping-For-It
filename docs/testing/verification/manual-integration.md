@@ -98,20 +98,43 @@ Exclude vanilla rendering and fresh lookups when creating or cancelling a ping.
 
 ### Marker names and extra information
 
-1. With both color options on, have a teammate ping a plain block and a
-   living entity with visible health. Compare the block name and the health
-   row with their respective marker colors. Check the entity name, distance,
-   author label and chat separately. Turn each option off in turn and repeat.
-2. Use a resource pack that colors only part of a block's translated name.
+Allow enough time for several pings to overlap. Have both players turn on
+**Enable Intent Selection for Content** (`spatialSelector.contentIntentEnabled`)
+and both marker color options. Compare the results with
+[HUD row allocation and colors](../../architecture/rendering/hud_marker.md#target-information-rows-and-colors).
+
+1. In **Details**, ping two different state properties of the same block in
+   succession. Check for one icon, name, distance and author, with the newer
+   property closest to the name. Have a teammate mark the first property with
+   a different allowed annotation. Check that it appears once, then have the
+   teammate cancel it while the first selection is still active. Check the
+   restored annotation and current value. Each ping should produce one chat
+   receipt; updates and cancellations should leave those messages intact.
+2. Repeat on opposite halves of a double chest. Follow a property selection
+   with a **Danger** ping. Check that the primary changes and the property
+   keeps its source marker's color. **Details** uses the target type's default
+   marker color even when the annotation has a different color.
+3. Ping a plain block, a living entity and a dropped cobblestone stack. Check
+   name coloring and the neutral health and stack rows. Select **Health** or
+   **Item count** in **Details** and check that the same row gains emphasis
+   once, the name keeps its original colors and the row occupies one slot.
+   Turn each color option off in turn and repeat. Compare distance, author
+   and chat colors separately.
+4. Start with an unmarked container. Mark a property and track an item or
+   fluid. Have a teammate track a second resource in the same container.
+   Check the property first, followed by separate quantities without gaps.
+   Have the teammate use **Unping** and confirm that only their row disappears.
+   Have the two viewers use different limits. Set yours to `0` and change the
+   remaining resource's amount. While the rows are hidden, check that the name
+   keeps its original colors. Restore the limit and check that the updated
+   count returns without a new chat message. In a development client, inject
+   an `UNCERTAIN` tracking status and check that the row stays grey with
+   content coloring on and off.
+5. Use a resource pack that colors only part of a block's translated name.
    With name coloring on, toggle preservation of existing colors. Compare the
    whole name in both modes, then hide and restore the preservation control
    by toggling name coloring. Check that the previous choice returns.
-3. Track an item or fluid in a container. Set the line limit to zero while
-   the marker is active, change the stored amount and restore the limit.
-   Check that the name kept its original color while the count was hidden,
-   the latest count appears directly above it and no second chat line arrives.
-   Repeat with a second viewer using a different limit.
-4. In a development client, supply enough authorized annotations to fill the
+6. In a development client, supply enough authorized annotations to fill the
    maximum number of rows. Reduce the limit one step at a time and check which
    rows remain closest to the name. Inspect spacing at different GUI scales,
    near the top of the screen and where two markers overlap.

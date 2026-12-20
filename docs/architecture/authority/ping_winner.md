@@ -32,10 +32,12 @@ can shrink the snapshot and is owned by [marker lifecycle](marker_lifecycle.md).
 [Client marker state](../markers/client-state.md#outline-target-and-retained-last-winner)
 selects the outline target from the server's assignments;
 [outline rendering](../rendering/outline.md#common-entity-outlines) draws it.
-Non-winning markers remain active: choosing a winner does not implicitly delete
-the others. Each loser keeps its own owner, audience, selected content, tracking
-association and removal/expiry boundary. A later winner removal can therefore
-reveal a surviving marker created through a different member of the group.
+The HUD may show one primary marker per target while gathering target
+information from all visible same-target markers. Non-winning markers remain active:
+choosing a winner does not implicitly delete the others. Each loser keeps its
+own owner, audience, selected content, tracking association and removal/expiry
+boundary. A later winner removal can therefore reveal a surviving marker
+created through a different member of the group.
 
 On cancellation, expiry, authoritative invalidation, or owner disconnect, the
 server recomputes each affected recipient's winner among the remaining active

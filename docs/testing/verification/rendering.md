@@ -77,12 +77,13 @@ rim. In both pointer modes, near and far markers distinguish the companion's dis
 scaling from the arrow's fixed scale at a given icon setting. These CPU checks
 use a recording font, not rasterized text.
 
-The same fixture records labels and colors across both drawing passes. It
-checks the combined line limit, property priority, a failed measurement that
-retains its slot, and a hidden property or tracking row that still prevents
-name coloring. A resource annotation with a different Ping Type distinguishes
-the marker color from the annotation color. A grey tracking row checks status
-precedence.
+The same fixture records both drawing passes. Contrasting primary, source
+and annotation colors distinguish which one reaches each row. Cases include
+grey inventory states with coloring on and off, neutral and explicit defaults
+in the same position, and a hidden selection that prevents name coloring.
+Equal text on distinct property paths and repeated plain provider text both
+keep separate rows. A late default in a full list, consecutive tracking sources
+and a failed measurement that retains its slot exercise the shared line limit.
 
 `LabelTextStyleTest` records the visual characters and styles passed to the
 font. It checks whole-name preservation, forced color with other styles intact,
@@ -90,22 +91,34 @@ localized and legacy formatting, and reuse of the same name with different
 marker colors.
 
 `MarkerOverlayStatePresentationLookupTest` checks the marker view lookup used
-to position inventory tracking rows. The position, item-icon availability,
-property count and marker color come from the same prepared view. A different
-target, a dimension mismatch or a replaced payload cannot reuse that information.
+to position inventory tracking rows. Position and item-icon availability come
+from the same prepared view. A different target, a dimension mismatch or a
+replaced payload cannot reuse that information; an observed label snapshot and
+an already prepared sample remain detached from later replacements.
+
 `InventoryTrackingPreparationDiagnosticsTest` exercises hidden tracking,
-removal between preparation and draw, and reuse of retained data after the
-limit increases. `InventoryTrackingRendererTest` checks the candidate bound
-and verifies that preparing rows leaves the tracking entries intact.
+removal between preparation and draw, and reuse after the limit increases.
+Opposite chest halves share a position while equal labels keep distinct
+quantities and colors. Cases include a failed source and its recovery,
+revoking one creation snapshot, retaining a stale marker after tracking ends,
+batch removal, cancellation during distance sampling and session replacement.
+`InventoryTrackingRendererTest` checks the candidate bound and that preparing
+ordered, detached rows leaves the tracking entries intact.
+`InventoryTrackingRendererDiagnosticsTest` records the colors and row order
+when inventory renders without an ordinary view.
 
 `MarkerHudPreparationTest` and `EntityMarkerPointTest` exercise failed view
 preparation, a failed frame refresh, retained entity positions, item and color
-fallbacks and recovery. The HUD fixture also resolves an XP orb by runtime ID
-and distinguishes an absent orb, a removed orb and a live replacement.
-`CrosshairIndicatorBatchTest` distinguishes native
-drawing, host GUI flush and shared mesh submission failures. It checks that
-each propagates the original exception with one report. In both pointer modes,
-a failed host flush carries no marker identity.
+fallbacks and recovery. The HUD fixture distinguishes a failed primary from
+a failed sibling, checks source order and dimension changes, and removes
+markers in both the first and last update callbacks. It verifies that other
+targets survive and already prepared rows from a cancelled source disappear.
+It also resolves an XP orb by runtime ID and distinguishes an absent orb, a
+removed orb and a live replacement.
+`CrosshairIndicatorBatchTest` distinguishes native drawing, host GUI flush and
+shared mesh submission failures. It checks that each propagates the original
+exception with one report. In both pointer modes, a failed host flush carries
+no marker identity.
 
 Live font rendering and multiplayer display still need the
 [marker text scenarios](manual-integration.md#marker-names-and-extra-information).

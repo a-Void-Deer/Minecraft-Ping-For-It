@@ -12,10 +12,10 @@ Geometry collection, submission and flush order are owned by
 
 ## Drawing inputs
 
-The active marker view supplies the marker color and, when available, the item
-stack drawn as an item icon. The marker color is the view's Ping Type outline
-color from the [fixed catalog](../identity/catalogs.md). The item stack comes
-from the authorized
+The primary marker supplies the author, target name, marker color and, when
+available, the item stack drawn as an item icon. The marker color is its Ping
+Type outline color from the [fixed catalog](../identity/catalogs.md). The item
+stack comes from the authorized
 [presentation projection](../presentation/presentation_snapshot.md#basic-target-fields),
 so the HUD does not substitute a locally observed item entity. Item-icon
 visibility and its optional backplate are separate local
@@ -25,8 +25,10 @@ visibility and its optional backplate are separate local
 
 An unavailable authorized item icon can fall back to the ordinary marker.
 Failure to prepare a portrait, a label or a direction indicator omits only
-that element where possible. If an entire view cannot be prepared, the HUD
-omits it for that frame without promoting a different winner. A failed frame
+that element where possible. A source that fails preparation contributes no
+old rows. If the primary view fails, the HUD skips the ordinary marker and
+its property rows for that frame without promoting a sibling. Inventory
+tracking can still use the primary's fallback position. A failed frame
 refresh publishes no previous frame in its place. The next frame can retry;
 the [last trusted entity position](../markers/client-state.md#live-entity-display-position)
 remains available for the same target.
@@ -56,36 +58,39 @@ uses the arrow form, including one drawn next to an item icon.
 
 ## Target information rows and colors
 
-For each selected marker, take [property rows](../presentation/presentation_snapshot.md#property-ping)
-first, then fill any remaining places under the local line limit with
-inventory tracking rows. The first property sits closest to the name.
-Tracking starts immediately above the allocated properties, or directly above
-the name when there are none. A failed measurement leaves its allocated slot
-empty.
+All markers for a target share one local line limit. Allocate the
+[property rows](../presentation/presentation_snapshot.md#property-ping)
+above the name, starting with the default row when present. Fill remaining
+places with inventory tracking rows in source order, starting immediately
+above the last property or directly above the name. Separate tracking
+selections keep their own rows even when their labels match. A failed
+measurement leaves its allocated slot empty.
 
-The HUD checks for at least one eligible row from either source **before**
-applying the limit. Hiding all rows therefore leaves the color choice intact.
+The HUD checks for explicit property or tracking rows **before** applying
+the limit. A neutral default row takes one place, keeps its original color
+and allows name coloring. Hiding rows leaves the color decision intact.
 
-- With extra information, the name keeps its original appearance. Content
-  coloring gives all visible rows the marker color, even when an annotation
-  has a different Ping Type. With coloring off, rows use the default text
-  color. Grey inventory states take precedence in both cases.
-- Without extra information, [the composed name](names_chat.md#route-independent-target-names)
-  keeps its appearance unless name coloring is enabled. If preservation is
-  also enabled, a single explicitly colored character in the localized name
-  preserves the entire line. In all other cases where name coloring applies,
-  the marker color replaces every character's RGB, retaining other styles.
+- With active displayable content, the name keeps its original appearance. With
+  content coloring enabled, each active content row uses the whole-marker color
+  of the marker that supplied it, not its annotation Ping Type's color. With
+  coloring off, rows use the default text color. Grey inventory states take
+  precedence in both cases.
+- Without active displayable content, [the composed name](names_chat.md#route-independent-target-names)
+  keeps its appearance unless name coloring is enabled. If preservation is also
+  enabled, a single explicitly colored character in the localized name
+  preserves the entire line. Otherwise, when name coloring applies, the marker
+  color replaces every character's RGB, retaining other styles.
 
-These rules apply only when painting the target name and its information.
-The distance and the marker author's own label have independent colors.
+These rules apply only to the target name and its information rows. The
+distance and the marker author's own label have independent colors.
 
 ## Independent scales and layout
 
 For an on-screen marker, the icon stays centered on the projected point.
-Above it, the distance, target name, ordinary property rows and inventory
-tracking rows stack outward in that order. The full author label sits below the
-icon. Spacing accounts for label backgrounds, portraits and the selected icon's
-footprint, including its backplate or outline when drawn. Changing one
+Above it, the distance, target name, property rows and inventory tracking rows
+stack outward in that order. The full author label sits below the icon. Spacing
+accounts for label backgrounds, portraits and the selected icon's footprint,
+including its backplate or outline when drawn. Changing one
 [client scale](../../config/client.md#sound-reach-and-local-presentation) can
 move neighboring rows without resizing them.
 

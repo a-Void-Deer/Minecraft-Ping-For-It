@@ -19,7 +19,9 @@ across server selection, external refresh and client state. `DoubleChestCreation
 drives the production factory with headless world/chunk fixtures for both chest
 kinds, including topology change, missing metadata and optional-dispatch gates.
 `ClientPingRuntimeContentReceiptTest` exercises out-of-order tank winner delivery
-and lost-removal recovery in the client runtime.
+and lost-removal recovery in the client runtime. See
+[content receipt coverage](presentation.md#content-receipt-chat-and-pending-completion)
+for its grouped property HUD and receipt cases.
 
 See the separate checks for [logical wire keys](presentation.md#logical-target-wire-coverage),
 [grouped quotas and read authority](inventory.md#logical-container-quotas-and-scan-sharing),
@@ -29,15 +31,22 @@ and [tank](integrations.md#fluid-tank-topology-grouping-and-presentation) topolo
 ## Client marker runtime coverage
 
 For [client marker state](../../architecture/markers/client-state.md),
-`ClientMarkerStoreTest` covers retained outline winners under reordered updates,
-and `MarkerOverlayStateForgetTest` checks atomic batch removal at the render-view
-list boundary.
+`ClientMarkerStoreTest` covers retained outline winners under reordered updates.
+Its HUD cases compare the announced primary with the newest source, including
+different authors, equal arrival ticks, opposite halves of a double chest and
+distinct dimensions. They check that the immutable groups follow visual
+deadlines, stale retention and removal without changing the winner slot.
+`MarkerOverlayStateForgetTest` checks atomic batch removal of views and rows.
+Removing just a sibling's property invalidates the inventory layout even when
+the primary and inventory data stay the same.
 
 `ClientPingRuntimeTest` drives the real runtime and presentation session through
 readiness, create dispatch and same-ID external-locator updates with headless
 ports. `ClientBusinessDiagnosticsTest` uses recording logs and throwing
 transport callbacks for create and inventory `SELECT`, including the receipt
 and rate-limit behavior on failure.
+
+Live multiplayer winner changes and equal-arrival ties still need verification.
 
 ## Follow-server display and recovery time base
 

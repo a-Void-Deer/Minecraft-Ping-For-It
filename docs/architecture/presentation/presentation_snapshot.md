@@ -714,30 +714,39 @@ The atomic initial message carries a default display reference chosen by the
 server per target type even when the client uploaded no selection: entity health
 (`minecraft:entity.health`, exactly; there is no health alias), presented under
 the existing health-line rule that requires both current health and maximum
-health values to be present in the frozen-authorized and captured projection, a
-dropped item's `minecraft:item.id`
-formatted with its count, and `minecraft:target.name` for entity-block, block,
-and location targets. The default reference controls the marker's ordinary
-  display, may be formatted without a Ping Type, and selects which
-  frozen-authorized
-  property the HUD presents first; it is not a selection and never produces a
-  content receipt; it does not limit which fields remain available or received,
-  and it is not a legacy marker-shape fallback. For entity-block,
-  block, and location targets, the `minecraft:target.name` default is consumed by
-  the authoritative marker name line rather than added as a second property line.
-  The marker name is sent whenever the server's frozen authorization includes
-  it and the server knows it, independently of the default reference and of any
-  non-null property annotation; the name is not exempt from the creation-time
-  field policy. The provider's candidate rows are the default non-name
-  reference and the properties carrying an explicit non-null Ping Type
-  annotation in a deterministic, de-duplicated order; [marker HUD
-  drawing](../rendering/hud_marker.md#target-information-rows-and-colors) owns
-  how those candidates share the per-marker target-info line limit with
-  inventory rows and how they are colored. A field whose annotation is null is
-  still retained and server-projected but is not displayed unless the default
-  reference selects it, and presenting count context still requires its parent
-  field to be frozen-authorized.
-  An annotation on `minecraft:target.name` does not add another name line.
+health values in the frozen-authorized and captured projection, a dropped
+item's `minecraft:item.id` formatted with its count when available, and
+`minecraft:target.name` for entity-block, block, and location targets. The
+default reference controls the marker's ordinary display, may be formatted
+without a Ping Type, and selects which frozen-authorized property the HUD
+presents first. It is not a selection and never produces a content receipt,
+does not limit which fields remain available or received, and is not a legacy
+marker-shape fallback. For entity-block, block, and location targets, the
+`minecraft:target.name` default is consumed by the authoritative marker name
+line rather than added as a second property line. The marker name is sent
+whenever the server's frozen authorization includes it and the server knows it,
+independently of the default reference and of any non-null property annotation;
+the name is not exempt from the creation-time field policy.
+
+Every property row takes its value, formatting dependencies and annotation
+from one marker's frozen-authorized projection. Unannotated fields remain
+available as context but only the primary marker can supply a neutral default
+row. Even an explicit `minecraft:target.name` annotation leaves the name on
+its own line.
+
+The default row gives priority to the newest displayable selection of health
+or, for a dropped item, `minecraft:item.id` or `minecraft:item.count`. An
+explicit selection emphasizes the row once, for example `注意：圆石×64`.
+If one create selects both item fields, the count annotation takes precedence.
+If only the selected count is available, it uses the standalone count format.
+Without a displayable selection the primary's neutral row can appear.
+
+Other rows require a non-null annotation. Within each source they follow
+complete reference order (adapter, field, literal record path). Across
+sources, each reference uses its newest displayable annotation. Removing it
+can reveal an older selection with its own updated value. Identical text
+alone never combines references. [Marker HUD drawing](../rendering/hud_marker.md#target-information-rows-and-colors)
+owns allocation and coloring.
 
 Property Ping Types are code-defined and independent of the whole-marker Ping
 Type list owned by [catalogs](../identity/catalogs.md). The default allowed set
