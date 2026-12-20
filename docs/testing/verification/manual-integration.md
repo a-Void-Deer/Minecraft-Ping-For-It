@@ -114,13 +114,32 @@ and both marker color options. Compare the results with
    with a **Danger** ping. Check that the primary changes and the property
    keeps its source marker's color. **Details** uses the target type's default
    marker color even when the annotation has a different color.
-3. Ping a plain block, a living entity and a dropped cobblestone stack. Check
-   name coloring and the neutral health and stack rows. Select **Health** or
-   **Item count** in **Details** and check that the same row gains emphasis
-   once, the name keeps its original colors and the row occupies one slot.
-   Turn each color option off in turn and repeat. Compare distance, author
-   and chat colors separately.
-4. Start with an unmarked container. Mark a property and track an item or
+3. Ping a plain block and a living entity. Check name coloring and the neutral
+   health row. Select **Health** in **Details** and check that the same row
+   gains emphasis once, the name keeps its original colors and the row occupies
+   one slot. Turn each color option off in turn and repeat. Compare distance,
+   author and chat colors separately.
+4. Ping a dropped stack of 64 cobblestone blocks. Look for one centered label,
+   `Cobblestone x 64` in English, with a white suffix. Vary **Target Text Size**
+   and **Extra Text Size** so each part is taller in turn. Check the shared
+   background, bottom alignment and spacing. Set **Maximum Target Info Lines**
+   to `0` and repeat with a renamed single item. Check that its full name and
+   ` x 1` remain visible. Restore the line limit.
+5. Select **Item** in **Details** and have a teammate select **Item count**
+   on the same drop. Check for two chat receipts and one HUD label without
+   annotation prefixes. Have the teammate cancel. Only the count should lose
+   its emphasis. For fresh pings, deny the count field on the server and
+   check that the suffix disappears. Then allow the count and deny the item
+   ID instead. Check that the suffix returns. Restore the original policy.
+6. Color part of a translated item name with a resource pack. Mark **Item**
+   with **Preserve Target Name Colors** enabled. Check that **Marker Content
+   Color** switches the entire name between the source marker color and its
+   original colors, even with **Marker Name Color** off. The count stays
+   white. Repeat with only **Item count** marked: the name keeps its colors
+   and the suffix switches between the source color and white. In a development
+   client, supply contrasting marker colors for the two selections and verify
+   that each part uses its own color.
+7. Start with an unmarked container. Mark a property and track an item or
    fluid. Have a teammate track a second resource in the same container.
    Check the property first, followed by separate quantities without gaps.
    Have the teammate use **Unping** and confirm that only their row disappears.
@@ -130,11 +149,11 @@ and both marker color options. Compare the results with
    count returns without a new chat message. In a development client, inject
    an `UNCERTAIN` tracking status and check that the row stays grey with
    content coloring on and off.
-5. Use a resource pack that colors only part of a block's translated name.
+8. Use a resource pack that colors only part of a block's translated name.
    With name coloring on, toggle preservation of existing colors. Compare the
    whole name in both modes, then hide and restore the preservation control
    by toggling name coloring. Check that the previous choice returns.
-6. In a development client, supply enough authorized annotations to fill the
+9. In a development client, supply enough authorized annotations to fill the
    maximum number of rows. Reduce the limit one step at a time and check which
    rows remain closest to the name. Inspect spacing at different GUI scales,
    near the top of the screen and where two markers overlap.

@@ -12,12 +12,15 @@
 | [Policy and rule view](../../architecture/presentation/presentation_snapshot.md#server-policy-rule-view) | `PresentationSettingsPolicyTest`, `ConfigPresentationMigrationTest` and `ServerPresentationPolicyPacketsTest` cover policy reuse and edits, persistence inputs and rule-view codecs. |
 | Policy tick and diagnostics | `InventoryProductionPolicyTest` drives production reset and initial-baseline retry, including rule changes with an empty marker library. `PresentationDiagnosticsTest` and `PresentationServerDiagnosticsTest` exercise production warning paths with test appenders, including bounded client history. |
 
-`PresentationPropertyFormatterTest` compares default and explicitly selected
-health and dropped-item quantities, including split grants and a missing or
-unusable item ID. Its overfull projection includes a translation with a blank
-visible prefix. Distinct references can still produce identical truncated text.
-`ClientPresentationTest` checks truncation, blank and formatting-only rows,
-plain provider text without an annotation, and provider failure. See
+`PresentationPropertyFormatterTest` covers default and explicitly selected
+health rows. For dropped items it checks separate ID and count grants, counts
+without a usable ID, a missing count and unchanged chat formatting. Both item
+selections leave the full property budget available. Its overfull projection
+includes a translation with a blank visible prefix, and distinct references
+can still produce identical truncated text.
+
+`ClientPresentationTest` checks truncation, blank and formatting-only
+rows, plain provider text without an annotation, and provider failure. See
 [HUD layout](rendering.md#marker-sizes-and-label-layout)
 for allocation between properties and inventory.
 
@@ -66,6 +69,11 @@ winner changes, then inspects the shared HUD rows. Separate grants for stress
 and capacity expose any attempt to combine the values into a percentage.
 The checks distinguish each source's color and updated value, restore the
 older selection on cancellation and keep each original chat receipt intact.
+
+The same fixture delivers separate item ID and count grants for one dropped
+item. It checks count updates alongside the unknown-name fallback and
+restores older counts after cancellation or expiry. Neither operation adds
+property rows or rewrites chat.
 
 ### Immediate inventory creation snapshot coverage
 

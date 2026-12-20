@@ -85,10 +85,18 @@ Equal text on distinct property paths and repeated plain provider text both
 keep separate rows. A late default in a full list, consecutive tracking sources
 and a failed measurement that retains its slot exercise the shared line limit.
 
+For dropped items, unequal text widths and fractional scales check that the
+name and count share one centered background and align at the bottom. The
+fixture swaps the taller part and checks spacing to properties and tracking.
+If count measurement fails, it checks for a stray name or background. Zero,
+single and full row limits exercise independent source colors, fallback after
+removal and the space available for other properties.
+
 `LabelTextStyleTest` records the visual characters and styles passed to the
 font. It checks whole-name preservation, forced color with other styles intact,
 localized and legacy formatting, and reuse of the same name with different
-marker colors.
+marker colors. Direct and batched draws alternate the selected item field to
+check that name colors, bold and italic styles stay out of the count.
 
 `MarkerOverlayStatePresentationLookupTest` checks the marker view lookup used
 to position inventory tracking rows. Position and item-icon availability come
