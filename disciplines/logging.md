@@ -179,8 +179,9 @@ Audit every `NORMAL` site for disclosure:
   from fixed text or finite enum/code values, never provider text, names, UUIDs,
   paths, positions or stack frames.
 - A template is fixed prose with audited `SafeDiagnosticValue.number(long)`,
-  `number(double)`, `bool` or `code` values. `code` checks shape, not meaning,
-  and `number` does not make a coordinate safe.
+  `number(double)`, `number(BigDecimal)`, `bool` or `code` values. Use the
+  bounded decimal overload when rounding to a double could hide a difference.
+  `code` checks shape, not meaning, and `number` does not make a coordinate safe.
 - `NORMAL` failure detail is a stable class token, not a class name, message,
   stack, cause, suppressed graph or free-form context.
 - Use one `failure` or `event` call for summary and higher-detail context; a

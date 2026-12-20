@@ -112,7 +112,20 @@ return per held focus, restart on focus change, a clamped clock rewind, a
 gesture hit and a due
 dwell on the same sample sharing one return, a blocked gesture that ends outside
 Back not clearing the lock, and idempotent `end` with an unblocked fresh
-session.
+session. Its stroke-gated cases cover withdrawing below the stroke on the
+deadline without cancelling an independent gesture or releasing the shared
+lock, a fresh dwell after re-crossing, and a shortcut needing no hover credit.
+
+`SpatialBackFreezeTest` drives real turns through `SpatialController`. It
+checks the first Back contact after other choices or a content refresh, the
+time and angle boundaries (including wraparound, narrow sectors and fractional
+input), and protection taking priority over an otherwise valid retrace.
+It distinguishes a physical departure from a projection correction and the
+exact timeout from the first later sample. The thaw tests check event identity,
+fresh timing without frozen gesture credit, the independent held lock and
+one freeze per visit. Re-entry, pruning, release and cancellation cases guard
+against stale protection or spurious thaws. `SpatialControllerTest` checks
+that a dwell-opened child remains unprotected.
 
 ## Headless spatial radial menu
 
@@ -128,13 +141,21 @@ eligible dwell or turn.
 
 `SpatialControllerTest` checks when the controller reports the read-only forward
 dwell window for an enterable branch with a default action at the exact frozen
-stroke gate; a focused branch inside the stroke band, a leaf and Back report
-none. The window carries the latest effective movement as its start and the
+stroke gate; a focused branch inside the stroke band and a leaf report none.
+The forward dwell window carries the latest effective movement as its start and the
 frozen threshold as its duration. Reading it advances no navigation, and the
 branch enters once at that threshold. Effective movement starts and restarts the
 window; zero input and projection confinement leave the start unchanged; a
 replaced root re-points it to the new focus entry at that entry's start; cancel
 clears it.
+
+`SpatialControllerTest` also covers stroke-gated Back dwell: the shared
+deadzone and stroke boundary needs actual focus, sub-stroke Back focus keeps
+its release behavior without a dwell window, the stroke starts the dwell,
+movement above it preserves the window, shrinking below it clears the dwell,
+re-crossing starts a fresh window, and completion returns once without
+cascading. A Back retrace can build before the stroke while disabled shortcuts
+do not preempt the stroke-started dwell.
 
 `SpatialSelectorSessionTest`, `NativeSelectorInputTest`,
 `NativeSelectorContentTest` and `SelectorToggleLabelsTest` cover the production
@@ -154,7 +175,7 @@ change an ordinary forward branch. Back retrace and Back turn both require
 gesture awareness enabled and the Back exception off; an ordinary radial menu
 retraces toward its parent anchor, a row-anchored item or fluid menu retraces
 toward its selected row, and a blocked retrace cannot rearm itself inside a new
-deadzone. Sustained Back hover remains available under every gesture
+deadzone. Stroke-admitted Back hover remains available under every gesture
 combination. A gesture and a due dwell on the same sample return only one level,
 and a gesture return blocks the same physical action from cascading through the
 parent Back. `ClientPingRuntimeInteractionTest` covers the pre-open trajectory
@@ -183,9 +204,12 @@ cover the gesture helper, row model and production session. Shared-threshold
 cases distinguish an exact equality landing (inclusive deadzone, no side intent,
 ordinary row release) from a further actual outward crossing that establishes
 side intent and can enter the selected item's menu on the Forward side, with
-overshoot still discarded on reversal. Reaching the stroke on the Back side
-never returns by itself. `InventoryGestureTest` covers the list Back retrace
-corridor at the logical midpoint of the Back-side panel edge in both
+overshoot still discarded on reversal. `InventoryGestureTest` compares split
+and batched fractional approaches to the Back stroke in both orientations.
+It distinguishes a physical landing from an equal endpoint after alignment,
+panel movement or discarded overshoot, and checks withdrawal on reversal.
+The same fixture covers the list Back retrace corridor at the logical
+midpoint of the Back-side panel edge in both
 orientations, and the list Back turn's own approach, corner and outbound
 evidence, including split outbound samples, net direction and rejection of
 screen-edge or raw overshoot that does not produce a real Back stroke.
@@ -193,10 +217,16 @@ screen-edge or raw overshoot that does not produce a real Back stroke.
 retrace toward its row and its parent-row anchor. Its retrace-travel cases also
 cover `repositionExternal`, rebase and viewport clipping whose follow-up tiny
 input cannot supply travel; alignment and a blocked gesture cannot release the
-shared Back lock. `SpatialSelectorSessionTest` adds screen-edge-clipped batched and
+shared Back lock. Its external Back cases distinguish focus from a completed
+side stroke and check that an item push does not arm freeze protection.
+`SpatialSelectorSessionTest` adds screen-edge-clipped batched and
 split mixed-XY strokes that cannot manufacture a retrace or turn, a row change
 after Back focus is lost that cannot reuse the prior approach bearing, and true
-perpendicular turns whose approach is split or batched.
+perpendicular turns whose approach is split or batched. Its list Back cases
+cover release suppression before dwell, withdrawal and fresh timing, screen-edge
+stroke completion and the held lock across relayout. Turning into the list
+preserves a genuine Details thaw without freezing the list; both off-axis
+dwell and a short in-corridor retrace remain available.
 `NativeSelectorContentTest` feeds mixed
 item/fluid packets through the production
 content bridge. `SpatialInventoryNavigationIntegrationTest` provides the headless

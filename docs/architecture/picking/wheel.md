@@ -165,9 +165,9 @@ While a deeper layer is active, an ancestor title keeps the full line, so an
 opened branch stays full on its existing breadcrumb frame. The cue never
 acknowledges a choice on its own.
 
-An available Back affordance keeps its two-ended short line at rest even while
-unfocused; sustained focus grows that line, losing focus returns it to rest, and
-Back adds no branch rear frame. A Back turn shortcut does not wait for the line.
+Back keeps the two short ends visible even when unfocused. The line grows
+only during an admitted [Back dwell](#back-hover-return-state) and retracts
+when that dwell is withdrawn. Back has no branch rear frame.
 
 Titles remain single-line at their configured text size and are painted
 complete; each title frame takes its natural width from its own complete label.
@@ -222,12 +222,17 @@ A focused radial Back receives the sector-underlay emphasis and sibling
 sector-underlay dimming in both ranges. Its frame background stays at base
 coverage and the other frames rest. Below the stroke distance its frame stays at
 the resting appearance; at or beyond it, the frame takes its established
-selected frame appearance. Its [Back dwell](#back-hover-return-state) progress
-and return timing continue across the distance without restarting.
-A focused Back never follows the pointer or owns the trail. Disabled or reserved
-focus and ancestor menus do not join the emphasis and keep their established
-base coverage and treatments; inventory-list surfaces and their Back affordance
+selected frame appearance. A focused Back never follows the pointer or owns
+the trail. Disabled or reserved focus and ancestor menus do not join the
+emphasis and keep their established base coverage and treatments;
+inventory-list surfaces and their Back affordance
 instead follow the coverage rules in [Inventory list](#inventory-list).
+
+On a frozen radial Back, pixel ice covers the frame background beneath the
+label, border and progress line. As it melts, cracks spread and icicles
+shorten. A thaw releases one burst of shards from the last visible frozen
+frame, independent of the new focus or pointer position. Reduced motion keeps
+the melting ice but suppresses the flying shards.
 
 Opacity is split by layer: the wheel opacity preference scales only the radial
 underlays' background coverage, while the target opacity preference scales the
@@ -739,12 +744,12 @@ They are independent distances from that same origin, not distances added
 together. Travel that stays within the deadzone carries no side intent. With a
 longer stroke, progress beyond the deadzone engages the side hint and freezes
 pointer Y and mouse selection; on the Back side it also establishes Back focus
-and prevents a release from committing the selected row. Reaching the stroke
-distance is not itself a return; [Back-hover](#back-hover-return-state) owns the
-sustained return, and [the Back gesture
-gate](#headless-spatial-menu-model) owns the gesture admissions. On the Forward
-side, reaching the stroke distance can enter the selected item's menu only
-under [the Details intent gate](#details). A disabled Forward path creates
+and prevents a release from committing the selected row. Reaching the Back
+stroke admits [Back dwell](#back-hover-return-state) rather than immediately
+returning. [Back gestures](#headless-spatial-menu-model) can still return
+early. On the Forward side, reaching the stroke distance can enter the
+selected item's menu only under [the Details intent gate](#details).
+A disabled Forward path creates
 no new release-cancellation behavior: it does not turn that side into Back.
 When the deadzone and stroke coincide, arriving exactly on the shared boundary
 remains inside the deadzone, has no side intent, and leaves the ordinary list
@@ -931,26 +936,58 @@ Removing a valid winner triggers
 The return state machine is a standalone, headless client model. One held
 interaction shares its timer and held-Back block across radial and
 inventory-list Back affordances, including an inventory item's or fluid row's
-Back. Sustained hover is always available. A session freezes the resolved dwell
-at its start, so a later preference change cannot alter a running interaction;
-the follow choice resolves to the same held snapshot's Entry Dwell. While a
-Back affordance is focused, sustained focus accumulates dwell in the shared
-read-only dwell window; rendering samples that window without advancing
-navigation, and [the native Back line](#native-selector-presentation) owns its
-paint. At the dwell threshold the model reports one return trigger and then
+Back. A session freezes the resolved dwell at its start, so a later preference
+change cannot alter a running interaction; the follow choice resolves to the
+same held snapshot's Entry Dwell. Neither gesture setting disables dwell.
+
+Ordinary dwell starts when Back is focused outside the inclusive deadzone and
+the pointer reaches the held entry stroke. Radial menus measure distance from
+their origin; the inventory list uses its side progress from
+the panel edge, including permitted screen-edge travel. Only focus is needed
+to suppress release on Back. Movement within Back at or beyond the stroke
+does not restart the timer. Moving inside the stroke or changing the focused
+choice or menu clears it; meeting both conditions again starts a full dwell
+at that sample's timestamp. The renderer samples the read-only dwell window
+for [the Back line](#native-selector-presentation) without advancing navigation.
+
+At the dwell threshold the model reports one return trigger and then
 blocks the same held focus, so a single sustained focus never cascades through
 several levels — even when the menu changes to the parent and the focus stays in
-the Back direction.
-The same block covers a gesture return: a gesture and a due dwell on one sample
-can issue only one return, and a return produced by an admitted Back retrace or
-qualified Back turn cannot cascade through the parent Back. The block is
-released only when effective physical movement takes focus out of Back;
-projection-only or stationary focus loss and outward movement saturated at zero
-effective travel leave it blocked. A deliberate physical leave and re-entry
-arms exactly one new return. Switching the focused menu restarts the dwell
-clock. A rewound clock keeps its original baseline and reports the minimum
-instead of restarting. Ending the interaction clears the timer and the block,
-and a new session always starts unblocked.
+the Back direction. The same block covers a gesture return: a gesture and a due
+dwell on one sample can issue only one return, and a return produced by an
+admitted Back retrace or qualified Back turn cannot cascade through the parent
+Back. The block is released only when effective physical movement takes focus
+out of Back; projection-only or stationary focus loss and outward movement
+saturated at zero effective travel leave it blocked. A deliberate physical
+leave and re-entry arms exactly one new return. A rewound clock keeps its
+original baseline and reports the minimum instead of restarting. Ending the
+interaction clears the timer and the
+block, and a new session always starts unblocked.
+
+Only a qualified forward turn into a radial submenu enables accidental-return
+protection, even when Back shortcuts are disabled. The inventory list and its
+externally opened item and fluid menus do not qualify. Check the first Back
+focus of that visit, including the turn endpoint, even if the pointer passed
+other choices first. Back freezes if both conditions hold:
+
+- The first focus occurs within 500 ms of entry, including the deadline.
+- From the child origin, the pointer deviates from the parent direction by
+  **more than** half of `min(30°, Back sector width)`. A straight first
+  approach uses up the opportunity just as an off-axis approach does.
+
+This check precedes Back shortcuts on the same sample and can trigger before
+the stroke. While frozen, Back retains its normal focus and release behavior
+but accepts neither dwell nor shortcuts. Moving to the centerline or inside
+the stroke while still in Back does not thaw it. An effective physical move
+out of Back (including into the deadzone) or a freeze lasting **more than
+5000 ms** thaws it. If still eligible on timeout, dwell starts from zero on
+the thaw sample. Frozen movement earns no shortcut credit. Unprotected
+shortcuts keep their own gates and need not wait for the dwell stroke.
+
+Only effective physical input counts as entering or leaving Back for this
+protection. Projection, resize, relayout and content updates cannot simulate
+either event. A thaw does not reset the separate held-Back block. Ending the
+visit or replacing its surface discards active ice without a shatter.
 
 The preference keys, including the follow sentinel, and their local authority
 are owned by

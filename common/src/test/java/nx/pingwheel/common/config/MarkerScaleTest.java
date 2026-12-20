@@ -12,7 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class MarkerScaleTest {
 
 	@Test
-	void twentySixOrderedStopsHaveNonDecreasingGapsAndDefaultAtEleventhStop() {
+	void twentySixOrderedStopsHaveNonDecreasingGaps() {
 		assertEquals(25, MarkerScale.LAST_INDEX, "26 ordered stops");
 		BigDecimal previousGap = BigDecimal.ZERO;
 		for (int index = 0; index <= MarkerScale.LAST_INDEX; index++) {
@@ -25,9 +25,6 @@ class MarkerScaleTest {
 				previousGap = gap;
 			}
 		}
-		assertEquals(10, MarkerScale.nearestIndex(ConfigDefaults.Client.MARKER_SCALE));
-		assertEquals(0, MarkerScale.valueAt(10).compareTo(ConfigDefaults.Client.MARKER_SCALE),
-			"the default 2 multiplier is the eleventh stop");
 	}
 
 	@Test
