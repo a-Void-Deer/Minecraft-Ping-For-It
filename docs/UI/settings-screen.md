@@ -159,8 +159,11 @@ The following controls use vanilla-style dropdowns:
 
 The button shows the localized current value. The menu lists localized choices
 in their declared order and marks the current value separately from the mouse
-or keyboard highlight. The button and highlighted choice provide native help
-and narration. Tooltips stay clear of the whole menu when space permits.
+or keyboard highlight. The closed button's tooltip and narration describe
+what the setting controls. This help stays the same when the value changes.
+In the open menu, both follow the highlight and explain the effect of that
+choice. For example, Player Info's `Hold` choice names the bound player-list
+key. Tooltips stay clear of the whole menu when space permits.
 
 The menu stays inside the list viewport. It opens below the button when it
 fits, otherwise on the side with more room. In a very short viewport it can
@@ -193,9 +196,9 @@ help. A term is not banned merely because it is technical: when a technical
 concept is the setting itself, help explains what choosing it changes. Debugging
 and performance options still state accurately what the choice shows or changes.
 
-Numeric controls give each direction's benefit, boolean controls explain Off and
-On, and enum controls explain every mode by its effect. A direction states a
-cost only when that cost does not follow from the opposite direction's benefit.
+Numeric controls give each direction's benefit. Boolean controls explain Off
+and On. Mention a cost only if the opposite direction's benefit does not
+already explain it.
 When the setting is itself a behavior, such as the Double-Click Danger window,
 both directions may describe the resulting feel instead of only a benefit. For
 example, Physical Slots per Tick help says that decreasing uses less performance
@@ -351,10 +354,10 @@ Alt again. If `DEBUG` is already selected, opening without Alt keeps the
 A read-only server viewer sees the authoritative value, including `DEBUG`, but
 cannot open the menu.
 
-Both rows provide native hover and keyboard-focus help localized in every
-bundled locale. The help distinguishes the redacted `NORMAL` profile from
-unredacted detailed profiles and keeps `DEBUG` and the modifier that reveals it
-undisclosed.
+Each profile's help explains whether the log hides or includes sensitive
+information. The button and the ordinary choices give no hint that `DEBUG`
+exists. Its help appears only when the choice is visible. All help keeps the
+activation gesture undisclosed.
 
 ## Performance monitor controls
 

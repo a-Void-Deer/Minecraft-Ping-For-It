@@ -67,7 +67,9 @@ Exclude vanilla rendering and fresh lookups when creating or cancelling a ping.
    stacked rows, upward opening, one-row menu, wheel and scrollbar. With the
    narrator on, move between choices by mouse and Up/Down. Check that the
    selected value stays marked, the narrator follows the highlight and the
-   tooltip leaves the choices visible where space permits.
+   tooltip leaves the choices visible where space permits. Rebind the player
+   list key and check that Hold names the new key. Switch to Compact and
+   verify that the closed button still explains what Player Info controls.
 2. Click the caption or arrow to open the menu, then click a choice to confirm.
    Repeat using Enter, keypad Enter and Space. Hold a key across opening or
    confirmation and check for unintended edits. Try Escape, Tab, Shift+Tab,
@@ -75,12 +77,15 @@ Exclude vanilla rendering and fresh lookups when creating or cancelling a ping.
    that cancellation preserves the value and focus traverses in both directions.
 3. On Linux and macOS, test both [logging menus](../../UI/settings-screen.md#logging-profile-controls)
    by mouse and keyboard. Start each run at `NORMAL` with permission to edit
-   server settings. Press Alt/Option after opening and verify that
-   `DEBUG` stays hidden. Reopen with the modifier held, release it and choose
-   `DEBUG`. Check the monitor subgroup, immediate client change and server
-   draft. Reopen without the modifier: the caption still shows `DEBUG`, the
-   menu omits it and help keeps the gesture hidden. Check the server row
-   becomes read-only if permission is revoked during selection.
+   server settings. Check that the closed help and ordinary choices do not
+   reveal the hidden entry. Press Alt/Option after opening and verify that
+   `DEBUG` stays hidden. Reopen with the modifier held and check that each
+   choice explains whether sensitive information is logged. Release the
+   modifier and choose `DEBUG`. Check the monitor subgroup,
+   immediate client change and server draft. Reopen without the modifier: the
+   caption still shows `DEBUG`, the menu omits it and help keeps the gesture
+   hidden. Check the server row becomes read-only if permission is revoked
+   during selection.
 4. In Server Policy, type distinct white and black list drafts, switch target
    types and return. Check the drafts survive and switching views sends no
    request. While a field toggle is editable, open the menu over it and have
@@ -142,10 +147,12 @@ behind the camera. Open **Markers & Range** and:
    along that bearing instead. `Screen Edge` must place it inside the margins
    on the matching edge, with front and behind bearings preserved under
    asymmetric margins. An on-screen front target must not get a pointer.
-4. Hover and keyboard-focus the position, radius, and margin controls in English
-   and one other bundled locale. Check whether keyboard focus is visibly
-   indicated, and check readable help that names every mode and states both
-   directions' effects for each slider.
+4. In English and one other bundled locale, hover and keyboard-focus the
+   position, radius and margin controls. Check that keyboard focus is visible.
+   The closed position button should describe its purpose across mode changes.
+   Highlight each mode and check that its tooltip and narration explain where
+   the pointer appears or that it is hidden. Check both directions' effects in
+   each slider's help.
 5. Set left and top to maximum and right and bottom to minimum. Close settings
    with Done and note the four saved values in the client configuration file.
    With GUI Scale fixed, shrink only the width until 40% of the GUI width falls

@@ -177,7 +177,8 @@ resource fixtures.
 when opening the [logging menus](../../UI/settings-screen.md#logging-profile-controls)
 by mouse and keyboard. It varies physical keys independently of event flags,
 changes Alt mid-menu, and checks the offered values, retained `DEBUG` caption,
-help and effects of confirmation on the client runtime and server draft. It
+separate button and profile hints, concealment of the activation gesture and
+the effects of confirmation on the client runtime and server draft. It
 also exercises read-only rows, permission loss and configuration replacement
 while a menu is open.
 
@@ -270,11 +271,13 @@ the menu.
 pointer position entry with its mode-filtered rows: `OFF` adds neither radius nor
 margins, `CROSSHAIR` adds the radius, and `SCREEN_EDGE` adds the two paired
 margin rows. `SettingsEnumOptionTest` opens all five client enum menus and
-checks candidate order, captions, narration, shared and per-mode help, and
-native save counts during browsing, reselection and confirmed changes.
-`SettingsLocalizationCoverageTest` covers the position value labels, the
-dropdown narration usage resource and the formatted radius and margin labels
-and help in all eight bundled locales.
+checks candidate order, captions, the setting hint after confirmation and the
+highlighted choice's narration, including the player-list key binding. It
+counts native saves during browsing, reselection and confirmed changes.
+`SettingsLocalizationCoverageTest` checks the button and candidate resources
+and their argument signatures in all eight locales, along with position value
+labels, dropdown narration usage and the formatted radius and margin labels
+and help.
 
 `SteppedSliderTest` covers headless integer and float slider projection,
 off-stop value and caption retention, and value codecs. The integer edit cases
@@ -306,9 +309,11 @@ setter and native save calls when skipping intermediate choices. They cover
 caption and arrow clicks, held keys, Tab traversal, cancellation without
 activating Back, wheel routing, scrollbar dragging, focus after row reflow and
 stale input after resize, configuration replacement or a policy broadcast.
-The server cases inspect the channel draft and its dirty fields before and
-after permission loss. For Server Policy they check the selected rule view
-and pending requests for both a read-only viewer and an editor.
+The server cases check the button and candidate hints for Default Channel
+Mode and the Server Policy target type. They inspect the channel draft and its
+dirty fields before and after permission loss. For Server Policy they check
+the selected rule view and pending requests for both a read-only viewer and
+an editor.
 
 The mounted marker controls check independent edits, exact off-stop captions
 and handle projection through resize and category re-entry, and persistence
