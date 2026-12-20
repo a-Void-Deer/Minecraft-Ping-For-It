@@ -40,6 +40,7 @@ import nx.pingwheel.common.presentation.PresentationSettings;
 import nx.pingwheel.common.presentation.inventory.InventoryCreationSnapshot;
 import nx.pingwheel.common.presentation.inventory.InventoryResourceKind;
 import nx.pingwheel.common.domain.Target;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 import nx.pingwheel.common.presentation.preview.PresentationPreviewAccess;
@@ -63,8 +64,8 @@ public final class ClientPresentation {
 	private Map<String, List<PresentationPropertyRef>> childBlack = Map.of();
 	private final Map<String, Map<String, PresentationField>> compatible = new LinkedHashMap<>();
 	private final Map<String, Map<String, PresentationField>> acceptedServerCatalog = new LinkedHashMap<>();
-	private final Map<String, PresentationUiProvider> providers = new LinkedHashMap<>();
-	private String providerId = "default";
+	private final @NotNull Map<@NotNull String, @NotNull HudProvider> providers = new LinkedHashMap<>();
+	private @NotNull String providerId = "default";
 	private long epoch;
 	private long view;
 	private long ticks;
@@ -84,7 +85,7 @@ public final class ClientPresentation {
 		registry.register(InventoryPresentation.INSTANCE);
 		registerOptionalCreate();
 		for (PresentationAdapter adapter : List.copyOf(adapters)) registry.register(adapter);
-		registerProvider("default", ClientPresentation::defaultLabels);
+		providers.put(providerId, PresentationPropertyFormatter::hudProperties);
 	}
 
 	private void registerOptionalCreate() {
@@ -513,11 +514,29 @@ public final class ClientPresentation {
 			grant.authorization().childBlack());
 	}
 
+	@FunctionalInterface
+	private interface HudProvider {
+		@NotNull @Unmodifiable List<@NotNull HudProperty> rows(@NotNull PresentationView view);
+	}
+
 	/** Provider changes affect presentation only: no packets or source work. */
-	public void registerProvider(String id, PresentationUiProvider provider) {
+	public void registerProvider(@NotNull String id, @NotNull PresentationUiProvider provider) {
 		Objects.requireNonNull(id, "id");
 		if (id.isBlank() || providers.containsKey(id)) throw new IllegalArgumentException("duplicate UI provider");
-		providers.put(id, Objects.requireNonNull(provider, "provider"));
+		Objects.requireNonNull(provider, "provider");
+		providers.put(id, projection -> textRows(provider.labels(projection)));
+	}
+
+	private static @NotNull @Unmodifiable List<@NotNull HudProperty> textRows(@Nullable List<@Nullable String> supplied) {
+		if (supplied == null) return List.of();
+		@NotNull List<@NotNull HudProperty> bounded = new ArrayList<>();
+		for (@Nullable String line : supplied) {
+			@Nullable String boundedLine = PresentationPropertyFormatter.shortHudLine(line);
+			if (boundedLine == null) continue;
+			bounded.add(new HudProperty(null, boundedLine, false, false));
+			if (bounded.size() >= ClientConfigBounds.MAX_TARGET_INFO_LINES) break;
+		}
+		return List.copyOf(bounded);
 	}
 
 	public boolean selectProvider(String id) {
@@ -526,19 +545,15 @@ public final class ClientPresentation {
 		return true;
 	}
 
-	public @Unmodifiable List<String> labels(PresentationView projection) {
+	public @NotNull @Unmodifiable List<@NotNull String> labels(@NotNull PresentationView projection) {
+		return PresentationPropertyFormatter.labelText(hudProperties(projection));
+	}
+
+	/** One authorized marker's candidates; a neutral default does not consume an explicit slot. */
+	public @NotNull @Unmodifiable List<@NotNull HudProperty> hudProperties(@NotNull PresentationView projection) {
 		try {
-			@Nullable List<@Nullable String> supplied = providers.get(providerId).labels(Objects.requireNonNull(projection));
-			if (supplied == null) return List.of();
-			List<String> bounded = new ArrayList<>();
-			for (@Nullable String line : supplied) {
-				@Nullable String boundedLine = PresentationPropertyFormatter.shortHudLine(line);
-				if (boundedLine == null) continue;
-				bounded.add(boundedLine);
-				if (bounded.size() >= ClientConfigBounds.MAX_TARGET_INFO_LINES) break;
-			}
-			return List.copyOf(bounded);
-		} catch (RuntimeException ignored) {
+			return providers.get(providerId).rows(Objects.requireNonNull(projection));
+		} catch (@NotNull RuntimeException ignored) {
 			Diagnostics.client().atNormal().rateLimited(HUD_PROVIDER).report(Level.WARN, "presentation/hud-provider", "empty-labels",
 				"The selected HUD label provider failed, so the marker HUD uses empty labels.",
 				() -> "provider=" + providerId, ignored);
@@ -547,7 +562,7 @@ public final class ClientPresentation {
 	}
 
 	/** Package-private verification seam for the built-in label projection. */
-	static @Unmodifiable List<String> defaultLabels(PresentationView view) {
+	static @NotNull @Unmodifiable List<@NotNull String> defaultLabels(@NotNull PresentationView view) {
 		return PresentationPropertyFormatter.labels(view);
 	}
 

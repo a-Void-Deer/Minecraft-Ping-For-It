@@ -19,7 +19,9 @@ import nx.pingwheel.common.marker.MarkerAnchor;
 import nx.pingwheel.common.marker.MarkerSnapshot;
 import nx.pingwheel.common.domain.Target;
 import java.util.UUID;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import org.jetbrains.annotations.Unmodifiable;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -215,6 +217,23 @@ class ClientPresentationTest {
 		expected.add("A".repeat(64));
 		for (int i = 1; i <= ClientConfigBounds.MAX_TARGET_INFO_LINES - 2; i++) expected.add("line " + i);
 		assertEquals(expected, client.labels(PresentationView.empty()));
+		@NotNull @Unmodifiable List<@NotNull HudProperty> rows = client.hudProperties(PresentationView.empty());
+		assertEquals(expected, rows.stream().map(HudProperty::text).toList());
+		assertThrows(UnsupportedOperationException.class, rows::clear);
+	}
+
+	@Test void plainProviderTextCannotClaimASelectionAndFailureDoesNotLeakPreviousRows() {
+		@NotNull String phrase = "Attention: Health: 5 / 20";
+		client.registerProvider("plain", view -> List.of(phrase));
+		client.registerProvider("broken", view -> { throw new IllegalStateException("unavailable"); });
+		assertTrue(client.selectProvider("plain"));
+		assertEquals(List.of(new HudProperty(null, phrase, false, false)), client.hudProperties(PresentationView.empty()));
+		assertEquals(List.of(phrase), client.labels(PresentationView.empty()));
+		assertTrue(client.selectProvider("broken"));
+		assertTrue(client.hudProperties(PresentationView.empty()).isEmpty());
+		assertTrue(client.selectProvider("default"));
+		assertTrue(client.hudProperties(PresentationView.empty()).isEmpty());
+		assertTrue(sent.isEmpty());
 	}
 
 	@Test void resetZeroCannotPublishAuthorityAndTombstonesHaveNoProjection() {

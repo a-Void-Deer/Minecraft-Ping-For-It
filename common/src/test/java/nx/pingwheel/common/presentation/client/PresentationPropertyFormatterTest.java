@@ -14,11 +14,16 @@ import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.util.FormattedCharSequence;
 import nx.pingwheel.common.config.ClientConfigBounds;
+import nx.pingwheel.common.domain.MarkerId;
 import nx.pingwheel.common.domain.PingType;
 import nx.pingwheel.common.domain.PingTypeCatalog;
+import nx.pingwheel.common.network.PresentationS2CPacket;
+import nx.pingwheel.common.presentation.PresentationBasic;
 import nx.pingwheel.common.presentation.PresentationPropertyRef;
 import nx.pingwheel.common.presentation.PresentationSection;
 import nx.pingwheel.common.presentation.PresentationValue;
+import nx.pingwheel.common.presentation.TestContentGrants;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Unmodifiable;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -30,6 +35,9 @@ class PresentationPropertyFormatterTest {
 	private static final String BASIC = "minecraft:basic";
 	private static final String CREATE = "create:presentation";
 	private static final PresentationPropertyRef HEALTH = PresentationPropertyRef.root(BASIC, "minecraft:entity.health");
+	private static final @NotNull PresentationPropertyRef MAX_HEALTH = PresentationPropertyRef.root(BASIC, "minecraft:entity.max_health");
+	private static final @NotNull PresentationPropertyRef ITEM = PresentationPropertyRef.root(BASIC, "minecraft:item.id");
+	private static final @NotNull PresentationPropertyRef STACK_COUNT = PresentationPropertyRef.root(BASIC, "minecraft:item.count");
 	private static final PresentationPropertyRef COUNT = new PresentationPropertyRef(CREATE,
 		"create:inventory.summary", List.of("counts", "minecraft:cobblestone"));
 	private static final PresentationPropertyRef RPM = new PresentationPropertyRef(CREATE,
@@ -49,9 +57,9 @@ class PresentationPropertyFormatterTest {
 			Map.of(COUNT, "request", RPM, "danger"));
 		var view = new PresentationView("entity", HEALTH, Map.of(BASIC, basic, CREATE, create));
 		assertEquals(List.of(
-			new PresentationPropertyFormatter.LabelProperty(HEALTH, null),
-			new PresentationPropertyFormatter.LabelProperty(COUNT, "request"),
-			new PresentationPropertyFormatter.LabelProperty(RPM, "danger")),
+			new PresentationPropertyFormatter.LabelProperty(HEALTH, null, true),
+			new PresentationPropertyFormatter.LabelProperty(COUNT, "request", false),
+			new PresentationPropertyFormatter.LabelProperty(RPM, "danger", false)),
 			PresentationPropertyFormatter.plan(view));
 		assertNotNull(view.field(BASIC, "minecraft:target.name"),
 			"the name remains available independently of the health default");
@@ -62,11 +70,11 @@ class PresentationPropertyFormatterTest {
 			Map.of("minecraft:entity.health", new PresentationValue.NumberValue(5),
 				"minecraft:entity.max_health", new PresentationValue.NumberValue(20)), false,
 			Map.of(HEALTH, "attention"));
-		assertEquals(List.of(new PresentationPropertyFormatter.LabelProperty(HEALTH, "attention")),
+		assertEquals(List.of(new PresentationPropertyFormatter.LabelProperty(HEALTH, "attention", true)),
 			PresentationPropertyFormatter.plan(new PresentationView("entity", HEALTH, Map.of(BASIC, basic))));
 		var missingDefault = new PresentationView("entity", COUNT, Map.of(BASIC, basic));
 		assertNull(missingDefault.property(COUNT));
-		assertEquals(List.of(new PresentationPropertyFormatter.LabelProperty(HEALTH, "attention")),
+		assertEquals(List.of(new PresentationPropertyFormatter.LabelProperty(HEALTH, "attention", false)),
 			PresentationPropertyFormatter.plan(missingDefault),
 			"the absent default is not fabricated, but an unrelated explicit health ping remains visible");
 		var unannotated = new PresentationSection(BASIC, 1, basic.fields(), false);
@@ -95,16 +103,34 @@ class PresentationPropertyFormatterTest {
 
 	@Test void defaultLabelsKeepOrderedQualifiedCandidatesAndSkipInvalidEntriesAtSharedLimit() throws IOException {
 		withEnglishTranslations(Map.of("presentation.pingforit.type.danger.phrase", " ".repeat(64) + "%s"), () -> {
-			var view = overLimitView();
+			@NotNull PresentationView view = overLimitView(true);
 			@Unmodifiable List<String> expected = List.of("default_value",
 				"value_01", "value_02", "value_03", "value_04", "value_05",
 				"value_06", "value_07", "value_08", "value_09");
 			assertOrderedValues(PresentationPropertyFormatter.labels(view), expected);
+			assertOrderedValues(PresentationPropertyFormatter.hudProperties(view).stream().map(HudProperty::text).toList(), expected);
 			assertOrderedValues(new ClientPresentation(packet -> fail("HUD labels must not send packets")).labels(view), expected);
 		});
 	}
 
-	private static PresentationView overLimitView() {
+	@Test void neutralDefaultDoesNotDisplaceTheLastExplicitCandidateButTextRemainsCapped() throws IOException {
+		withEnglishTranslations(Map.of("presentation.pingforit.type.danger.phrase", " ".repeat(64) + "%s"), () -> {
+			@NotNull ClientPresentation client = new ClientPresentation(packet -> fail("HUD must not send"));
+			@NotNull PresentationView view = overLimitView(false);
+			@NotNull @Unmodifiable List<@NotNull HudProperty> rows = client.hudProperties(view);
+			int limit = ClientConfigBounds.MAX_TARGET_INFO_LINES;
+			assertEquals(limit + 1, rows.size());
+			assertEquals(new HudProperty(view.defaultRef(), "a default: default_value", false, true), rows.getFirst());
+			assertEquals(limit, rows.stream().filter(HudProperty::explicit).count());
+			assertEquals(PresentationPropertyRef.root(LATE, "zz:b_field_%02d".formatted(limit)), rows.getLast().ref());
+			assertTrue(rows.getLast().text().endsWith("value_%02d".formatted(limit)));
+			@NotNull @Unmodifiable List<@NotNull String> visible = rows.subList(0, limit).stream().map(HudProperty::text).toList();
+			assertEquals(visible, client.labels(view));
+			assertEquals(visible, ClientPresentation.defaultLabels(view));
+		});
+	}
+
+	private static @NotNull PresentationView overLimitView(boolean annotateDefault) {
 		var basic = new PresentationSection(BASIC, 1,
 			Map.of("minecraft:target.name", new PresentationValue.Text("Named"),
 				"minecraft:entity.health", new PresentationValue.NumberValue(5),
@@ -118,7 +144,7 @@ class PresentationPropertyFormatterTest {
 		annotations.put(PresentationPropertyRef.root(LATE, "zz:a_blank"), "danger");
 		var defaultRef = PresentationPropertyRef.root(LATE, "zz:a_default");
 		fields.put("zz:a_default", new PresentationValue.Text("default_value"));
-		annotations.put(defaultRef, "attention");
+		if (annotateDefault) annotations.put(defaultRef, "attention");
 		fields.put("zz:a_denied", new PresentationValue.Text("denied_marker"));
 		annotations.put(PresentationPropertyRef.root(LATE, "zz:a_denied"), "attention");
 		for (int i = 1; i <= ClientConfigBounds.MAX_TARGET_INFO_LINES + 1; i++) {
@@ -171,7 +197,7 @@ class PresentationPropertyFormatterTest {
 			"minecraft:entity.type", new PresentationValue.Text("minecraft:zombie")), false);
 		var view = new PresentationView("entity", HEALTH, Map.of(BASIC, section));
 		assertNotNull(view.property(other), "a received context field remains available to consumers");
-		assertEquals(List.of(new PresentationPropertyFormatter.LabelProperty(HEALTH, null)),
+		assertEquals(List.of(new PresentationPropertyFormatter.LabelProperty(HEALTH, null, true)),
 			PresentationPropertyFormatter.plan(view), "only the default and explicitly annotated refs produce lines");
 	}
 
@@ -196,7 +222,7 @@ class PresentationPropertyFormatterTest {
 			"minecraft:target.name", new PresentationValue.Text("{\"text\":\"Named\"}")), false,
 			Map.of(name, "attention"));
 		var view = new PresentationView("entity", HEALTH, Map.of(BASIC, section));
-		assertEquals(List.of(new PresentationPropertyFormatter.LabelProperty(HEALTH, null)),
+		assertEquals(List.of(new PresentationPropertyFormatter.LabelProperty(HEALTH, null, true)),
 			PresentationPropertyFormatter.plan(view),
 			"the annotated name is excluded while the non-name default still produces its line");
 		List<String> labels = ClientPresentation.defaultLabels(view);
@@ -205,16 +231,102 @@ class PresentationPropertyFormatterTest {
 			"no property line repeats the authoritative target name");
 	}
 
-	@Test void droppedItemDefaultAndCountContextAreUnaffectedByTheNameExclusion() {
-		var item = PresentationPropertyRef.root(BASIC, "minecraft:item.id");
-		var section = new PresentationSection(BASIC, 1, Map.of(
-			"minecraft:item.id", new PresentationValue.Text("minecraft:cobblestone"),
-			"minecraft:item.count", new PresentationValue.NumberValue(64)), false);
-		var view = new PresentationView("dropped_item", item, Map.of(BASIC, section));
-		assertEquals(List.of(new PresentationPropertyFormatter.LabelProperty(item, null)),
-			PresentationPropertyFormatter.plan(view),
-			"the dropped-item default is not the name and stays displayable");
-		assertEquals(1, ClientPresentation.defaultLabels(view).size());
+	@Test void healthSelectionReusesOnlyThePairedDefaultAndMaximumStaysIndependent() throws IOException {
+		withEnglishTranslations(() -> {
+			@NotNull ClientPresentation client = new ClientPresentation(packet -> fail("HUD must not send"));
+			@NotNull @Unmodifiable Map<@NotNull String, @NotNull PresentationValue> fields = Map.of(
+				HEALTH.fieldId(), new PresentationValue.NumberValue(5),
+				MAX_HEALTH.fieldId(), new PresentationValue.NumberValue(20),
+				"minecraft:entity.type", new PresentationValue.Text("minecraft:zombie"));
+			@NotNull PresentationView ordinary = new PresentationView("entity", HEALTH, Map.of(BASIC,
+				new PresentationSection(BASIC, 1, fields, false)));
+			assertEquals(List.of(new HudProperty(HEALTH, "Health: 5 / 20", false, true)), client.hudProperties(ordinary));
+			@NotNull PresentationView selected = new PresentationView("entity", HEALTH, Map.of(BASIC,
+				new PresentationSection(BASIC, 1, fields, false, Map.of(HEALTH, "attention", MAX_HEALTH, "danger"))));
+			assertEquals(List.of(new HudProperty(HEALTH, "Attention: Health: 5 / 20", true, true),
+				new HudProperty(MAX_HEALTH, "Danger: Maximum health: 20", true, false)), client.hudProperties(selected));
+
+			@NotNull PresentationView hpOnly = new PresentationView("entity", HEALTH, Map.of(BASIC,
+				new PresentationSection(BASIC, 1, Map.of(HEALTH.fieldId(), new PresentationValue.NumberValue(5)),
+					false, Map.of(HEALTH, "attention"))));
+			assertTrue(client.hudProperties(hpOnly).isEmpty(), "the other view's maximum is not context for this marker");
+		});
+	}
+
+	@Test void droppedItemCountTakesTheDefaultSlotWithoutChangingTheChatValue() throws IOException {
+		withEnglishTranslations(Map.of("block.minecraft.cobblestone", "Cobblestone"), () -> {
+			@NotNull ClientPresentation client = new ClientPresentation(packet -> fail("HUD must not send"));
+			assertEquals(List.of(new HudProperty(ITEM, "Cobblestone × 64", false, true)),
+				client.hudProperties(droppedItem(Map.of())));
+			assertEquals(List.of(new HudProperty(ITEM, "Danger: Cobblestone × 64", true, true)),
+				client.hudProperties(droppedItem(Map.of(ITEM, "danger"))));
+			@NotNull HudProperty count = new HudProperty(STACK_COUNT, "Attention: Cobblestone × 64", true, true);
+			assertEquals(List.of(count), client.hudProperties(droppedItem(Map.of(STACK_COUNT, "attention"))));
+			@NotNull PresentationView both = droppedItem(Map.of(ITEM, "danger", STACK_COUNT, "attention"));
+			assertEquals(List.of(count), client.hudProperties(both));
+			assertEquals(List.of("Attention: Cobblestone × 64"), client.labels(both));
+			assertEquals(List.of("Attention: Cobblestone × 64"), ClientPresentation.defaultLabels(both));
+			assertEquals("Item count: 64", PresentationPropertyFormatter.valueComponent(both, STACK_COUNT).getString());
+		});
+	}
+
+	private static @NotNull PresentationView droppedItem(
+		@NotNull @Unmodifiable Map<@NotNull PresentationPropertyRef, @NotNull String> annotations) {
+		@NotNull PresentationSection section = new PresentationSection(BASIC, 1, Map.of(
+			ITEM.fieldId(), new PresentationValue.Text("minecraft:cobblestone"),
+			STACK_COUNT.fieldId(), new PresentationValue.NumberValue(64)), false, annotations);
+		return new PresentationView("dropped_item", ITEM, Map.of(BASIC, section));
+	}
+
+	@Test void splitMarkerGrantsCannotSupplyEachOthersItemOrCount() throws IOException {
+		withEnglishTranslations(Map.of("block.minecraft.cobblestone", "Cobblestone"), () -> {
+			@NotNull ClientPresentation client = new ClientPresentation(packet -> {});
+			client.tick(true);
+			assertTrue(client.offer(PresentationS2CPacket.offer(81, Map.of(BASIC, PresentationBasic.fields()), Map.of(BASIC, 1))));
+			assertTrue(client.reset(PresentationS2CPacket.reset(81, 1, Map.of())));
+			@NotNull PresentationSection source = droppedItem(Map.of(ITEM, "danger", STACK_COUNT, "attention"))
+				.sections().get(BASIC);
+			client.store().initial(81, 1, 1, "dropped_item", ITEM,
+				TestContentGrants.content(TestContentGrants.basic(Set.of(ITEM.fieldId()))), source, 1);
+			client.store().initial(81, 1, 2, "dropped_item", ITEM,
+				TestContentGrants.content(TestContentGrants.basic(Set.of(STACK_COUNT.fieldId()))), source, 1);
+			assertEquals(List.of(new HudProperty(ITEM, "Danger: Cobblestone", true, true)),
+				client.hudProperties(client.view(new MarkerId(1))));
+			assertEquals(List.of(new HudProperty(STACK_COUNT, "Attention: Item count: 64", true, true)),
+				client.hudProperties(client.view(new MarkerId(2))));
+			@NotNull PresentationView unselectedCount = new PresentationView("dropped_item", ITEM, Map.of(BASIC,
+				new PresentationSection(BASIC, 1, Map.of(STACK_COUNT.fieldId(), new PresentationValue.NumberValue(64)), false)));
+			assertTrue(client.hudProperties(unselectedCount).isEmpty(), "a count alone is not a default item");
+		});
+	}
+
+	@Test void unusableItemIdKeepsTheAnnotatedCountFirstInItsNativeFormat() throws IOException {
+		withEnglishTranslations(() -> {
+			@NotNull PresentationPropertyRef type = PresentationPropertyRef.root(BASIC, "minecraft:entity.type");
+			@NotNull PresentationSection section = new PresentationSection(BASIC, 1, Map.of(
+				ITEM.fieldId(), new PresentationValue.Text("not a valid id"),
+				STACK_COUNT.fieldId(), new PresentationValue.NumberValue(8),
+				type.fieldId(), new PresentationValue.Text("minecraft:item")), false,
+				Map.of(type, "danger", ITEM, "danger", STACK_COUNT, "attention"));
+			assertEquals(List.of(new HudProperty(STACK_COUNT, "Attention: Item count: 8", true, true),
+				new HudProperty(type, "Danger: Entity type: minecraft:item", true, false)),
+				PresentationPropertyFormatter.hudProperties(new PresentationView("dropped_item", ITEM, Map.of(BASIC, section))));
+		});
+	}
+
+	@Test void distinctReferencesKeepSeparateRowsEvenWhenTruncatedTextIsIdentical() throws IOException {
+		@NotNull String prefix = "x".repeat(64);
+		withEnglishTranslations(Map.of("presentation.pingforit.type.attention.phrase", prefix + "%s"), () -> {
+			@NotNull PresentationPropertyRef type = PresentationPropertyRef.root(BASIC, "minecraft:entity.type");
+			@NotNull PresentationView view = new PresentationView("entity", HEALTH, Map.of(BASIC,
+				new PresentationSection(BASIC, 1, Map.of(HEALTH.fieldId(), new PresentationValue.NumberValue(5),
+					MAX_HEALTH.fieldId(), new PresentationValue.NumberValue(20), type.fieldId(), new PresentationValue.Text("zombie")),
+					false, Map.of(HEALTH, "attention", MAX_HEALTH, "attention", type, "danger"))));
+			assertEquals(List.of(new HudProperty(HEALTH, prefix, true, true),
+				new HudProperty(MAX_HEALTH, prefix, true, false),
+				new HudProperty(type, "Danger: Entity type: zombie", true, false)), PresentationPropertyFormatter.hudProperties(view));
+			assertEquals(List.of(prefix, prefix, "Danger: Entity type: zombie"), ClientPresentation.defaultLabels(view));
+		});
 	}
 
 	@Test void kineticStressCapacityAndAvailableFormatAsSuFromTheSameProjection() throws IOException {
