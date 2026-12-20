@@ -166,12 +166,20 @@ config send seam with headless diagnostics.
 ## Logging-profile configuration and controls
 
 `LoggingProfileConfigTest`, `ServerConfigLoggingProfileTest`,
-`ServerSettingsLoggingProfileTest`, `LoggingProfileControlTest`,
-`LoggingProfileScreenTest`, `SettingsCategoryCatalogTest`,
-`SettingsLocalizationCoverageTest` and `ServerConfigVarNumbersTest` cover the
-client and server profile configuration, remote leaf, drafts, controls, mounted
-rows, catalog placement and bundled locales. These are headless configuration,
-control, mounted-screen and resource fixtures.
+`ServerSettingsLoggingProfileTest`, `LoggingProfileScreenTest`,
+`SettingsCategoryCatalogTest`, `SettingsLocalizationCoverageTest` and
+`ServerConfigVarNumbersTest` cover the client and server profile
+configuration, remote leaf, drafts, mounted dropdown rows, catalog placement
+and bundled locales. These are headless configuration, mounted-screen and
+resource fixtures.
+
+`LoggingProfileScreenTest` substitutes the GLFW key read and counts Alt checks
+when opening the [logging menus](../../UI/settings-screen.md#logging-profile-controls)
+by mouse and keyboard. It varies physical keys independently of event flags,
+changes Alt mid-menu, and checks the offered values, retained `DEBUG` caption,
+help and effects of confirmation on the client runtime and server draft. It
+also exercises read-only rows, permission loss and configuration replacement
+while a menu is open.
 
 ## Performance monitor coverage
 
@@ -253,15 +261,20 @@ grouping rules.
 `DeferredActionCoordinatorTest`, `SettingsScreenFocusKeyTest`,
 `SettingsListFocusTest`, `InventorySizeOptionTest`, `OptionUtilsDecimalTest` and
 `ClientConfigValidationTest` cover layout, native widget/list, focus, codec,
-formatting and cooldown-feedback coverage.
+formatting and cooldown-feedback coverage. `SettingsDropdownMenuTest` checks
+placement above and below the button, tooltip clearance, compact viewports,
+selection after scrolling and narration when the current value is absent from
+the menu.
 
 `SettingsCategoryCatalogTest` covers the marker scale rows and the off-screen
 pointer position entry with its mode-filtered rows: `OFF` adds neither radius nor
 margins, `CROSSHAIR` adds the radius, and `SCREEN_EDGE` adds the two paired
-margin rows. `SettingsEnumOptionTest` covers the position captions and shared
-tooltip, while `SettingsLocalizationCoverageTest` covers the position value
-labels and the formatted radius and margin labels and help in all eight bundled
-locales.
+margin rows. `SettingsEnumOptionTest` opens all five client enum menus and
+checks candidate order, captions, narration, shared and per-mode help, and
+native save counts during browsing, reselection and confirmed changes.
+`SettingsLocalizationCoverageTest` covers the position value labels, the
+dropdown narration usage resource and the formatted radius and margin labels
+and help in all eight bundled locales.
 
 `SteppedSliderTest` covers headless integer and float slider projection,
 off-stop value and caption retention, and value codecs. The integer edit cases
@@ -287,6 +300,15 @@ slider cases check off-stop caption and value retention with handle projection
 through resize and re-entry. They distinguish same-stop input from drag and
 keyboard edits, and compare an unchanged source file on untouched close with
 the persisted final value after editing.
+
+The [dropdown cases](../../UI/settings-screen.md#dropdown-controls) count
+setter and native save calls when skipping intermediate choices. They cover
+caption and arrow clicks, held keys, Tab traversal, cancellation without
+activating Back, wheel routing, scrollbar dragging, focus after row reflow and
+stale input after resize, configuration replacement or a policy broadcast.
+The server cases inspect the channel draft and its dirty fields before and
+after permission loss. For Server Policy they check the selected rule view
+and pending requests for both a read-only viewer and an editor.
 
 The mounted marker controls check independent edits, exact off-stop captions
 and handle projection through resize and category re-entry, and persistence
@@ -336,6 +358,9 @@ hidden edit for the next session.
 Live mode switching, tooltip presentation and keyboard-focus visibility for the
 off-screen pointer controls still need client validation; see the
 [direction-indicator scenario](manual-integration.md#direction-indicator).
+Live dropdown rendering, tooltips, spoken narration, GUI scale changes and
+physical Alt or Option input still need client validation; see the
+[settings scenario](manual-integration.md#settings).
 
 ## Assembled settings-screen resize
 

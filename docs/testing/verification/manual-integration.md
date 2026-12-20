@@ -62,10 +62,30 @@ Exclude vanilla rendering and fresh lookups when creating or cancelling a ping.
 
 ### Settings
 
-1. On both macOS and Linux, use a live Minecraft client with an integrated or dedicated server and permission to edit server settings. In the focused game window, repeat these steps for both [logging rows](../../UI/settings-screen.md#logging-profile-controls):
-   - Set the row to `NORMAL`. Hold Option on macOS or Alt on Linux and activate the row twice. Check for `DEEP` after the first activation and `DEBUG` after the second.
-   - Release the modifier without activating the row. Check that its caption stays at `DEBUG`.
-   - Activate the row again with the modifier released. Check that it moves to `NORMAL`. Activate it twice more without the modifier; the caption should cycle through `DEEP` and back to `NORMAL`.
+1. Open [Player Info and Team Color](../../UI/settings-screen.md#dropdown-controls)
+   in two locales. Narrow the window and change GUI Scale. Check the arrows,
+   stacked rows, upward opening, one-row menu, wheel and scrollbar. With the
+   narrator on, move between choices by mouse and Up/Down. Check that the
+   selected value stays marked, the narrator follows the highlight and the
+   tooltip leaves the choices visible where space permits.
+2. Click the caption or arrow to open the menu, then click a choice to confirm.
+   Repeat using Enter, keypad Enter and Space. Hold a key across opening or
+   confirmation and check for unintended edits. Try Escape, Tab, Shift+Tab,
+   clicking the original button and clicking Back through an open menu. Check
+   that cancellation preserves the value and focus traverses in both directions.
+3. On Linux and macOS, test both [logging menus](../../UI/settings-screen.md#logging-profile-controls)
+   by mouse and keyboard. Start each run at `NORMAL` with permission to edit
+   server settings. Press Alt/Option after opening and verify that
+   `DEBUG` stays hidden. Reopen with the modifier held, release it and choose
+   `DEBUG`. Check the monitor subgroup, immediate client change and server
+   draft. Reopen without the modifier: the caption still shows `DEBUG`, the
+   menu omits it and help keeps the gesture hidden. Check the server row
+   becomes read-only if permission is revoked during selection.
+4. In Server Policy, type distinct white and black list drafts, switch target
+   types and return. Check the drafts survive and switching views sends no
+   request. While a field toggle is editable, open the menu over it and have
+   another editor update policy. Check that a click aimed at the disappearing
+   menu cannot toggle the field. Repeat the view switch as a read-only viewer.
 
 ### Marker target presentation
 
