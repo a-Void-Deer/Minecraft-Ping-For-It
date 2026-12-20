@@ -1,7 +1,9 @@
 package nx.pingwheel.common.client;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.LinkedHashMap;
@@ -32,6 +34,8 @@ import net.minecraft.world.phys.Vec3;
 
 import nx.pingwheel.common.client.marker.ClientMarker;
 import nx.pingwheel.common.client.marker.ClientMarkerStore;
+import nx.pingwheel.common.client.marker.ClientMarkerStore.HudGroup;
+import nx.pingwheel.common.client.marker.HudSource;
 import nx.pingwheel.common.client.marker.MarkerOverlayState;
 import nx.pingwheel.common.client.marker.MarkerView;
 import nx.pingwheel.common.client.marker.ObservedServerClock;
@@ -103,11 +107,14 @@ import nx.pingwheel.common.monitor.MonitorSchema.Lane;
 import nx.pingwheel.common.monitor.MonitorSchema.Phase;
 import nx.pingwheel.common.render.InventoryTrackingDiagnostics;
 import nx.pingwheel.common.render.InventoryTrackingRenderer;
+import nx.pingwheel.common.render.InventoryTrackingRenderer.Line;
+import nx.pingwheel.common.render.InventoryTrackingRenderer.MarkerLines;
 import nx.pingwheel.common.render.MarkerHudFrame;
 import nx.pingwheel.common.render.SpatialOverlayRenderer;
 import nx.pingwheel.common.render.SpatialInventoryView;
 import nx.pingwheel.common.render.WheelLayoutFailure;
 import nx.pingwheel.common.render.WheelLayoutFailure.Stage;
+import nx.pingwheel.common.render.WorldRenderContext;
 import nx.pingwheel.common.interaction.wheel.WheelSelection;
 import nx.pingwheel.common.client.LongPressCompatibilityController;
 import nx.pingwheel.common.integration.DistantHorizonsIntegration;
@@ -132,6 +139,7 @@ import nx.pingwheel.common.resolve.TargetResolutionLogger;
 import nx.pingwheel.common.util.DirectionalSoundInstance;
 import nx.pingwheel.common.util.InputUtils;
 import org.apache.logging.log4j.Level;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 import nx.pingwheel.common.math.RaycastPolicy;
@@ -312,7 +320,9 @@ public final class ClientPingRuntime {
 	private boolean abortingScreenTransition;
 	private Object observedWorldIdentity;
 	private Object observedScreenIdentity;
-	private @Unmodifiable List<InventoryTrackingRenderer.MarkerLines> trackingPaint = List.of();
+	private @NotNull @Unmodifiable List<@NotNull MarkerLines> trackingPaint = List.of();
+	/** Also identifies the current preparation across reentrant refreshes and world changes. */
+	private @Nullable Set<@NotNull MarkerId> preparingTrackingRemovals;
 	private ClientMonitorState monitor = new ClientMonitorState();
 
 	/** P6 owns final client-profile configuration and the separate monitor transport. */
@@ -1581,73 +1591,101 @@ public final class ClientPingRuntime {
 		if (selector != null && selector.isPreciseBranchActive() && baselineHeld) preciseRefresh.enter(localTick);
 		else preciseRefresh.leave();
 	}
-	public void prepareInventoryTracking(nx.pingwheel.common.render.WorldRenderContext frame) {
-		ClientMonitorCollector collector = monitor.collector();
+	public void prepareInventoryTracking(@Nullable WorldRenderContext frame) {
+		prepareInventoryTracking(frame, null);
+	}
+	/** Production shares the ordinary pass's selection. Only standalone preparation needs to group records. */
+	public void prepareInventoryTracking(@Nullable WorldRenderContext frame, @Nullable @Unmodifiable List<@NotNull HudGroup> groups) {
+		@NotNull ClientMonitorCollector collector = monitor.collector();
 		boolean measuring = collector.enabled();
 		if (measuring) collector.begin(Lane.TRACKING, Phase.PREPARE);
-		try { prepareInventoryTrackingUnmeasured(frame); }
+		try { prepareInventoryTrackingUnmeasured(frame, groups); }
 		finally { if (measuring) collector.end(Lane.TRACKING, Phase.PREPARE); }
 	}
-	private void clearTrackingPaint() {
+	private void retireTrackingFrame() {
+		preparingTrackingRemovals = null;
 		trackingPaint = List.of();
+	}
+	private void clearTrackingPaint() {
+		retireTrackingFrame();
 		InventoryTrackingDiagnostics.unavailable();
 	}
-	private void prepareInventoryTrackingUnmeasured(nx.pingwheel.common.render.WorldRenderContext frame) {
+	private void prepareInventoryTrackingUnmeasured(@Nullable WorldRenderContext frame, @Nullable @Unmodifiable List<@NotNull HudGroup> groups) {
 		// Neither a failed lookup nor a reentrant draw can see the preceding frame.
-		trackingPaint = List.of();
-		if (inventory == null || Game == null || Game.level == null) {
+		retireTrackingFrame();
+		@Nullable ClientInventory session = inventory;
+		if (frame == null || session == null || Game == null || Game.level == null) {
 			InventoryTrackingDiagnostics.unavailable();
 			return;
 		}
-		String stage = "setup";
+		@NotNull Set<@NotNull MarkerId> removals = new HashSet<>();
+		preparingTrackingRemovals = removals;
+		@NotNull String stage = "setup";
 		boolean markerFailed = false;
 		try {
-			String dimension = Game.level.dimension().location().toString();
-			var lines = new java.util.ArrayList<InventoryTrackingRenderer.MarkerLines>();
+			@NotNull String dimension = Game.level.dimension().location().toString();
+			@NotNull List<@NotNull MarkerLines> lines = new ArrayList<>();
 			stage = "iterate";
-			for (var marker : markerStore.hudRenderMarkers()) {
-				if (!dimension.equals(marker.target().dimensionId())) continue;
-				var id = marker.id();
-				String markerStage = "lines";
-				try {
-					@Unmodifiable List<InventoryTrackingRenderer.Line> entries = InventoryTrackingRenderer.lines(inventory.tracking(id));
-					if (entries.isEmpty()) {
-						InventoryTrackingDiagnostics.markerUnavailable(id.value());
-						continue;
+			for (@NotNull HudGroup group : groups == null ? markerStore.hudGroups() : groups) {
+				if (preparingTrackingRemovals != removals) return;
+				@NotNull ClientMarker marker = group.primary();
+				@NotNull MarkerId id = marker.id();
+				if (!dimension.equals(marker.target().dimensionId()) || markerStore.marker(id).orElse(null) != marker) continue;
+				@NotNull List<@NotNull HudSource<@NotNull Line>> sources = new ArrayList<>();
+				for (@NotNull ClientMarker source : group.sources()) {
+					@NotNull MarkerId sourceId = source.id();
+					@NotNull String sourceStage = "lines";
+					try {
+						@NotNull @Unmodifiable List<@NotNull Line> entries = InventoryTrackingRenderer.lines(session.tracking(sourceId));
+						if (entries.isEmpty()) {
+							InventoryTrackingDiagnostics.markerUnavailable(sourceId.value());
+							continue;
+						}
+						sourceStage = "color";
+						sources.add(new HudSource<>(sourceId, MarkerView.fallbackPingColor(source.pingTypeId()), entries));
+					} catch (@NotNull RuntimeException | LinkageError | AssertionError failure) {
+						markerFailed = true;
+						InventoryTrackingDiagnostics.markerPrepareFailed(sourceId.value(), sourceStage, failure);
 					}
-					markerStage = "presentation";
+				}
+				if (sources.isEmpty()) continue;
+				@NotNull String markerStage = "presentation";
+				try {
 					MarkerOverlayState.@Nullable MarkerPresentation sample = MarkerOverlayState.INSTANCE
 						.lookupPresentation(id, marker.target(), dimension).orElse(null);
 					markerStage = "position";
-					WorldVector point = sample != null ? sample.position()
+					@NotNull WorldVector point = sample != null ? sample.position()
 						: candidatePosition(marker, dimension, ClientPingRuntime::liveMarkerEntityPosition);
-					Vec3 position = new Vec3(point.x(), point.y(), point.z());
+					@NotNull Vec3 position = new Vec3(point.x(), point.y(), point.z());
 					markerStage = "projection";
 					@Nullable var screen = nx.pingwheel.common.math.MathUtils.worldToScreen(position, frame.modelViewMatrix, frame.projectionMatrix);
 					if (screen == null || screen.isBehindCamera()) continue;
 					markerStage = "distance";
 					double distance = frame.camera.getPosition().distanceTo(position);
-					markerStage = "color";
-					int markerArgb = sample != null ? sample.markerArgb() : MarkerView.fallbackPingColor(marker.pingTypeId());
-					lines.add(new InventoryTrackingRenderer.MarkerLines(id, marker.target(), markerArgb, sample != null ? sample.propertyCandidates() : 0,
-						screen.x, screen.y, MarkerView.distanceFactor(distance), sample != null && sample.hasItemIcon(), entries));
+					lines.add(new MarkerLines(id, marker.target(), screen.x, screen.y,
+						MarkerView.distanceFactor(distance), sample != null && sample.hasItemIcon(), sources));
 				} catch (RuntimeException | LinkageError | AssertionError failure) {
 					markerFailed = true;
 					InventoryTrackingDiagnostics.markerPrepareFailed(id.value(), markerStage, failure);
 					continue;
 				}
-				InventoryTrackingDiagnostics.markerPrepared(id.value());
+				for (@NotNull HudSource<@NotNull Line> source : sources) {
+					InventoryTrackingDiagnostics.markerPrepared(source.sourceId().value());
+				}
 			}
+			if (preparingTrackingRemovals != removals) return;
 			stage = "publish";
-			trackingPaint = List.copyOf(lines);
+			trackingPaint = withoutTracking(List.copyOf(lines), removals);
 		} catch (RuntimeException | LinkageError | AssertionError failure) {
 			InventoryTrackingDiagnostics.framePrepareFailed(stage, failure);
 			return;
+		} finally {
+			if (preparingTrackingRemovals == removals) preparingTrackingRemovals = null;
 		}
 		if (!trackingPaint.isEmpty()) InventoryTrackingDiagnostics.framePrepared();
 		else if (!markerFailed) InventoryTrackingDiagnostics.unavailable();
 	}
-	public @Unmodifiable List<InventoryTrackingRenderer.MarkerLines> inventoryTracking() {
+	public @NotNull @Unmodifiable List<@NotNull MarkerLines> inventoryTracking() {
 		return trackingPaint;
 	}
 
@@ -2448,7 +2486,7 @@ public final class ClientPingRuntime {
 
 	/** Begin the world-frame refresh with neither pass exposing its previous projection. */
 	public void refreshPresentationDisplay() {
-		trackingPaint = List.of();
+		retireTrackingFrame();
 		syncPresentationNames();
 	}
 
@@ -2666,7 +2704,7 @@ public final class ClientPingRuntime {
 	 * and final display-lifetime removals clean their target names; an EXPIRED
 	 * marker that becomes stale retains its name with the retained record.
 	 */
-	public void applyRemoved(MarkerId markerId, MarkerRemovalReason reason) {
+	public void applyRemoved(@NotNull MarkerId markerId, @NotNull MarkerRemovalReason reason) {
 		Objects.requireNonNull(markerId, "markerId");
 		Objects.requireNonNull(reason, "reason");
 		@Nullable PingInteractionAction.CancelMarker unping = pendingUnpings.remove(markerId);
@@ -2674,11 +2712,16 @@ public final class ClientPingRuntime {
 		if (inventory != null) inventory.markerRemoved(markerId);
 
 		boolean knownBeforeRemoval = markerStore.marker(markerId).isPresent();
-		@Unmodifiable List<ClientMarker> removed = markerStore.onRemoved(markerId, reason, localTick);
+		@NotNull @Unmodifiable List<@NotNull ClientMarker> removed = markerStore.onRemoved(markerId, reason, localTick);
 
 		if (!knownBeforeRemoval) {
 			forgetMarkerDisplay(markerId);
 		} else {
+			// A custom-duration stale visual keeps its name and properties, never its expired tracking channel.
+			if (reason == MarkerRemovalReason.EXPIRED && markerStore.marker(markerId).isPresent()) {
+				InventoryTrackingDiagnostics.markerUnavailable(markerId.value());
+				forgetTracking(Set.of(markerId));
+			}
 			// The store returns no removed records for an unknown id, so the
 			// unknown-id and removed-record paths are mutually exclusive: one
 			// logical removal event publishes at most one HUD snapshot.
@@ -2691,10 +2734,10 @@ public final class ClientPingRuntime {
 		logger.debug("The client applied the marker removal: markerId={} reason={}", markerId.value(), reason);
 	}
 
-	private void forgetMarkerDisplay(MarkerId id) {
+	private void forgetMarkerDisplay(@NotNull MarkerId id) {
 		notifyMarkerForgotten(id);
 		MarkerOverlayState.INSTANCE.forgetMarker(id);
-		if (!trackingPaint.isEmpty()) trackingPaint = trackingPaint.stream().filter(marker -> !id.equals(marker.id())).toList();
+		forgetTracking(Set.of(id));
 	}
 
 	/** Routes one removed record through the single path, otherwise publishes one batch snapshot. */
@@ -2710,7 +2753,7 @@ public final class ClientPingRuntime {
 	}
 
 	/** Applies the per-id notification cleanup, then removes every id from the overlay snapshot once. */
-	private void forgetMarkerDisplays(@Unmodifiable List<MarkerId> ids) {
+	private void forgetMarkerDisplays(@NotNull @Unmodifiable List<@NotNull MarkerId> ids) {
 		Objects.requireNonNull(ids, "ids");
 		if (ids.isEmpty()) return;
 
@@ -2719,10 +2762,36 @@ public final class ClientPingRuntime {
 		}
 
 		MarkerOverlayState.INSTANCE.forgetMarkers(ids);
-		if (!trackingPaint.isEmpty()) {
-			@Unmodifiable Set<MarkerId> removed = Set.copyOf(ids);
-			trackingPaint = trackingPaint.stream().filter(marker -> !removed.contains(marker.id())).toList();
+		forgetTracking(Set.copyOf(ids));
+	}
+
+	private void forgetTracking(@NotNull @Unmodifiable Set<@NotNull MarkerId> removed) {
+		if (preparingTrackingRemovals != null) preparingTrackingRemovals.addAll(removed);
+		trackingPaint = withoutTracking(trackingPaint, removed);
+	}
+
+	/** A retired primary invalidates the point itself. Other removals only withdraw that source's rows. */
+	private static @NotNull @Unmodifiable List<@NotNull MarkerLines> withoutTracking(
+		@NotNull @Unmodifiable List<@NotNull MarkerLines> paint, @NotNull Set<@NotNull MarkerId> removed) {
+		if (paint.isEmpty() || removed.isEmpty()) return paint;
+		@NotNull List<@NotNull MarkerLines> retained = new ArrayList<>(paint.size());
+		boolean changed = false;
+		for (@NotNull MarkerLines marker : paint) {
+			if (removed.contains(marker.id())) {
+				changed = true;
+				continue;
+			}
+			if (marker.sources().stream().noneMatch(source -> removed.contains(source.sourceId()))) {
+				retained.add(marker);
+				continue;
+			}
+			changed = true;
+			@NotNull @Unmodifiable List<@NotNull HudSource<@NotNull Line>> sources = marker.sources().stream()
+				.filter(source -> !removed.contains(source.sourceId())).toList();
+			if (!sources.isEmpty()) retained.add(new MarkerLines(marker.id(), marker.target(), marker.x(), marker.y(),
+				marker.distanceFactor(), marker.hasItemIcon(), sources));
 		}
+		return changed ? List.copyOf(retained) : paint;
 	}
 
 	private void notifyMarkerForgotten(MarkerId id) {

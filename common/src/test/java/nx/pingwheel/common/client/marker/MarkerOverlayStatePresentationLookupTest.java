@@ -1,5 +1,6 @@
 package nx.pingwheel.common.client.marker;
 
+import java.lang.reflect.Field;
 import java.util.List;
 import java.util.UUID;
 
@@ -7,18 +8,25 @@ import net.minecraft.SharedConstants;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import org.junit.jupiter.api.Test;
-
+import net.minecraft.world.phys.Vec3;
 import nx.pingwheel.common.domain.MarkerId;
 import nx.pingwheel.common.domain.Target;
 import nx.pingwheel.common.interaction.cancel.WorldVector;
 import nx.pingwheel.common.marker.MarkerAnchor;
 import nx.pingwheel.common.marker.MarkerSnapshot;
+import nx.pingwheel.common.math.ScreenPos;
+import nx.pingwheel.common.presentation.client.HudProperty;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.NotNullByDefault;
+import org.jetbrains.annotations.Unmodifiable;
+import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+@NotNullByDefault
 class MarkerOverlayStatePresentationLookupTest {
 
 	private static final String OVERWORLD = "minecraft:overworld";
@@ -39,22 +47,21 @@ class MarkerOverlayStatePresentationLookupTest {
 	void mismatchedPayloadOrDimensionCannotExposeStalePosition() throws ReflectiveOperationException {
 		SharedConstants.tryDetectVersion();
 		Bootstrap.bootStrap();
-		Target originalTarget = new Target.EntityTarget(OVERWORLD, new UUID(0L, 2L));
-		MarkerView staleView = new MarkerView(marker(originalTarget));
+		@NotNull Target originalTarget = new Target.EntityTarget(OVERWORLD, new UUID(0L, 2L));
+		@NotNull MarkerView staleView = new MarkerView(marker(originalTarget));
 		// Supply a completed frame so the negative controls cannot pass merely because the view is new.
-		var completed = MarkerView.class.getDeclaredField("hasPresentationPosition");
-		completed.setAccessible(true);
-		completed.setBoolean(staleView, true);
+		staleView.completeUpdate(new Vec3(4, 5, 6), new ScreenPos(30, 40, 1), 12);
 		assertFalse(MarkerOverlayState.matchingPresentationPosition(staleView, originalTarget, OVERWORLD).orElseThrow().hasItemIcon());
-		var stack = MarkerView.class.getDeclaredField("itemStack");
+		@NotNull Field stack = MarkerView.class.getDeclaredField("itemStack");
 		stack.setAccessible(true);
 		stack.set(staleView, new ItemStack(Items.STICK));
-		staleView.replacePresentationLabels(List.of("Health", "Speed"));
-		var sample = MarkerOverlayState.matchingPresentationPosition(staleView, originalTarget, OVERWORLD).orElseThrow();
-		assertEquals(new WorldVector(1, 2, 3), sample.position());
+		@NotNull HudProperty label = new HudProperty(null, "Health", false, false);
+		staleView.replacePresentationLabels(List.of(label));
+		@NotNull @Unmodifiable List<@NotNull HudProperty> rows = staleView.getPresentationLabels();
+		MarkerOverlayState.@NotNull MarkerPresentation sample = MarkerOverlayState
+			.matchingPresentationPosition(staleView, originalTarget, OVERWORLD).orElseThrow();
+		assertEquals(new WorldVector(4, 5, 6), sample.position());
 		assertTrue(sample.hasItemIcon());
-		assertEquals(2, sample.propertyCandidates());
-		assertEquals(staleView.getPingColor(), sample.markerArgb());
 
 		assertTrue(MarkerOverlayState.matchingPresentationPosition(
 			staleView,
@@ -66,8 +73,10 @@ class MarkerOverlayStatePresentationLookupTest {
 			NETHER).isEmpty());
 		staleView.replacePayload(marker(originalTarget));
 		assertTrue(MarkerOverlayState.matchingPresentationPosition(staleView, originalTarget, OVERWORLD).isEmpty());
+		assertNull(staleView.getItemStack());
 		assertTrue(staleView.getPresentationLabels().isEmpty());
-		assertEquals(2, sample.propertyCandidates(), "the count belongs to the completed frame");
+		assertEquals(List.of(label), rows);
+		assertEquals(new WorldVector(4, 5, 6), sample.position());
 		assertTrue(sample.hasItemIcon(), "an already prepared sample is detached from subsequent view replacements");
 	}
 

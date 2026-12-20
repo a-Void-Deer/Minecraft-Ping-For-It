@@ -1,7 +1,9 @@
 package nx.pingwheel.common.client;
 
+import com.mojang.blaze3d.platform.Window;
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -11,16 +13,25 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import net.minecraft.SharedConstants;
+import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.locale.Language;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FormattedText;
 import net.minecraft.network.chat.contents.TranslatableContents;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.world.level.Level;
+import nx.pingwheel.common.CommonClient;
 import nx.pingwheel.common.chat.ContentChatComposer;
 import nx.pingwheel.common.chat.ContentChatTemplate;
+import nx.pingwheel.common.client.marker.MarkerOverlayState;
+import nx.pingwheel.common.client.marker.MarkerView;
 import nx.pingwheel.common.client.rate.ClientRateLimitPolicy;
 import nx.pingwheel.common.client.spatial.NativeSelectorInput;
 import nx.pingwheel.common.client.spatial.SelectorIntent;
@@ -64,9 +75,17 @@ import nx.pingwheel.common.presentation.inventory.client.ClientInventory;
 import nx.pingwheel.common.diagnostics.LoggingProfile;
 import nx.pingwheel.common.presentation.inventory.client.InventoryClientStore;
 import nx.pingwheel.common.render.InventoryTrackingRenderer;
+import nx.pingwheel.common.render.MarkerHudFrame;
+import nx.pingwheel.common.render.MarkerHudFrame.PropertyRow;
 import nx.pingwheel.common.render.SpatialOverlayRenderer;
+import nx.pingwheel.common.render.WorldRenderContext;
 import nx.pingwheel.common.testing.DiagnosticLogCapture;
+import nx.pingwheel.common.topology.DoubleChestFixture;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
+import org.jetbrains.annotations.Unmodifiable;
+import org.joml.Matrix4f;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -410,6 +429,89 @@ class ClientPingRuntimeContentReceiptTest {
   assertEquals(1, f.feedback.content.size()); assertEquals(1, f.feedback.sounds.size());
   assertTrue(f.feedback.ordinary.isEmpty()); f.assertNoSourceOrNetworkWork();
  }
+
+	@Test void groupedPropertyReceiptsShareOneHudBodyButKeepTheirOwnValuesColorsAndChat() throws ReflectiveOperationException {
+		@NotNull Fixture f = new Fixture(200);
+		@NotNull PresentationPropertyRef stress = PresentationPropertyRef.root(EXTRA, PresentationKineticFormat.STRESS_FIELD);
+		@NotNull PresentationPropertyRef capacity = PresentationPropertyRef.root(EXTRA, PresentationKineticFormat.CAPACITY_FIELD);
+		@NotNull MarkerSnapshot first = groupedSnapshot("minecraft:chest");
+		Target.@NotNull BlockTarget otherHalf = new Target.BlockTarget(TARGET.dimensionId(), 2, 2, 3, "minecraft:chest");
+		@NotNull MarkerSnapshot second = new MarkerSnapshot(new MarkerId(43), new UUID(3, 4), otherHalf, first.targetKey(),
+			"entity_block", "danger", new MarkerAnchor(2, 2, 3), 2, 101);
+		@NotNull MarkerSnapshot newer = new MarkerSnapshot(new MarkerId(44), new UUID(5, 6), otherHalf, first.targetKey(),
+			"entity_block", "destroy", second.anchor(), 3, 102);
+		@NotNull MarkerSnapshot ordinary = new MarkerSnapshot(new MarkerId(45), new UUID(7, 8), TARGET, first.targetKey(),
+			"entity_block", "take", first.anchor(), 4, 103);
+
+		try (@NotNull PropertyHud hud = new PropertyHud(f.runtime)) {
+			f.propertyCreated(first, "Alice", stress, 12);
+			f.winner(first);
+			f.propertyCreated(second, "Bob", capacity, 80);
+			f.created(1, ordinary, "Carol", PresentationReceiptContent.whole(), basic(false));
+			@NotNull @Unmodifiable List<@NotNull PropertyRow> rows = hud.rowsForOnlyBody(first, 2);
+			assertProperty(rows, stress, first, 12);
+			assertProperty(rows, capacity, second, 80);
+			assertNull(MarkerOverlayState.INSTANCE.renderViews().getFirst().getPresentation().property(capacity),
+				"a sibling's row must not widen the body's grant");
+
+			// Changing just WINNER switches the body, not the sources of its rows.
+			f.winner(ordinary);
+			rows = hud.rowsForOnlyBody(ordinary, 2);
+			assertProperty(rows, stress, first, 12);
+			assertProperty(rows, capacity, second, 80);
+			assertEquals(2, f.feedback.content.size());
+			assertEquals(List.of(ordinary), f.feedback.ordinary);
+
+			// A delayed third property create predates the ordinary winner. A later
+			// SECTION for the older selection updates its value, not its arrival rank.
+			f.propertyCreated(newer, "Dan", stress, 47);
+			f.section(2, first.id(), selectedNumber(stress, 19));
+			f.section(2, second.id(), selectedNumber(capacity, 64));
+			f.tick();
+			rows = hud.rowsForOnlyBody(ordinary, 2);
+			assertProperty(rows, stress, newer, 47);
+			assertProperty(rows, capacity, second, 64);
+
+			f.cancel(newer);
+			rows = hud.rowsForOnlyBody(ordinary, 2);
+			assertProperty(rows, stress, first, 19);
+			assertProperty(rows, capacity, second, 64);
+			f.cancel(second);
+			assertProperty(hud.rowsForOnlyBody(ordinary, 1), stress, first, 19);
+			f.cancel(first);
+			hud.rowsForOnlyBody(ordinary, 0);
+
+			assertEquals(List.of(ordinary), f.feedback.ordinary);
+			assertEquals(3, f.feedback.content.size(), "winner, updates and fallback never re-send receipts");
+			assertPropertyReceipt(f.feedback.content.get(0), "Alice", "12");
+			assertPropertyReceipt(f.feedback.content.get(1), "Bob", "80");
+			assertPropertyReceipt(f.feedback.content.get(2), "Dan", "47");
+			f.assertNoSourceOrNetworkWork();
+		}
+	}
+
+	private static @NotNull PresentationSection selectedNumber(@NotNull PresentationPropertyRef ref, int value) {
+		return extra(Map.of(ref.fieldId(), new PresentationValue.NumberValue(value)), Map.of(ref, "request"));
+	}
+
+	private static void assertPropertyReceipt(@NotNull Component message, @NotNull String author, @NotNull String originalValue) {
+		assertTrue(message.getString().contains(author), message::getString);
+		assertTrue(hasArgument(message, originalValue), message::getString);
+	}
+
+	private static void assertProperty(@NotNull @Unmodifiable List<@NotNull PropertyRow> rows,
+		@NotNull PresentationPropertyRef ref, @NotNull MarkerSnapshot source, int value) {
+		@NotNull PropertyRow row = rows.stream()
+			.filter(candidate -> ref.equals(candidate.property().ref())).findFirst()
+			.orElseThrow(() -> new AssertionError("Missing " + ref + " in " + rows));
+		assertTrue(row.property().explicit());
+		assertEquals(source.id(), row.sourceId());
+		assertEquals(0xFF000000 | type(source.pingTypeId()).outlineColor(), row.markerArgb(),
+			"use the source marker's color, not the winner or its request annotation");
+		@NotNull String text = row.property().text();
+		assertTrue(text.contains(Integer.toString(value)), text);
+		assertFalse(text.contains("%"), "stress cannot borrow capacity from another marker: " + text);
+	}
 
  @ParameterizedTest
  @ValueSource(booleans = {false, true})
@@ -1080,6 +1182,70 @@ class ClientPingRuntimeContentReceiptTest {
   }
  }
 
+	/** Only the game inputs to world projection are headless; production prepares and captures each frame. */
+	@NotNullByDefault
+	private static final class PropertyHud implements AutoCloseable {
+		private final @NotNull ClientPingRuntime runtime;
+		private final @Nullable Minecraft previousGame = CommonClient.Game;
+		private final @NotNull Language previousLanguage = Language.getInstance();
+		private final @NotNull WorldRenderContext frame;
+
+		private PropertyHud(@NotNull ClientPingRuntime runtime) throws ReflectiveOperationException {
+			this.runtime = runtime;
+			@NotNull Minecraft game = DoubleChestFixture.allocate(Minecraft.class);
+			game.level = DoubleChestFixture.allocate(HudLevel.class);
+			@NotNull Window window = DoubleChestFixture.allocate(Window.class);
+			@NotNull GameRenderer renderer = DoubleChestFixture.allocate(GameRenderer.class);
+			@NotNull Camera camera = new Camera();
+			set(window, "guiScaledWidth", 320);
+			set(window, "guiScaledHeight", 240);
+			set(game, "window", window);
+			set(renderer, "mainCamera", camera);
+			set(game, "gameRenderer", renderer);
+			frame = WorldRenderContext.of(new Matrix4f(), new Matrix4f().scaling(0.2f), 0f, camera);
+			MarkerOverlayState.INSTANCE.clear();
+			// Make values and an accidentally borrowed percentage observable without relying on locale prose.
+			Language.inject(new MapLanguage(Map.of(
+				"presentation.pingforit.type.request.phrase", "%s",
+				"presentation.pingforit.format.number", "%s: %s",
+				"presentation.pingforit.format.su", "%s SU",
+				"presentation.pingforit.format.su_percent", "%s SU (%s%%)")));
+			CommonClient.Game = game;
+		}
+
+		private static void set(@NotNull Object target, @NotNull String name, @NotNull Object value)
+			throws ReflectiveOperationException {
+			@NotNull Field field = target.getClass().getDeclaredField(name);
+			field.setAccessible(true);
+			field.set(target, value);
+		}
+
+		private @NotNull @Unmodifiable List<@NotNull PropertyRow> rowsForOnlyBody(@NotNull MarkerSnapshot expected, int count) {
+			@NotNull MarkerOverlayState overlay = MarkerOverlayState.INSTANCE;
+			overlay.prepare(frame, runtime.store(), runtime.nameStore(), runtime.presentation(), runtime::refreshPresentationDisplay);
+			assertEquals(1, overlay.renderViews().size(), "both physical hits share one frozen chest key");
+			@NotNull MarkerView body = overlay.renderViews().getFirst();
+			assertEquals(expected.id(), body.getId());
+			assertEquals(0xFF000000 | type(expected.pingTypeId()).outlineColor(), body.getPingColor());
+			@NotNull @Unmodifiable List<@NotNull PropertyRow> rows = MarkerHudFrame.capture(runtime.inventoryTracking()).properties(body);
+			assertEquals(count, rows.size(), () -> "property sources for " + expected.id() + ": " + rows);
+			return rows;
+		}
+
+		@Override public void close() {
+			CommonClient.Game = previousGame;
+			Language.inject(previousLanguage);
+			MarkerOverlayState.INSTANCE.clear();
+		}
+	}
+
+	@NotNullByDefault
+	private static final class HudLevel extends ClientLevel {
+		private HudLevel() { super(null, null, null, null, 0, 0, null, null, false, 0); }
+		@Override public @NotNull ResourceKey<@NotNull Level> dimension() { return Level.OVERWORLD; }
+		@Override public @NotNull RegistryAccess registryAccess() { return RegistryAccess.EMPTY; }
+	}
+
  private static final class Fixture {
   final List<IPacket> sent = new ArrayList<>();
   final Feedback feedback = new Feedback();
@@ -1115,14 +1281,30 @@ class ClientPingRuntimeContentReceiptTest {
       PresentationKineticFormat.STRESS_FIELD, PresentationKineticFormat.CAPACITY_FIELD))))));
   }
   void created(PresentationReceiptContent content, PresentationSection basic) { created(1, SNAPSHOT, "Owner", content, basic); }
-  void created(long revision, MarkerSnapshot marker, String author, PresentationReceiptContent content, PresentationSection basic) {
-    Map<String, Set<String>> allowed = new LinkedHashMap<>();
+  void propertyCreated(@NotNull MarkerSnapshot marker, @NotNull String author, @NotNull PresentationPropertyRef ref, int value) {
+    created(1, marker, author, PresentationReceiptContent.properties(List.of(ref)), basic(false), Set.of(ref.fieldId()));
+    section(1, marker.id(), selectedNumber(ref, value));
+  }
+  void winner(@NotNull MarkerSnapshot marker) {
+    runtime.onPresentationPacket(wire(PresentationS2CPacket.winner(81, presentation.sessionView(), marker.targetKey(), Optional.of(marker.id()))));
+  }
+  void cancel(@NotNull MarkerSnapshot marker) {
+    runtime.onPresentationPacket(wire(PresentationS2CPacket.removed(81, presentation.sessionView(), marker.id(), MarkerRemovalReason.CANCELLED)));
+  }
+  void created(long revision, @NotNull MarkerSnapshot marker, @NotNull String author, @NotNull PresentationReceiptContent content,
+      @NotNull PresentationSection basic) {
+    created(revision, marker, author, content, basic,
+      Set.of(FIRST, SECOND, PresentationKineticFormat.STRESS_FIELD, PresentationKineticFormat.CAPACITY_FIELD));
+  }
+  void created(long revision, @NotNull MarkerSnapshot marker, @NotNull String author, @NotNull PresentationReceiptContent content,
+      @NotNull PresentationSection basic, @NotNull @Unmodifiable Set<@NotNull String> extraGranted) {
+    @NotNull Map<@NotNull String, @NotNull @Unmodifiable Set<@NotNull String>> allowed = new LinkedHashMap<>();
     allowed.put(BASIC, basicGranted);
-    allowed.put(EXTRA, Set.of(FIRST, SECOND, PresentationKineticFormat.STRESS_FIELD, PresentationKineticFormat.CAPACITY_FIELD));
+    allowed.put(EXTRA, extraGranted);
     @Nullable InventoryCreationSnapshot creation = content.inventorySnapshot();
     if (creation != null) allowed.put(nx.pingwheel.common.presentation.inventory.InventoryPresentation.ADAPTER_ID,
       Set.of(creation.resourceKind().fieldId()));
-    MarkerContentGrant grant = new MarkerContentGrant(TestContentGrants.fromAllowed(allowed,
+    @NotNull MarkerContentGrant grant = new MarkerContentGrant(TestContentGrants.fromAllowed(allowed,
       presentation.manifest().stream().collect(java.util.stream.Collectors.toMap(
         PresentationAdapter::adapterId, PresentationAdapter::fields))),
       creation == null ? null : creation.resourceKind());

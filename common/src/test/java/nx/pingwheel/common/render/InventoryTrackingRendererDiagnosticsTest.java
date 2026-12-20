@@ -12,14 +12,19 @@ import net.minecraft.network.chat.FormattedText;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FormattedCharSequence;
 import nx.pingwheel.common.CommonClient;
+import nx.pingwheel.common.client.marker.HudSource;
 import nx.pingwheel.common.config.ClientConfig;
 import nx.pingwheel.common.diagnostics.LoggingProfile;
 import nx.pingwheel.common.domain.MarkerId;
 import nx.pingwheel.common.domain.Target;
+import nx.pingwheel.common.render.InventoryTrackingRenderer.Line;
+import nx.pingwheel.common.render.InventoryTrackingRenderer.MarkerLines;
 import nx.pingwheel.common.testing.DiagnosticLogCapture;
 import org.apache.logging.log4j.Level;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
+import org.jetbrains.annotations.Unmodifiable;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.opengl.GL11;
@@ -31,6 +36,27 @@ class InventoryTrackingRendererDiagnosticsTest {
 	private static final ResourceLocation PAGE = ResourceLocation.fromNamespaceAndPath("pingforit", "tracking_diagnostics_font");
 
 	@BeforeAll static void bootstrap() { RecordingWheelGraphics.bootstrap(); }
+
+	@Test
+	void trackingOnlyPaintUsesOneAllocationAcrossChannelsAndGreyOverridesTheSupplyingTint() throws Exception {
+		@NotNull RecordingWheelGraphics graphics = new RecordingWheelGraphics();
+		@NotNull ClientConfig config = new ClientConfig();
+		config.setMaxTargetInfoLines(3);
+		config.setMarkerContentColorEnabled(true);
+		int first = 0xFF123456, second = 0xFF654321;
+		@NotNull Line stone = new Line("Stone", null, null, null, null, false);
+		@NotNull MarkerLines marker = new MarkerLines(new MarkerId(1), new Target.LocationTarget("minecraft:overworld", 0, 0, 0),
+			10, 120, 1f, false, List.of(new HudSource<>(new MarkerId(3), first, List.of(stone)),
+				new HudSource<>(new MarkerId(2), second, List.of(stone, new Line("History", null, null, null, null, true))),
+				new HudSource<>(new MarkerId(1), 0xFF112233, List.of(new Line("Overflow", null, null, null, null, false)))));
+		@NotNull MarkerHudFrame hud = new MarkerHudFrame(List.of(), List.of(marker), config);
+		@NotNull TestFont font = new TestFont();
+		InventoryTrackingRenderer.draw(graphics, hud, new MarkerHudLayout(config, font), 1.0, (type, mesh, tint) -> {}, new Depth());
+		assertEquals(List.of("Stone", "Stone", "History"), font.measured);
+		assertEquals(List.of(first, second, 0xFF7A7A7A), font.colors);
+		assertEquals(List.of(new MarkerId(3), new MarkerId(2), new MarkerId(2)),
+			hud.trackingRows(marker).stream().map(MarkerHudFrame.TrackingRow::sourceId).toList());
+	}
 
 	@Test
 	void failedWidthLeavesTheRowBlankWithoutRemeasuringOrMovingFollowingRows() throws Exception {
@@ -231,12 +257,13 @@ class InventoryTrackingRendererDiagnosticsTest {
 		return hud(new InventoryTrackingRenderer.Line("Stone", 8L, null, null, null, false));
 	}
 
-	private static MarkerHudFrame hud(InventoryTrackingRenderer.Line... lines) {
-		var config = new ClientConfig();
+	private static @NotNull MarkerHudFrame hud(@NotNull Line @NotNull @Unmodifiable ... lines) {
+		@NotNull ClientConfig config = new ClientConfig();
 		config.setMaxTargetInfoLines(3);
-		var target = new Target.LocationTarget("minecraft:overworld", 0, 0, 0);
-		return new MarkerHudFrame(List.of(), lines.length == 0 ? List.of() : List.of(new InventoryTrackingRenderer.MarkerLines(
-			new MarkerId(1), target, 0xFFFF5555, 0, 10, 120, 1f, false, List.of(lines))), config);
+		@NotNull Target target = new Target.LocationTarget("minecraft:overworld", 0, 0, 0);
+		@NotNull MarkerId id = new MarkerId(1);
+		return new MarkerHudFrame(List.of(), lines.length == 0 ? List.of() : List.of(new MarkerLines(
+			id, target, 10, 120, 1f, false, List.of(new HudSource<>(id, 0xFFFF5555, List.of(lines))))), config);
 	}
 
 	private static MarkerHudLayout layout() { return new MarkerHudLayout(new ClientConfig(), new TestFont()); }
@@ -246,6 +273,7 @@ class InventoryTrackingRendererDiagnosticsTest {
 		private final StringSplitter splitter = new StringSplitter((codePoint, style) -> 6);
 		private final List<String> measured = new ArrayList<>();
 		private final List<Float> rowPositions = new ArrayList<>();
+		private final @NotNull List<@NotNull Integer> colors = new ArrayList<>();
 		private boolean failMiddle;
 		private boolean failAll;
 
@@ -268,6 +296,7 @@ class InventoryTrackingRendererDiagnosticsTest {
 		public int drawInBatch(FormattedCharSequence text, float x, float y, int color, boolean shadow,
 			org.joml.Matrix4f pose, MultiBufferSource buffers, DisplayMode mode, int background, int light) {
 			rowPositions.add(pose.m31());
+			colors.add(color);
 			var vertices = buffers.getBuffer(RenderType.text(PAGE));
 			float right = x + 10f, bottom = y + 9f;
 			vertices.addVertex(pose, x, y, 0f).setColor(color).setUv(0f, 0f).setUv2(light & 0xFFFF, light >>> 16);

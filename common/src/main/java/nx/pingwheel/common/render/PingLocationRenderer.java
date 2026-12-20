@@ -12,7 +12,9 @@ import nx.pingwheel.common.config.ClientConfig;
 import nx.pingwheel.common.config.PlayerInfoMode;
 import nx.pingwheel.common.config.TeamColorMode;
 import nx.pingwheel.common.math.ScreenPos;
+import nx.pingwheel.common.render.MarkerHudFrame.PropertyRow;
 import nx.pingwheel.common.resource.LanguageUtils;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
@@ -25,7 +27,8 @@ public class PingLocationRenderer {
 
 	private static final int WHITE = 0xFFFFFFFF;
 
-	static void draw(DrawContext ctx, MarkerView ping, ClientConfig config, MarkerHudLayout layout, MarkerHudFrame hud) {
+	static void draw(@NotNull DrawContext ctx, @NotNull MarkerView ping, @NotNull ClientConfig config,
+		@NotNull MarkerHudLayout layout, @NotNull MarkerHudFrame hud) {
 		final @Nullable ScreenPos screenPos = ping.getScreenPos();
 
 		if (screenPos == null) {
@@ -57,14 +60,12 @@ public class PingLocationRenderer {
 
 			ctx.renderLabel(layout.font, ping.getTargetName(), layout.targetY - above, layout.targetTextScale,
 				null, hud.targetText(ping, markerArgb), null);
-			@Unmodifiable List<String> labels = ping.getPresentationLabels();
-			int rows = hud.propertyRows(labels.size());
-			if (rows > 0) {
-				var color = hud.contentText(markerArgb, false);
-				for (int row = 0; row < rows; row++) {
-					ctx.renderLabel(layout.font, Component.literal(labels.get(row)), layout.extraY(row) - above,
-						layout.extraTextScale, null, color, null);
-				}
+			@NotNull @Unmodifiable List<@NotNull PropertyRow> properties = hud.properties(ping);
+			int rows = hud.propertyRows(properties.size());
+			for (int row = 0; row < rows; row++) {
+				@NotNull PropertyRow property = properties.get(row);
+				ctx.renderLabel(layout.font, Component.literal(property.property().text()), layout.extraY(row) - above,
+					layout.extraTextScale, null, hud.propertyText(property), null);
 			}
 
 			final @Nullable Component displayName = author == null ? null : authorLabel(ping, config, author);

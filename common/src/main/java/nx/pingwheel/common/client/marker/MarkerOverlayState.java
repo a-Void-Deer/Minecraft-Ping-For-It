@@ -2,9 +2,8 @@ package nx.pingwheel.common.client.marker;
 
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
-import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -15,6 +14,7 @@ import java.util.function.BiConsumer;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.RegistryAccess;
+import nx.pingwheel.common.client.marker.ClientMarkerStore.HudGroup;
 import nx.pingwheel.common.domain.MarkerId;
 import nx.pingwheel.common.domain.Target;
 import nx.pingwheel.common.interaction.cancel.WorldVector;
@@ -22,9 +22,11 @@ import nx.pingwheel.common.name.ClientTargetNameDecoder;
 import nx.pingwheel.common.name.ClientTargetNameStore;
 import nx.pingwheel.common.name.TargetNameComposer;
 import nx.pingwheel.common.name.TargetNameJson;
-import nx.pingwheel.common.render.WorldRenderContext;
 import nx.pingwheel.common.presentation.client.ClientPresentation;
+import nx.pingwheel.common.presentation.client.HudProperty;
 import nx.pingwheel.common.presentation.client.PresentationView;
+import nx.pingwheel.common.render.WorldRenderContext;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
@@ -59,7 +61,8 @@ import static nx.pingwheel.common.CommonClient.Game;
  *       authoritative winner and otherwise the latest same-target fallback —
  *       and is immutable and sorted by descending distance, exactly like the
  *       legacy ping repository. Non-selected views stay cached for name and
- *       presentation-position continuity but are not exported.</li>
+ *       presentation-position continuity. Their own property candidates can
+ *       accompany the selected view without changing its projection.</li>
  * </ul>
  *
  * <p>Calling {@link #prepare} with a missing world or a {@code null} store or
@@ -76,7 +79,9 @@ public final class MarkerOverlayState {
 
 	private final Map<MarkerId, MarkerView> views = new LinkedHashMap<>();
 	private final Map<MarkerId, TargetNameJson> appliedNames = new LinkedHashMap<>();
-	private @Unmodifiable List<MarkerView> renderViews = List.of();
+	private @NotNull @Unmodifiable List<@NotNull MarkerView> renderViews = List.of();
+	private @NotNull @Unmodifiable Map<@NotNull MarkerId,
+		@NotNull @Unmodifiable List<@NotNull HudSource<@NotNull HudProperty>>> propertySources = Map.of();
 	private boolean frameReady;
 
 	private MarkerOverlayState() {}
@@ -106,52 +111,58 @@ public final class MarkerOverlayState {
 		prepare(ctx, store, nameStore, presentation, () -> {});
 	}
 
-	/** Refresh is part of preparation: a failed refresh must not publish the previous frame. */
-	public void prepare(@Nullable WorldRenderContext ctx, @Nullable ClientMarkerStore store,
-		@Nullable ClientTargetNameStore nameStore, @Nullable ClientPresentation presentation, Runnable refreshNames) {
-		renderViews = List.of();
-		frameReady = false;
+	/** Returns the same groups for inventory preparation, or none if the whole frame failed. */
+	public @NotNull @Unmodifiable List<@NotNull HudGroup> prepare(@Nullable WorldRenderContext ctx,
+		@Nullable ClientMarkerStore store, @Nullable ClientTargetNameStore nameStore,
+		@Nullable ClientPresentation presentation, @NotNull Runnable refreshNames) {
+		invalidateFrame();
 		try {
 			refreshNames.run();
 			@Nullable Minecraft game = Game;
 			if (ctx == null || store == null || nameStore == null || game == null || game.level == null) {
 				clear();
-				return;
+				return List.of();
 			}
-			prepareViews(store, nameStore, game.level.registryAccess(), game.level.dimension().location().toString(), (id, view) -> {
-				var projection = presentation == null ? PresentationView.empty() : presentation.view(id);
-				view.replacePresentation(projection);
-				view.replacePresentationLabels(presentation == null ? List.of() : presentation.labels(projection));
-				view.update(ctx);
-			});
-		} catch (RuntimeException | LinkageError | AssertionError failure) {
+			return prepareViews(store, nameStore, game.level.registryAccess(), game.level.dimension().location().toString(),
+				(@NotNull MarkerId id, @NotNull MarkerView view) -> {
+					@NotNull PresentationView projection = presentation == null ? PresentationView.empty() : presentation.view(id);
+					view.replacePresentation(projection);
+					view.replacePresentationLabels(presentation == null ? List.of() : presentation.hudProperties(projection));
+					view.update(ctx);
+				});
+		} catch (@NotNull RuntimeException | LinkageError | AssertionError failure) {
+			invalidateFrame();
 			MarkerDisplayFailure.FRAME.report(failure, () -> "cachedViews=" + views.size());
+			return List.of();
 		}
 	}
 
-	void prepareViews(ClientMarkerStore store, ClientTargetNameStore nameStore, RegistryAccess registryAccess,
-		String currentDimension, BiConsumer<MarkerId, MarkerView> update) {
+	@NotNull @Unmodifiable List<@NotNull HudGroup> prepareViews(@NotNull ClientMarkerStore store,
+		@NotNull ClientTargetNameStore nameStore, @NotNull RegistryAccess registryAccess,
+		@NotNull String currentDimension, @NotNull BiConsumer<@NotNull MarkerId, @NotNull MarkerView> update) {
+		invalidateFrame();
 		// The store retains hidden synchronized records and stale records for
 		// packet/lifecycle handling. Only records inside their independent
 		// display lifetime belong in the visual cache.
-		@Unmodifiable List<ClientMarker> markers = store.renderMarkers();
-		SyncPlan plan = syncPlan(views.keySet(), markers);
+		@NotNull @Unmodifiable List<@NotNull ClientMarker> markers = store.renderMarkers();
+		@NotNull @Unmodifiable List<@NotNull HudGroup> groups = store.hudGroups(markers);
+		@NotNull SyncPlan plan = syncPlan(views.keySet(), markers);
 
-		Map<MarkerId, ClientMarker> markersById = new LinkedHashMap<>();
+		@NotNull Map<@NotNull MarkerId, @NotNull ClientMarker> markersById = new LinkedHashMap<>();
 
-		for (ClientMarker marker : markers) {
+		for (@NotNull ClientMarker marker : markers) {
 			markersById.put(marker.id(), marker);
 		}
 
-		for (MarkerId id : plan.toRemove()) {
+		for (@NotNull MarkerId id : plan.toRemove()) {
 			views.remove(id);
 			appliedNames.remove(id);
 		}
 
-		for (MarkerId id : plan.toAdd()) {
+		for (@NotNull MarkerId id : plan.toAdd()) {
 			try {
 				views.put(id, new MarkerView(markersById.get(id)));
-			} catch (RuntimeException | LinkageError | AssertionError failure) {
+			} catch (@NotNull RuntimeException | LinkageError | AssertionError failure) {
 				MarkerDisplayFailure.VIEW.report(failure, () -> "marker=" + id.value() + " stage=create");
 			}
 		}
@@ -159,23 +170,27 @@ public final class MarkerOverlayState {
 		// The HUD draws at most one view per canonical target. Every view
 		// stays cached so names and presentation positions survive a selection
 		// change; only the store's selection is exported for this frame.
-		Set<MarkerId> hudIds = new HashSet<>();
-
-		for (ClientMarker marker : store.hudRenderMarkers()) {
-			hudIds.add(marker.id());
+		@NotNull Map<@NotNull MarkerId, @NotNull HudGroup> byPrimary = HashMap.newHashMap(groups.size());
+		for (@NotNull HudGroup group : groups) {
+			byPrimary.put(group.primary().id(), group);
 		}
 
-		List<MarkerView> sorted = new ArrayList<>();
+		@NotNull List<@NotNull MarkerView> sorted = new ArrayList<>(groups.size());
+		@NotNull Map<@NotNull MarkerId, @NotNull HudSource<@NotNull HudProperty>> prepared = new HashMap<>();
 
-		for (Map.Entry<MarkerId, MarkerView> entry : views.entrySet()) {
-			MarkerId id = entry.getKey();
-			MarkerView view = entry.getValue();
+		for (Map.@NotNull Entry<@NotNull MarkerId, @NotNull MarkerView> entry : views.entrySet()) {
+			@NotNull MarkerId id = entry.getKey();
+			@NotNull MarkerView view = entry.getValue();
 			try {
 				if (plan.toReplace().contains(id)) view.replacePayload(markersById.get(id));
 				syncName(id, view, registryAccess, nameStore);
-				if (view.getDimension().equals(currentDimension)) update.accept(id, view);
-				if (hudIds.contains(id)) sorted.add(view);
-			} catch (RuntimeException | LinkageError | AssertionError failure) {
+				if (view.getDimension().equals(currentDimension)) {
+					update.accept(id, view);
+					@NotNull @Unmodifiable List<@NotNull HudProperty> rows = view.getPresentationLabels();
+					if (!rows.isEmpty()) prepared.put(id, new HudSource<>(id, view.getPingColor(), rows));
+				}
+				if (byPrimary.containsKey(id)) sorted.add(view);
+			} catch (@NotNull RuntimeException | LinkageError | AssertionError failure) {
 				view.discardFrame();
 				MarkerDisplayFailure.VIEW.report(failure, view::diagnosticContext);
 			}
@@ -183,8 +198,26 @@ public final class MarkerOverlayState {
 
 		sorted.sort((left, right) -> Double.compare(right.getDistance(), left.getDistance()));
 
+		// A failed primary has no ordinary HUD body. It must neither reserve
+		// property slots nor promote a sibling, even if that sibling updated.
+		@NotNull Map<@NotNull MarkerId,
+			@NotNull @Unmodifiable List<@NotNull HudSource<@NotNull HudProperty>>> index = new HashMap<>();
+		if (!prepared.isEmpty()) {
+			@NotNull List<@NotNull HudSource<@NotNull HudProperty>> sources = new ArrayList<>();
+			for (@NotNull MarkerView primary : sorted) {
+				@NotNull HudGroup group = Objects.requireNonNull(byPrimary.get(primary.getId()));
+				sources.clear();
+				for (@NotNull ClientMarker marker : group.sources()) {
+					@Nullable HudSource<@NotNull HudProperty> source = prepared.get(marker.id());
+					if (source != null) sources.add(source);
+				}
+				if (!sources.isEmpty()) index.put(primary.getId(), List.copyOf(sources));
+			}
+		}
+		propertySources = Map.copyOf(index);
 		renderViews = List.copyOf(sorted);
 		frameReady = true;
+		return groups;
 	}
 
 	/**
@@ -212,8 +245,14 @@ public final class MarkerOverlayState {
 	/**
 	 * The immutable render list for this frame, sorted by descending distance.
 	 */
-	public @Unmodifiable List<MarkerView> renderViews() {
+	public @NotNull @Unmodifiable List<@NotNull MarkerView> renderViews() {
 		return renderViews;
+	}
+
+	/** Nonempty candidates by primary, newest source first, independent of which marker won. */
+	public @NotNull @Unmodifiable Map<@NotNull MarkerId,
+		@NotNull @Unmodifiable List<@NotNull HudSource<@NotNull HudProperty>>> propertySources() {
+		return propertySources;
 	}
 
 	/**
@@ -238,9 +277,9 @@ public final class MarkerOverlayState {
 		return view.lastPosition().map(point -> new WorldVector(point.x, point.y, point.z));
 	}
 
-	/** Detached inputs from the same completed view. The GUI, not the view cache, budgets the candidates. */
+	/** Detached placement inputs from the same completed view. */
 	@NotNullByDefault
-	public record MarkerPresentation(WorldVector position, boolean hasItemIcon, int propertyCandidates, int markerArgb) {}
+	public record MarkerPresentation(@NotNull WorldVector position, boolean hasItemIcon) {}
 
 	public Optional<MarkerPresentation> lookupPresentation(MarkerId markerId, Target expectedTarget, String expectedDimension) {
 		Objects.requireNonNull(markerId, "markerId");
@@ -261,10 +300,10 @@ public final class MarkerOverlayState {
 	 * Kept package-private so the identity rule can be tested without a live
 	 * client render context.
 	 */
-	static Optional<MarkerPresentation> matchingPresentationPosition(
-		MarkerView view,
-		Target expectedTarget,
-		String expectedDimension
+	static @NotNull Optional<@NotNull MarkerPresentation> matchingPresentationPosition(
+		@NotNull MarkerView view,
+		@NotNull Target expectedTarget,
+		@NotNull String expectedDimension
 	) {
 		Objects.requireNonNull(view, "view");
 		Objects.requireNonNull(expectedTarget, "expectedTarget");
@@ -275,18 +314,20 @@ public final class MarkerOverlayState {
 		}
 
 		return view.presentationPosition().map(position -> new MarkerPresentation(
-			new WorldVector(position.x, position.y, position.z), view.getItemStack() != null,
-			view.getPresentationLabels().size(), view.getPingColor()));
+			new WorldVector(position.x, position.y, position.z), view.getItemStack() != null));
 	}
 
-	/**
-	 * Drops every cached view and the render list.
-	 */
-	public void clear() {
+	private void invalidateFrame() {
 		frameReady = false;
+		renderViews = List.of();
+		propertySources = Map.of();
+	}
+
+	/** Drops every cached view and both snapshots. */
+	public void clear() {
+		invalidateFrame();
 		views.clear();
 		appliedNames.clear();
-		renderViews = List.of();
 	}
 
 	/**
@@ -294,39 +335,43 @@ public final class MarkerOverlayState {
 	 * A null id is a silent no-op, preserving the established public contract.
 	 */
 	public void forgetMarker(@Nullable MarkerId id) {
-		@Nullable MarkerView removed = views.remove(id);
-		appliedNames.remove(id);
-		if (removed == null || renderViews.isEmpty()) return;
-
-		renderViews = renderViews.stream().filter(view -> view != removed).toList();
+		if (id != null) forgetMarkers(List.of(id));
 	}
 
 	/**
-	 * Drops every named id, including its cached name and presentation point.
-	 * The immutable render snapshot is rebuilt at most once, so a batch removal
-	 * does not copy the whole list once per id; surviving views keep their
-	 * existing order.
+	 * Retires a removed primary's entire group until the next preparation. For
+	 * surviving primaries only the removed sources disappear. Publish each
+	 * changed snapshot once, after consuming the whole batch.
 	 */
-	public void forgetMarkers(Collection<MarkerId> ids) {
+	public void forgetMarkers(@NotNull Collection<@NotNull MarkerId> ids) {
 		Objects.requireNonNull(ids, "ids");
 		if (ids.isEmpty()) return;
 
-		if (ids.size() == 1) {
-			forgetMarker(ids.iterator().next());
-			return;
-		}
-
-		Set<MarkerView> removedViews = Collections.newSetFromMap(new IdentityHashMap<>());
-
-		for (MarkerId id : ids) {
-			@Nullable MarkerView removed = views.remove(id);
+		@NotNull Set<@NotNull MarkerId> removed = new HashSet<>();
+		for (@NotNull MarkerId id : ids) {
+			if (views.remove(id) != null) removed.add(id);
 			appliedNames.remove(id);
-			if (removed != null) removedViews.add(removed);
+		}
+		if (removed.isEmpty()) return;
+
+		if (renderViews.stream().anyMatch(view -> removed.contains(view.getId()))) {
+			renderViews = renderViews.stream().filter(view -> !removed.contains(view.getId())).toList();
 		}
 
-		if (removedViews.isEmpty() || renderViews.isEmpty()) return;
-
-		renderViews = renderViews.stream().filter(view -> !removedViews.contains(view)).toList();
+		@Nullable Map<@NotNull MarkerId,
+			@NotNull @Unmodifiable List<@NotNull HudSource<@NotNull HudProperty>>> changed = null;
+		for (@NotNull MarkerId primary : propertySources.keySet()) {
+			@NotNull @Unmodifiable List<@NotNull HudSource<@NotNull HudProperty>> sources =
+				Objects.requireNonNull(propertySources.get(primary));
+			boolean retireGroup = removed.contains(primary);
+			if (!retireGroup && sources.stream().noneMatch(source -> removed.contains(source.sourceId()))) continue;
+			if (changed == null) changed = new HashMap<>(propertySources);
+			@NotNull @Unmodifiable List<@NotNull HudSource<@NotNull HudProperty>> retained = retireGroup ? List.of()
+				: sources.stream().filter(source -> !removed.contains(source.sourceId())).toList();
+			if (retained.isEmpty()) changed.remove(primary);
+			else changed.put(primary, retained);
+		}
+		if (changed != null) propertySources = Map.copyOf(changed);
 	}
 
 	/**

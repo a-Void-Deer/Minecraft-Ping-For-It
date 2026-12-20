@@ -7,6 +7,7 @@ import java.util.regex.Pattern;
 import net.minecraft.client.gui.Font;
 import net.minecraft.network.chat.Component;
 import net.minecraft.client.gui.GuiGraphics;
+import nx.pingwheel.common.client.marker.HudSource;
 import nx.pingwheel.common.config.ClientConfig;
 import nx.pingwheel.common.config.ClientConfigBounds;
 import nx.pingwheel.common.domain.MarkerId;
@@ -15,6 +16,8 @@ import nx.pingwheel.common.domain.Target;
 import nx.pingwheel.common.presentation.inventory.client.ClientInventory;
 import nx.pingwheel.common.presentation.inventory.client.ClientItemDisplay;
 import nx.pingwheel.common.network.InventoryS2CPacket;
+import nx.pingwheel.common.render.MarkerHudFrame.TrackingRow;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 import org.jetbrains.annotations.NotNullByDefault;
@@ -35,10 +38,14 @@ public final class InventoryTrackingRenderer {
 			this(nx.pingwheel.common.presentation.inventory.InventoryResourceKind.ITEM, label, count, pingType, statusKey, qualifierKey, grey);
 		}
 	}
+	/** Only the primary supplies the projected point. Each tracking channel keeps its own rows and tint. */
 	@NotNullByDefault
-	public record MarkerLines(MarkerId id, Target target, int markerArgb, int propertyCandidates,
-		double x, double y, float distanceFactor, boolean hasItemIcon, @Unmodifiable List<Line> lines) {
-		public MarkerLines { lines = List.copyOf(lines); }
+	public record MarkerLines(@NotNull MarkerId id, @NotNull Target target,
+		double x, double y, float distanceFactor, boolean hasItemIcon,
+		@NotNull @Unmodifiable List<@NotNull HudSource<@NotNull Line>> sources) {
+		public MarkerLines {
+			sources = sources.stream().filter(source -> !source.rows().isEmpty()).toList();
+		}
 	}
 	public static @Unmodifiable List<Line> lines(ClientInventory.@Nullable Tracking tracking) {
 		if (tracking == null || tracking.entries().isEmpty()) return List.of();
@@ -153,9 +160,9 @@ public final class InventoryTrackingRenderer {
 		boolean drawn = false;
 		try (var batch = new MarkerHudBatch(graphics, draw, depth)) {
 			var context = new DrawContext(graphics, draw, framebufferScale, batch);
-			for (var marker : hud.tracking) {
-				int rows = hud.trackingRows(marker);
-				if (rows == 0) continue;
+			for (@NotNull MarkerLines marker : hud.tracking) {
+				@NotNull @Unmodifiable List<@NotNull TrackingRow> rows = hud.trackingRows(marker);
+				if (rows.isEmpty()) continue;
 				attempt.stage = "batch-submit";
 				batch.beginSlot();
 				drawn |= drawMarker(context, marker, hud, rows, layout, attempt);
@@ -170,8 +177,8 @@ public final class InventoryTrackingRenderer {
 		if (drawn) InventoryTrackingDiagnostics.layoutFinished(true);
 	}
 
-	private static boolean drawMarker(DrawContext context, MarkerLines marker, MarkerHudFrame hud, int rows,
-		MarkerHudLayout layout, DrawAttempt attempt) {
+	private static boolean drawMarker(@NotNull DrawContext context, @NotNull MarkerLines marker, @NotNull MarkerHudFrame hud,
+		@NotNull @Unmodifiable List<@NotNull TrackingRow> rows, @NotNull MarkerHudLayout layout, @NotNull DrawAttempt attempt) {
 		attempt.stage = "marker";
 		var pose = context.getMatrices();
 		pose.pushPose();
@@ -183,17 +190,18 @@ public final class InventoryTrackingRenderer {
 			attempt.stage = "marker";
 			float above = layout.iconHalfHeight(layout.icon(marker.hasItemIcon()), marker.distanceFactor(),
 				context.framebufferScale, layout.distanceTextScale);
-			int firstRow = hud.propertyRows(marker.propertyCandidates());
-			for (int index = 0; index < rows; index++) {
+			int firstRow = hud.firstTrackingRow(marker);
+			for (int index = 0; index < rows.size(); index++) {
 				int row = firstRow + index;
-				var line = marker.lines().get(index);
+				@NotNull TrackingRow tracking = rows.get(index);
+				@NotNull Line line = tracking.line();
 				final Component text;
 				final RenderColorPolicy.LabelColor color;
 				String stage = "component";
 				try {
 					text = text(line);
 					stage = "color";
-					color = hud.contentText(marker.markerArgb(), line.grey());
+					color = hud.contentText(tracking.markerArgb(), line.grey());
 				} catch (RuntimeException | LinkageError | AssertionError failure) {
 					InventoryTrackingDiagnostics.labelFailed(row, stage, failure);
 					continue;

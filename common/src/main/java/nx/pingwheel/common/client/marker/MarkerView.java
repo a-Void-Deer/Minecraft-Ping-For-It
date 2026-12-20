@@ -29,9 +29,11 @@ import nx.pingwheel.common.math.MathUtils;
 import nx.pingwheel.common.math.ScreenPos;
 import nx.pingwheel.common.name.TargetNameComposer;
 import nx.pingwheel.common.render.WorldRenderContext;
+import nx.pingwheel.common.presentation.client.HudProperty;
 import nx.pingwheel.common.presentation.client.PresentationView;
 import nx.pingwheel.common.presentation.PresentationValue;
 import org.apache.logging.log4j.Level;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 
@@ -127,7 +129,7 @@ public final class MarkerView {
 	 */
 	private Component targetName = TargetNameComposer.unknown();
 	private PresentationView presentation = PresentationView.empty();
-	private @Unmodifiable List<String> presentationLabels = List.of();
+	private @NotNull @Unmodifiable List<@NotNull HudProperty> presentationLabels = List.of();
 
 	MarkerView(ClientMarker marker) {
 		this.marker = Objects.requireNonNull(marker, "marker");
@@ -213,7 +215,7 @@ public final class MarkerView {
 		this.presentation = Objects.requireNonNull(presentation, "presentation");
 	}
 
-	void replacePresentationLabels(List<String> labels) {
+	void replacePresentationLabels(@NotNull List<@NotNull HudProperty> labels) {
 		this.presentationLabels = List.copyOf(labels);
 	}
 
@@ -221,7 +223,8 @@ public final class MarkerView {
 		return presentation;
 	}
 
-	public @Unmodifiable List<String> getPresentationLabels() {
+	/** Only this marker's projection, even when it is the primary for several sources. */
+	public @NotNull @Unmodifiable List<@NotNull HudProperty> getPresentationLabels() {
 		return presentationLabels;
 	}
 

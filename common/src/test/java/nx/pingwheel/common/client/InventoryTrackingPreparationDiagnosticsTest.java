@@ -3,6 +3,7 @@ package nx.pingwheel.common.client;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -14,13 +15,17 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.core.RegistryAccess;
 import net.minecraft.network.chat.FormattedText;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.world.phys.Vec3;
 import nx.pingwheel.common.CommonClient;
 import nx.pingwheel.common.client.marker.ClientMarkerFixtures;
 import nx.pingwheel.common.client.marker.ClientMarkerStore;
+import nx.pingwheel.common.client.marker.ClientMarkerStore.HudGroup;
+import nx.pingwheel.common.client.marker.HudSource;
 import nx.pingwheel.common.client.marker.MarkerOverlayState;
 import nx.pingwheel.common.client.rate.ClientRateLimitPolicy;
 import nx.pingwheel.common.client.spatial.NativeSelectorInput;
@@ -40,21 +45,29 @@ import nx.pingwheel.common.interaction.state.TargetValidation;
 import nx.pingwheel.common.marker.MarkerAnchor;
 import nx.pingwheel.common.marker.MarkerRemovalReason;
 import nx.pingwheel.common.marker.MarkerSnapshot;
+import nx.pingwheel.common.marker.TargetKey;
 import nx.pingwheel.common.monitor.MonitorSchema.Metric;
 import nx.pingwheel.common.monitor.MonitorSchema.Phase;
 import nx.pingwheel.common.monitor.MonitorTuning;
 import nx.pingwheel.common.monitor.client.ClientMonitorCollector;
 import nx.pingwheel.common.monitor.client.ClientMonitorState;
+import nx.pingwheel.common.name.TargetNameJson;
+import nx.pingwheel.common.presentation.TestContentGrants;
+import nx.pingwheel.common.presentation.inventory.InventoryCreationSnapshot;
+import nx.pingwheel.common.presentation.inventory.InventoryPresentation;
 import nx.pingwheel.common.presentation.inventory.InventoryResourceKind;
 import nx.pingwheel.common.presentation.inventory.client.ClientInventory;
 import nx.pingwheel.common.presentation.client.ClientPresentation;
 import nx.pingwheel.common.render.InventoryTrackingDiagnostics;
+import nx.pingwheel.common.render.InventoryTrackingRenderer.Line;
+import nx.pingwheel.common.render.InventoryTrackingRenderer.MarkerLines;
 import nx.pingwheel.common.render.MarkerHudFrame;
 import nx.pingwheel.common.render.RecordingWheelGraphics;
 import nx.pingwheel.common.render.SpatialOverlayRenderer;
 import nx.pingwheel.common.render.WorldRenderContext;
 import nx.pingwheel.common.testing.DiagnosticLogCapture;
 import org.apache.logging.log4j.Level;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
@@ -83,15 +96,16 @@ class InventoryTrackingPreparationDiagnosticsTest {
 			var frame = fixture.frame();
 			fixture.runtime.prepareInventoryTracking(frame);
 			assertEquals(List.of("Stone", "Dirt"), fixture.labels());
-			var fallback = fixture.runtime.inventoryTracking().getFirst();
-			assertEquals(0, fallback.propertyCandidates(), "an absent ordinary view reserves no slots");
-			assertEquals(0xFF000000 | PingTypeCatalog.builtIn().findById("attention").orElseThrow().outlineColor(), fallback.markerArgb());
+			@NotNull MarkerLines fallback = fixture.runtime.inventoryTracking().getFirst();
+			assertEquals(outline("attention"), fallback.sources().getFirst().markerArgb());
 			try (var logs = new DiagnosticLogCapture()) {
 				fixture.draw(new RecordingWheelGraphics());
 				assertTrue(logs.events().isEmpty(), "a hidden projection never asks for the missing font");
 			}
 			config.setMaxTargetInfoLines(1);
-			var beforeRemoval = MarkerHudFrame.capture(fixture.runtime.inventoryTracking());
+			@NotNull MarkerHudFrame beforeRemoval = MarkerHudFrame.capture(fixture.runtime.inventoryTracking());
+			assertEquals(0, beforeRemoval.firstTrackingRow(fallback), "an absent ordinary view reserves no slots");
+			assertEquals(1, beforeRemoval.trackingRows(fallback).size());
 			fixture.runtime.applyRemoved(new MarkerId(401), MarkerRemovalReason.CANCELLED);
 			assertEquals(List.of("Dirt"), fixture.labels(), "a removal before GUI dispatch retires only that annotation");
 			try (var logs = new DiagnosticLogCapture()) {
@@ -105,6 +119,160 @@ class InventoryTrackingPreparationDiagnosticsTest {
 		} finally {
 			config.setMaxTargetInfoLines(previous);
 		}
+	}
+
+	@Test
+	void sharedSelectionKeepsThePrimaryPointButReadsEachAuthorizedChannelInServerOrder() throws Exception {
+		try (@NotNull Fixture fixture = new Fixture()) {
+			@NotNull MarkerSnapshot primary = chest(410, 1, 0, 1, "loot");
+			@NotNull MarkerSnapshot older = chest(419, 1, 1, 2, "request");
+			@NotNull MarkerSnapshot newer = chest(411, 2, 1, 3, "danger");
+			@NotNull MarkerSnapshot tie = chest(412, 2, 1, 3, "attention");
+			fixture.store.onCreated(primary, 1);
+			fixture.inventory.markerCreated(primary); // The body has no tracking grant of its own.
+			fixture.seed(newer, 9);
+			fixture.seed(older, 4);
+			fixture.runtime.applyWinnerChanged(primary.targetKey(), Optional.of(primary.id()));
+			@NotNull WorldRenderContext frame = fixture.frame();
+			@NotNull @Unmodifiable List<@NotNull HudGroup> groups = MarkerOverlayState.INSTANCE.prepare(frame,
+				fixture.store, fixture.runtime.nameStore(), fixture.runtime.presentation(), fixture.runtime::refreshPresentationDisplay);
+			fixture.seed(tie, 2);
+			fixture.runtime.prepareInventoryTracking(frame, groups);
+			assertEquals(1, fixture.runtime.inventoryTracking().size());
+			@NotNull MarkerLines body = fixture.runtime.inventoryTracking().getFirst();
+			assertEquals(primary.id(), body.id());
+			assertEquals(primary.target(), body.target());
+			assertEquals(160.0, body.x(), "the selected left half is centered, not the right half supplying the rows");
+			assertEquals(List.of(newer.id(), older.id()), body.sources().stream().map(HudSource::sourceId).toList(),
+				"the late same-key marker was not in the ordinary pass's selection");
+			assertEquals(List.of(outline("danger"), outline("request")), body.sources().stream().map(HudSource::markerArgb).toList());
+			assertEquals(List.of("Stone", "Stone"), fixture.labels());
+			assertEquals(List.of(9L, 4L), fixture.counts(), "matching labels and request-local opaque keys are not combined");
+
+			fixture.runtime.prepareInventoryTracking(frame);
+			assertEquals(List.of(2L, 9L, 4L), fixture.counts(), "same-author ties use the larger ID first on a fresh frame");
+			@NotNull MarkerLines captured = fixture.runtime.inventoryTracking().getFirst();
+			@NotNull MarkerHudFrame oldHud = MarkerHudFrame.capture(fixture.runtime.inventoryTracking());
+			fixture.runtime.applyRemoved(newer.id(), MarkerRemovalReason.CANCELLED);
+			assertFalse(oldHud.usesTracking(fixture.runtime.inventoryTracking()));
+			assertEquals(List.of(2L, 4L), fixture.counts());
+			assertEquals(3, captured.sources().size(), "a captured frame is never edited in place");
+			assertTrue(fixture.inventory.tracking(newer.id()).entries().isEmpty());
+			assertEquals(4L, fixture.inventory.tracking(older.id()).entries().getFirst().count());
+			fixture.runtime.applyRemoved(primary.id(), MarkerRemovalReason.CANCELLED);
+			assertTrue(fixture.runtime.inventoryTracking().isEmpty(), "no surviving row may keep the retired point");
+			fixture.runtime.prepareInventoryTracking(frame, groups);
+			assertTrue(fixture.runtime.inventoryTracking().isEmpty(), "the supplied selection cannot revive a removed primary");
+			fixture.runtime.prepareInventoryTracking(frame);
+			assertEquals(tie.id(), fixture.runtime.inventoryTracking().getFirst().id());
+			assertEquals(320.0, fixture.runtime.inventoryTracking().getFirst().x());
+			assertEquals(List.of(2L, 4L), fixture.counts());
+			fixture.inventory.revokeCreationSnapshot(older.id());
+			fixture.runtime.prepareInventoryTracking(frame);
+			assertEquals(List.of(2L), fixture.counts(), "a hidden seed affects only the contributing channel");
+		}
+	}
+
+	@Test
+	void sourceFailureDoesNotHideSiblingRowsOrReportRecoveryForTheWrongChannel() throws Exception {
+		try (@NotNull Fixture fixture = new Fixture(); @NotNull DiagnosticLogCapture logs = new DiagnosticLogCapture(LoggingProfile.DEEP)) {
+			@NotNull Map<@NotNull String, ClientInventory.@Nullable EntryView> broken = fixture.marker(420, 4, "Stone");
+			fixture.marker(421, 4, "Dirt");
+			@NotNull WorldRenderContext frame = fixture.frame();
+			broken.put("broken", null);
+			fixture.runtime.prepareInventoryTracking(frame);
+			assertEquals(List.of("Dirt"), fixture.labels());
+			assertTrue(logs.operation("handling=marker-omitted").getFirst().getMessage().getFormattedMessage().contains("marker=420"));
+			fixture.runtime.applyWinnerChanged(fixture.store.marker(new MarkerId(420)).orElseThrow().targetKey(), Optional.of(new MarkerId(420)));
+			fixture.runtime.prepareInventoryTracking(frame);
+			assertEquals(new MarkerId(420), fixture.runtime.inventoryTracking().getFirst().id());
+			assertEquals(List.of("Dirt"), fixture.labels(), "even a failed primary channel does not displace the marker body");
+			assertTrue(logs.operation("handling=recovered").isEmpty());
+			broken.remove("broken");
+			fixture.runtime.prepareInventoryTracking(frame);
+			assertEquals(List.of("Dirt", "Stone"), fixture.labels());
+			assertTrue(logs.operation("handling=recovered").getFirst().getMessage().getFormattedMessage().contains("marker=420"));
+		}
+	}
+
+	@Test
+	void expiryRetainsTheStaleBodyAndNameButImmediatelyRetiresItsTracking() throws Exception {
+		try (@NotNull Fixture fixture = new Fixture()) {
+			fixture.marker(430, 4, "Stone");
+			fixture.marker(431, 8, "Dirt");
+			@NotNull MarkerId id = new MarkerId(430);
+			@NotNull TargetNameJson name = new TargetNameJson("{\"text\":\"Chest\"}");
+			fixture.runtime.nameStore().onCreated(id, name);
+			@NotNull WorldRenderContext frame = fixture.frame();
+			fixture.runtime.prepareInventoryTracking(frame);
+			assertEquals(List.of("Stone", "Dirt"), fixture.labels());
+			@NotNull MarkerHudFrame oldHud = MarkerHudFrame.capture(fixture.runtime.inventoryTracking());
+			fixture.runtime.applyRemoved(id, MarkerRemovalReason.EXPIRED);
+			assertTrue(fixture.store.marker(id).orElseThrow().isStale());
+			assertEquals(Optional.of(name), fixture.runtime.nameStore().find(id));
+			assertFalse(oldHud.usesTracking(fixture.runtime.inventoryTracking()));
+			assertEquals(List.of("Dirt"), fixture.labels());
+			fixture.runtime.prepareInventoryTracking(frame);
+			assertEquals(List.of("Dirt"), fixture.labels(), "a stale visual is not permission to reopen tracking");
+		}
+	}
+
+	@Test
+	void fallbackBatchDropsRetiredSourcesAndWholeRetiredPrimariesButNotTheirSiblingsChannels() throws Exception {
+		try (@NotNull Fixture fixture = new Fixture()) {
+			fixture.marker(440, 4, "First");
+			fixture.marker(441, 8, "Second");
+			fixture.marker(442, 12, "Third");
+			fixture.marker(443, 4, "Short", 2);
+			fixture.marker(444, 8, "ShortPrimary", 2);
+			@NotNull MarkerId first = new MarkerId(440);
+			fixture.runtime.applyWinnerChanged(fixture.store.marker(first).orElseThrow().targetKey(), Optional.of(first));
+			@NotNull WorldRenderContext frame = fixture.frame();
+			fixture.runtime.prepareInventoryTracking(frame);
+			assertEquals(List.of("Short", "First", "Third", "ShortPrimary", "Second"), fixture.labels());
+			@NotNull MarkerHudFrame oldHud = MarkerHudFrame.capture(fixture.runtime.inventoryTracking());
+			long due = fixture.store.marker(new MarkerId(443)).orElseThrow().fallbackExpiresAtLocalTick();
+			for (long tick = 0; tick < due; tick++) fixture.runtime.onTick();
+			assertFalse(oldHud.usesTracking(fixture.runtime.inventoryTracking()));
+			assertEquals(List.of("First", "Third"), fixture.labels());
+			assertTrue(fixture.inventory.tracking(new MarkerId(443)).entries().isEmpty());
+			assertTrue(fixture.inventory.tracking(new MarkerId(444)).entries().isEmpty());
+			fixture.runtime.prepareInventoryTracking(frame);
+			assertEquals(List.of("First", "Second", "Third"), fixture.labels());
+		}
+	}
+
+	@Test
+	void onePrimaryProjectionCannotRepublishASourceRemovedDuringDistanceSampling() throws Exception {
+		try (@NotNull Fixture fixture = new Fixture()) {
+			fixture.marker(450, 4, "Stone");
+			fixture.marker(451, 4, "Dirt");
+			@NotNull AtomicLong samples = new AtomicLong();
+			@NotNull Camera camera = new Camera() {
+				@Override public @NotNull Vec3 getPosition() {
+					samples.incrementAndGet();
+					fixture.runtime.applyRemoved(new MarkerId(450), MarkerRemovalReason.CANCELLED);
+					return Vec3.ZERO;
+				}
+			};
+			fixture.runtime.prepareInventoryTracking(WorldRenderContext.of(new Matrix4f(), new Matrix4f(), 0f, camera));
+			assertEquals(1, samples.get());
+			assertEquals(List.of("Dirt"), fixture.labels());
+			fixture.level.duringLookup = () -> fixture.runtime.inventory(null);
+			fixture.runtime.prepareInventoryTracking(fixture.frame());
+			assertTrue(fixture.runtime.inventoryTracking().isEmpty(), "a detached session cannot publish its in-flight rows");
+		}
+	}
+
+	private static int outline(@NotNull String type) {
+		return 0xFF000000 | PingTypeCatalog.builtIn().findById(type).orElseThrow().outlineColor();
+	}
+
+	private static @NotNull MarkerSnapshot chest(long id, long author, int x, long arrival, @NotNull String type) {
+		@NotNull Target target = new Target.BlockTarget(DIMENSION, x, 0, 4, "minecraft:chest");
+		@NotNull TargetKey key = new TargetKey.DoubleChestKey(DIMENSION, 0, 0, 4, 1, 0, 4, "minecraft:chest");
+		return new MarkerSnapshot(new MarkerId(id), new UUID(0, author), target, key, "entity_block", type,
+			new MarkerAnchor(x, 0, 4), arrival, 500);
 	}
 
 	@Test
@@ -312,10 +480,24 @@ class InventoryTrackingPreparationDiagnosticsTest {
 			runtime.monitor(monitor);
 		}
 
-		Map<String, ClientInventory.@Nullable EntryView> marker(long id, int x, String label) throws Exception {
-			var target = new Target.BlockTarget(DIMENSION, x, 0, x, "minecraft:chest");
+		void seed(@NotNull MarkerSnapshot marker, long count) {
+			store.onCreated(marker, 1);
+			inventory.presentationReset(1, 1);
+			@NotNull InventoryResourceKind kind = InventoryResourceKind.ITEM;
+			inventory.markerCreated(marker, TestContentGrants.content(TestContentGrants.adapters(InventoryPresentation.ADAPTER_ID,
+				InventoryPresentation.SCHEMA, Set.of(kind.fieldId())), kind));
+			assertTrue(inventory.creationSnapshot(marker.id(), new InventoryCreationSnapshot(kind, "same-key", "minecraft:stone",
+				"Stone", null, count, false, "take", true, false)));
+		}
+
+		@NotNull Map<@NotNull String, ClientInventory.@Nullable EntryView> marker(long id, int x, @NotNull String label) throws Exception {
+			return marker(id, x, label, 500);
+		}
+
+		@NotNull Map<@NotNull String, ClientInventory.@Nullable EntryView> marker(long id, int x, @NotNull String label, long expiry) throws Exception {
+			@NotNull Target target = new Target.BlockTarget(DIMENSION, x, 0, x, "minecraft:chest");
 			store.onCreated(new MarkerSnapshot(new MarkerId(id), new UUID(0, id), target, "entity_block", "attention",
-				new MarkerAnchor(x, 0, x), 1, 500), 1L);
+				new MarkerAnchor(x, 0, x), 1, expiry), 1L);
 			return addTracking(id, label);
 		}
 
@@ -342,8 +524,13 @@ class InventoryTrackingPreparationDiagnosticsTest {
 			runtime.drawInventoryTracking(graphics, MarkerHudFrame.capture(runtime.inventoryTracking()));
 		}
 
-		@Unmodifiable List<String> labels() {
-			return runtime.inventoryTracking().stream().map(marker -> marker.lines().getFirst().label()).toList();
+		@NotNull @Unmodifiable List<@NotNull String> labels() {
+			return runtime.inventoryTracking().stream().flatMap(marker -> marker.sources().stream())
+				.flatMap(source -> source.rows().stream()).map(Line::label).toList();
+		}
+
+		@NotNull @Unmodifiable List<@Nullable Long> counts() {
+			return runtime.inventoryTracking().getFirst().sources().stream().map(source -> source.rows().getFirst().count()).toList();
 		}
 
 		@Override public void close() throws Exception {
@@ -378,6 +565,8 @@ class InventoryTrackingPreparationDiagnosticsTest {
 		@Nullable Runnable duringLookup;
 
 		private TestLevel() { super(null, null, null, null, 0, 0, null, null, false, 0); }
+
+		@Override public @NotNull RegistryAccess registryAccess() { return RegistryAccess.EMPTY; }
 
 		@Override public ResourceKey<net.minecraft.world.level.Level> dimension() {
 			if (duringLookup != null) duringLookup.run();
