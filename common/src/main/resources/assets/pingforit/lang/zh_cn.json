@@ -100,7 +100,10 @@
 	"settings.pingforit.item_icon_backplate_visible": "物品图标底板",
 	"settings.pingforit.item_icon_backplate_visible.tooltip": "标记上物品图标后的底板。\n关闭：只显示物品图标。\n开启：在图标后添加半透明底板以提高可见度。",
 	"settings.pingforit.direction_indicator_position": "屏幕外目标指针位置",
-	"settings.pingforit.direction_indicator_position.tooltip": "关闭：隐藏屏外指针。\n十字指针：围绕准星指向各个目标，空间允许时至多到设定半径。\n屏幕边缘：在四侧安全区围成的边界上指向目标。",
+	"settings.pingforit.direction_indicator_position.tooltip": "选择屏外目标指针的显示位置。",
+	"settings.pingforit.direction_indicator_position.off.tooltip": "隐藏屏外指针。",
+	"settings.pingforit.direction_indicator_position.crosshair.tooltip": "围绕准星指向目标，最远显示在设定半径处。",
+	"settings.pingforit.direction_indicator_position.screen_edge.tooltip": "沿四侧边距围成的边界指向目标。",
 	"settings.pingforit.direction_indicator_radius": "屏外目标指针位置半径: %s",
 	"settings.pingforit.direction_indicator_radius.tooltip": "屏幕外目标指针到十字指针的距离（20–500 像素）。\n减少值：指针更靠近十字指针。\n增加值：指针离十字指针更远。\n箭头或图标接近屏幕边界时，该指针会沿原方向向内缩回，为整组四边各留出固定的 20 GUI 像素；所选值不变。",
 	"settings.pingforit.safe_zone_top": "上侧安全区：%s",
@@ -153,24 +156,30 @@
 	"settings.pingforit.open_block_shape_blacklist_config": "保存、关闭并打开方块形状配置...",
 	"settings.pingforit.open_block_shape_blacklist_config.tooltip": "保存并关闭设置，然后打开客户端配置文件。\n修改在重启客户端后生效。",
 	"settings.pingforit.logging_profile": "日志详细程度",
-	"settings.pingforit.logging_profile.tooltip": "客户端日志的详细程度。\n普通：隐藏敏感信息。\n深度：包含敏感信息和更多细节。",
+	"settings.pingforit.logging_profile.tooltip": "控制客户端日志的详细程度。",
+	"settings.pingforit.logging_profile.normal.tooltip": "记录摘要并隐藏敏感信息。",
+	"settings.pingforit.logging_profile.deep.tooltip": "记录未经脱敏的详细信息，可能含敏感信息。",
+	"settings.pingforit.logging_profile.debug.tooltip": "记录更多诊断事件，可能含敏感信息。显示客户端性能监视器的 HUD 设置。",
 	"settings.pingforit.server_logging_profile": "服务端日志详细程度",
-	"settings.pingforit.server_logging_profile.tooltip": "服务端日志的详细程度。\n普通：隐藏敏感信息。\n深度：包含敏感信息和更多细节。",
+	"settings.pingforit.server_logging_profile.tooltip": "控制服务端日志的详细程度。",
+	"settings.pingforit.server_logging_profile.normal.tooltip": "记录摘要并隐藏敏感信息。",
+	"settings.pingforit.server_logging_profile.deep.tooltip": "记录未经脱敏的详细信息，可能含敏感信息。",
+	"settings.pingforit.server_logging_profile.debug.tooltip": "记录更多诊断事件，可能含敏感信息。显示服务端性能数据采集设置。",
 	"settings.pingforit.group.logging": "日志",
 	"value.pingforit.normal": "普通",
 	"value.pingforit.deep": "深度",
 	"value.pingforit.debug": "调试",
 	"settings.pingforit.entity_block_render_mode": "实体方块几何",
-	"settings.pingforit.entity_block_render_mode.tooltip": "实体方块轮廓的显示方式。",
+	"settings.pingforit.entity_block_render_mode.tooltip": "选择如何绘制实体方块的轮廓。",
 	"settings.pingforit.entity_block_render_mode.all.tooltip": "尝试所有可用的轮廓方式，包括其他模组提供的支持。最有机会得到细致的轮廓。",
 	"settings.pingforit.entity_block_render_mode.compatible.tooltip": "大多数方块（包括模组方块）使用普通轮廓。",
 	"settings.pingforit.entity_block_render_mode.voxel_shape_only.tooltip": "按方块的基础形状绘制轮廓。最稳定，但复杂方块看起来更简单。",
 	"settings.pingforit.player_info_mode": "玩家信息",
-	"settings.pingforit.player_info_mode.tooltip": "标记发送者的信息。",
-	"settings.pingforit.player_info_mode.hold.tooltip": "按住“%s”（%s）时显示标记发送者的名字与头像。",
-	"settings.pingforit.player_info_mode.disabled.tooltip": "隐藏发送者信息；保留目标名称与距离。",
-	"settings.pingforit.player_info_mode.always.tooltip": "持续显示发送者名字与头像。\n使用标记下方的独立标签。",
-	"settings.pingforit.player_info_mode.compact.tooltip": "在距离旁显示发送者头像。",
+	"settings.pingforit.player_info_mode.tooltip": "选择如何显示发送者的名字和头像。",
+	"settings.pingforit.player_info_mode.hold.tooltip": "按住“%s”（%s）时显示发送者的名字和头像。",
+	"settings.pingforit.player_info_mode.disabled.tooltip": "隐藏发送者的名字和头像。",
+	"settings.pingforit.player_info_mode.always.tooltip": "始终在标记下方显示发送者的名字和头像。",
+	"settings.pingforit.player_info_mode.compact.tooltip": "在距离左侧显示发送者头像。",
 	"settings.pingforit.team_color_mode": "队伍颜色",
 	"settings.pingforit.team_color_mode.tooltip": "发送者标签的队伍格式。",
 	"settings.pingforit.team_color_mode.full.tooltip": "发送者标签使用队伍格式；标记颜色仍按标记类型。",
@@ -178,7 +187,11 @@
 	"settings.pingforit.team_color_mode.ping_only.tooltip": "发送者标签使用普通格式；标记颜色仍按标记类型。",
 	"settings.pingforit.team_color_mode.labels_only.tooltip": "发送者标签使用队伍格式；标记颜色仍按标记类型。",
 	"settings.pingforit.default_channel_mode": "默认频道模式",
-	"settings.pingforit.default_channel_mode.tooltip": "没有填写频道的玩家如何分组。\n自动：同队玩家一组；无队伍玩家同在一组。\n全局：所有没有填写频道的玩家互通。\n仅队伍：必须有队伍，并按队伍分组。\n关闭：不接收未填写频道的玩家发来的标记。",
+	"settings.pingforit.default_channel_mode.tooltip": "决定未填写频道的玩家能否发送标记及谁能收到。",
+	"settings.pingforit.default_channel_mode.auto.tooltip": "未填写频道时，队友之间共享标记，未加入队伍的玩家彼此共享标记。",
+	"settings.pingforit.default_channel_mode.disabled.tooltip": "填写频道后才能发送标记。",
+	"settings.pingforit.default_channel_mode.global.tooltip": "所有未填写频道的玩家共享标记。",
+	"settings.pingforit.default_channel_mode.team_only.tooltip": "未填写频道时，需加入队伍，且只能与同样未填写频道的队友共享标记。",
 	"settings.pingforit.player_tracking_enabled": "玩家追踪",
 	"settings.pingforit.player_tracking_enabled.tooltip": "标记是否跟着玩家移动。\n关闭：标记留在玩家当时的位置。\n开启：标记跟着玩家移动。",
 	"settings.pingforit.ms_to_regenerate": "恢复时间（毫秒）",
@@ -588,7 +601,12 @@
   ,"settings.pingforit.save_failed.continue": "继续编辑"
   ,"settings.pingforit.save_failed.exit": "不保存退出"
   ,"settings.pingforit.presentation.server.tooltip": "所选目标类型的字段规则；编辑需要权限等级 3。"
-  ,"settings.pingforit.presentation.target_type.tooltip": "选择要查看和编辑规则的目标类型。"
+  ,"settings.pingforit.presentation.target_type.tooltip": "选择要查看哪类目标的标记信息展示规则。"
+  ,"settings.pingforit.presentation.target_type.dropped_item.tooltip": "适用于地上的物品。"
+  ,"settings.pingforit.presentation.target_type.entity.tooltip": "适用于玩家、生物、矿车等实体。"
+  ,"settings.pingforit.presentation.target_type.entity_block.tooltip": "适用于箱子、熔炉等带方块实体的方块。"
+  ,"settings.pingforit.presentation.target_type.block.tooltip": "适用于石头、泥土等普通方块。"
+  ,"settings.pingforit.presentation.target_type.location.tooltip": "适用于指向坐标的标记。"
   ,"settings.pingforit.presentation.selector.tooltip": "字段 ID 选择器，例如 minecraft:entity.health 或 create:kinetic.*。\n* 只匹配同一命名空间或路径段内的内容，不能跨过 :。\n用“添加”应用选择器。"
   ,"settings.pingforit.presentation.add.tooltip": "把输入的选择器加入当前名单。"
   ,"settings.pingforit.presentation.remove.tooltip": "从当前名单移除这个选择器。"
@@ -840,7 +858,10 @@
 	"monitor.pingforit.hud.format.field_separator": "; ",
 	"monitor.pingforit.hud.format.detail_separator": " ",
 	"settings.pingforit.cooldown_feedback": "冷却提示",
-	"settings.pingforit.cooldown_feedback.tooltip": "冷却中的标记提示显示在哪里。\n动作栏：快捷栏上方。\n聊天栏：聊天栏中。\n隐藏：不显示。",
+	"settings.pingforit.cooldown_feedback.tooltip": "选择标记冷却时的提示方式。",
+	"settings.pingforit.cooldown_feedback.actionbar.tooltip": "提示显示在快捷栏上方。",
+	"settings.pingforit.cooldown_feedback.chat.tooltip": "提示显示在聊天栏。",
+	"settings.pingforit.cooldown_feedback.hidden.tooltip": "隐藏冷却提示。",
 	"value.pingforit.actionbar": "动作栏",
 	"value.pingforit.chat": "聊天栏",
 	"pingforit.chat.create_cooldown": "标记仍在冷却中..."

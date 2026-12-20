@@ -75,6 +75,8 @@ import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.IntSupplier;
 
+import static nx.pingwheel.common.screen.SettingsDropdownMenuTest.buttonHint;
+import static nx.pingwheel.common.screen.SettingsDropdownMenuTest.menuHint;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_DOWN;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER;
@@ -337,8 +339,10 @@ class SettingsScreenInputLayoutTest {
 			var menu = openMenu(screen, team);
 			screen.mouseMoved(menu.bounds().left() + 5, menu.bounds().bottom() - team.getHeight() / 2.0);
 			assertEquals(TeamColorMode.LABELS_ONLY, menu.highlighted());
+			assertEquals(Component.translatable("settings.pingforit.team_color_mode.labels_only.tooltip"), menuHint(screen));
 			pressEscape(screen);
 			assertNull(screen.dropdownMenu());
+			assertEquals(Component.translatable("settings.pingforit.team_color_mode.tooltip"), buttonHint(team));
 			pressEscape(screen);
 			assertFocused(screen, team);
 			releaseEscape(screen);
@@ -1131,16 +1135,22 @@ class SettingsScreenInputLayoutTest {
 			screen.liveConnection = true;
 			keyboardOpenCategory(screen, Category.CHANNEL_PLAYERS);
 			var channel = dropdown(screen, ChannelMode.AUTO);
+			assertEquals(Component.translatable("settings.pingforit.default_channel_mode.tooltip"), buttonHint(channel));
 			click(screen, channel);
 			var menu = openMenu(screen, channel);
 			assertEquals(List.of(ChannelMode.AUTO, ChannelMode.DISABLED, ChannelMode.GLOBAL, ChannelMode.TEAM_ONLY),
 				menu.values());
+			highlight(screen, menu, ChannelMode.TEAM_ONLY);
+			assertEquals(Component.translatable("settings.pingforit.default_channel_mode.team_only.tooltip"),
+				menuHint(screen));
 			assertFalse(model.dirty());
 			clickOption(screen, menu, ChannelMode.TEAM_ONLY);
 			assertEquals(ChannelMode.AUTO, model.authoritativeDefaultChannelMode());
 			assertEquals(ChannelMode.TEAM_ONLY, model.defaultChannelMode());
 			assertEquals(ServerConfigUpdate.DEFAULT_CHANNEL_MODE, model.dirtyFields());
 			assertTrue(screen.serverUpdates.isEmpty(), "selection is not a server commit");
+			assertEquals(Component.translatable("settings.pingforit.default_channel_mode.tooltip"),
+				buttonHint(dropdown(screen, ChannelMode.TEAM_ONLY)));
 
 			click(screen, dropdown(screen, ChannelMode.TEAM_ONLY));
 			var stale = Objects.requireNonNull(screen.dropdownMenu());
@@ -1184,6 +1194,8 @@ class SettingsScreenInputLayoutTest {
 				selectServerTab(screen);
 				keyboardOpenCategory(screen, Category.SERVER_PRESENTATION);
 				var owner = dropdown(screen, "dropped_item");
+				assertEquals(Component.translatable("settings.pingforit.presentation.target_type.tooltip"),
+					buttonHint(owner));
 				keyboardFocus(screen, owner);
 				pressEnter(screen);
 				var menu = openMenu(screen, owner);
@@ -1193,10 +1205,14 @@ class SettingsScreenInputLayoutTest {
 						owner.choice().valueText().apply(type));
 				}
 				highlight(screen, menu, "block");
+				assertEquals(Component.translatable("settings.pingforit.presentation.target_type.block.tooltip"),
+					menuHint(screen));
 				pressEnter(screen);
 				assertNull(screen.dropdownMenu());
 				var block = dropdown(screen, "block");
 				assertEquals(Component.translatable("settings.pingforit.presentation.target_type.block"), block.getMessage());
+				assertEquals(Component.translatable("settings.pingforit.presentation.target_type.tooltip"),
+					buttonHint(block));
 				assertFocused(screen, block);
 				keyboardFocus(screen, pageWidget(screen, "presentation.advanced.with_counts", Button.class));
 				pressEnter(screen);

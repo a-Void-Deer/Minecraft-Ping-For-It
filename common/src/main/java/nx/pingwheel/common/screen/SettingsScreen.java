@@ -70,6 +70,7 @@ import nx.pingwheel.common.screen.SettingsNavigationModel.Category;
 import nx.pingwheel.common.screen.SettingsNavigationModel.Page;
 import nx.pingwheel.common.screen.SettingsNavigationModel.Scope;
 import org.apache.logging.log4j.Level;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Unmodifiable;
@@ -1546,10 +1547,12 @@ public class SettingsScreen extends OptionsSubScreen {
 		final @Nullable var state = this.presentationPolicyState;
 		final var targetType = LanguageUtils.settings("presentation").path("target_type");
 		final Function<String, Component> title = id -> targetType.path(id).get();
+		final @NotNull Function<@NotNull String, @NotNull Tooltip> valueTooltip =
+			id -> Tooltip.create(targetType.path(id, "tooltip").get());
 		// Changing the view is local, even for read-only viewers and pending requests.
 		this.addFullWidth("presentation_target_type", this.dropdown(new SettingsChoice<>(
 			() -> this.selectedPresentationTargetType, () -> PresentationSettings.TARGET_TYPE_IDS,
-			title, title, ignored -> Tooltip.create(targetType.path("tooltip").get()),
+			title, title, Tooltip.create(targetType.path("tooltip").get()), valueTooltip,
 			id -> {
 				this.selectedPresentationTargetType = id;
 				this.inputActions.runAfterDispatch(() -> this.rebuildPage(true));
@@ -2118,15 +2121,17 @@ public class SettingsScreen extends OptionsSubScreen {
 		return button;
 	}
 
-	private <T> SettingsDropdownButton<T> dropdown(SettingsChoice<T> choice) {
+	private <T> @NotNull SettingsDropdownButton<@NotNull T> dropdown(@NotNull SettingsChoice<@NotNull T> choice) {
 		return new SettingsDropdownButton<>(choice, this::openDropdown);
 	}
 
-	private SettingsDropdownButton<LoggingProfile> createLoggingProfileButton(boolean server) {
+	private @NotNull SettingsDropdownButton<@NotNull LoggingProfile> createLoggingProfileButton(boolean server) {
 		final Setting setting = server ? Setting.SERVER_LOGGING_PROFILE : Setting.LOGGING_PROFILE;
 		final var text = LanguageUtils.settings(setting.id());
 		final Function<LoggingProfile, Component> valueText = profile ->
 			LanguageUtils.of("value", profile.name().toLowerCase(java.util.Locale.ROOT)).get();
+		final @NotNull Function<@NotNull LoggingProfile, @NotNull Tooltip> valueTooltip = profile ->
+			Tooltip.create(text.path(profile.name().toLowerCase(java.util.Locale.ROOT), "tooltip").get());
 		final ClientConfig pageConfig = this.config;
 		final Supplier<LoggingProfile> current = server ? this.serverSettings::loggingProfile : pageConfig::getLoggingProfile;
 		final Consumer<LoggingProfile> select = profile -> {
@@ -2141,25 +2146,27 @@ public class SettingsScreen extends OptionsSubScreen {
 			// native focus update finishes before its widget tree is replaced.
 			this.inputActions.runAfterDispatch(this::refreshMonitorSection);
 		};
-		final var button = this.dropdown(new SettingsChoice<>(
+		final @NotNull SettingsDropdownButton<@NotNull LoggingProfile> button = this.dropdown(new SettingsChoice<>(
 			current,
 			() -> Screen.hasAltDown()
 				? List.of(LoggingProfile.NORMAL, LoggingProfile.DEEP, LoggingProfile.DEBUG)
 				: List.of(LoggingProfile.NORMAL, LoggingProfile.DEEP),
 			valueText,
 			profile -> LanguageUtils.settings("format.name_value").get(text.get(), valueText.apply(profile)),
-			ignored -> Tooltip.create(text.path("tooltip").get()), select));
+			Tooltip.create(text.path("tooltip").get()), valueTooltip, select));
 		button.active = !server || this.serverSettings.canEdit();
 		return button;
 	}
 
-	private SettingsDropdownButton<ChannelMode> createServerChannelModeButton() {
+	private @NotNull SettingsDropdownButton<@NotNull ChannelMode> createServerChannelModeButton() {
 		final var text = LanguageUtils.settings(Setting.DEFAULT_CHANNEL_MODE.id());
 		final Function<ChannelMode, Component> valueText = mode -> LanguageUtils.of("value", mode.toString()).get();
-		final var button = this.dropdown(new SettingsChoice<>(
+		final @NotNull Function<@NotNull ChannelMode, @NotNull Tooltip> valueTooltip =
+			mode -> Tooltip.create(text.path(mode.toString(), "tooltip").get());
+		final @NotNull SettingsDropdownButton<@NotNull ChannelMode> button = this.dropdown(new SettingsChoice<>(
 			() -> Objects.requireNonNull(this.serverSettings.defaultChannelMode()), () -> List.of(ChannelMode.values()),
 			valueText, mode -> this.serverRowText(text.get(), valueText.apply(mode)),
-			ignored -> Tooltip.create(text.path("tooltip").get()), this.serverSettings::setDefaultChannelMode));
+			Tooltip.create(text.path("tooltip").get()), valueTooltip, this.serverSettings::setDefaultChannelMode));
 		button.active = this.serverSettings.canEdit();
 		return button;
 	}
@@ -2992,12 +2999,12 @@ public class SettingsScreen extends OptionsSubScreen {
 			() -> LanguageUtils.settings("mark_fluids.tooltip").get());
 	}
 
-	SettingsChoice<DirectionIndicatorPosition> getDirectionIndicatorPositionOption() {
+	@NotNull SettingsChoice<@NotNull DirectionIndicatorPosition> getDirectionIndicatorPositionOption() {
 		final var text = LanguageUtils.settings(Setting.DIRECTION_INDICATOR_POSITION.id());
 		final ClientConfig pageConfig = this.config;
 		return OptionUtils.ofEnum(text.getKey(), DirectionIndicatorPosition.class,
 			position -> LanguageUtils.of("value", Setting.DIRECTION_INDICATOR_POSITION.id(), position.toString()).get(),
-			position -> text.path("tooltip").get(),
+			position -> text.path(position.toString(), "tooltip").get(),
 			pageConfig::getDirectionIndicatorPosition,
 			position -> {
 				pageConfig.setDirectionIndicatorPosition(position);
@@ -3435,12 +3442,12 @@ public class SettingsScreen extends OptionsSubScreen {
 			config::setEntityBlockRenderMode);
 	}
 
-	SettingsChoice<CooldownFeedbackMode> getCooldownFeedbackOption() {
+	@NotNull SettingsChoice<@NotNull CooldownFeedbackMode> getCooldownFeedbackOption() {
 		final var text = LanguageUtils.settings("cooldown_feedback");
 		return OptionUtils.ofEnum(text.getKey(),
 			CooldownFeedbackMode.class,
 			mode -> LanguageUtils.of("value", mode.toString()).get(),
-			mode -> text.path("tooltip").get(),
+			mode -> text.path(mode.toString(), "tooltip").get(),
 			config::getCooldownFeedback,
 			config::setCooldownFeedback);
 	}

@@ -8,12 +8,8 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.CycleButton;
-import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.components.events.ContainerEventHandler;
 import net.minecraft.client.gui.components.tabs.TabNavigationBar;
-import net.minecraft.client.gui.narration.NarratedElementType;
-import net.minecraft.client.gui.narration.NarrationElementOutput;
-import net.minecraft.client.gui.narration.NarrationThunk;
 import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.client.sounds.SoundManager;
 import net.minecraft.locale.Language;
@@ -34,6 +30,7 @@ import nx.pingwheel.common.diagnostics.LoggingProfile;
 import nx.pingwheel.common.monitor.MonitorLabels;
 import nx.pingwheel.common.monitor.MonitorSchema.Metric;
 import nx.pingwheel.common.screen.SettingsNavigationModel.Category;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
@@ -57,6 +54,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
+import static nx.pingwheel.common.screen.SettingsDropdownMenuTest.buttonHint;
+import static nx.pingwheel.common.screen.SettingsDropdownMenuTest.menuHint;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -83,6 +82,8 @@ class LoggingProfileScreenTest {
 	private static final @Unmodifiable List<LoggingProfile> ORDINARY = List.of(LoggingProfile.NORMAL, LoggingProfile.DEEP);
 	private static final @Unmodifiable List<LoggingProfile> WITH_ALT = List.of(
 		LoggingProfile.NORMAL, LoggingProfile.DEEP, LoggingProfile.DEBUG);
+	private static final @NotNull String CLIENT_LOGGING_KEY = "settings.pingforit.logging_profile";
+	private static final @NotNull String SERVER_LOGGING_KEY = "settings.pingforit.server_logging_profile";
 
 	@BeforeAll
 	static void bootstrap() {
@@ -226,31 +227,42 @@ class LoggingProfileScreenTest {
 		withScreen(config, (screen, client) -> {
 			openCategory(screen, Category.CLIENT_DEBUG);
 			assertClientCaption(screen, LoggingProfile.NORMAL);
-			assertNoUnlockHint(tooltipText(loggingProfileButton(screen)));
-			PhysicalAltKeys.hold(GLFW_KEY_LEFT_ALT);
-			click(screen, loggingProfileButton(screen));
-			press(screen, GLFW_KEY_DOWN);
-			press(screen, GLFW_KEY_DOWN);
-			assertEquals(LoggingProfile.DEBUG, assertMenu(screen, WITH_ALT).highlighted());
-			assertNoUnlockHint(menuHelp(screen));
-			PhysicalAltKeys.release();
-			press(screen, GLFW_KEY_ESCAPE);
+			assertAltMenuHelp(screen, CLIENT_LOGGING_KEY, WITH_ALT, GLFW_KEY_DOWN);
 			assertClientCaption(screen, LoggingProfile.NORMAL);
 			// Reopen on the same row without any intervening commit or page rebuild.
 			click(screen, loggingProfileButton(screen));
-			assertMenu(screen, ORDINARY);
+			final @NotNull SettingsDropdownMenu<?> ordinaryMenu = assertMenu(screen, ORDINARY);
+			assertEquals(LoggingProfile.NORMAL, ordinaryMenu.highlighted());
+			final @NotNull Component ordinaryHelp = menuHint(screen);
+			assertEquals(candidateHelp(CLIENT_LOGGING_KEY, LoggingProfile.NORMAL), ordinaryHelp);
+			assertNoUnlockHint(ordinaryHelp.getString());
 			PhysicalAltKeys.assertReads(2);
 			press(screen, GLFW_KEY_ESCAPE);
 			press(screen, GLFW_KEY_ESCAPE);
 			openServerDebug(screen, snapshot(true, LoggingProfile.DEBUG));
 			assertServerCaption(screen, LoggingProfile.DEBUG);
-			assertNoUnlockHint(tooltipText(loggingProfileButton(screen)));
-			PhysicalAltKeys.hold(GLFW_KEY_LEFT_ALT);
-			click(screen, loggingProfileButton(screen));
-			assertEquals(LoggingProfile.DEBUG, assertMenu(screen, WITH_ALT).highlighted());
-			assertNoUnlockHint(menuHelp(screen));
-			press(screen, GLFW_KEY_ESCAPE);
+			assertAltMenuHelp(screen, SERVER_LOGGING_KEY, WITH_ALT.reversed(), GLFW_KEY_UP);
 		});
+	}
+
+	private static void assertAltMenuHelp(@NotNull SettingsScreen screen, @NotNull String settingKey,
+		@NotNull @Unmodifiable List<@NotNull LoggingProfile> traversal, int moveKey) {
+		final @NotNull Component closedHelp = buttonHint(loggingProfileButton(screen));
+		assertEquals(settingHelp(settingKey), closedHelp);
+		assertNoUnlockHint(closedHelp.getString());
+		PhysicalAltKeys.hold(GLFW_KEY_LEFT_ALT);
+		click(screen, loggingProfileButton(screen));
+		final @NotNull SettingsDropdownMenu<?> menu = assertMenu(screen, WITH_ALT);
+		for (int index = 0; index < traversal.size(); index++) {
+			if (index > 0) press(screen, moveKey);
+			final @NotNull LoggingProfile profile = traversal.get(index);
+			assertEquals(profile, menu.highlighted());
+			final @NotNull Component choiceHelp = menuHint(screen);
+			assertEquals(candidateHelp(settingKey, profile), choiceHelp);
+			assertNoUnlockHint(choiceHelp.getString());
+		}
+		PhysicalAltKeys.release();
+		press(screen, GLFW_KEY_ESCAPE);
 	}
 
 	@Test
@@ -896,12 +908,12 @@ class LoggingProfileScreenTest {
 		return buttons.getFirst();
 	}
 
-	private static void assertClientCaption(SettingsScreen screen, LoggingProfile profile) {
-		assertCaption(screen, "settings.pingforit.logging_profile", profile);
+	private static void assertClientCaption(@NotNull SettingsScreen screen, @NotNull LoggingProfile profile) {
+		assertCaption(screen, CLIENT_LOGGING_KEY, profile);
 	}
 
-	private static void assertServerCaption(SettingsScreen screen, LoggingProfile profile) {
-		assertCaption(screen, "settings.pingforit.server_logging_profile", profile);
+	private static void assertServerCaption(@NotNull SettingsScreen screen, @NotNull LoggingProfile profile) {
+		assertCaption(screen, SERVER_LOGGING_KEY, profile);
 	}
 
 	private static void assertCaption(SettingsScreen screen, String settingKey, LoggingProfile profile) {
@@ -912,17 +924,12 @@ class LoggingProfileScreenTest {
 		assertEquals(setting + ": " + value, button.getMessage().getString());
 	}
 
-	private static String tooltipText(AbstractWidget widget) {
-		var tooltip = assertInstanceOf(Tooltip.class, widget.getTooltip());
-		var narration = new TooltipNarration();
-		tooltip.updateNarration(narration);
-		return narration.hint.toString();
+	private static @NotNull Component settingHelp(@NotNull String settingKey) {
+		return Component.translatable(settingKey + ".tooltip");
 	}
 
-	private static String menuHelp(SettingsScreen screen) {
-		var narration = new TooltipNarration();
-		screen.updateNarratedWidget(narration);
-		return narration.hint.toString();
+	private static @NotNull Component candidateHelp(@NotNull String settingKey, @NotNull LoggingProfile profile) {
+		return Component.translatable(settingKey + "." + profile.name().toLowerCase(Locale.ROOT) + ".tooltip");
 	}
 
 	private static void selectScope(SettingsScreen screen, int index) {
@@ -1095,22 +1102,6 @@ class LoggingProfileScreenTest {
 		@Override
 		public int width(FormattedText text) {
 			return this.width(text.getString());
-		}
-	}
-
-	@NotNullByDefault
-	private static final class TooltipNarration implements NarrationElementOutput {
-		private final StringBuilder hint = new StringBuilder();
-
-		@Override
-		public void add(NarratedElementType type, NarrationThunk<?> contents) {
-			// The current/highlighted title may truthfully say Debug. Only help conceals it.
-			if (type == NarratedElementType.HINT) contents.getText(this.hint::append);
-		}
-
-		@Override
-		public NarrationElementOutput nest() {
-			return this;
 		}
 	}
 

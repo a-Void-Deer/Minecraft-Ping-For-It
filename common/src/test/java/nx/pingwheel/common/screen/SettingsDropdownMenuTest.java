@@ -1,6 +1,7 @@
 package nx.pingwheel.common.screen;
 
 import net.minecraft.SharedConstants;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.narration.NarratedElementType;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
@@ -8,6 +9,7 @@ import net.minecraft.client.gui.narration.NarrationThunk;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.Bootstrap;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
@@ -116,6 +118,18 @@ class SettingsDropdownMenuTest {
 			"tooltip " + tooltip + " must not cover menu " + menu.bounds());
 	}
 
+	static @NotNull Component buttonHint(@NotNull AbstractWidget button) {
+		final @NotNull Narration narration = new Narration();
+		button.updateNarration(narration);
+		return narration.at(NarratedElementType.HINT);
+	}
+
+	static @NotNull Component menuHint(@NotNull SettingsScreen screen) {
+		final @NotNull Narration narration = new Narration();
+		screen.updateNarratedWidget(narration);
+		return narration.at(NarratedElementType.HINT);
+	}
+
 	private static void assertNarration(SettingsDropdownMenu<String> menu, String expected) {
 		assertEquals(expected, menu.highlighted());
 		var narration = new Narration();
@@ -151,9 +165,10 @@ class SettingsDropdownMenuTest {
 
 		private Fixture(String initial) {
 			this.current = new AtomicReference<>(initial);
-			var choice = new SettingsChoice<>(this.current::get, () -> VALUES,
+			final @NotNull SettingsChoice<@NotNull String> choice = new SettingsChoice<>(this.current::get, () -> VALUES,
 				value -> Component.literal("value-" + value),
 				value -> Component.literal("caption-" + value),
+				Tooltip.create(Component.literal("setting-help")),
 				value -> Tooltip.create(Component.literal("help-" + value)),
 				value -> {
 					this.selections.add(value);

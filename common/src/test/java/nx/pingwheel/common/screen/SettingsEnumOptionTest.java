@@ -10,6 +10,7 @@ import nx.pingwheel.common.config.EntityBlockRenderMode;
 import nx.pingwheel.common.config.PlayerInfoMode;
 import nx.pingwheel.common.config.TeamColorMode;
 import nx.pingwheel.common.screen.SettingsNavigationModel.Category;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Unmodifiable;
 import org.junit.jupiter.api.Test;
@@ -20,12 +21,13 @@ import java.util.Locale;
 import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 
+import static nx.pingwheel.common.screen.SettingsDropdownMenuTest.buttonHint;
 import static nx.pingwheel.common.screen.SettingsScreenInputLayoutTest.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE;
 
-/** Mounted client choices: browsing narrates the candidate, confirmation changes the button and its native help. */
+/** Mounted client choices: the closed button reports setting help, browsing narrates each candidate, and confirmation changes the button. */
 @NotNullByDefault
 @ResourceLock("minecraft.client")
 @ResourceLock("minecraft.language")
@@ -54,10 +56,12 @@ class SettingsEnumOptionTest {
 		});
 	}
 
-	private static <E extends Enum<E>> void assertChoices(SettingsScreen screen, String id, Supplier<E> current,
-		@Unmodifiable List<E> values, IntSupplier saves) {
-		String key = "settings.pingforit." + id;
-		keyboardFocus(screen, dropdown(screen, current.get()));
+	private static <E extends Enum<E>> void assertChoices(@NotNull SettingsScreen screen, @NotNull String id,
+		@NotNull Supplier<@NotNull E> current, @NotNull @Unmodifiable List<@NotNull E> values, @NotNull IntSupplier saves) {
+		final @NotNull String key = "settings.pingforit." + id;
+		final @NotNull SettingsDropdownButton<@NotNull E> initialButton = dropdown(screen, current.get());
+		keyboardFocus(screen, initialButton);
+		assertEquals(settingHelp(key), buttonHint(initialButton));
 		for (E value : values) {
 			E before = current.get();
 			int previousSaves = saves.getAsInt();
@@ -86,7 +90,7 @@ class SettingsEnumOptionTest {
 			var closed = new Narration();
 			selected.updateNarration(closed);
 			assertEquals(Component.translatable("gui.narrate.button", expected).getString(), closed.title.getString());
-			assertEquals(help(key, value), closed.hint);
+			assertEquals(settingHelp(key), closed.hint);
 		}
 	}
 
@@ -100,15 +104,17 @@ class SettingsEnumOptionTest {
 		return Component.translatable(key).getString() + ": " + valueText(value).getString();
 	}
 
-	private static Component help(String key, Enum<?> value) {
-		if (value instanceof DirectionIndicatorPosition || value instanceof CooldownFeedbackMode) {
-			return Component.translatable(key + ".tooltip");
-		}
+	private static @NotNull Component settingHelp(@NotNull String key) {
+		return Component.translatable(key + ".tooltip");
+	}
+
+	private static @NotNull Component help(@NotNull String key, @NotNull Enum<?> value) {
+		final @NotNull String candidateKey = key + "." + value.name().toLowerCase(Locale.ROOT) + ".tooltip";
 		if (value == PlayerInfoMode.HOLD) {
-			return Component.translatable(key + ".hold.tooltip",
+			return Component.translatable(candidateKey,
 				Component.translatable("key.playerlist"), Component.translatable("key.keyboard.tab"));
 		}
-		return Component.translatable(key + "." + value.name().toLowerCase(Locale.ROOT) + ".tooltip");
+		return Component.translatable(candidateKey);
 	}
 
 	@NotNullByDefault

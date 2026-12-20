@@ -13,9 +13,11 @@ import nx.pingwheel.common.config.PlayerInfoMode;
 import nx.pingwheel.common.config.TeamColorMode;
 import nx.pingwheel.common.diagnostics.LoggingProfile;
 import nx.pingwheel.common.integration.TeamContext;
+import nx.pingwheel.common.presentation.PresentationSettings;
 import nx.pingwheel.common.resource.LanguageUtils;
 import nx.pingwheel.common.screen.SettingsCategoryCatalog.Setting;
 import nx.pingwheel.common.screen.SettingsNavigationModel.Category;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Unmodifiable;
 import org.junit.jupiter.api.Test;
@@ -244,27 +246,27 @@ class SettingsLocalizationCoverageTest {
 	}
 
 	@Test
-	void everyEnumDefaultAndDynamicModeTooltipHasTheRequiredLocalizedFormat() throws IOException {
-		for (String locale : LOCALES) {
-			JsonObject root = read(locale);
-			for (Setting setting : List.of(Setting.PLAYER_INFO_MODE, Setting.TEAM_COLOR_MODE,
-				Setting.ENTITY_BLOCK_RENDER_MODE, Setting.DEFAULT_CHANNEL_MODE)) {
-				assertLocalizedFormat(root, locale, tooltipKey(setting), List.of());
-			}
-			for (PlayerInfoMode mode : PlayerInfoMode.values()) {
-				String key = LanguageUtils.settings("player_info_mode").path(mode.toString(), "tooltip").getKey();
-				@Unmodifiable List<String> expectedSignature = mode == PlayerInfoMode.HOLD
-					? List.of("1:s", "2:s") : List.of();
-				assertLocalizedFormat(root, locale, key, expectedSignature);
-			}
-			for (TeamColorMode mode : TeamColorMode.values()) {
-				String key = LanguageUtils.settings("team_color_mode").path(mode.toString(), "tooltip").getKey();
-				assertLocalizedFormat(root, locale, key, List.of());
-			}
-			for (EntityBlockRenderMode mode : EntityBlockRenderMode.values()) {
-				String key = LanguageUtils.settings("entity_block_render_mode").path(mode.toString(), "tooltip").getKey();
-				assertLocalizedFormat(root, locale, key, List.of());
-			}
+	void everyDropdownHelpIsLocalizedAndChoicesStayDistinctWithinTheirGroup() throws IOException {
+		for (@NotNull String locale : LOCALES) {
+			final @NotNull JsonObject root = read(locale);
+			assertDropdownHelp(root, locale, LanguageUtils.settings(Setting.DIRECTION_INDICATOR_POSITION.id()),
+				List.of(DirectionIndicatorPosition.values()));
+			assertDropdownHelp(root, locale, LanguageUtils.settings(Setting.COOLDOWN_FEEDBACK.id()),
+				List.of(CooldownFeedbackMode.values()));
+			assertDropdownHelp(root, locale, LanguageUtils.settings(Setting.DEFAULT_CHANNEL_MODE.id()),
+				List.of(ChannelMode.values()));
+			assertDropdownHelp(root, locale, LanguageUtils.settings(Setting.LOGGING_PROFILE.id()),
+				List.of(LoggingProfile.values()));
+			assertDropdownHelp(root, locale, LanguageUtils.settings(Setting.SERVER_LOGGING_PROFILE.id()),
+				List.of(LoggingProfile.values()));
+			assertDropdownHelp(root, locale, LanguageUtils.settings("presentation").path("target_type"),
+				PresentationSettings.TARGET_TYPE_IDS);
+			assertDropdownHelp(root, locale, LanguageUtils.settings(Setting.PLAYER_INFO_MODE.id()),
+				List.of(PlayerInfoMode.values()));
+			assertDropdownHelp(root, locale, LanguageUtils.settings(Setting.TEAM_COLOR_MODE.id()),
+				List.of(TeamColorMode.values()));
+			assertDropdownHelp(root, locale, LanguageUtils.settings(Setting.ENTITY_BLOCK_RENDER_MODE.id()),
+				List.of(EntityBlockRenderMode.values()));
 		}
 	}
 
@@ -383,15 +385,31 @@ class SettingsLocalizationCoverageTest {
 		return LanguageUtils.settings(setting.id()).path("tooltip").getKey();
 	}
 
-	private static void assertLocalizedFormat(JsonObject root, String locale, String key,
-		@Unmodifiable List<String> expectedSignature) {
-		String value = requireString(root, locale, key);
+	private static void assertDropdownHelp(@NotNull JsonObject root, @NotNull String locale,
+		@NotNull LanguageUtils text, @NotNull @Unmodifiable List<@NotNull ?> choices) {
+		final @NotNull Set<@NotNull String> seen = new HashSet<>();
+		seen.add(assertLocalizedFormat(root, locale, text.path("tooltip").getKey(), List.of()));
+		for (@NotNull Object choice : choices) {
+			final @NotNull String choiceId = choice instanceof @NotNull Enum<?> mode
+				? mode.name().toLowerCase(Locale.ROOT) : choice.toString();
+			final @NotNull String key = text.path(choiceId, "tooltip").getKey();
+			final @NotNull String help = assertLocalizedFormat(root, locale, key,
+				choice == PlayerInfoMode.HOLD ? List.of("1:s", "2:s") : List.of());
+			// Pairs of Team Color modes currently have the same effect.
+			if (!(choice instanceof TeamColorMode)) assertTrue(seen.add(help), locale + ":" + key);
+		}
+	}
+
+	private static @NotNull String assertLocalizedFormat(@NotNull JsonObject root, @NotNull String locale,
+		@NotNull String key, @NotNull @Unmodifiable List<@NotNull String> expectedSignature) {
+		final @NotNull String value = requireString(root, locale, key);
 		if (expectedSignature.isEmpty()) {
 			assertNoArgumentPlaceholders(value, locale + ":" + key);
-			return;
+			return value;
 		}
 		assertEquals(expectedSignature, signature(value), () -> locale + ":" + key);
 		assertJavaFormatterAccepts(value, expectedSignature, locale + ":" + key);
+		return value;
 	}
 
 	/** Zero-argument prose may use Minecraft's literal fallback, but must not consume an absent argument. */

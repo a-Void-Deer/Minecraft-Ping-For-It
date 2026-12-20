@@ -96,7 +96,10 @@
 	"settings.pingforit.item_icon_visible": "Eşya Simgeleri",
 	"settings.pingforit.item_icon_backplate_visible": "Eşya Simgesi Arka Planı",
 	"settings.pingforit.direction_indicator_position": "Ekran Dışı Hedef İşaretçisi Konumu",
-	"settings.pingforit.direction_indicator_position.tooltip": "Ekran dışı hedef işaretçilerinin nerede görüneceğini seçer.\nKapalı: onları gizler.\nNişangah: yer olduğunda, nişangahın çevresinde ayarlanan yarıçapa kadar gösterir.\nEkran Kenarı: kenar boşluklarının içinden ekran kenarına doğru gösterir.",
+	"settings.pingforit.direction_indicator_position.tooltip": "Ekran dışı hedef işaretçilerinin nerede görüneceğini belirler.",
+	"settings.pingforit.direction_indicator_position.off.tooltip": "Ekran dışı hedef işaretçilerini gizler.",
+	"settings.pingforit.direction_indicator_position.crosshair.tooltip": "Ekran dışı hedef işaretçilerini, yer olduğunda nişangahın çevresinde ayarlanan yarıçapa kadar gösterir.",
+	"settings.pingforit.direction_indicator_position.screen_edge.tooltip": "Ekran dışı hedef işaretçilerini ekran kenarında, dört kenar boşluğunun belirlediği sınır üzerinde gösterir.",
 	"settings.pingforit.direction_indicator_radius": "Ekran Dışı Hedef İşaretçisi Yarıçapı: %s",
 	"settings.pingforit.direction_indicator_radius.tooltip": "Ekran dışı hedef işaretçilerinin nişangahtan uzaklığı (20–500 px).\nAzalt: işaretçileri nişangaha yaklaştırır.\nArtır: işaretçileri daha uzağa yerleştirir.\nOk veya simge ekran kenarına yaklaştığında, o işaretçi kendi yönünde içeri çekilir ve ok ile simgenin çevresinde sabit 20 GUI px boşluk bırakır; seçilen değer değişmez.",
 	"settings.pingforit.safe_zone_top": "Üst Kenar Boşluğu: %s",
@@ -128,23 +131,33 @@
 	"settings.pingforit.open_block_shape_blacklist_config": "Kaydet, Kapat ve Blok Şekli Yapılandırmasını Aç...",
 	"settings.pingforit.open_block_shape_blacklist_config.tooltip": "Ayarları kaydedip kapatır, ardından istemci yapılandırma dosyasını açar.\nDeğişiklikler istemci yeniden başlatıldıktan sonra uygulanır.",
 	"settings.pingforit.logging_profile": "Günlük ayrıntısı",
-	"settings.pingforit.logging_profile.tooltip": "Bu istemcinin günlüğe ne kadar ayrıntı yazacağı.\nNormal: hassas bilgileri gizler.\nAyrıntılı: hassas bilgileri ve daha fazla ayrıntıyı içerir.",
+	"settings.pingforit.logging_profile.tooltip": "İstemcinin günlüğe ne kadar ayrıntı yazacağını belirler.",
+	"settings.pingforit.logging_profile.normal.tooltip": "Özetleri, hassas verileri gizleyerek günlüğe kaydeder.",
+	"settings.pingforit.logging_profile.deep.tooltip": "Ayrıntılı günlükler gizlenmemiş hassas bilgiler içerebilir.",
+	"settings.pingforit.logging_profile.debug.tooltip": "Ek tanılama olaylarını ve hassas ayrıntıları günlüğe kaydeder; yerel performans HUD kontrollerini gösterir.",
 	"settings.pingforit.server_logging_profile": "Sunucu günlük ayrıntısı",
-	"settings.pingforit.server_logging_profile.tooltip": "Sunucunun günlüğe ne kadar ayrıntı yazacağı.\nNormal: hassas bilgileri gizler.\nAyrıntılı: hassas bilgileri ve daha fazla ayrıntıyı içerir.",
+	"settings.pingforit.server_logging_profile.tooltip": "Sunucunun günlüğe ne kadar ayrıntı yazacağını belirler.",
+	"settings.pingforit.server_logging_profile.normal.tooltip": "Özetleri, hassas verileri gizleyerek günlüğe kaydeder.",
+	"settings.pingforit.server_logging_profile.deep.tooltip": "Ayrıntılı günlükler gizlenmemiş hassas bilgiler içerebilir.",
+	"settings.pingforit.server_logging_profile.debug.tooltip": "Ek tanılama olaylarını ve hassas ayrıntıları günlüğe kaydeder; veri toplama anahtarlarını gösterir.",
 	"settings.pingforit.group.logging": "Günlük",
 	"value.pingforit.normal": "Normal",
 	"value.pingforit.deep": "Ayrıntılı",
 	"value.pingforit.debug": "Hata ayıklama",
 	"settings.pingforit.entity_block_render_mode": "Varlık Blok Geometrisi",
-	"settings.pingforit.entity_block_render_mode.tooltip": "Varlık bloklarında dış çizgilerin nasıl görüneceği.",
+	"settings.pingforit.entity_block_render_mode.tooltip": "Varlık bloklarının dış çizgilerinin nasıl çizileceğini belirler.",
 	"settings.pingforit.entity_block_render_mode.all.tooltip": "Diğer modların desteği dâhil mevcut tüm dış çizgi yöntemlerini dener. Ayrıntılı dış çizgi olasılığı en yüksektir.",
 	"settings.pingforit.entity_block_render_mode.compatible.tooltip": "Çoğu blokta, modlu bloklar dâhil normal dış çizgiyi kullanır.",
 	"settings.pingforit.entity_block_render_mode.voxel_shape_only.tooltip": "Dış çizgileri her bloğun temel şekline göre çizer. En güvenilir yöntemdir, ancak karmaşık bloklar daha basit görünür.",
 	"settings.pingforit.player_info_mode": "Oyuncu Bilgisi",
-	"settings.pingforit.player_info_mode.hold.tooltip": "\"%s\" (%s) basılı tutulurken işaretçi yazarının adı ve kafası gösterilir.",
+	"settings.pingforit.player_info_mode.hold.tooltip": "İşaretçi yazarının adını ve kafasını \"%s\" (%s) basılı tutulurken gösterir.",
 	"settings.pingforit.team_color_mode": "Takım Rengi",
 	"settings.pingforit.default_channel_mode": "Varsayılan Kanal Modu",
-	"settings.pingforit.default_channel_mode.tooltip": "Kanalsız oyuncuların nasıl gruplanacağı.\nOtomatik: aynı takımdakiler bir grupta; takımsız oyuncular tek grupta.\nGlobal: kanalı olmayan tüm oyuncular tek grupta.\nSadece Takım: takım gerektirir ve takıma göre gruplar.\nKapalı: kanalsız oyunculardan gelen pingleri kabul etmez.",
+	"settings.pingforit.default_channel_mode.tooltip": "Kanal boş bırakıldığında kimlerin ping gönderip alabileceğini belirler.",
+	"settings.pingforit.default_channel_mode.auto.tooltip": "Kanalı olmayan oyuncular pingleri takıma göre paylaşır; takımsız oyuncular tek grup oluşturur.",
+	"settings.pingforit.default_channel_mode.disabled.tooltip": "Oyuncuların ping göndermek için önce kanal girmesi gerekir.",
+	"settings.pingforit.default_channel_mode.global.tooltip": "Kanalı boş bırakan tüm oyuncular pingleri birbiriyle paylaşır.",
+	"settings.pingforit.default_channel_mode.team_only.tooltip": "Takım gerektirir; pingler yalnızca kanalı da boş bırakan takım arkadaşlarıyla paylaşılır.",
 	"settings.pingforit.player_tracking_enabled": "Oyuncu Takibi",
 	"settings.pingforit.player_tracking_enabled.tooltip": "İşaretçilerin oyuncuyu takip edip etmeyeceği.\nKapalı: işaretçi oyuncunun o andaki konumunda kalır.\nAçık: işaretçi oyuncuyu takip eder.",
 	"settings.pingforit.ms_to_regenerate": "Yenilenme Süresi (ms)",
@@ -545,10 +558,10 @@
   ,"settings.pingforit.mark_transparent_blocks.tooltip": "Blokları dış çizgi şekillerine göre seçer.\nKapalı: Minecraft'ta görünen şekli kullanır.\nAçık: dış çizgi şeklini kullanır; süslemeler seçilebilir."
   ,"settings.pingforit.mark_blacklisted_targets.tooltip": "Kara listedeki varlıkların seçilip seçilemeyeceği.\nKapalı: kara listedeki varlıkları atlar.\nAçık: seçilmelerine izin verir."
   ,"settings.pingforit.mark_fluids.tooltip": "Sıvıların seçilip seçilemeyeceği.\nKapalı: sıvıları yok sayar.\nAçık: sıvıların seçilmesine izin verir."
-  ,"settings.pingforit.player_info_mode.tooltip": "İşaretçiyi gönderen kişinin bilgisi."
-  ,"settings.pingforit.player_info_mode.disabled.tooltip": "Yazar bilgisini gizler; hedef adı ve mesafe görünür kalır."
-  ,"settings.pingforit.player_info_mode.always.tooltip": "Yazarın adını ve kafasını görünür tutar.\nİşaretçinin altında ayrı bir etiket kullanır."
-  ,"settings.pingforit.player_info_mode.compact.tooltip": "Yazarın kafasını mesafenin yanında gösterir."
+  ,"settings.pingforit.player_info_mode.tooltip": "İşaretçi yazarının adının ve kafasının nasıl gösterileceğini belirler."
+  ,"settings.pingforit.player_info_mode.disabled.tooltip": "Yazarın adını ve kafasını gizler."
+  ,"settings.pingforit.player_info_mode.always.tooltip": "Yazarın adını ve kafasını her zaman işaretçinin altında gösterir."
+  ,"settings.pingforit.player_info_mode.compact.tooltip": "Yazarın kafasını mesafenin solunda gösterir."
   ,"settings.pingforit.team_color_mode.tooltip": "Yazar etiketinin takım biçimlendirmesi."
   ,"settings.pingforit.team_color_mode.full.tooltip": "Yazar etiketi takım renkleriyle biçimlendirilir; işaretçi renkleri yine Ping Türüne bağlıdır."
   ,"settings.pingforit.team_color_mode.disabled.tooltip": "Yazar etiketi düz biçimde gösterilir; işaretçi renkleri yine Ping Türüne bağlıdır."
@@ -579,7 +592,12 @@
   ,"settings.pingforit.save_failed.continue": "Düzenlemeye devam et"
   ,"settings.pingforit.save_failed.exit": "Kaydetmeden çık"
   ,"settings.pingforit.presentation.server.tooltip": "Seçili hedef türünün alan kuralları; düzenleme için 3. izin düzeyi gerekir."
-  ,"settings.pingforit.presentation.target_type.tooltip": "Kurallarını görüntüleyip düzenleyeceğiniz hedef türünü seçin."
+  ,"settings.pingforit.presentation.target_type.tooltip": "İşaretçi bilgi kuralları görüntülenecek hedef türünü belirler."
+  ,"settings.pingforit.presentation.target_type.dropped_item.tooltip": "Yerde duran eşyalar için kuralları gösterir."
+  ,"settings.pingforit.presentation.target_type.entity.tooltip": "Oyuncular, yaratıklar veya maden arabaları gibi varlıklar için kuralları gösterir."
+  ,"settings.pingforit.presentation.target_type.entity_block.tooltip": "Sandıklar veya fırınlar gibi blok varlıkları için kuralları gösterir."
+  ,"settings.pingforit.presentation.target_type.block.tooltip": "Taş veya toprak gibi sıradan bloklar için kuralları gösterir."
+  ,"settings.pingforit.presentation.target_type.location.tooltip": "Koordinatlara bağlı işaretçiler için kuralları gösterir."
   ,"settings.pingforit.presentation.selector.tooltip": "minecraft:entity.health veya create:kinetic.* gibi bir alan kimliği seçicisi.\n* yalnızca tek bir ad alanı veya yol parçası içinde eşleşir, : üzerinden geçmez.\nSeçiciyi uygulamak için Ekle'yi kullanın."
   ,"settings.pingforit.presentation.add.tooltip": "Girilen seçiciyi geçerli listeye ekler."
   ,"settings.pingforit.presentation.remove.tooltip": "Bu seçiciyi geçerli listeden kaldırır."
@@ -836,7 +854,10 @@
 	"monitor.pingforit.hud.format.field_separator": "; ",
 	"monitor.pingforit.hud.format.detail_separator": " ",
 	"settings.pingforit.cooldown_feedback": "Bekleme Bildirimi",
-	"settings.pingforit.cooldown_feedback.tooltip": "Bir ping bekleme süresindeyken yerel bildirimin nerede gösterileceğini seçer.\nEylem Çubuğu: hızlı çubuğun üstünde.\nSohbet: sohbet penceresinde.\nGizli: gösterme.",
+	"settings.pingforit.cooldown_feedback.tooltip": "Ping bekleme süresindeyken bildirimlerin nasıl gösterileceğini belirler.",
+	"settings.pingforit.cooldown_feedback.actionbar.tooltip": "Bildirimi hızlı çubuğun üzerinde gösterir.",
+	"settings.pingforit.cooldown_feedback.chat.tooltip": "Bildirimi sohbette gösterir.",
+	"settings.pingforit.cooldown_feedback.hidden.tooltip": "Bildirimleri gizler.",
 	"value.pingforit.actionbar": "Eylem Çubuğu",
 	"value.pingforit.chat": "Sohbet",
 	"pingforit.chat.create_cooldown": "Ping bekleme süresinde..."

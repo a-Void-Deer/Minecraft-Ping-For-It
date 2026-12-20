@@ -12,6 +12,7 @@ import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import nx.pingwheel.common.resource.LanguageUtils;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
@@ -43,7 +44,7 @@ final class SettingsDropdownMenu<T> implements ClientTooltipPositioner {
 	private final int scrollbarWidth;
 	private final int thumbHeight;
 	private @Nullable Double dragOriginY;
-	private Tooltip tooltip;
+	private @NotNull Tooltip tooltip;
 	private int first;
 	private int highlighted = -1;
 	private boolean closed;
@@ -99,7 +100,7 @@ final class SettingsDropdownMenu<T> implements ClientTooltipPositioner {
 	private void highlight(int index) {
 		if (index == this.highlighted) return;
 		this.highlighted = index;
-		this.tooltip = this.owner.choice().tooltip().apply(this.highlighted());
+		this.tooltip = this.owner.choice().valueTooltip().apply(this.highlighted());
 	}
 
 	private int indexAt(double x, double y) {

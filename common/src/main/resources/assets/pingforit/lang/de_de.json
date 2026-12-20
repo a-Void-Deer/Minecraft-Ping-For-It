@@ -100,7 +100,10 @@
 	"settings.pingforit.item_icon_backplate_visible": "Hintergrund für Gegenstandssymbole",
 	"settings.pingforit.item_icon_backplate_visible.tooltip": "Hintergrund für Gegenstandssymbole auf Markern.\nAus: nur das Gegenstandssymbol anzeigen.\nAn: einen halbtransparenten Hintergrund für bessere Sichtbarkeit hinzufügen.",
 	"settings.pingforit.direction_indicator_position": "Position des Offscreen-Zielzeigers",
-	"settings.pingforit.direction_indicator_position.tooltip": "Wo Offscreen-Zielzeiger erscheinen.\nAus: ausblenden.\nFadenkreuz: um das Fadenkreuz anzeigen, bis zum eingestellten Radius, wenn Platz ist.\nBildschirmrand: vom Bildschirmrand aus nach innen anzeigen, innerhalb der Randabstände.",
+	"settings.pingforit.direction_indicator_position.tooltip": "Legt fest, wo Offscreen-Zielzeiger erscheinen.",
+	"settings.pingforit.direction_indicator_position.off.tooltip": "Blendet Offscreen-Zielzeiger aus.",
+	"settings.pingforit.direction_indicator_position.crosshair.tooltip": "Zeigt Offscreen-Zielzeiger um das Fadenkreuz bis zum eingestellten Radius an, wenn Platz ist.",
+	"settings.pingforit.direction_indicator_position.screen_edge.tooltip": "Zeigt Offscreen-Zielzeiger am Bildschirmrand an der von den vier Randabständen festgelegten Grenze.",
 	"settings.pingforit.direction_indicator_radius": "Radius des Offscreen-Zielzeigers: %s",
 	"settings.pingforit.direction_indicator_radius.tooltip": "Abstand der Offscreen-Zielzeiger vom Fadenkreuz (20–500 px).\nVerringern: Zeiger näher am Fadenkreuz halten.\nErhöhen: Zeiger weiter außen platzieren.\nWenn Pfeil oder Symbol einem Bildschirmrand nahekommt, rückt dieser Zeiger entlang seiner Richtung nach innen und lässt um Pfeil und Symbol einen festen Rand von 20 GUI-Pixeln frei; der gewählte Wert bleibt unverändert.",
 	"settings.pingforit.safe_zone_top": "Oberer Randabstand: %s",
@@ -118,11 +121,11 @@
 	"settings.pingforit.mark_fluids": "Flüssigkeiten markieren",
 	"settings.pingforit.mark_fluids.tooltip": "Ob Flüssigkeiten ausgewählt werden können.\nAus: Flüssigkeiten ignorieren.\nAn: Flüssigkeiten auswählbar machen.",
 	"settings.pingforit.player_info_mode": "Spieler Info",
-	"settings.pingforit.player_info_mode.tooltip": "Informationen zum Verfasser des Markers.",
-	"settings.pingforit.player_info_mode.hold.tooltip": "Name und Kopf des Marker-Verfassers anzeigen, solange „%s“ (%s) gehalten wird.",
-	"settings.pingforit.player_info_mode.disabled.tooltip": "Verfasserinformationen ausblenden; Zielname und Entfernung bleiben sichtbar.",
-	"settings.pingforit.player_info_mode.always.tooltip": "Name und Kopf des Verfassers sichtbar halten.\nEine separate Beschriftung unter dem Marker verwenden.",
-	"settings.pingforit.player_info_mode.compact.tooltip": "Den Kopf des Verfassers neben der Entfernung anzeigen.",
+	"settings.pingforit.player_info_mode.tooltip": "Legt fest, wie Name und Kopf des Marker-Verfassers angezeigt werden.",
+	"settings.pingforit.player_info_mode.hold.tooltip": "Zeigt Name und Kopf des Marker-Verfassers, solange „%s“ (%s) gehalten wird.",
+	"settings.pingforit.player_info_mode.disabled.tooltip": "Blendet Name und Kopf des Verfassers aus.",
+	"settings.pingforit.player_info_mode.always.tooltip": "Zeigt Name und Kopf des Verfassers immer unter dem Marker an.",
+	"settings.pingforit.player_info_mode.compact.tooltip": "Zeigt den Kopf des Verfassers links neben der Entfernung.",
 	"settings.pingforit.team_color_mode": "Team Farbe",
 	"settings.pingforit.team_color_mode.tooltip": "Teamformatierung der Verfasseranzeige.",
 	"settings.pingforit.team_color_mode.full.tooltip": "Die Verfasseranzeige mit Teamfarben formatieren; Markerfarben richten sich weiterhin nach dem Ping-Typ.",
@@ -163,20 +166,30 @@
 	"settings.pingforit.open_block_shape_blacklist_config": "Speichern, schließen und Blockform-Konfiguration öffnen ...",
 	"settings.pingforit.open_block_shape_blacklist_config.tooltip": "Einstellungen speichern und schließen, dann die Client-Konfigurationsdatei öffnen.\nÄnderungen werden nach einem Neustart des Clients wirksam.",
 	"settings.pingforit.logging_profile": "Protokolldetail",
-	"settings.pingforit.logging_profile.tooltip": "Wie viel dieser Client ins Protokoll schreibt.\nNormal: verbirgt sensible Informationen.\nAusführlich: enthält sensible Informationen und mehr Details.",
+	"settings.pingforit.logging_profile.tooltip": "Legt fest, wie viel der Client ins Protokoll schreibt.",
+	"settings.pingforit.logging_profile.normal.tooltip": "Schreibt Zusammenfassungen ins Protokoll; sensible Daten bleiben verborgen.",
+	"settings.pingforit.logging_profile.deep.tooltip": "Ausführliche Protokolle können sensible Informationen ungeschwärzt wiedergeben.",
+	"settings.pingforit.logging_profile.debug.tooltip": "Protokolliert zusätzliche Diagnoseereignisse und sensible Details; zeigt die Steuerelemente für das lokale Leistungs-HUD.",
 	"settings.pingforit.server_logging_profile": "Server-Protokolldetail",
-	"settings.pingforit.server_logging_profile.tooltip": "Wie viel der Server ins Protokoll schreibt.\nNormal: verbirgt sensible Informationen.\nAusführlich: enthält sensible Informationen und mehr Details.",
+	"settings.pingforit.server_logging_profile.tooltip": "Legt fest, wie viel der Server ins Protokoll schreibt.",
+	"settings.pingforit.server_logging_profile.normal.tooltip": "Schreibt Zusammenfassungen ins Protokoll; sensible Daten bleiben verborgen.",
+	"settings.pingforit.server_logging_profile.deep.tooltip": "Ausführliche Protokolle können sensible Informationen ungeschwärzt wiedergeben.",
+	"settings.pingforit.server_logging_profile.debug.tooltip": "Protokolliert zusätzliche Diagnoseereignisse und sensible Details; zeigt die Steuerelemente für die Datenerfassung.",
 	"settings.pingforit.group.logging": "Protokollierung",
 	"value.pingforit.normal": "Normal",
 	"value.pingforit.deep": "Ausführlich",
 	"value.pingforit.debug": "Debug",
 	"settings.pingforit.entity_block_render_mode": "Entity-Block-Geometrie",
-	"settings.pingforit.entity_block_render_mode.tooltip": "Wie Umrisse auf Entity-Blöcken aussehen.",
+	"settings.pingforit.entity_block_render_mode.tooltip": "Legt fest, wie die Umrisse von Entity-Blöcken gezeichnet werden.",
 	"settings.pingforit.entity_block_render_mode.all.tooltip": "Alle verfügbaren Umrissmethoden versuchen, auch Unterstützung von anderen Mods. Beste Chance auf einen detaillierten Umriss.",
 	"settings.pingforit.entity_block_render_mode.compatible.tooltip": "Den normalen Umriss für die meisten Blöcke verwenden, auch für Modblöcke.",
 	"settings.pingforit.entity_block_render_mode.voxel_shape_only.tooltip": "Umrisse aus der Grundform jedes Blocks zeichnen. Am zuverlässigsten, aber komplexe Blöcke sehen einfacher aus.",
 	"settings.pingforit.default_channel_mode": "Standardkanalmodus",
-	"settings.pingforit.default_channel_mode.tooltip": "Wie Spieler ohne Kanal gruppiert werden.\nAuto: Teamkollegen bilden eine Gruppe; Spieler ohne Team teilen eine Gruppe.\nGlobal: alle Spieler ohne Kanal teilen eine Gruppe.\nNur Team: erfordert ein Team und gruppiert nach Team.\nDeaktiviert: Pings von Spielern ohne Kanal werden nicht angenommen.",
+	"settings.pingforit.default_channel_mode.tooltip": "Bestimmt, wer Pings senden und empfangen kann, wenn der Kanal leer gelassen wird.",
+	"settings.pingforit.default_channel_mode.auto.tooltip": "Spieler ohne Kanal teilen Pings nach Team; Spieler ohne Team bilden eine gemeinsame Gruppe.",
+	"settings.pingforit.default_channel_mode.disabled.tooltip": "Spieler müssen zuerst einen Kanal eintragen, um Pings zu senden.",
+	"settings.pingforit.default_channel_mode.global.tooltip": "Alle Spieler mit leerem Kanal teilen Pings miteinander.",
+	"settings.pingforit.default_channel_mode.team_only.tooltip": "Erfordert ein Team; Pings werden nur mit Teamkollegen geteilt, die den Kanal ebenfalls leer gelassen haben.",
 	"settings.pingforit.player_tracking_enabled": "Spieler-Tracking",
 	"settings.pingforit.player_tracking_enabled.tooltip": "Ob Marker dem Spieler folgen.\nAus: der Marker bleibt, wo der Spieler war.\nAn: der Marker folgt dem Spieler.",
 	"settings.pingforit.ms_to_regenerate": "Regenerationszeit (ms)",
@@ -589,7 +602,12 @@
   ,"settings.pingforit.save_failed.continue": "Weiter bearbeiten"
   ,"settings.pingforit.save_failed.exit": "Ohne Speichern schließen"
   ,"settings.pingforit.presentation.server.tooltip": "Feldregeln für den gewählten Zieltyp; Bearbeiten erfordert Berechtigungsstufe 3."
-  ,"settings.pingforit.presentation.target_type.tooltip": "Wählen, für welchen Zieltyp Regeln angezeigt und bearbeitet werden."
+  ,"settings.pingforit.presentation.target_type.tooltip": "Legt fest, für welchen Zieltyp die Regeln für Markerinformationen angezeigt werden."
+  ,"settings.pingforit.presentation.target_type.dropped_item.tooltip": "Zeigt die Regeln für Gegenstände, die auf dem Boden liegen."
+  ,"settings.pingforit.presentation.target_type.entity.tooltip": "Zeigt die Regeln für Entitäten wie Spieler, Kreaturen oder Loren."
+  ,"settings.pingforit.presentation.target_type.entity_block.tooltip": "Zeigt die Regeln für Blöcke mit Blockentität wie Truhen oder Öfen."
+  ,"settings.pingforit.presentation.target_type.block.tooltip": "Zeigt die Regeln für gewöhnliche Blöcke wie Stein oder Erde."
+  ,"settings.pingforit.presentation.target_type.location.tooltip": "Zeigt die Regeln für Marker, die an Koordinaten gebunden sind."
   ,"settings.pingforit.presentation.selector.tooltip": "Feld-ID-Selektor, z. B. minecraft:entity.health oder create:kinetic.*.\n* passt nur innerhalb eines Namensraum- oder Pfadteils und nie über ':' hinweg.\nZum Anwenden Hinzufügen verwenden."
   ,"settings.pingforit.presentation.add.tooltip": "Den eingegebenen Selektor zur aktuellen Liste hinzufügen."
   ,"settings.pingforit.presentation.remove.tooltip": "Diesen Selektor aus der aktuellen Liste entfernen."
@@ -841,7 +859,10 @@
 	"monitor.pingforit.hud.format.field_separator": "; ",
 	"monitor.pingforit.hud.format.detail_separator": " ",
 	"settings.pingforit.cooldown_feedback": "Abklingzeit-Hinweis",
-	"settings.pingforit.cooldown_feedback.tooltip": "Wo der lokale Hinweis erscheint, wenn ein Ping noch abklingt.\nAktionsleiste: über der Schnellleiste.\nChat: im Chat.\nAusgeblendet: nicht anzeigen.",
+	"settings.pingforit.cooldown_feedback.tooltip": "Legt fest, wie Hinweise während der Ping-Abklingzeit angezeigt werden.",
+	"settings.pingforit.cooldown_feedback.actionbar.tooltip": "Zeigt den Hinweis über der Schnellleiste an.",
+	"settings.pingforit.cooldown_feedback.chat.tooltip": "Zeigt den Hinweis im Chat an.",
+	"settings.pingforit.cooldown_feedback.hidden.tooltip": "Blendet die Hinweise aus.",
 	"value.pingforit.actionbar": "Aktionsleiste",
 	"value.pingforit.chat": "Chat",
 	"pingforit.chat.create_cooldown": "Ping ist noch in der Abklingzeit..."

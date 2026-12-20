@@ -8,6 +8,7 @@ import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
@@ -195,13 +196,17 @@ public class OptionUtils {
 	}
 
 	/** Keep the native enum validator and change/save order without its cycling widget. */
-	static <E extends Enum<E>> SettingsChoice<E> ofEnum(String key, Class<E> enumClass,
-		Function<E, Component> formatter, Function<E, Component> tooltipSupplier, Supplier<E> getter, Consumer<E> setter) {
-		final @Unmodifiable List<E> choices = List.of(enumClass.getEnumConstants());
-		final Function<E, Tooltip> tooltip = value -> Tooltip.create(tooltipSupplier.apply(value));
-		final var option = new OptionInstance<>(
+	static <E extends Enum<E>> @NotNull SettingsChoice<@NotNull E> ofEnum(
+		@NotNull String key, @NotNull Class<@NotNull E> enumClass,
+		@NotNull Function<@NotNull E, @NotNull Component> formatter,
+		@NotNull Function<@NotNull E, @NotNull Component> valueTooltipSupplier,
+		@NotNull Supplier<@NotNull E> getter, @NotNull Consumer<@NotNull E> setter) {
+		final @NotNull @Unmodifiable List<@NotNull E> choices = List.of(enumClass.getEnumConstants());
+		final @NotNull Function<@NotNull E, @NotNull Tooltip> valueTooltip =
+			value -> Tooltip.create(valueTooltipSupplier.apply(value));
+		final @NotNull OptionInstance<@NotNull E> option = new OptionInstance<>(
 			key,
-			tooltip::apply,
+			valueTooltip::apply,
 			(optionText, value) -> formatter.apply(value),
 			new OptionInstance.Enum<>(choices, Codec.STRING.xmap(
 				name -> Enum.valueOf(enumClass, name),
@@ -210,9 +215,11 @@ public class OptionUtils {
 			getter.get(),
 			setter
 		);
-		final Component label = Component.translatable(key);
+		final @NotNull Component label = Component.translatable(key);
+		final @NotNull Tooltip settingTooltip = Tooltip.create(Component.translatable(key + ".tooltip"));
 		return new SettingsChoice<>(option::get, () -> choices, formatter,
-			value -> CommonComponents.optionNameValue(label, formatter.apply(value)), tooltip,
+			value -> CommonComponents.optionNameValue(label, formatter.apply(value)),
+			settingTooltip, valueTooltip,
 			value -> {
 				option.set(value);
 				Game.options.save();

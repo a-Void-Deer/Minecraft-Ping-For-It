@@ -6,6 +6,7 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 
@@ -18,19 +19,21 @@ final class SettingsDropdownButton<T> extends Button {
 	private static final ResourceLocation DOWN = ResourceLocation.withDefaultNamespace("statistics/sort_down");
 	private static final ResourceLocation UP = ResourceLocation.withDefaultNamespace("statistics/sort_up");
 
-	private final SettingsChoice<T> choice;
-	private final Consumer<SettingsDropdownButton<?>> opener;
+	private final @NotNull SettingsChoice<@NotNull T> choice;
+	private final @NotNull Consumer<@NotNull SettingsDropdownButton<?>> opener;
 	private boolean expanded;
 
-	SettingsDropdownButton(SettingsChoice<T> choice, Consumer<SettingsDropdownButton<?>> opener) {
+	SettingsDropdownButton(@NotNull SettingsChoice<@NotNull T> choice,
+		@NotNull Consumer<@NotNull SettingsDropdownButton<?>> opener) {
 		super(0, 0, SettingsScreenLayout.LARGE_WIDGET_WIDTH, SettingsScreenLayout.ROW_HEIGHT,
 			Component.empty(), ignored -> {}, DEFAULT_NARRATION);
 		this.choice = choice;
 		this.opener = opener;
+		this.setTooltip(choice.settingTooltip());
 		this.refresh(choice.current().get());
 	}
 
-	SettingsChoice<T> choice() {
+	@NotNull SettingsChoice<@NotNull T> choice() {
 		return this.choice;
 	}
 
@@ -58,9 +61,8 @@ final class SettingsDropdownButton<T> extends Button {
 		}
 	}
 
-	private void refresh(T value) {
+	private void refresh(@NotNull T value) {
 		this.setMessage(this.choice.caption().apply(value));
-		this.setTooltip(this.choice.tooltip().apply(value));
 	}
 
 	@Override
