@@ -556,16 +556,17 @@ section's annotations outside the marker's frozen set are dropped before
 storage. A current schema or session validity check can make a retained value
 undisplayable; it does not re-authorize or delete the marker's frozen set.
 
-There is no client receive or display policy. A UI consumer asks for a marker's
+Local display preferences do not filter received fields. A UI consumer asks for a marker's
 view and receives an immutable projection of the retained,
 frozen-authorized fields per adapter; an empty projection carries no sections,
 and a property lookup for a reference child-denied by that marker's frozen set
 yields nothing even while the parent field's value stays visible. UI consumers
-never receive the retained store itself, and registered UI providers
-are manifest-only: a provider supplies at most three short HUD lines (longer
-lines are truncated and blank lines dropped), can narrow the supplied view but
-cannot acquire a store, sender, or capture callback, and switching or failing a
-provider performs no network or source work.
+never receive the retained store itself. Registered UI providers are
+manifest-only: each can narrow the supplied view but cannot acquire a store,
+sender or capture callback. Switching or failing a provider performs no network
+or source work. The HUD accepts a bounded list of candidate property rows
+independently of the viewer's line limit. Long lines are truncated and blank
+results consume no space in the list.
 
 ## Target content preview
 
@@ -727,13 +728,15 @@ and location targets. The default reference controls the marker's ordinary
   The marker name is sent whenever the server's frozen authorization includes
   it and the server knows it, independently of the default reference and of any
   non-null property annotation; the name is not exempt from the creation-time
-  field policy. The HUD presents the default
-  non-name reference and the properties carrying an explicit non-null Ping Type
-  annotation in a deterministic, de-duplicated order within the existing
-  per-provider line cap. A field whose annotation is null is still retained and
-  server-projected but is not displayed unless the default reference selects it,
-  and presenting count context still requires its parent field to be
-  frozen-authorized.
+  field policy. The provider's candidate rows are the default non-name
+  reference and the properties carrying an explicit non-null Ping Type
+  annotation in a deterministic, de-duplicated order; [marker HUD
+  drawing](../rendering/hud_marker.md#target-information-rows-and-colors) owns
+  how those candidates share the per-marker target-info line limit with
+  inventory rows and how they are colored. A field whose annotation is null is
+  still retained and server-projected but is not displayed unless the default
+  reference selects it, and presenting count context still requires its parent
+  field to be frozen-authorized.
   An annotation on `minecraft:target.name` does not add another name line.
 
 Property Ping Types are code-defined and independent of the whole-marker Ping
@@ -768,9 +771,9 @@ Presentation attribute names, default labels, property Ping Type text, and
 formatted values use presentation-owned resource keys, not the whole-marker Ping
 Type phrase or display keys owned by [catalogs](../identity/catalogs.md) and
 [names and chat](../rendering/names_chat.md). Whole-marker names and labels keep
-their established meaning, and a property the default reference or a non-null
-annotation selects for display is presented to every frozen-authorized viewer
-without requiring a local selection control. Only an admitted explicit property Ping
+their established meaning. A default or explicitly annotated property is
+eligible for display to each viewer authorized at creation, without requiring
+a local selection control. Only an admitted explicit property Ping
 selection or an active committed inventory selection produces the content
 message family, whose template, wait and fence rules are owned by
 [names and chat](../rendering/names_chat.md#content-message-family).

@@ -12,6 +12,13 @@
 | [Policy and rule view](../../architecture/presentation/presentation_snapshot.md#server-policy-rule-view) | `PresentationSettingsPolicyTest`, `ConfigPresentationMigrationTest` and `ServerPresentationPolicyPacketsTest` cover policy reuse and edits, persistence inputs and rule-view codecs. |
 | Policy tick and diagnostics | `InventoryProductionPolicyTest` drives production reset and initial-baseline retry, including rule changes with an empty marker library. `PresentationDiagnosticsTest` and `PresentationServerDiagnosticsTest` exercise production warning paths with test appenders, including bounded client history. |
 
+`PresentationPropertyFormatterTest` checks the order of eligible rows in an
+overfull projection, including a translation whose visible prefix is blank.
+`ClientPresentationTest` exercises truncation and blank filtering with a
+custom provider, including rows made up of legacy formatting codes. See
+[HUD layout](rendering.md#marker-sizes-and-label-layout)
+for allocation between properties and inventory.
+
 Fabric and NeoForge `InventoryMonitorDispatchTest` (`registeredPresentationHello*`)
 and Forge `InventoryMonitorPayloadRegistrationTest` exercise the registered
 `HELLO` entry with thread handoff and player/connection lifecycle fixtures,
@@ -59,6 +66,9 @@ delayed `HELLO`, denied or provisional content, refusal at handoff, `EXPIRED`
 and `CANCELLED` removal before handoff, and policy changes after create. The
 frozen create grant owns receipt content: a later `POLICY` hint cannot revoke
 it, and expiry or cancellation before handoff cannot emit late chat.
+`ClientPingRuntimeContentReceiptTest` delivers an inventory update with extra
+rows hidden. After restoring the line limit it checks that the HUD has the
+latest quantity and the single chat message still has the creation quantity.
 `ClientInventoryLanesTest` locates the marker-scoped acceptance checks.
 
 `InventoryCreationSnapshotPacketsTest` checks the inventory receipt wire and

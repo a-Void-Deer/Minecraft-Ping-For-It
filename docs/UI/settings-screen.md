@@ -65,7 +65,9 @@ The client scope has eight categories:
   - Marker target presentation: Target Text Size, then Marker Icon Size, then
     paired Distance Text Size and Extra Text Size, then Author Label Size alone
     in the left half-row, followed by paired Item Icons and Off-Screen Target
-    Pointer Position, then Item Icon Background, then the mode-specific rows:
+    Pointer Position, then Item Icon Background, paired Marker Name Color and
+    Marker Content Color, Preserve Target Name Colors and Maximum Target Info
+    Lines on separate rows, then the mode-specific rows:
     Off-Screen Target Pointer Radius for Crosshair; paired Top Margin and Bottom
     Margin, then paired Left Margin and Right Margin, for Screen Edge; Off shows
     no mode-specific row.
@@ -141,6 +143,10 @@ Item Icon Background is present only while Item Icons is on, regardless of the
 Off-Screen Target Pointer Position mode; turning Item Icons off hides the row
 and retains its stored choice. Its key and value semantics are owned by
 [client configuration](../config/client.md#sound-reach-and-local-presentation).
+
+Preserve Target Name Colors appears only while Marker Name Color is on.
+Hiding the row retains its value. Maximum Target Info Lines displays the
+localized Hidden label at zero.
 
 The screen exposes no control for the hidden native raycast cap; its file
 semantics remain in the client catalogue. The retired wheel radius and wheel

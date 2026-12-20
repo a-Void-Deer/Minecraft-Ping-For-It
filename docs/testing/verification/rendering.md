@@ -70,17 +70,33 @@ owns the behavior.
 `CrosshairIndicatorBatchTest` records text transforms, portrait and background
 quads, and native item scales. It checks that changing the icon alone moves
 labels without resizing them, that portraits follow the correct row in compact
-and full views, and that item and fluid tracking keep their reserved positions
-with or without property rows. Mixed scale extremes exercise spacing around
-bare and backed items, replacement textures and the diamond rim. In both
-pointer modes, near and far markers distinguish the companion's distance
+and full views, and that item and fluid tracking rows follow the last allocated
+property or the name if there are no properties. Mixed scale extremes exercise
+spacing around bare and backed items, replacement textures and the diamond
+rim. In both pointer modes, near and far markers distinguish the companion's distance
 scaling from the arrow's fixed scale at a given icon setting. These CPU checks
 use a recording font, not rasterized text.
 
+The same fixture records labels and colors across both drawing passes. It
+checks the combined line limit, property priority, a failed measurement that
+retains its slot, and a hidden property or tracking row that still prevents
+name coloring. A resource annotation with a different Ping Type distinguishes
+the marker color from the annotation color. A grey tracking row checks status
+precedence.
+
+`LabelTextStyleTest` records the visual characters and styles passed to the
+font. It checks whole-name preservation, forced color with other styles intact,
+localized and legacy formatting, and reuse of the same name with different
+marker colors.
+
 `MarkerOverlayStatePresentationLookupTest` checks the marker view lookup used
-to position inventory tracking rows. The position and item-icon availability
-come from the same prepared view. A different target, a dimension mismatch
-or a replaced payload cannot reuse that information.
+to position inventory tracking rows. The position, item-icon availability,
+property count and marker color come from the same prepared view. A different
+target, a dimension mismatch or a replaced payload cannot reuse that information.
+`InventoryTrackingPreparationDiagnosticsTest` exercises hidden tracking,
+removal between preparation and draw, and reuse of retained data after the
+limit increases. `InventoryTrackingRendererTest` checks the candidate bound
+and verifies that preparing rows leaves the tracking entries intact.
 
 `MarkerHudPreparationTest` and `EntityMarkerPointTest` exercise failed view
 preparation, a failed frame refresh, retained entity positions, item and color
@@ -90,6 +106,9 @@ and distinguishes an absent orb, a removed orb and a live replacement.
 drawing, host GUI flush and shared mesh submission failures. It checks that
 each propagates the original exception with one report. In both pointer modes,
 a failed host flush carries no marker identity.
+
+Live font rendering and multiplayer display still need the
+[marker text scenarios](manual-integration.md#marker-names-and-extra-information).
 
 ## Marker HUD batching and submission
 

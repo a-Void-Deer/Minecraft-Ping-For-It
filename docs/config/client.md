@@ -68,6 +68,10 @@ Numbers use JSON numeric form. Units are stated where meaningful.
 | `pingDistanceTextScale` | number, multiplier | Distance text and the author's portrait in compact mode. |
 | `pingExtraTextScale` | number, multiplier | Property labels such as entity health, plus item and fluid inventory tracking rows. |
 | `pingAuthorLabelScale` | number, multiplier | Standalone author name and portrait. |
+| `markerNameColorEnabled` | boolean | Use the marker color for the target name when there is no extra information. |
+| `preserveColoredTargetNames` | boolean | When name coloring applies, preserve the whole name if any part has an explicit color. |
+| `markerContentColorEnabled` | boolean | Use the marker color for extra information above the target name. |
+| `maxTargetInfoLines` | integer, rows | Combined limit per marker for properties and inventory tracking. `0` hides these rows while the client continues receiving updates. See [HUD row allocation and color precedence](../architecture/rendering/hud_marker.md#target-information-rows-and-colors). |
 | `configurationNoticeSize` | number | Local visual size for target-selection toggle notices. |
 | `cooldownFeedback` | `ACTIONBAR`, `CHAT`, or `HIDDEN` | Local placement of the courtesy-cooldown notice: the action bar, the chat, or no visible notice. This is a display preference and does not change the courtesy gate; [ping feedback](../UI/ping-feedback.md#courtesy-cooldown-notice) owns the notice's trigger, text, and color. Its persisted spelling uses the uppercase enum value. When decoding persisted input, an explicit `null` or unknown value normalizes to the default placement; a missing field is initialized by the config model. |
 | `markerDisplayDuration` | integer, seconds | Local marker-display-duration preference. A nonzero value is the local display duration in seconds; serialized `0` means each marker follows its frozen server-side duration, rather than a literal zero-duration display. [Client marker state](../architecture/markers/client-state.md) owns the resulting state behavior. |

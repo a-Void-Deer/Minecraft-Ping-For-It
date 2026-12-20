@@ -54,14 +54,38 @@ apply to ordinary on-screen markers and to the icon drawn with an off-screen
 direction arrow in both `CROSSHAIR` and `SCREEN_EDGE`. Every direction arrow
 uses the arrow form, including one drawn next to an item icon.
 
+## Target information rows and colors
+
+For each selected marker, take [property rows](../presentation/presentation_snapshot.md#property-ping)
+first, then fill any remaining places under the local line limit with
+inventory tracking rows. The first property sits closest to the name.
+Tracking starts immediately above the allocated properties, or directly above
+the name when there are none. A failed measurement leaves its allocated slot
+empty.
+
+The HUD checks for at least one eligible row from either source **before**
+applying the limit. Hiding all rows therefore leaves the color choice intact.
+
+- With extra information, the name keeps its original appearance. Content
+  coloring gives all visible rows the marker color, even when an annotation
+  has a different Ping Type. With coloring off, rows use the default text
+  color. Grey inventory states take precedence in both cases.
+- Without extra information, [the composed name](names_chat.md#route-independent-target-names)
+  keeps its appearance unless name coloring is enabled. If preservation is
+  also enabled, a single explicitly colored character in the localized name
+  preserves the entire line. In all other cases where name coloring applies,
+  the marker color replaces every character's RGB, retaining other styles.
+
+These rules apply only when painting the target name and its information.
+The distance and the marker author's own label have independent colors.
+
 ## Independent scales and layout
 
 For an on-screen marker, the icon stays centered on the projected point.
-Above it, the distance, target name and property rows stack outward in that
-order. Inventory tracking starts above the reserved property rows even when
-some are empty. The full author label sits below the icon. Spacing accounts
-for label backgrounds, portraits and the selected icon's footprint, including
-its backplate or outline when drawn. Changing one
+Above it, the distance, target name, ordinary property rows and inventory
+tracking rows stack outward in that order. The full author label sits below the
+icon. Spacing accounts for label backgrounds, portraits and the selected icon's
+footprint, including its backplate or outline when drawn. Changing one
 [client scale](../../config/client.md#sound-reach-and-local-presentation) can
 move neighboring rows without resizing them.
 
