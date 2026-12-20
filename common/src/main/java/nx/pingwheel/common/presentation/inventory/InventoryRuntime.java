@@ -36,6 +36,7 @@ import nx.pingwheel.common.presentation.source.SourceAccess;
 import nx.pingwheel.common.presentation.source.SourceKey;
 import nx.pingwheel.common.diagnostics.Diagnostics;
 import org.apache.logging.log4j.Level;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.ApiStatus;
@@ -975,9 +976,8 @@ public final class InventoryRuntime implements AutoCloseable {
 		return preflightDecision(InventoryOperation.SELECT, work);
 	}
 	/** The operation selects the fixed rejection report when the preflight callback fails unexpectedly. */
-	<T> InventoryDecision<T> preflightDecision(InventoryOperation operation,
+	<T> InventoryDecision<T> preflightDecision(@NotNull InventoryOperation operation,
 		java.util.function.Supplier<@Nullable Optional<T>> work) {
-		java.util.Objects.requireNonNull(operation, "operation");
 		if (operation != InventoryOperation.OPEN && operation != InventoryOperation.SELECT)
 			throw new IllegalArgumentException("preflight operation");
 		var workspace = memory.tryReserve(authorityWorkspaceBytes());
