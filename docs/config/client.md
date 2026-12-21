@@ -118,6 +118,9 @@ coverage, layering and the rendered result.
 | `teamColorMode` | `FULL`, `DISABLED`, `PING_ONLY`, or `LABELS_ONLY` | Whether team coloring applies to both ping and labels, neither, only the ping, or only labels. |
 | `entityBlockRenderMode` | `ALL`, `COMPATIBLE`, or `VOXEL_SHAPE_ONLY` | Local entity-block geometry route. [Geometry sources](../architecture/geometry/geometry_sources.md) owns route and outcome semantics. When decoding persisted input, an explicit `null` or unknown value normalizes to `COMPATIBLE`; a missing field is initialized by the config model. |
 
+`playerInfoMode` and `teamColorMode` each use their own default when the
+field is missing, explicitly `null` or an unknown enum name.
+
 ### Spatial selector interaction
 
 `spatialSelector` holds client-local spatial-selector gesture and appearance

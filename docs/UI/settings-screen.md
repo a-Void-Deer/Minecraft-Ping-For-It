@@ -51,6 +51,11 @@ layout, the list scrolls only as far as needed to keep a previously visible
 focused control in view. A window resize or GUI-scale change does not discard
 the session or a draft.
 
+When a server page becomes editable or read-only, a press aimed at the
+previous view, including its drag and release, cannot activate a newly
+exposed or enabled control. The refreshed list accepts new clicks once it
+is visible.
+
 ## Category layout
 
 The lists below give overview order, then subgroup and row order within each

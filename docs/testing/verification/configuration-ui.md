@@ -30,6 +30,10 @@ backplate key, saving it untouched without a rewrite and persisting the choice
 independently of item icon visibility. `ConfigHandlerResetTest` covers resetting
 the choice.
 
+`ClientConfigValidationTest` checks Player Info and Team Color with explicit
+nulls and unknown names before validation, and checks the serialized values
+after validation or a null setter call. Each case retains the other mode.
+
 `ClientConfigDirectionIndicatorTest` covers the canonical position enum
 roundtrip, missing/null/unknown recovery, the 100 GUI-pixel radius default,
 an off-stop 31-pixel value, and the four margin clamps.
@@ -182,6 +186,11 @@ the effects of confirmation on the client runtime and server draft. It
 also exercises read-only rows, permission loss and configuration replacement
 while a menu is open.
 
+The permission tests cover the first editable snapshot on a loading server
+Debug page and permission restoration with the menu open, just dismissed or
+absent. They simulate the frame swap and check the Preview switch and server
+draft across repeated presses, a drag and release, and the first fresh click.
+
 ## Performance monitor coverage
 
 The [performance monitor controls](../../UI/settings-screen.md#performance-monitor-controls)
@@ -273,7 +282,9 @@ margins, `CROSSHAIR` adds the radius, and `SCREEN_EDGE` adds the two paired
 margin rows. `SettingsEnumOptionTest` opens all five client enum menus and
 checks candidate order, captions, the setting hint after confirmation and the
 highlighted choice's narration, including the player-list key binding. It
-counts native saves during browsing, reselection and confirmed changes.
+counts native saves during browsing, reselection and confirmed changes. It
+also checks that opening the marker page after clearing Player Info and Team
+Color shows both default captions without saving.
 `SettingsLocalizationCoverageTest` checks the button and candidate resources
 and their argument signatures in all eight locales, along with position value
 labels, dropdown narration usage and the formatted radius and margin labels
@@ -313,7 +324,10 @@ The server cases check the button and candidate hints for Default Channel
 Mode and the Server Policy target type. They inspect the channel draft and its
 dirty fields before and after permission loss. For Server Policy they check
 the selected rule view and pending requests for both a read-only viewer and
-an editor.
+an editor. During a permission broadcast, initial load or refresh, the tests
+check that stale clicks neither focus a newly enabled selector field nor
+submit a whitelist-only change. A fresh click after the frame swap lets the
+user type in the field.
 
 The mounted marker controls check independent edits, exact off-stop captions
 and handle projection through resize and category re-entry, and persistence

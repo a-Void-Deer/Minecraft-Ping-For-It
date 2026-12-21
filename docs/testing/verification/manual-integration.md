@@ -86,7 +86,12 @@ Exclude vanilla rendering and fresh lookups when creating or cancelling a ping.
    caption still shows `DEBUG`, the menu omits it and help keeps the gesture
    hidden. Check the server row becomes read-only if permission is revoked
    during selection.
-4. In Server Policy, type distinct white and black list drafts, switch target
+4. Start a new session with edit permission and `DEBUG` already active on the
+   server. Open the server Debug page and revoke edit permission. Once the
+   Preview and Tracking switches become read-only, restore permission and
+   press a switch while it still appears disabled. Drag and release after it
+   becomes editable. Verify that only a fresh click toggles it.
+5. In Server Policy, type distinct white and black list drafts, switch target
    types and return. Check the drafts survive and switching views sends no
    request. While a field toggle is editable, open the menu over it and have
    another editor update policy. Check that a click aimed at the disappearing
