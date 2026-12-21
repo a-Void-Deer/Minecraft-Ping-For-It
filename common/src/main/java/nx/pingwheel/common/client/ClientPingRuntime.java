@@ -106,6 +106,7 @@ import nx.pingwheel.common.monitor.client.ClientMonitorCollector;
 import nx.pingwheel.common.monitor.MonitorSchema.Lane;
 import nx.pingwheel.common.monitor.MonitorSchema.Phase;
 import nx.pingwheel.common.render.InventoryTrackingDiagnostics;
+import nx.pingwheel.common.render.InventoryTrackingDiagnostics.Preparation;
 import nx.pingwheel.common.render.InventoryTrackingRenderer;
 import nx.pingwheel.common.render.InventoryTrackingRenderer.Line;
 import nx.pingwheel.common.render.InventoryTrackingRenderer.MarkerLines;
@@ -1632,23 +1633,30 @@ public final class ClientPingRuntime {
 				@NotNull MarkerId id = marker.id();
 				if (!dimension.equals(marker.target().dimensionId()) || markerStore.marker(id).orElse(null) != marker) continue;
 				@NotNull List<@NotNull HudSource<@NotNull Line>> sources = new ArrayList<>();
+				boolean sourceFailed = false;
 				for (@NotNull ClientMarker source : group.sources()) {
 					@NotNull MarkerId sourceId = source.id();
+					// Only the current primary can recover a failed projection, even when it supplies no rows.
+					if (!sourceId.equals(id)) Preparation.POSITION.unavailable(sourceId.value());
 					@NotNull String sourceStage = "lines";
 					try {
 						@NotNull @Unmodifiable List<@NotNull Line> entries = InventoryTrackingRenderer.lines(session.tracking(sourceId));
 						if (entries.isEmpty()) {
-							InventoryTrackingDiagnostics.markerUnavailable(sourceId.value());
+							Preparation.SOURCE.unavailable(sourceId.value());
 							continue;
 						}
 						sourceStage = "color";
 						sources.add(new HudSource<>(sourceId, MarkerView.fallbackPingColor(source.pingTypeId()), entries));
 					} catch (@NotNull RuntimeException | LinkageError | AssertionError failure) {
 						markerFailed = true;
-						InventoryTrackingDiagnostics.markerPrepareFailed(sourceId.value(), sourceStage, failure);
+						sourceFailed = true;
+						Preparation.SOURCE.failed(sourceId.value(), sourceStage, failure);
 					}
 				}
-				if (sources.isEmpty()) continue;
+				if (sources.isEmpty()) {
+					if (!sourceFailed) Preparation.POSITION.unavailable(id.value());
+					continue;
+				}
 				@NotNull String markerStage = "presentation";
 				try {
 					MarkerOverlayState.@Nullable MarkerPresentation sample = MarkerOverlayState.INSTANCE
@@ -1664,13 +1672,9 @@ public final class ClientPingRuntime {
 					double distance = frame.camera.getPosition().distanceTo(position);
 					lines.add(new MarkerLines(id, marker.target(), screen.x, screen.y,
 						MarkerView.distanceFactor(distance), sample != null && sample.hasItemIcon(), sources));
-				} catch (RuntimeException | LinkageError | AssertionError failure) {
+				} catch (@NotNull RuntimeException | LinkageError | AssertionError failure) {
 					markerFailed = true;
-					InventoryTrackingDiagnostics.markerPrepareFailed(id.value(), markerStage, failure);
-					continue;
-				}
-				for (@NotNull HudSource<@NotNull Line> source : sources) {
-					InventoryTrackingDiagnostics.markerPrepared(source.sourceId().value());
+					Preparation.POSITION.failed(id.value(), markerStage, failure);
 				}
 			}
 			if (preparingTrackingRemovals != removals) return;
@@ -1682,8 +1686,12 @@ public final class ClientPingRuntime {
 		} finally {
 			if (preparingTrackingRemovals == removals) preparingTrackingRemovals = null;
 		}
-		if (!trackingPaint.isEmpty()) InventoryTrackingDiagnostics.framePrepared();
-		else if (!markerFailed) InventoryTrackingDiagnostics.unavailable();
+		if (!trackingPaint.isEmpty()) {
+			InventoryTrackingDiagnostics.markersPrepared(trackingPaint);
+			InventoryTrackingDiagnostics.framePrepared();
+		} else if (!markerFailed) {
+			InventoryTrackingDiagnostics.unavailable();
+		}
 	}
 	public @NotNull @Unmodifiable List<@NotNull MarkerLines> inventoryTracking() {
 		return trackingPaint;

@@ -67,6 +67,7 @@ import nx.pingwheel.common.render.SpatialOverlayRenderer;
 import nx.pingwheel.common.render.WorldRenderContext;
 import nx.pingwheel.common.testing.DiagnosticLogCapture;
 import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.core.LogEvent;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
@@ -273,6 +274,82 @@ class InventoryTrackingPreparationDiagnosticsTest {
 		@NotNull TargetKey key = new TargetKey.DoubleChestKey(DIMENSION, 0, 0, 4, 1, 0, 4, "minecraft:chest");
 		return new MarkerSnapshot(new MarkerId(id), new UUID(0, author), target, key, "entity_block", type,
 			new MarkerAnchor(x, 0, 4), arrival, 500);
+	}
+
+	private static @NotNull WorldRenderContext failingDistanceFrame() {
+		return WorldRenderContext.of(new Matrix4f(), new Matrix4f(), 0f, new Camera() {
+			@Override public @NotNull Vec3 getPosition() { throw new IllegalStateException("private-distance"); }
+		});
+	}
+
+	@Test
+	void primaryWithoutRowsReportsItsOwnDistanceFailureRecoveryOnceAtDeep() throws Exception {
+		try (@NotNull Fixture fixture = new Fixture();
+			@NotNull DiagnosticLogCapture logs = new DiagnosticLogCapture(LoggingProfile.DEEP)) {
+			fixture.marker(901, 4, "Dirt");
+			fixture.marker(902, 4, "Stone");
+			fixture.inventory.markerRemoved(new MarkerId(902)); // The primary supplies only the position.
+			@NotNull WorldRenderContext failingFrame = failingDistanceFrame();
+			@NotNull WorldRenderContext healthyFrame = fixture.frame();
+			fixture.runtime.prepareInventoryTracking(failingFrame);
+			fixture.runtime.prepareInventoryTracking(failingFrame);
+			assertTrue(fixture.labels().isEmpty());
+			assertEquals(1, logs.events().size(), "only the first warning is admitted");
+			@NotNull String warningText = logs.operation("handling=marker-omitted").getFirst().getMessage().getFormattedMessage();
+			assertTrue(warningText.contains("marker=902"), warningText);
+			assertTrue(warningText.contains("stage=distance"), warningText);
+			fixture.runtime.prepareInventoryTracking(healthyFrame);
+			assertEquals(List.of("Dirt"), fixture.labels());
+			@NotNull @Unmodifiable List<@NotNull LogEvent> recovered = logs.operation("handling=recovered");
+			assertEquals(1, recovered.size());
+			assertEquals(Level.DEBUG, recovered.getFirst().getLevel());
+			@NotNull String recoveryText = recovered.getFirst().getMessage().getFormattedMessage();
+			assertTrue(recoveryText.contains("marker=902"), recoveryText);
+			assertTrue(recoveryText.contains("previousStage=distance"), recoveryText);
+			assertFalse(recoveryText.contains("marker=901"), recoveryText);
+			fixture.runtime.prepareInventoryTracking(healthyFrame);
+			assertEquals(1, logs.operation("handling=recovered").size());
+		}
+	}
+
+	@Test
+	void positionFailureRetiresWithoutSiblingRowRecovery() throws Exception {
+		try (@NotNull Fixture fixture = new Fixture();
+			@NotNull DiagnosticLogCapture logs = new DiagnosticLogCapture(LoggingProfile.DEEP)) {
+			fixture.marker(921, 4, "Dirt");
+			fixture.marker(922, 4, "Stone");
+			@NotNull TargetKey key = fixture.store.marker(new MarkerId(922)).orElseThrow().targetKey();
+			fixture.runtime.prepareInventoryTracking(failingDistanceFrame());
+			assertTrue(logs.operation("handling=marker-omitted").getFirst().getMessage().getFormattedMessage().contains("marker=922"));
+			fixture.runtime.applyWinnerChanged(key, Optional.of(new MarkerId(921)));
+			fixture.runtime.prepareInventoryTracking(fixture.frame());
+			assertEquals(List.of("Stone", "Dirt"), fixture.labels(), "the former primary still supplies its row");
+			assertTrue(logs.operation("handling=recovered").isEmpty());
+			fixture.runtime.applyWinnerChanged(key, Optional.of(new MarkerId(922)));
+			fixture.runtime.prepareInventoryTracking(fixture.frame());
+			assertTrue(logs.operation("handling=recovered").isEmpty(), "the retired position failure does not revive");
+		}
+	}
+
+	@Test
+	void absentSiblingRowsRetirePrimaryPositionFailureWithoutRevival() throws Exception {
+		try (@NotNull Fixture fixture = new Fixture();
+			@NotNull DiagnosticLogCapture logs = new DiagnosticLogCapture(LoggingProfile.DEEP)) {
+			fixture.marker(931, 4, "Dirt");
+			fixture.marker(932, 4, "Stone");
+			fixture.inventory.markerRemoved(new MarkerId(932));
+			fixture.runtime.prepareInventoryTracking(failingDistanceFrame());
+			assertTrue(logs.operation("handling=marker-omitted").getFirst().getMessage().getFormattedMessage().contains("marker=932"));
+			fixture.marker(933, 8, "Stone");
+			fixture.inventory.markerRemoved(new MarkerId(931));
+			fixture.runtime.prepareInventoryTracking(fixture.frame());
+			assertEquals(List.of("Stone"), fixture.labels(), "the other group keeps the frame prepared");
+			assertTrue(logs.operation("handling=recovered").isEmpty());
+			fixture.addTracking(931, "Dirt");
+			fixture.runtime.prepareInventoryTracking(fixture.frame());
+			assertEquals(List.of("Dirt", "Stone"), fixture.labels());
+			assertTrue(logs.operation("handling=recovered").isEmpty(), "re-adding the sibling rows does not report a false recovery");
+		}
 	}
 
 	@Test

@@ -2,14 +2,18 @@ package nx.pingwheel.common.render;
 
 import java.time.Duration;
 import java.util.LinkedHashMap;
+import java.util.List;
 
 import nx.pingwheel.common.diagnostics.DiagnosticChannel;
 import nx.pingwheel.common.diagnostics.Diagnostics;
+import nx.pingwheel.common.render.InventoryTrackingRenderer.MarkerLines;
 import org.apache.logging.log4j.Level;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
+import org.jetbrains.annotations.Unmodifiable;
 
-/** Client-thread recovery history, separated by marker, world frame and HUD layout. */
+/** Client-thread recovery history, separated by marker, preparation role, world frame and HUD layout. */
 @NotNullByDefault
 public final class InventoryTrackingDiagnostics {
 	private static final int MAX_FAILED_MARKERS = 256;
@@ -21,33 +25,58 @@ public final class InventoryTrackingDiagnostics {
 		DiagnosticChannel.interval("inventory-tracking/layout", Duration.ofSeconds(10));
 	private static final DiagnosticChannel LABEL_FAILURES =
 		DiagnosticChannel.interval("inventory-tracking/label", Duration.ofSeconds(10));
-	private static final LinkedHashMap<Long, String> FAILED_MARKERS = new LinkedHashMap<>();
+	private static final @NotNull LinkedHashMap<@NotNull FailureKey, @NotNull String> FAILED_MARKERS = new LinkedHashMap<>();
 	private static @Nullable String failedFrameStage;
 	private static @Nullable String failedLayoutStage;
 
 	private InventoryTrackingDiagnostics() {}
 
-	public static void markerPrepareFailed(long markerId, String stage, Throwable failure) {
-		if (Diagnostics.client().atNormal().rateLimited(MARKER_FAILURES).report(Level.WARN,
-			"inventory-tracking/prepare", "marker-omitted",
-			"One inventory tracking marker could not be prepared, so it is omitted from this HUD frame.",
-			() -> "marker=" + markerId + "; stage=" + stage, failure)) {
-			FAILED_MARKERS.putLast(markerId, stage);
-			if (FAILED_MARKERS.size() > MAX_FAILED_MARKERS) FAILED_MARKERS.pollFirstEntry();
+	@NotNullByDefault
+	public enum Preparation {
+		SOURCE,
+		POSITION;
+
+		public void failed(long markerId, @NotNull String stage, @NotNull Throwable failure) {
+			if (Diagnostics.client().atNormal().rateLimited(MARKER_FAILURES).report(Level.WARN,
+				"inventory-tracking/prepare", "marker-omitted",
+				"One inventory tracking marker could not be prepared, so it is omitted from this HUD frame.",
+				() -> "marker=" + markerId + "; stage=" + stage, failure)) {
+				FAILED_MARKERS.putLast(new FailureKey(markerId, this), stage);
+				if (FAILED_MARKERS.size() > MAX_FAILED_MARKERS) FAILED_MARKERS.pollFirstEntry();
+			}
+		}
+
+		public void unavailable(long markerId) {
+			if (!FAILED_MARKERS.isEmpty()) FAILED_MARKERS.remove(new FailureKey(markerId, this));
+		}
+
+		private void prepared(long markerId) {
+			if (FAILED_MARKERS.isEmpty()) return;
+			@Nullable String previous = FAILED_MARKERS.remove(new FailureKey(markerId, this));
+			if (previous == null) return;
+			Diagnostics.client().atDetailed().report(Level.DEBUG, "inventory-tracking/prepare-state", "recovered",
+				"The inventory tracking marker can be prepared again.",
+				() -> "marker=" + markerId + "; previousStage=" + previous, null);
 		}
 	}
 
+	@NotNullByDefault
+	private record FailureKey(long markerId, @NotNull Preparation preparation) {}
+
 	public static void markerUnavailable(long markerId) {
-		if (!FAILED_MARKERS.isEmpty()) FAILED_MARKERS.remove(markerId);
+		Preparation.SOURCE.unavailable(markerId);
+		Preparation.POSITION.unavailable(markerId);
 	}
 
-	public static void markerPrepared(long markerId) {
+	public static void markersPrepared(@NotNull @Unmodifiable List<@NotNull MarkerLines> published) {
 		if (FAILED_MARKERS.isEmpty()) return;
-		@Nullable String previous = FAILED_MARKERS.remove(markerId);
-		if (previous == null) return;
-		Diagnostics.client().atDetailed().report(Level.DEBUG, "inventory-tracking/prepare-state", "recovered",
-			"The inventory tracking marker can be prepared again.",
-			() -> "marker=" + markerId + "; previousStage=" + previous, null);
+		for (@NotNull MarkerLines marker : published) {
+			Preparation.POSITION.prepared(marker.id().value());
+			for (@NotNull var source : marker.sources()) {
+				Preparation.SOURCE.prepared(source.sourceId().value());
+			}
+			if (FAILED_MARKERS.isEmpty()) return;
+		}
 	}
 
 	public static void framePrepareFailed(String stage, Throwable failure) {
