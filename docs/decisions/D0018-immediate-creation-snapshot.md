@@ -3,25 +3,28 @@
 ## Status
 
 Product decision represented by the linked topic contracts. This record
-explains the timeliness trade-off, not completed implementation or verification.
+explains the timeliness trade-off, not the state of implementation or
+verification.
 
-[D0019](D0019-provider-trust-and-frozen-recipient-authorization.md) locally
-supersedes this record's new-authorization timing: recipient/content authorization
-for a new Ping is fixed at successful creation rather than re-evaluated for later
-delivery. This record's immediate creation snapshot, its timeliness rationale, and
-the feature and protocol authorizations previously recorded remain unchanged.
+[D0019](D0019-provider-trust-and-frozen-recipient-authorization.md) supersedes
+only this record's new-authorization timing: recipient/content authorization
+for a new Ping is fixed at successful creation rather than re-evaluated for
+later delivery. This record's immediate creation snapshot, its timeliness
+rationale, and the feature and protocol authorizations previously recorded
+remain unchanged.
 
 ## Decision
 
 An inventory selection's atomic `CREATED` marker carries one server-frozen
-creation snapshot of its currently selected, already-validated retained Preview
-value. Timely chat is a product priority, so creation does not wait for a
-complete Tracking observation, the inventory `POLICY` handshake, or a client
-acknowledgement. The snapshot may therefore be partial or intrinsically
-uncertain; such a value is marked as uncertain rather than hidden.
+creation snapshot. The snapshot holds the currently selected Preview value,
+which has already been validated and is still retained by the server. Timely
+chat is a product priority, so creation does not wait for a complete Tracking
+observation, the inventory `POLICY` handshake, or a client acknowledgement. The
+snapshot may therefore be partial or intrinsically uncertain. Such a value is
+marked as uncertain rather than hidden.
 
 The snapshot belongs to creation. Later Tracking updates improve the marker's
-live display without rewriting the one-shot chat already sent; the snapshot is
+live display without rewriting the one-shot chat already sent. The snapshot is
 not Tracking evidence or a recipient cache. Existing creation authority, source,
 recipient, range, audience and lifetime gates remain in force.
 
@@ -40,7 +43,7 @@ A ping exists to communicate at the moment of interaction. Waiting for a
 complete inventory observation can delay that chat behind scan progress,
 transport budgets, or a source that never completes, which defeats the social
 signal even when the marker eventually becomes accurate. A retained Preview row
-has already passed the server's selection and source authority; carrying it with
+has already passed the server's selection and source authority. Carrying it with
 the marker gives every recipient a timely, server-authoritative starting value
 without treating a client upload or a recipient's cache as truth.
 
@@ -68,7 +71,7 @@ marker display without editing or replacing what participants already read.
 ## Consequences
 
 A recipient can see a chat quantity that differs from the marker's later
-Tracking display; that difference is expected, and only the display updates.
+Tracking display. That difference is expected, and only the display updates.
 Existing creation admission and delivery budgets still apply, and this decision
 changes neither source recovery nor marker lifetime.
 

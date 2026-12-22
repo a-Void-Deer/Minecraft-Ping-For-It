@@ -1,48 +1,47 @@
 # Long-press timing
 
-This focused architecture contract owns local long-press and optional
-gesture-opening timing meanings and their qualitative relationship. The
-persisted fields are catalogued in
-[client configuration](../../config/client.md).
+Hold the Ping key to open the wheel without moving the pointer. An optional
+gesture can make the wheel eligible to open sooner. For an ordinary hold,
+releasing before the wheel actually opens still counts as a tap. See
+[client configuration](../../config/client.md) for the timing settings.
 
 ## Ordinary long press
 
-`wheelHoldMillis` defines the elapsed hold required for a sustained press to be
-eligible to open the wheel without requiring pointer movement.
-`longPressCompatibilitySliceMillis` defines the
-short adjacency window used only by optional compatibility. The effective slice
-is constrained to no more than half of the effective hold threshold. Changing
-the threshold revalidates the dependent slice so this relationship remains true.
+The wheel becomes eligible to open when the hold reaches `wheelHoldMillis`.
+
+Only compatibility mode uses `longPressCompatibilitySliceMillis` to decide
+whether successive presses are close enough together. The effective slice is
+at most half the effective hold threshold. Changing the threshold revalidates
+the slice.
 
 ## Optional physical-hold gesture
 
-The opt-in gesture shortcut offers an alternative to waiting for the ordinary
-long-press threshold. It follows the player's rebindable Ping key, not a fixed
-keyboard key or mouse button, and requires a continuous physical hold. Its
-minimum wait is measured from that press; compatibility's virtual-held time
-does not qualify. The preference and its relationship with compatibility mode
-are owned by
+The shortcut requires a continuous physical hold of the player's rebindable
+Ping key, whether bound to a keyboard key or a mouse button. Measure the wait
+from that press. Time spent virtually held in compatibility mode does not
+count. For the preference and its relationship with compatibility mode, see
 [client configuration](../../config/client.md#spatial-selector-interaction).
 
-Gesture eligibility requires both the frozen minimum wait to have elapsed,
-including equality, and the current GUI-scaled net displacement from the
-press-position baseline to be strictly greater than the frozen center deadzone.
-Total path length and a historical excursion outside the deadzone are not
-substitutes for current displacement. Crossing first still waits for the
-minimum time, provided the pointer remains outside; crossing after that time
-also qualifies. A held present frame may recognize eligibility without another
-move callback. The ordinary long press remains an independent alternative:
-neither insufficient movement nor an unfulfilled gesture wait prevents it.
-This alternative eligibility is available only while the shortcut remains
-active under [wheel's trajectory resource contract](../picking/wheel.md#pre-open-trajectory-and-resource-fallback).
+While the [shortcut is active](../picking/wheel.md#pre-open-trajectory-and-resource-fallback),
+both conditions must hold:
+
+1. The elapsed time is **at least** the minimum wait frozen for this hold.
+2. The pointer's current net displacement from its position at press, in
+   GUI-scaled units, is **strictly greater** than the frozen center deadzone.
+
+The conditions can be met in either order. If the pointer moves outside first
+and stays there, a frame can recognize the gesture when the wait ends without
+another move callback. If the pointer returns inside, neither the earlier
+excursion nor the total path length satisfies the distance check. Moving
+outside after the wait also qualifies. Neither condition is required for an
+ordinary long press.
 
 ## Actual-open boundary
 
-Sampling the hold settings and determining actual wheel opening are owned by the
-[press-time capture contract](../picking/capture.md#baseline-release-and-actual-wheel-opening).
-Pre-open motion and the native input handoff are owned by
-[wheel](../picking/wheel.md#mouse-ownership).
-The opened selector's lifetime and selection behavior are owned by
-[wheel](../picking/wheel.md#opening-and-selection);
-[long-press compatibility](long-press-compatibility.md) owns the rapid and
-deferred sequences.
+[Press-time capture](../picking/capture.md#baseline-release-and-actual-wheel-opening)
+defines when the client samples settings and when a frame can open the wheel.
+See [mouse ownership](../picking/wheel.md#mouse-ownership) for the handoff from
+passive observation to selector input and
+[opening and selection](../picking/wheel.md#opening-and-selection) for what
+happens next. [Long-press compatibility](long-press-compatibility.md) covers
+rapid and deferred presses.

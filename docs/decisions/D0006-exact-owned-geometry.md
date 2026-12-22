@@ -8,13 +8,13 @@ Confirmed product decision represented by the linked topic contracts.
 
 Treat a geometry owner's exact result as the selection boundary rather than
 recovering an owned non-hit through a coarse bound. Unowned entities retain
-their existing selection path. The executable owner/result, competition and
-native-shape kernel rules are owned by
+their existing selection path. The executable rules for owner results,
+competition and the native-shape kernel are owned by
 [entity-local picking](../architecture/picking/local_geometry.md).
 
-Keep exact picking separate from outline presentation. Their native geometry
-contracts are linked from that picking owner and
-[VoxelShape presentation](../architecture/geometry/voxel_shape.md).
+Exact picking and outline presentation remain separate. The linked picking
+owner and [VoxelShape presentation](../architecture/geometry/voxel_shape.md)
+describe their native geometry contracts.
 
 ## Rationale
 
@@ -37,8 +37,8 @@ would break the same exactness boundary as coarse-AABB recovery.
 
 The finite-segment box kernel preserves actual native block/fluid surfaces,
 supports origin containment and boundary cases, and avoids assumptions about a
-unit cube or a GPU-rendered mesh. Whole-entity marker identity remains intact;
-local hit detail is capture metadata, not a constituent target.
+unit cube or a GPU-rendered mesh. Whole-entity marker identity remains intact.
+Local hit detail is capture metadata, not a constituent target.
 
 ## Alternatives considered
 
@@ -51,7 +51,7 @@ local hit detail is capture metadata, not a constituent target.
   behavior and has a fixed traversal limit unsuitable for this
   captured-ray contract.
 - **Use `VoxelShape.clip` as the precise kernel.** Rejected because its interior
-  probe scales with the complete segment length; the finite kernel handles
+  probe scales with the complete segment length. The finite kernel handles
   containment and boundaries without that length-scaled probe.
 - **Create a constituent block marker.** Rejected for the current feature: the
   exact hit refines selection of the whole entity and does not change packet or
@@ -64,8 +64,8 @@ local hit detail is capture metadata, not a constituent target.
 Geometry ownership survives temporary delegate unavailability so an owned
 candidate cannot regress to coarse selection. Each ray uses one immutable owner
 snapshot. Exact local metadata may be retained only while it matches the
-resolved entity identity. Query-local parent frames are detached copies;
-later provider pose changes do not move retained placement, and a parent failure
+resolved entity identity. Query-local parent frames are detached copies.
+Later provider pose changes do not move retained placement, and a parent failure
 does not become world identity. A traversal that cannot complete
 invalidates the candidate rather than certifying a prefix. The server validates
 the whole entity and does not replay the client-local ray.

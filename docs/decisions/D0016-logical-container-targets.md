@@ -30,7 +30,7 @@ own read binding, quotas and observation reuse.
 
 Two players can address different parts of one container and still expect one
 visible winner. Replacing the captured hit with the controller would lose the
-original selection and read authority; deriving identity from client geometry
+original selection and read authority. Deriving identity from client geometry
 would make packet state depend on local chunk availability. A separate key
 supports one logical target without combining owners, selected items or
 cancellation rights into a single record.
@@ -39,21 +39,21 @@ Creation-time freezing makes winner comparison deterministic even while a
 structure splits or rejoins. Client presentation can follow later verified
 geometry without retroactively changing server admission. Metadata-only
 discovery keeps ordinary pings available when inventory reads are locked or
-unsupported; complete relationship verification prevents partial discovery from
+unsupported. Complete relationship verification prevents partial discovery from
 inventing a larger target or outline.
 
 The client must receive the authoritative key rather than reconstruct it from
 its physical target. Explicit versioned transport makes that required field
 unambiguous and rejects peers that cannot preserve it. Logical equality is not
-permission to reuse another owner's contents or an earlier observation: source
+permission to reuse another owner's contents or an earlier observation. Source
 scope and freshness remain separate boundaries.
 
 ## Consequences
 
 Existing grouped markers keep their creation identity through topology changes,
-while newly created markers use the then-verified structure. Several records can
-share a winner/quota group and still require independent physical scans or
-fresh observations. This refines the identity boundary without changing the
+while newly created markers use the structure verified at creation. Several
+records can share a winner/quota group and still require independent physical
+scans or fresh observations. This refines the identity boundary without changing the
 presentation-type rationale in [D0003](D0003-multipart-presentation-types.md),
 inventory recovery in [D0008](D0008-inventory-source-recovery.md), or the
 [independent preview-seeded tracking](../architecture/presentation/inventory.md#selected-preview-bootstrap).

@@ -3,7 +3,7 @@
 ## Status
 
 Confirmed decision. It defines the purpose boundary and
-oracle requirements for automated tests; it is not a coverage inventory and
+oracle requirements for automated tests. It is not a coverage inventory and
 does not assert that every existing test already satisfies it. The
 [testing and verification entry](../testing/verification/README.md) routes to
 subsystem tests.
@@ -24,16 +24,16 @@ additions and reviews follow this boundary:
   establishes its relevant preconditions explicitly and asserts the
   relationship, invariant, or meaningful positive/negative boundary it owns.
   Boundary probes may sit relative to a shared valid limit, including just
-  outside it where the permitted range can represent that value, but the
-  expected outcome comes from the contract independently of the code under
+  outside it where the permitted range can represent that value. The expected
+  outcome, however, comes from the contract independently of the code under
   test, not from the same helper or formula under test.
 - Replacing a numeric snapshot with an assertion that reads the same constant,
   or with an expectation computed by the same helper or formula under test,
   regains no oracle.
 - Source text, private structure, exact member-name lists, and fixed prose are
   not oracles. They are acceptable only when a concrete boundary or realistic
-  regression makes that static fact the thing being protected and the test is
-  narrowed to it; this is not a blanket ban on source-, reflection-, or
+  regression makes that static fact what the test protects and the test is
+  narrowed to it. This is not a blanket ban on source-, reflection-, or
   implementation-level tests. A static seam shows structure, not that a
   runtime path executes.
 - Legitimate static or structural coverage includes loader lifecycle behavior,
@@ -42,14 +42,14 @@ additions and reviews follow this boundary:
   grammar or format rules, semantic sentinels, persisted and wire
   serialization formats, host constraints, and deterministic algorithm
   invariants. Even then, whitespace, local variable names, or incidental
-  source-token occurrence counts do not establish that boundary; prefer
-  evidence matching what is actually protected. A real invocation count can
+  source-token occurrence counts do not establish that boundary. Prefer
+  evidence that matches what is actually protected. A real invocation count can
   protect lifecycle or single-consumption behavior and is not excluded.
 - When deciding whether to keep, narrow, or delete a test, weigh the protected
   contract and owner, the independence of the oracle, the realistic regression
   the test catches, its sensitivity to harmless refactors, and its overlap with
   stronger tests that retain the same unique guarantee. Different seams are not
-  automatically duplicates; delete overlap only when the unique guarantee
+  automatically duplicates. Delete overlap only when the unique guarantee
   survives elsewhere.
 
 ## Rationale
@@ -71,7 +71,7 @@ so pinning them remains legitimate.
 ## Alternatives considered
 
 - **Keep constant snapshots as cheap regression detection.** Rejected: the
-  snapshot identifies a number, not a behavior; it fails on unrelated tuning
+  snapshot identifies a number, not a behavior. It fails on unrelated tuning
   and passes when a behavioral regression preserves the number.
 - **Forbid all source-, reflection-, and implementation-level tests.**
   Rejected: loader lifecycle, optional registration, hook targets and
@@ -105,12 +105,12 @@ it guards so later readers can judge the necessity instead of the spelling.
    behavior from a particular local name, source fragment, or number of
    constructor expressions. Harmless refactoring should not break it, and
    preserving those spellings must not hide an incorrect outcome. Verify the
-   required result; reserve exact identifiers for genuine host or compatibility
+   required result. Reserve exact identifiers for genuine host or compatibility
    contracts.
 
 ## Related docs
 
-This record explains test purpose and oracle boundaries; product behavior
+This record explains test purpose and oracle boundaries. Product behavior
 remains owned by the linked topic documents.
 
 [Testing and verification](../testing/verification/README.md),

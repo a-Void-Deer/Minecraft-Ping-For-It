@@ -1,15 +1,20 @@
 # Target and Ping Type catalogs
 
+Each ping resolves to one Target Type and carries one Ping Type. Target Types
+are code-defined matchers evaluated in a fixed order. Ping Types are fixed
+semantic choices for chat, outline color, text emphasis, wheel presentation and
+an optional icon.
+
 ## Target Type resolution and fixed order
 
-Target Types are code-defined matchers. When the captured snapshot becomes
-available, inspect the ordered catalog in ascending numeric-priority order,
-using earlier declaration order for equal priorities. A missing matcher binding
-is skipped; each bound matcher is evaluated once, and `INACTIVE` or `NO_MATCH`
-continues to the next entry. Resolution returns the first `MATCH` and does not
-invoke later matchers. Pure location is always the lowest-priority fallback.
-The resolved Target and Target Type are then frozen for the interaction; the
-server independently repeats classification from its own state.
+When the captured snapshot is available, resolution scans the catalog in
+ascending numeric priority. Equal priorities use declaration order, with earlier
+declarations first. A missing matcher binding is skipped. Each bound matcher
+runs once. `INACTIVE` and `NO_MATCH` continue to the next entry. The first
+`MATCH` wins, and resolution does not invoke later matchers. Pure location is
+always the lowest-priority fallback. The resolved Target and Target Type stay
+fixed for the interaction. The server independently repeats classification
+from its own state.
 
 The following declaration order, ordered Ping Type sets and defaults are fixed:
 
@@ -21,33 +26,32 @@ The following declaration order, ordered Ping Type sets and defaults are fixed:
 | `block` | 300 | block | `attention, go_to, danger` | `attention` |
 | `location` | `Integer.MAX_VALUE` | location | `go_to, attention, danger` | `go_to` |
 
-Definitions and lookup may use maps, but resolution and presentation must use
+Definitions and lookup may use maps. Resolution and presentation must use
 explicit ordered lists, never unordered map iteration, accidental registration
 order or loader-specific ordering. Adding a code definition must not require
-ad-hoc changes throughout input, networking, rendering or chat. The absence of
-a config/datapack/user-definition system or public plugin/scripting layer is
-owned by [compatibility](../../compatibility.md).
+ad-hoc changes throughout input, networking, rendering or chat.
+[Compatibility](../../compatibility.md) owns the absence of a configuration,
+datapack or user-definition system and of a public plugin or scripting layer.
 
 ## Block classification
 
 `entity_block` means the registered block implements the Minecraft 1.21.1
-`EntityBlock` interface. The same built-in matcher is used on client and server;
+`EntityBlock` interface. Client and server use the same built-in matcher, and
 classification does not require a live `BlockEntity`. A native
-BlockEntityRenderer attempt separately requires a valid live BlockEntity and
-renderer. Unknown or absent registry/classification data fails soft to generic
-`block`. The virtual `minecraft:block_display` is an entity target and can
-never be an `entity_block`.
+`BlockEntityRenderer` attempt separately requires a valid live `BlockEntity` and
+renderer. Unknown or absent registry or classification data fails soft to
+generic `block`. The virtual `minecraft:block_display` is an entity target and
+can never be an `entity_block`.
 
-Absent optional registration handling is owned by
+How absent optional registration is handled is owned by
 [compatibility](../../compatibility.md). See
 [presentation subjects](../rendering/presentation_subjects.md) for the distinct
 render-target classification of owner/master subjects.
 
 ## Ping Type values
 
-The following declaration order, phrase/display keys, 24-bit RGB colors and
-empty icon values are established values and must not be changed without a
-product decision:
+The following declaration order, phrase and display keys, 24-bit RGB colors and
+empty icon values must not be changed without a product decision:
 
 | Ping Type | Phrase key | Display key | Outline | Text | Icon |
 | --- | --- | --- | ---: | ---: | --- |
@@ -60,13 +64,13 @@ product decision:
 | `request` | `pingforit.ping_type.request.phrase` | `pingforit.ping_type.request` | `0x8C8CFF` | `0xB8B8FF` | empty/default |
 
 Every built-in row stores an empty icon ID. Rendering resolves that value to
-the established default icon and tint behavior. Ping Type controls chat,
-outline color, text emphasis, wheel presentation and optional icon; exact
+the default icon and tint behavior. A Ping Type controls chat,
+outline color, text emphasis, wheel presentation and the optional icon. Exact
 [chat composition](../rendering/names_chat.md) and
 [wheel behavior](../picking/wheel.md) remain separate contracts.
 
 The whole-marker Ping Type list above is independent of the code-defined
-property Ping Type policy used for individual presentation properties. That
-separate policy and its target-selector grammar are owned by
-[presentation snapshot](../presentation/presentation_snapshot.md#property-ping);
-it defines no new whole-marker Ping Type.
+property Ping Type policy for individual presentation properties.
+[Presentation snapshot](../presentation/presentation_snapshot.md#property-ping)
+owns that policy and its target-selector grammar. It defines no new
+whole-marker Ping Type.

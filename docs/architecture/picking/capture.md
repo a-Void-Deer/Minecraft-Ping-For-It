@@ -1,198 +1,202 @@
 # Press-time capture and target locking
 
+Aim at a chest, press Ping, then look away. A tap still targets the chest.
+Holding the key can open the wheel, but opening it does not change the
+ordinary target. Only [Precise](#precise-live-candidate-capture) looks for
+new candidates while you use the wheel.
+
+- [What the press locks](#ordinary-and-asynchronous-capture)
+- [What happens if you release before or after the wheel opens](#baseline-release-and-actual-wheel-opening)
+- [What interrupts a pending action](#interaction-lifecycle-aborts)
+- [Compatibility mode](#compatibility-interface) and [repeated taps](#repeated-short-press-derivation)
+
 ## Ordinary and asynchronous capture
 
-At the initial physical key press, capture the ray and start target resolution.
-An ordinary synchronous press immediately freezes ray, target, and resolved
-Target Type. An asynchronous path, such as Distant Horizons, starts at that
-press edge and completes capture in a later callback, potentially after release.
-The target-selection values are copied into the ordinary ray's immutable policy
-at capture start; their toggles and raycast meanings are owned by
-[selection policy](selection_policy.md). Every ordinary fresh press atomically
-replaces the interaction token, so a still-pending predecessor becomes stale and
-its later completion cannot publish into the new interaction. While a capture is
-pending, that interaction retains ownership of its token until it completes, is
-superseded, or is aborted; two captures never simultaneously hold valid
-interaction ownership. Only the narrow
-[long-press compatibility](../input/long-press-compatibility.md) path may defer
-a press without starting its capture.
+An ordinary physical press starts capture immediately. The client locks
+different parts of the interaction at three points:
 
-The physical press edge that supplies the interaction's aiming ray also locks
-its Cancel Marker selection: the client applies
-[wheel](wheel.md#cancel-marker-selection)'s candidate rules once to that edge's
-ray and retains the chosen Marker ID or an empty result. The lock commits
-nothing by itself; it samples no ordinary target-selection range or policy and
-does not move that sampling from capture start. Each compatibility path's edge
-is owned by [long-press compatibility](../input/long-press-compatibility.md).
+1. **Key down:** Save the aiming ray. Apply the
+   [Cancel Marker rules](wheel.md#cancel-marker-selection) once to that ray
+   and keep the chosen Marker ID or an empty result. This does not remove a
+   marker or sample the ordinary targeting settings.
+2. **Capture start:** Read the range and copy the target-selection settings
+   into an immutable [selection policy](selection_policy.md) for the ray.
+   Only [long-press compatibility](../input/long-press-compatibility.md) can
+   defer a fresh press. It defines which physical press supplies the aim and
+   cancellation choice on each path.
+3. **Snapshot ready:** Resolve the Target Type under the
+   [catalog matching rules](../identity/catalogs.md). Keep that Target and
+   Target Type for the rest of the interaction.
 
-When the snapshot is ready, resolve its Target Type under the
-[catalog matching rules](../identity/catalogs.md). Freeze the resolved Target
-and Target Type for the rest of the interaction. Camera motion, target motion,
-and another entity entering the crosshair must not retarget or change the
-ordinary short-press, Danger, Intent, Details, or Cancel action. Release and
-selection do not initiate a new selection ray. The Precise branch is the
-confirmed exception: its candidates are captured live from the current camera
-ray while that branch is active
-([Precise live candidate capture](#precise-live-candidate-capture)).
+Synchronous capture completes all three steps immediately. An asynchronous
+trace such as Distant Horizons starts at the same press but can finish in a
+callback after release. While capture is pending, the interaction owns its
+token until completion, replacement or abort. Each fresh ordinary press
+atomically replaces the token. Only one interaction can own it at a time, so
+an older callback cannot publish into a newer interaction.
 
-A concrete block hit also retains the actual hit face from the press-time
-result, and the same-target capture and coordinator path carries that face
-forward. The frozen face is capture-only read context; its use for inventory
-source access is owned by
-[inventory preview and tracking](../presentation/inventory.md#provider-layer-and-safety);
-it is not part of the captured target identity or the marker identity. A miss
-result's direction is arbitrary and is ignored: only a concrete block hit
-establishes a face, and a location fallback never acquires one.
+Moving the camera, moving the target or bringing another entity under the
+crosshair cannot redirect a short press, Danger, Intent, Details or Cancel.
+Neither choosing an entry nor releasing the key casts a new selection ray.
 
-An ordinary block face is a world-space hit direction. A provider-confirmed
-external block candidate instead retains the provider-local native hit
-direction: the actual native hit's own face, never a world-transformed
-direction, and never synthesized from a synthetic miss, an inside hit or an
-unobserved containment contact. A frozen face survives only while resolution
-preserves the exact block read binding, including an external candidate's
-opaque provider locator; two external candidates that compare equal as targets
-are not interchangeable and do not share a face. Every block candidate
-allocated at the same press edge retains its own actual hit face under these
-rules.
+### Block hit faces
+
+Each concrete block hit keeps its own observed face, even when the same press
+produces several candidates. The face is context for
+[inventory reads](../presentation/inventory.md#provider-layer-and-safety),
+not part of the Target or Marker identity.
+
+| Capture result | Face to retain |
+| --- | --- |
+| Ordinary block hit | The actual hit direction in world space. |
+| Provider-confirmed external block | The native face in the provider's local coordinates. Never transform it to world space or infer one from a synthetic miss, an inside hit or an unobserved containment contact. |
+| Miss or fallback Location | None. Ignore the arbitrary direction on a miss. |
+
+Resolution keeps the face only if it preserves the exact binding used to read
+the block. For an external block this includes the opaque provider locator.
+Two candidates that compare equal as targets cannot share a face on that
+basis alone.
 
 ## Precise live candidate capture
 
-Entering Precise starts refreshing its Target Type slots from the current
-camera ray at the configured [capture period](../../config/client.md#spatial-selector-interaction).
-Leaving the branch pauses refreshes. Each cast uses the
-[selection policy](selection_policy.md#raycast-use-and-blacklist-boundary) and
-[finite range](range.md#selector-candidate-supplements) frozen for that hold;
-changes to those settings take effect on the next hold. Within that segment,
-Precise sets no fixed limit on block reads, entity visits, provider calls or
-native shape boxes examined. It uses the established native and provider
-[picking paths](local_geometry.md). Neither choosing a leaf nor releasing the
-key starts another cast.
+When you enter Precise, the client immediately casts a ray from the current
+camera position and direction. It repeats the cast at the configured
+[capture period](../../config/client.md#spatial-selector-interaction) in
+client ticks, not render frames. Leaving the branch pauses refreshes.
+Each cast uses the [selection policy](selection_policy.md#raycast-use-and-blacklist-boundary)
+and [finite range](range.md#selector-candidate-supplements) frozen for the
+hold. Edits take effect on the next hold.
 
-Each fixed Target Type slot holds at most one certified candidate. Candidates
-of one type compete by nearest actual hit from the live ray origin; a more
-specific class consumes its identity first, while a generic class may skip an
-identity already consumed by a more specific class and compete for the next
-nearest. An entity or block/provider scan certifies its slots only when it
-completes under the shared
-[completion contract](local_geometry.md#traversal-completion-and-incomplete-attempts).
-A pending refresh keeps the last certified candidate selectable, and a leaf with
-no previously certified candidate is disabled.
+Within that segment, Precise uses the native and provider
+[picking paths](local_geometry.md). It sets no fixed limit on block reads,
+entity visits, provider calls or native shape boxes examined.
 
-A completed scan with no eligible candidate left for a slot leaves that slot
-missing. If the category scan is incomplete, its leaves are disabled even when
-the ordinary trace hit a matching target. Certification applies to picking,
-not to block-display or outline eligibility.
+### Which candidate a slot can offer
 
-Location is derived rather than scanned. For a concrete target it uses the
-retained world-space contact, which a nearer observed contact on the same
-target can refine. On a native miss, the miss endpoint is the fallback. When
-the Distant Horizons route is available, the native categories publish first
-and Location completes independently. A final missing or incomplete result
-disables the Location leaf.
+Each fixed Target Type has room for one certified candidate. The nearest
+eligible hit wins by actual distance from the live ray's origin. A more
+specific type claims its identity first. A broader type skips that identity
+and can take the next nearest hit instead.
 
-Every live capture is generation-fenced: a late or stale asynchronous completion
-never publishes into the live set, the ordinary capture, or another interaction.
+An entity scan or a scan of blocks and their providers can certify its slots
+only if it [finishes](local_geometry.md#traversal-completion-and-incomplete-attempts).
+Certification concerns picking, not eligibility for block display or outlines.
 
-A certified candidate needs a trusted world comparison point. A native block
-hit without that point contributes no location class and cannot create a
-certified acquisition. Native-result preservation and nearest-hit comparison
-are owned by [entity-local picking](local_geometry.md#distance-and-native-local-shapes).
+| State of the refresh | What the slot offers |
+| --- | --- |
+| Pending | Keep the last certified candidate selectable. Without one, disable the leaf. |
+| Complete with an eligible hit | Offer the winning candidate. |
+| Complete with no eligible hit left | Mark the slot missing and disable the leaf. |
+| Incomplete category scan | Disable that category's leaves even if the ordinary trace hit a matching target. |
 
-Live candidates follow ordinary capture. An entity candidate uses the
-same canonical locator as ordinary capture, including the established
-experience-orb runtime-ID and multipart canonicalization rules
-([target model](../identity/target_model.md#ordinary-identities-and-lifecycle)).
-An external block candidate requires positive capture-local provider
-equivalence and never fabricates a server materialization ID. Sable's
-transformed-behind discovery is owned by the
-[Sable integration](../../integrations/sable.md#supplemental-transformed-behind-discovery).
-An exact-owned non-hit remains rejected under
-[local geometry](local_geometry.md); a candidate scan never revives its coarse
-bounds.
+Publishing a candidate and drawing it are separate steps. See
+[Precise on the wheel](wheel.md#precise) for which version release can use.
+
+### Location and asynchronous results
+
+The client derives Location rather than scanning for it. For a concrete
+target it uses the retained world-space contact. A nearer observed contact
+on the same target can refine that point. On a native miss the fallback is
+that cast's miss endpoint.
+
+When Distant Horizons can trace a miss, the client publishes the native
+categories first. Location completes independently, using the ray that
+started that request. A final missing or incomplete result disables the
+Location leaf.
+
+The client checks the generation of every live capture before publishing it.
+A stale callback cannot update the live candidates, change the ordinary
+capture or affect another interaction. A newer native scan alone does not
+invalidate a pending Location if it has not yet been replaced.
+
+### Evidence and identity
+
+- Every certified candidate needs a trusted world comparison point. Without
+  one, a native block hit supplies no Location and cannot yield a certified
+  capture. See [native hit comparison](local_geometry.md#distance-and-native-local-shapes).
+- Entities use the same canonical locator as ordinary capture, including the
+  [experience-orb runtime ID and multipart rules](../identity/target_model.md#ordinary-identities-and-lifecycle).
+- For an external block, the provider must establish equivalence within the
+  capture. The client never invents a server materialization ID. See
+  [Sable](../../integrations/sable.md#supplemental-transformed-behind-discovery)
+  for finding transformed blocks behind obstructions or after a native miss.
+- If the [geometry owner](local_geometry.md) reports no exact hit, the scan
+  cannot fall back to the candidate's coarse bounds.
 
 ## Baseline release and actual wheel opening
 
-At the baseline press, freeze the effective long-press threshold and the held
-interaction's spatial-selector settings snapshot. Ordinary and optional gesture
-eligibility are owned by [long-press timing](../input/long-press.md).
-Release and wheel-open outcomes are:
+The baseline press freezes the effective long-press threshold and the spatial
+selector settings for this hold. A [long press or optional gesture](../input/long-press.md)
+makes the wheel **eligible** to open. It **opens** only on a render frame
+when all of the following are true:
 
-| Interaction state at the release/present boundary | Outcome |
+- The interaction still owns the current token and the key is still held.
+- Capture is ready.
+- The viewport is valid.
+
+Release depends on whether the wheel opened, not on how long the key was down
+or how far the pointer moved.
+
+| State at release | Outcome |
 | --- | --- |
-| Released before the frozen threshold without an actual wheel open, with capture ready | Create the captured target using that Target Type's default Ping Type. |
-| Released before the frozen threshold without an actual wheel open, with capture pending | Wait for capture, then create its default Ping Type. |
-| Ordinary or gesture eligibility reached but no wheel actually opened | Use the same default-create path, including pending-capture waiting. |
-| Wheel actually opened | Delegate release to [wheel](wheel.md#radial-release-result). |
+| Wheel never opened, capture ready | Request one ping on the captured target with its Target Type's default Ping Type. |
+| Wheel never opened, capture pending | Remember the release. Once capture completes for this interaction, request the same default ping. |
+| Wheel opened | Apply the [wheel release rules](wheel.md#radial-release-result). |
 
-A press that qualifies under
-[double-click Danger](../input/double-click-danger.md) uses that gesture's
-`danger` create instead of the Target Type's default Ping Type; every other row
-above applies unchanged.
-
-Either eligibility path opens a wheel only after capture is ready, the viewport
-is valid, and a render/present frame occurs while the current interaction token
-is still owned and the key remains held. Neither elapsed time nor pointer
-movement fabricates an opened wheel, and a capture completion after
-release or abort cannot open one retroactively. [Wheel](wheel.md) owns the
-actual-open selection, pre-open input handoff, and subsequent cancellation
-behavior. Both opening paths retain the ordinary press-frozen ray, target and
-Target Type. No release outcome samples the release-time camera or casts a
-release-time ray.
+The first two rows apply both before and after eligibility. A qualifying
+[double-click Danger](../input/double-click-danger.md) tap requests `danger`
+instead of the default. Capture that finishes after release or abort cannot
+open a wheel retroactively. Neither opening path replaces the ordinary ray,
+target or Target Type, and release never samples the camera again. See
+[Wheel](wheel.md) for the input handoff, selection and cancellation.
 
 ## Interaction lifecycle aborts
 
-An input reset, detected screen transition, detected level-instance or dimension
-discontinuity, or unavailable world or player abandons an active interaction; it
-is never interpreted as an ordinary release. In particular, the focus-loss
-`KeyMapping.releaseAll` hook aborts before its synthetic key releases are
-delivered. A compatibility sequence is discarded under its owner when its
-baseline aborts.
+An abort is not a release. The client abandons the interaction on input reset,
+loss of focus, a detected screen transition, a change of level instance or
+dimension, a disconnect, or loss of the world or player. On focus loss,
+`KeyMapping.releaseAll` aborts **before** delivering synthetic key releases.
+Aborting a baseline also discards its compatibility sequence.
 
-An abort invalidates the capture token **before** it clears interaction
-ownership, so a late asynchronous completion cannot revive an abandoned action.
-It clears pending captured ray/selection state and ping hold state. It creates
-neither a ping nor a cancellation, does not clear an unrelated marker store, and
-does not retract a packet already handed to the sender. GUI suppression for
-target-selection toggles is separate input behavior; see
+The client invalidates the capture token **before** clearing ownership, the
+pending ray and selection, and the Ping hold state. A late callback cannot
+revive the action. Aborting neither creates a ping nor cancels a marker. It
+leaves unrelated marker stores alone and cannot retract a packet already
+handed to the sender. For GUI suppression of target-selection toggles, see
 [selection policy](selection_policy.md#toggle-input-and-attempted-persistence).
 
 ## Compatibility interface
 
-Long-press compatibility begins a new baseline under its own sequencing and
-virtual-held rules, then invokes this ordinary capture contract. It therefore
-does not replace immutable ray/target/type capture, actual-wheel readiness, or
-lifecycle token ownership. Rapid and deferred paths, the qualifying local-dispatch
-boundary, and compatibility-specific transition behavior are owned by
-[long-press compatibility](../input/long-press-compatibility.md).
+[Long-press compatibility](../input/long-press-compatibility.md) decides when
+rapid or deferred presses can start a new baseline after local dispatch and
+when to treat the key as held. Each new baseline gets its own token and
+follows the same capture and wheel-opening rules.
 
 Coverage and remaining input-lifecycle scenarios are inventoried in
 [verification](../../testing/verification/interaction.md#capture-wheel-and-cancellation).
 
 ## Repeated short-press derivation
 
-A qualified repeated short press can request additional ordinary `danger`
-creates from the same frozen capture instead of starting an independent
-selection. [Double-click Danger](../input/double-click-danger.md) owns
-qualification, retained-capture reuse and the bounded dependent presses. Each
-derived create remains an ordinary press-time action with its own token and
-dispatch outcome, so it introduces no release-time ray, retargeted target or
-second deferred-capture path.
+[Double-click Danger](../input/double-click-danger.md) reuses the first
+tap's capture for qualifying repeats, including taps that wait for that
+capture. Each `danger` request has its own token and dispatch outcome. Reuse
+does not defer a fresh capture or select another target.
 
 ## Integration and authority boundaries
 
-Each ray uses one immutable [entity-local geometry](local_geometry.md) owner
-snapshot. Exact Create results remain `EntityHitResult`, preserving the existing
-Sable/block and Distant Horizons/miss branching. The selection keeps the native
-hit result separate from its trusted world comparison point under
-[entity-local picking](local_geometry.md#distance-and-native-local-shapes).
-An ordinary location fallback without a trusted point invalidates that
-interaction instead of publishing a fabricated plot-coordinate location.
-Sable's external-block capture and frozen proof rules are
-described in [its integration contract](../../integrations/sable.md#transformed-entity-frames-and-frozen-block-proof).
-The separate capture and server-acceptance limits, including native and optional
-integration paths, are owned by [capture range](range.md).
+Each ray takes one immutable snapshot of [entity geometry owners](local_geometry.md).
+An exact Create hit remains an `EntityHitResult`. A native block hit can go
+to Sable, and a native miss can go to Distant Horizons. See
+[Sable](../../integrations/sable.md#transformed-entity-frames-and-frozen-block-proof)
+for external block capture and the proof retained with it.
 
-Captured local detail is copied metadata attached only to its matching entity.
-It is not a server-authoritative constituent identity. Creation still obeys
-[target validation](../authority/target_validation.md). The rationale for these
-timing boundaries is [D0005](../../decisions/D0005-press-time-capture.md).
+[Entity-local picking](local_geometry.md#distance-and-native-local-shapes)
+keeps the native hit separate from the trusted point used for comparison in
+world space. If an ordinary fallback Location lacks a trusted point, the
+interaction is invalid. The client never substitutes plot coordinates.
+
+Copied local detail belongs only to the matching entity. It does not identify
+a constituent for the server. See [capture range](range.md) for client and
+server limits, [target validation](../authority/target_validation.md) for
+creation checks and [D0005](../../decisions/D0005-press-time-capture.md) for
+the timing rationale.

@@ -1,74 +1,79 @@
 # Long-press compatibility
 
-This focused architecture contract owns optional rapid-click and
-pending-first-capture compatibility. It has two one-slot interaction paths, not
-a queue of creates. Its persisted fields are catalogued in
-[client configuration](../../config/client.md#press-wheel-and-cancellation-interaction),
-and their timing relation is owned by [long-press timing](long-press.md).
+With compatibility enabled, rapid clicks can act as one continuous hold after
+the first tap. If the first capture is still pending, a later press outside
+the rapid-click window can instead start a separate interaction once the first
+tap has been sent. Each path has one slot, not a queue of creates.
 
-> **Dispatch-boundary evidence.** The create-only dispatch gate for both paths
-> is covered by the declined-create regressions inventoried in
-> [testing and verification](../../testing/verification/interaction.md#capture-wheel-and-cancellation).
+See [client configuration](../../config/client.md#press-wheel-and-cancellation-interaction)
+for the settings and [long-press timing](long-press.md) for how the window
+(the *slice*) relates to the hold threshold.
 
 ## Observed mode and slice
 
-Compatibility mode and effective slice are observed at relevant raw edges and
-render frames. An observed enabled-to-disabled transition aborts the baseline
-interaction and compatibility sequence. Enabling does not abort an interaction.
-While compatibility is observed enabled, the
-[double-click Danger](double-click-danger.md) gesture is unavailable and its
-recognition state is cleared without mutating a held snapshot, aborting an
-already-created first capture, or replaying a stored press; the two sequences
-never run together. General reset, screen, world, and
-token-abort rules remain owned by
-[capture](../picking/capture.md#interaction-lifecycle-aborts).
+The client checks the mode and effective slice at relevant raw input events
+and render frames.
 
-Both paths require a successful local dispatch outcome for the preceding default
-`CreatePing`: it passed the courtesy limiter, was recorded as dispatched, and
-was handed to the sender. This is not server acceptance. The create-only gate
-and its rejected-request consequences are owned by
-[rate policy](../config/rate-limit.md#create-only-dispatch-boundary).
+- **Switched on:** An ordinary first interaction already in progress continues
+  until it ends. It does not start a compatibility sequence. The client clears
+  [double-click Danger](double-click-danger.md) recognition without changing
+  the held settings, aborting that first capture or replaying a stored press.
+  Danger recognition stays off while compatibility is enabled.
+- **Switched off:** The client aborts the baseline interaction and the
+  compatibility sequence when it observes the change. A press that detects
+  the change does not start a fresh tap.
+
+The general [capture abort rules](../picking/capture.md#interaction-lifecycle-aborts)
+also apply.
+
+Both paths wait for **local dispatch** of the first tap's default `CreatePing`.
+It must pass the courtesy limiter, be recorded as dispatched and reach the
+sender. A wheel selection cannot qualify, even if it uses the default Ping
+Type. Server acceptance is not required. See
+[rate policy](../config/rate-limit.md#create-only-dispatch-boundary) and the
+[declined-create tests](../../testing/verification/interaction.md#capture-wheel-and-cancellation).
 
 ## Rapid-click virtual hold
 
-After an ordinary first interaction reaches that qualifying outcome, a second
-physical press within the compatibility slice can seed a rapid-click candidate.
-It retains the first press timestamp for virtual duration and freezes the second
-press ray for a new capture. That second edge also locks the
-[Cancel Marker selection](../picking/wheel.md#cancel-marker-selection) from the
-same ray. Further adjacent press edges within the slice extend the candidate
-window. Releases while it exists are swallowed, while render frames
-advance the baseline as virtually held. This applies to both a synchronous first
-interaction and an asynchronous first interaction after its first create reaches
-the dispatch boundary.
+1. The first release goes straight to the ordinary interaction. A second
+   physical press within one slice of the first press locks its own ray and
+   [Cancel Marker selection](../picking/wheel.md#cancel-marker-selection).
+   If that ray is unavailable, drop the rapid click rather than sampling it
+   later. Further presses within one slice of the preceding press extend the
+   window without replacing the second press's aim.
+2. If the first tap has already reached local dispatch, start the virtual
+   hold on the second press. If capture is still pending, wait for dispatch.
+   Drop the rapid clicks if the window expires first or dispatch fails.
+3. The new baseline measures time from the **first press** but uses the
+   **second press's ray**. It reads range and selection policy when it starts
+   [capture](../picking/capture.md). The client consumes the rapid clicks'
+   releases and presents the key as held on render frames.
 
-The baseline begins with that first timestamp and second ray. It samples range
-and selection policy when its capture starts, then follows ordinary
-[capture](../picking/capture.md). A later raw edge or frame strictly beyond
-the slice ends adjacency; equality remains eligible. At termination, a wheel
-that actually opened and remains open follows ordinary
-[wheel release](../picking/wheel.md#radial-release-result). If it never
-opened, the still-pressed baseline aborts; if it already closed, the candidate
-is discarded. Neither outcome emits another default tap. A press that both ends
-an expired candidate and starts a new baseline freezes the new baseline's aim
-and Cancel Marker lock from that press before the ending candidate's release
-resolves, so a marker dismissed by that release cannot change the new lock.
-Lifecycle abort or observed disabling can end the sequence sooner.
+A later raw edge or frame ends the sequence only when the gap from the last
+press is **greater than** the slice. Equality still qualifies. A lifecycle
+abort or a switch out of compatibility mode can end it sooner.
+
+| Wheel at the end of the window | Result |
+| --- | --- |
+| Open | Apply ordinary [wheel release](../picking/wheel.md#radial-release-result). |
+| Never opened | Abort the still-pressed interaction without another default tap. |
+| Already closed | Discard the candidate without another default tap. |
+
+One press can end an expired candidate and start a new baseline. The client
+locks the new aim and Cancel Marker choice **before** resolving the old
+release. A marker dismissed by that release cannot change the new lock.
 
 ## Pending-first-capture deferred fresh press
 
-While the original interaction remains pending, a later press outside its
-rapid-click slice can become a deferred fresh press. It stores the immutable
-ray, whether it was released, and the
-[Cancel Marker selection](../picking/wheel.md#cancel-marker-selection) locked
-from that ray; it does not raycast a target or freeze range and selection policy
-at that raw edge.
+If the first tap is still waiting for capture, a press **outside** its slice
+can become a deferred fresh press. The client saves that press's timestamp,
+immutable ray and [Cancel Marker selection](../picking/wheel.md#cancel-marker-selection).
+It remembers whether the player released the key. It does not yet trace a
+target or sample range and selection policy.
 
-Only after the preceding default `CreatePing` reaches the qualifying local
-dispatch outcome can a new ordinary capture start from the stored ray. Its
-remembered release is applied to that new interaction. A missing ray, or a first
-interaction ending without a qualifying dispatched create, discards the deferred
-press. The new capture reads current range and selection policy when it starts
-and may complete synchronously or asynchronously under
-[capture](../picking/capture.md). Compatibility does not defer every press or
-synthesize a separate duration policy.
+After the first tap reaches local dispatch, the client starts ordinary
+[capture](../picking/capture.md) using the saved ray and the range and policy
+in effect at capture start. It applies any remembered release to this new
+interaction. Ordinary timing applies whether capture finishes immediately or
+later. If the ray is missing or the first tap ends without a qualifying
+dispatch, the client discards the deferred press.

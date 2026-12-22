@@ -3,7 +3,8 @@
 ## Status
 
 Confirmed product decision represented by the linked topic contract. This record
-explains the boundary and trade-offs, not completed implementation or verification.
+explains the boundary and trade-offs, not the state of implementation or
+verification.
 
 ## Decision
 
@@ -19,8 +20,8 @@ of losing the icon solely because the suppression patch is too large. This is
 not an identity fallback or a recovery from malformed or unprocessable data.
 
 [Inventory](../architecture/presentation/inventory.md#item-variants-and-component-fallback)
-owns exact identity input, projection, refusal and retained-state semantics;
-its [budget contract](../architecture/presentation/inventory.md#budgets-queues-and-memory)
+owns exact identity input, projection, refusal and retained-state semantics.
+Its [budget contract](../architecture/presentation/inventory.md#budgets-queues-and-memory)
 owns publication limits. [D0010](D0010-persistent-component-codec-trust.md) retains
 the registered persistent-codec trust boundary.
 
@@ -31,8 +32,8 @@ state. Treating all of that graph as identity or display ownership makes Ping
 depend on component-layer discovery and default interpretation it does not own.
 The actual patch provides one concrete cross-end input boundary without requiring
 mod-specific wrapper adapters. It also preserves distinctions a provider still
-explicitly carries, even if a default would produce the same effective value;
-native normalization remains the native system's responsibility.
+explicitly carries, even if a default would produce the same effective value.
+Native normalization remains the native system's responsibility.
 
 Sparse inheritance would not retain that boundary if Ping expanded defaults to
 sanitize, certify or deep-copy them afterward. Accepting native default behavior
@@ -44,7 +45,7 @@ Suppression metadata can itself exhaust a display ceiling after all carried
 values are removed. A native default icon preserves item recognizability without
 reclassifying a valid exact variant. The cost is deliberate loss of those
 tombstones at this terminal size boundary. Choosing the display before queuing
-keeps congestion separate from content: temporary send allowance must not decide
+keeps congestion separate from content. Temporary send allowance must not decide
 which component detail a recipient sees.
 
 ## Why not other approaches
@@ -65,7 +66,6 @@ Two patches with the same effective values can identify distinct variants if
 their explicit persistent entries differ. Recipients can inherit different local
 defaults, and the terminal size exception can inherit values suppressed earlier
 in projection. Neither trade-off changes exact selection meaning or counts.
-Retained terminal display state is monotone rather than a recipe to rebuild
-discarded detail later.
+Retained terminal display state cannot rebuild discarded detail later.
 
 See [patch-only identity and display tests](../testing/verification/inventory.md#patch-only-identity-and-display-coverage).

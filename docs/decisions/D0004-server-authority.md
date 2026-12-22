@@ -11,15 +11,14 @@ target against its own state, reclassifies the normalized target, validates the
 selected Ping Type, and derives owner, authoritative name/color, channel,
 audience, arrival and lifetime. MarkerRemove is accepted only for an active
 marker owned by the requester. Same-target winner selection is server-owned and
-recipient-scoped; the exact authoritative ordering is owned by
+recipient-scoped. The exact authoritative ordering is owned by
 [ping winner](../architecture/authority/ping_winner.md). Losing markers remain
 active.
 
 The server enforces create rate limits for every client. The client token bucket
-is only a create-time courtesy gate; rejected courtesy creates are dropped and
-not tracked as dispatched. External providers may have their explicitly
-documented refresh exception; ordinary committed markers are not continuously
-revalidated.
+is only a create-time courtesy gate, so rejected courtesy creates are dropped and
+not tracked as dispatched. External providers may have an explicitly documented
+refresh exception. Ordinary committed markers are not continuously revalidated.
 
 ## Rationale
 
@@ -27,9 +26,10 @@ Client-supplied presentation, classification, ownership and timing are not
 authoritative in a multiplayer system. Server state is the common source of
 truth for target validity and permissions. Recipient-scoped winner calculation
 also respects the audience captured at creation. Later channel switches do not
-recalculate that audience; its disconnect lifecycle qualification is specified
-by [target validation](../architecture/authority/target_validation.md). Retaining losers
-permits deterministic recovery after removal or expiry.
+recalculate that audience.
+[Target validation](../architecture/authority/target_validation.md) specifies
+the disconnect cleanup rule for it. Retaining losers permits deterministic
+recovery after removal or expiry.
 
 ## Why not other approaches
 
@@ -39,8 +39,12 @@ permits deterministic recovery after removal or expiry.
   shared ordering source.
 - Do not delete non-winning markers: a later removal would lose the correct
   fallback state.
-- Do not make ordinary markers continuously provider-like: that changes the
-  established lifecycle and is unnecessary for the ordinary identity model.
+- Do not continuously revalidate ordinary markers the way external targets are
+  refreshed. External targets need periodic refresh of provider-owned live
+  state. Ordinary entity and block identity is validated at creation and then
+  remains fixed until removal or expiry. Applying periodic refresh to ordinary
+  markers would change their established lifecycle without supporting their
+  identity model.
 - Do not make server configuration permission imply ping or marker-removal
   permission: those operations have separate policy and ownership boundaries.
 

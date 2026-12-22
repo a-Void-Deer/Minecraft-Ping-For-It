@@ -13,8 +13,8 @@ configuration, version or capture-timer change.
 
 [D0019](D0019-provider-trust-and-frozen-recipient-authorization.md) records the
 rationale for the new create-time recipient/content authorization boundary. It
-does not change this decision's ITEM observation pools or participant source-read
-authority, which remain independent of that recipient grant. The
+does not change this decision's ITEM observation pools or each participant's
+source-read authority, which remain independent of that recipient grant. The
 [inventory provider contract](../architecture/presentation/inventory.md#fluid-provider-trust-and-validation-exceptions)
 owns the separate fluid provider validation boundary.
 
@@ -27,7 +27,7 @@ and publication evidence independently. Freeze partition policy per round
 rather than restarting an observation when an administrator changes a switch.
 
 [Inventory](../architecture/presentation/inventory.md#certified-tracking-observation-pools)
-owns certification, pool eligibility and transitions; its
+owns certification, pool eligibility and transitions. Its
 [publication contract](../architecture/presentation/inventory.md#publication-authority-and-progress)
 owns fresh handoff checks. [Shared sources](../architecture/presentation/shared_sources.md)
 keeps generic exact-scope semantics. [Server configuration](../config/server.md#inventory-policy-object),
@@ -62,7 +62,7 @@ accepts that sweep's earlier prefix as part of the same deliberate mixed-time
 observation, instead of treating attachment as a new content instant. Independent
 zero-based replay keeps that evidence distinct from the provisional selected
 display seed. Active admission, rather than a stored complete quantity, is the
-reuse boundary; a newcomer who misses it must not acquire a completed cache.
+reuse boundary. A newcomer who misses it must not acquire a completed cache.
 
 Preview may borrow a live Tracking cohort without becoming recurring demand.
 Keeping it one-shot prevents a completed open list from reserving future work
@@ -72,14 +72,15 @@ remain conservative.
 
 ## Consequences
 
-This refines the earlier unconditional owner/face physical partition where a
-provider has established equivalence; unsupported routes stay isolated. It is
-orthogonal to [D0016](D0016-logical-container-targets.md): logical winner/quota
+This refines the earlier physical owner/face partition, which applied
+unconditionally, by allowing reuse only where a provider has established
+equivalence. Unsupported routes stay isolated. It is orthogonal to
+[D0016](D0016-logical-container-targets.md): logical winner/quota
 identity does not certify physical sharing, and shared reads do not merge
 markers, audiences, selections or lifetimes. It preserves
-[D0015](D0015-inventory-metadata-reuse-and-scratch.md)'s no-authority/content-cache
-boundary and the inventory contract's
+[D0015](D0015-inventory-metadata-reuse-and-scratch.md)'s prohibition on authority
+and content caches and the inventory contract's
 [independent bootstrap and complete-result semantics](../architecture/presentation/inventory.md#selected-preview-bootstrap).
 Fewer getters are not evidence of reduced total CPU, allocation rate, heap or
-latency; [verification](../testing/verification/inventory.md#certified-tracking-pool-and-publication-coverage)
+latency. [Verification](../testing/verification/inventory.md#certified-tracking-pool-and-publication-coverage)
 keeps those limits separate.

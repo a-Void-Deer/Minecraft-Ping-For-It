@@ -3,19 +3,19 @@
 ## Status
 
 Confirmed product decision represented by the linked topic contracts. This
-record explains the read-cost and accuracy trade-off, not runtime performance
-or installed-mod verification.
+record explains the read-cost and accuracy trade-off rather than reporting
+runtime performance or installed-mod verification.
 
 ## Decision
 
 Native indexed inventories use budgeted live traversal across ticks rather than
 an eager whole-inventory freeze followed by budgeted decoding. A fully traversed
 stable-slot observation is accepted as a normal inventory result under an
-explicit mixed-time accuracy boundary. That domain acceptance does not certify
-atomicity or upgrade generic eventual consistency.
+explicit mixed-time accuracy boundary. That domain-specific acceptance does not
+certify atomicity or upgrade generic eventual consistency into a ready result.
 
 [Inventory](../architecture/presentation/inventory.md#native-incremental-reads)
-owns read semantics and the stable-placement assumption; its
+owns read semantics and the stable-placement assumption. Its
 [budget](../architecture/presentation/inventory.md#budgets-queues-and-memory) and
 [status](../architecture/presentation/inventory.md#status-presentation) sections
 own accounting, retained sharing and completion quality.
@@ -36,7 +36,7 @@ consumers reuse paid work without replaying getters.
 Cross-tick live reads cannot promise a single instant's contents. The accepted
 use case assumes stable item placement, while allowing counts to be observed at
 their own read times. Treating every completed native traversal as uncertain
-would obscure this deliberate usable result; treating it as atomic would claim
+would obscure this deliberate usable result. Treating it as atomic would claim
 evidence the source does not supply. Inventory-local acceptance keeps these
 meanings separate and leaves generic providers conservative.
 

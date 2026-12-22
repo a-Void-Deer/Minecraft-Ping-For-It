@@ -1,159 +1,187 @@
 # Network protocol: authoritative markers
 
-This topic owns the logical packet families, registered ingress routes, and
-current client packet acceptance for marker authority. It records packet
-semantics; the versioned presentation snapshot and presentation policy routes
-it registers are owned by
-[presentation snapshot](../presentation/presentation_snapshot.md). The
-dedicated inventory preview/tracking route, the one-shot presentation preview
-route, the optional inventory monitor subscription/status/sample family, and the
-server-configuration request, update, and snapshot routes recorded below are
-registered here as well; their route grammar and acceptance belong to this
-topic, while inventory status, zero, baseline and budget semantics are owned by
-[inventory](../presentation/inventory.md), preview field authorization,
-provenance and fallback by
-[presentation snapshot](../presentation/presentation_snapshot.md), and the
-server-configuration transaction by
-[changing server configuration](../config/changing-server-config.md). Monitor
-measurement meaning and sampling lifetime are owned by
-[inventory performance monitoring](../presentation/inventory.md#performance-monitoring),
-numeric telemetry authority by
-[server configuration authority](../authority/server-config.md#remote-performance-telemetry),
-metric-selector grammar by [client configuration](../../config/client.md#performance-monitor),
-control presentation by
-[settings screen](../../UI/settings-screen.md#performance-monitor-controls), and
-HUD projection and presentation by [inventory HUD
-presentation](../presentation/inventory.md#hud-projection-and-presentation).
-It is not a wire-format catalogue and does not promise interoperability with the
-original mod. The supported loader set and the original-mod compatibility policy
-are owned by [compatibility](../../compatibility.md).
+The client asks to create or remove a marker. The server decides whether to
+accept the request and what each recipient may see. A preview lets the player
+inspect a target before making that request. Reading a preview does not create
+a marker.
+
+Start with the [message flow](#registered-ingress-and-current-effects) to see
+which packets cross the connection. The route sections explain when each
+side accepts a message and specify selected wire layouts. They are not a
+complete wire-format catalogue. See
+[compatibility](../../compatibility.md) for loader support and why the protocol
+does not promise interoperability with the original mod.
 
 ## Registered ingress and current effects
 
-All three supported loader entry points—Fabric, Forge, and NeoForge—register the
-channel-update and rate-policy routes, the versioned presentation snapshot
-route, the presentation policy route, the inventory preview/tracking route, the
-inventory monitor subscription, status, and sample routes, the presentation
-preview route, and the server-configuration request, update, and snapshot
-routes, and dispatch them through the common handlers. Marker creation enters
-only through the negotiated presentation `CREATE` (including pure location
-targets) or dedicated inventory
-`SELECT` intents; removal enters through presentation `REMOVE`.
+Fabric, Forge and NeoForge register the same routes and dispatch them through
+common handlers. C2S means client to server. S2C means server to client.
 
-| Packet family and direction | Registered route | Server-side effect | Current client acceptance and presentation |
-| --- | --- | --- | --- |
-| Presentation `PresentationC2SPacket` (C2S): `HELLO`, `CREATE`, `REMOVE` | Fabric, Forge, and NeoForge common server handler. | The versioned route negotiates presentation sessions, answers `HELLO` with an offer and a server-selected current field mask, and carries marker create/remove intents with the negotiated epoch; a create may carry property selections. Session negotiation, manifest, mask, policy, property, and projection semantics are owned by [presentation snapshot](../presentation/presentation_snapshot.md); accepted intents enter the admission and removal rules owned by [target validation](../authority/target_validation.md); rejections are sent to the requester. | Not applicable on C2S. |
-| Presentation `PresentationS2CPacket` (S2C): `OFFER`, `RESET`, `CREATED`, `SECTION`, `REMOVED`, `WINNER`, `REJECT` | Fabric, Forge, and NeoForge common client handler. | Accepted marker creation, removal, and winner changes are projected per recipient; a rejection is sent only to its requester. | Accepted only for the negotiated session epoch/view. The atomic Basic initial, marker content grant, receipt content descriptor, default display reference, retained values, and mask, child-deny and marker-scoped authorization rules are owned by [presentation snapshot](../presentation/presentation_snapshot.md); marker record state and visual lifetime are owned by [client marker state](../markers/client-state.md); rejection presentation remains owned by [ping feedback](../../UI/ping-feedback.md). Corrupt packets, or packets received without a runtime, are safely dropped. |
-| Presentation policy `ServerPresentationPolicyC2SPacket` (C2S): `READ`, `ADD_WHITE`, `REMOVE_WHITE`, `ADD_BLACK`, `REMOVE_BLACK`, `SET_WHITELIST_ONLY` | Fabric, Forge, and NeoForge common server handler. | The versioned route carries the correlated read of all five per-target-type rule views, each including its persisted child deny list, and the bounded selector and whitelist-only mutations for a selected target type, which leave the child deny list unchanged. Disclosure, revision, transaction, and broadcast semantics are owned by [presentation snapshot](../presentation/presentation_snapshot.md); authority and server-side enforcement are owned by [server configuration authority](../authority/server-config.md) and [security](../security.md#server-configuration-update-enforcement). | Not applicable on C2S. |
-| Presentation policy `ServerPresentationPolicyS2CPacket` (S2C) | Fabric, Forge, and NeoForge common client handler. | No server ingress effect. | Accepted into the connection-scoped rule-view mirror under the correlation and revision rules owned by [presentation snapshot](../presentation/presentation_snapshot.md); it does not mutate marker state, overlay/outline state, or presentation field values. |
-| Inventory `InventoryC2SPacket` (C2S): `HELLO`, `OPEN`, `CLOSE`, `RESYNC`, `SELECT` | Fabric, Forge, and NeoForge common server handler. | `HELLO` creates or renews the per-player preview session and answers with an offer of server-selected periods, the effective display and frame byte budgets, and the inventory target-type policy view; every other kind runs under the session epoch and presentation epoch, with view acceptance and the narrow same-request cancellation exception owned by the [inventory route](#inventory-previewtracking-route-inventory-v2). `OPEN` binds one bounded preview request to a server-validated ordinary block target or uncommitted external provider candidate with its carried real local face, and an admitted request owns exactly one typed `OPENED` or `OPEN_REJECTED` outcome; `CLOSE` releases it, `RESYNC` schedules repair for its required marker ID, and `SELECT` resolves one opaque retained entry reference under its baseline/state fences into a correlated selection outcome. The request carries no player identity, item count, or client-supplied authoritative target. Inventory domain semantics are owned by [inventory](../presentation/inventory.md). | Not applicable on C2S. |
-| Inventory `InventoryS2CPacket` (S2C): `OFFER`, `POLICY`, `SELECTED`, `REJECT`, `PREVIEW`, `SNAPSHOT`, `STREAM`, `STATUS`, `HEARTBEAT`, `OPENED`, `OPEN_REJECTED`, `PREVIEW_STATE` | Fabric, Forge, and NeoForge common client handler. | No server ingress effect. | Accepted into the connection-scoped inventory session only under the negotiated epoch and the current presentation epoch/view: `OFFER` establishes the epoch, the periods, and the effective display and frame byte budgets, `POLICY` carries the inventory target-type policy view, `OPENED` grants one Preview request's lane authorization before any of its `PREVIEW` data, `OPEN_REJECTED` is the paired whole-request typed admission rejection, `PREVIEW_STATE` carries lane-scoped progress or condition control without rows or completion, `SELECTED`/`REJECT` are accepted only against a pending commit with the matching request id, `PREVIEW` is request-scoped, and `SNAPSHOT`/`STREAM`/`STATUS`/`HEARTBEAT` are marker-scoped tracking frames. Client inventory session tests are inventoried in [inventory verification](../../testing/verification/inventory.md). Inventory domain semantics are owned by [inventory](../presentation/inventory.md). |
-| Inventory monitor `InventoryMonitorSubscribeC2SPacket` (C2S) | Fabric, Forge, and NeoForge common server handler. | Carries one positive demand revision and the latest remote raw metric selection. A watch with no selected metrics is valid, and a stop is explicit rather than a zero-metric watch. Subscription changes transfer demand only; it never enables, disables or resets collection. | Not applicable on C2S. |
-| Inventory monitor `InventoryMonitorStatusS2CPacket` (S2C) | Fabric, Forge, and NeoForge common client handler. | No server ingress effect. | Control summary for the current demand, carrying no numeric telemetry. Accepted only under the demand-revision and generation fences in the [monitor route](#inventory-monitor-routes-inventory-monitor-v1); control-state presentation is owned by [settings screen](../../UI/settings-screen.md#performance-monitor-controls), and HUD source-state presentation by [inventory HUD presentation](../presentation/inventory.md#hud-projection-and-presentation). |
-| Inventory monitor `InventoryMonitorSampleS2CPacket` (S2C) | Fabric, Forge, and NeoForge common client handler. | No server ingress effect. | Latest numeric sample. Accepted only after a matching authorized status and generation fences; stale, replayed or unselected values are dropped. Measurement meaning is owned by [inventory performance monitoring](../presentation/inventory.md#performance-monitoring). |
-| Presentation preview `PresentationPreviewC2SPacket` (C2S): `READ`, `CANCEL` | Fabric, Forge, and NeoForge common server handler. | A bounded one-shot hint, not a subscription or authority: `READ` asks only for presentation fields the client cannot observe locally and is answered only under the current accepted presentation epoch/view and an accepted adapter schema and field authorization; `CANCEL` withdraws the pending request. It creates no marker, lease, winner slot, or lifetime. Field authorization, provenance, and fallback are owned by [presentation snapshot](../presentation/presentation_snapshot.md). | Not applicable on C2S. |
-| Presentation preview `PresentationPreviewS2CPacket` (S2C): `RESULT`, `UNAVAILABLE`, `DEFERRED`, `REJECTED` | Fabric, Forge, and NeoForge common client handler. | No server ingress effect. | Accepted only against the current request authorization: `RESULT` carries one framed presentation section that stays undecoded until the accepted adapter schema and field authorization are available, and the control statuses carry no section. Corrupt packets are safely dropped. Field authorization, provenance, and fallback are owned by [presentation snapshot](../presentation/presentation_snapshot.md). |
-| Server-configuration `ServerConfigRequestC2SPacket` (C2S) | Fabric, Forge, and NeoForge common server handler. | Carries one positive request identifier and asks for the server's current authoritative configuration snapshot; any connected player may send one. The response is correlated to that identifier. Transaction semantics are owned by [changing server configuration](../config/changing-server-config.md). | Not applicable on C2S. |
-| Server-configuration `ServerConfigUpdateC2SPacket` (C2S) | Fabric, Forge, and NeoForge common server handler. | Carries a changed-field mask and the fixed-shape configuration values as a one-way mutation request with no acknowledgement or update result. Authority and enforcement are owned by [server configuration authority](../authority/server-config.md) and [security](../security.md#server-configuration-update-enforcement); the transaction is owned by [changing server configuration](../config/changing-server-config.md). | Not applicable on C2S. |
-| Server-configuration `ServerConfigSnapshotS2CPacket` (S2C) | Fabric, Forge, and NeoForge common client handler. | No server ingress effect. | Accepted only while the initiating request is still pending on the same connection and the positive identifier matches it; the snapshot covers the complete remote surface and is accepted or rejected as one whole. Transaction semantics are owned by [changing server configuration](../config/changing-server-config.md). |
+1. **Negotiate.** The client sends presentation `HELLO`. The server replies
+   with `OFFER` and `RESET`. The epoch identifies the session and the view
+   identifies the field policy advertised within that session. Inventory also
+   requires a [separate session](#establishing-the-inventory-session) with its
+   own `HELLO`, `OFFER` and epoch.
+2. **Submit a choice.** Only presentation `CREATE` and inventory `SELECT` can
+   create a marker. `CREATE` includes pure location pings and may carry
+   property selections. For `SELECT`, the client must first open an inventory
+   Preview and receive an entry in a lane the server granted through `OPENED`.
+   Only presentation `REMOVE` requests removal.
+3. **Check the request.** The server can drop a corrupt or stale message
+   before deciding [whether to create or remove the marker](../authority/target_validation.md).
+   If it rejects the intent, only the requester receives the rejection.
+   The client decides [whether to show a message](#authority-and-feedback-boundaries).
+4. **Update recipients.** For accepted changes the server tells each recipient
+   which markers were created or removed and which marker wins for a target.
+   The client checks the session and view before updating its
+   [marker records and display deadlines](../markers/client-state.md).
+
+| Route | C2S packet | S2C packet |
+| --- | --- | --- |
+| [Presentation](#presentation-snapshot-route-presentation-v2) | `PresentationC2SPacket` | `PresentationS2CPacket` |
+| [Presentation policy](#presentation-policy-requests) | `ServerPresentationPolicyC2SPacket` | `ServerPresentationPolicyS2CPacket` |
+| [Inventory Preview and Tracking](#inventory-previewtracking-route-inventory-v2) | `InventoryC2SPacket` | `InventoryS2CPacket` |
+| [Inventory monitor](#inventory-monitor-routes-inventory-monitor-v1) | `InventoryMonitorSubscribeC2SPacket` | `InventoryMonitorStatusS2CPacket`, `InventoryMonitorSampleS2CPacket` |
+| [One-shot presentation preview](#presentation-preview-route-presentation-preview-v1) | `PresentationPreviewC2SPacket` | `PresentationPreviewS2CPacket` |
+| [Server configuration](#reading-settings-and-requesting-changes) | `ServerConfigRequestC2SPacket`, `ServerConfigUpdateC2SPacket` | `ServerConfigSnapshotS2CPacket` |
+| [Channel update and rate policy](#route-effects-and-channel-establishment) | `UpdateChannelC2SPacket` | `RateLimitPolicyS2CPacket` |
+
+Each versioned route accepts only its own wire version. Neither endpoint tries
+another route or reinterprets bytes from another version as a fallback.
+
+### Presentation policy requests
+
+On the separate versioned policy route, `READ` asks for the rules for all five
+target types. The server correlates its reply with the request and includes
+each type's persisted child deny list.
+
+An edit addresses one target type. `ADD_WHITE`, `REMOVE_WHITE`, `ADD_BLACK`
+and `REMOVE_BLACK` change bounded selector lists. `SET_WHITELIST_ONLY` changes
+the whitelist-only setting. None of these operations changes the child deny
+list. The server [checks editing authority](../security.md#server-configuration-update-enforcement)
+before applying an edit.
+
+The client checks request correlation and revision before updating the copy of
+the rules for this connection. The reply does not change markers, overlays,
+outlines or presentation field values. See [presentation snapshot](../presentation/presentation_snapshot.md)
+for which rules the server discloses, how it applies edits and when it
+broadcasts revisions.
 
 ## Presentation snapshot route (`presentation-v2`)
 
-The presentation snapshot route (`pingforit-c2s:presentation-v2` client-to-server
-and `pingforit-s2c:presentation-v2` server-to-client) carries the session
-negotiation and marker mutation frames listed above. Every frame declares
-protocol version two, and the route ID is version-bound: it does not decode
-another presentation wire version, and no fallback reinterprets one.
-Session negotiation, manifest, mask, child deny, projection, marker content grant
-policy and receipt-descriptor policy remain owned by
-[presentation snapshot](../presentation/presentation_snapshot.md); this section
-owns the wire grammar and marker-grant replay rule.
+Every frame on `pingforit-c2s:presentation-v2` and
+`pingforit-s2c:presentation-v2` declares protocol version two. A version-one
+frame cannot establish or change the session. Version two requires no
+persistent-data migration. It does not change the Basic adapter schema, the
+inventory, presentation preview or policy route versions, the configuration
+formats or the mod version.
 
-The marker snapshot in `CREATED` carries a mandatory logical `targetKey`
-immediately after its physical `target`. `WINNER` addresses that same key shape.
-Within a BLOCK key, tag `0` is an exact ordinary key, `1` an external stable
-key, `2` a double-chest pair, `3` a Vault controller and `4` a Create fluid-tank
-controller. Tags `3` and `4` each carry controller X, Y and Z as three fixed-width
-32-bit integers followed by the block registry ID; tag `4` requires exactly
-`create:fluid_tank`. Grouped key tags are distinct from BLOCK target tags: C2S
-targets still permit only ordinary `0` and external `1` and cannot claim a group.
-Key identity and target compatibility are owned by the
-[target model](../identity/target_model.md#frozen-logical-block-groups).
-Unknown tags, noncanonical encodings, malformed pairs, incompatible target/key
-carriers (including wrong target kind, dimension or expected registry identity),
-missing keys, truncation and trailing bytes reject the whole frame;
-the decoder does not normalize a pair or derive a missing key from the target.
-Live membership is established by server creation, not rediscovered by the decoder.
+### Session and marker messages
 
-Both endpoints require matching presentation version two and the existing
-negotiated session fences. A version-one presentation frame cannot negotiate or
-mutate this session, and there is no version-one route fallback. This transport
-version does not change the Basic adapter schema, inventory, presentation
-preview or policy route versions, configuration formats or mod version, and
-requires no persistent-data migration.
+The server answers `HELLO` with an `OFFER` of compatible adapters and schemas,
+then sends `RESET` with its current field choices. It ignores `CREATE` and
+`REMOVE` unless the session is ready and the intent carries the negotiated
+epoch. See [presentation snapshot](../presentation/presentation_snapshot.md)
+for negotiation and the field manifest.
 
-`RESET` carries the epoch, the view, the field mask, and then the complete
-per-target-type child deny map. The map contains exactly every existing target
-type, each with at most the per-type child-deny capacity, and every entry is a
-nested, unique, grammar-valid adapter/field/literal-record-path reference. A
-missing or unknown target type, a duplicate type, a duplicate or root reference,
-a malformed or non-canonical reference field, an over-capacity list, and
-trailing bytes are rejected rather than normalized, and a missing target type
-can never decode as an empty deny list. The mask and the child deny map travel
-in one frame and become observable together.
+After negotiation the client accepts the following messages only for the
+current epoch and view. It drops corrupt presentation packets and any that
+arrive when the client runtime is absent.
 
-The `RESET` mask and child deny map are the session's current advertised
-view. They bound the independent
-[target content preview](../presentation/presentation_snapshot.md#target-content-preview)
-and its client-side current interaction hints; they are not an input to a
-successful Ping's creation-time frozen authorization, which the server resolves
-from its own policy, permission and child results without waiting for a `RESET`
-or recipient readiness, and they do not re-authorize an existing marker. A
-marker's
-[frozen recipient content authorization](../presentation/presentation_snapshot.md#frozen-recipient-content-authorization)
-is per Ping, so two markers of one target type can carry different frozen sets
-and a session-wide mask cannot express them. `CREATED` carries that per-Ping
-grant directly; runtime acceptance of the grant and its replay behavior remain
-pending and are owned by
-[testing and verification](../../testing/verification/presentation.md#frozen-recipient-content-authorization-coverage).
+| Message | Effect for this recipient |
+| --- | --- |
+| `CREATED` | Install the marker and its initial Basic section together. |
+| `SECTION` | Update content under the marker's retained grant. |
+| `REMOVED` | Report removal of the identified marker. |
+| `WINNER` | Identify the winner, if any, for a logical target key. |
+| `REJECT` | Tell the requester why the server refused the intent. |
 
-The atomic `CREATED` frame carries, in order, the canonical marker snapshot, the
-owner name, the default property ref, the marker content grant, the receipt
-content descriptor, and the framed Basic section; a `CREATED` frame without the
-grant or descriptor is corrupt, and no other frame kind carries either. The
-descriptor is one kind tag (`WHOLE`,
-`PROPERTIES`, `INVENTORY`, or `SUPPRESSED`) followed by a ref count, that many
-property refs in the same bounded shape as a create selection, and, only for
-`INVENTORY`, exactly one length-prefixed creation snapshot payload.
-`PROPERTIES` requires a non-empty bounded list and carries no snapshot;
-`WHOLE` and `SUPPRESSED` require an empty list and carry no snapshot;
-`INVENTORY` requires an empty list and exactly one snapshot. The list is unique
-and in deterministic sorted order: a duplicate or out-of-order ref, an
-over-capacity or malformed ref, a non-canonical number, an unknown kind, a
-missing or extra snapshot, and trailing bytes are rejected rather than
-normalized. Property descriptors never carry values, annotations, item counts,
-content types, or client-uploaded content; those remain in the existing
-authorized stores.
+### What `RESET` changes
 
-The marker content grant is the wire form of that marker's
-[frozen recipient content authorization](../presentation/presentation_snapshot.md#frozen-recipient-content-authorization).
-The server retains the complete resolved set; the encoded grant is the
-recipient's session projection, intersected with that recipient's negotiated
-adapter catalogue and accepted schemas and field kinds. The projection can omit
-a field the recipient cannot decode, but it never adds a permission and never
-replaces the canonical grant. The encoded grant is not the server's current
-policy and is not a new `RESET` advertisement. A `CREATED` without the grant is
-never completed from the current mask, a prior initial, earlier `SECTION`
-values, or the Basic section's fields. A field still requires the recipient's
-currently accepted compatible
-schema and kind to decode; the grant authorizes content but does not bypass that
-compatibility gate. No other `PresentationS2CPacket` kind carries a grant;
-`SECTION` is projected only through the retained grant. A replay or baseline
-re-delivery of an already-known marker carries the same grant; a changed grant
-is rejected without replacing the marker's retained grant or values.
+`RESET` carries the epoch, a positive view number, the field mask and the
+complete child deny map, in that order. The
+[presentation session](../presentation/presentation_snapshot.md#route-and-negotiated-session)
+checks the epoch and view before applying the policy. Once the session is
+ready, only a newer view in that session can replace the policy.
 
-The grant body has this fixed order; it is not independently length-prefixed,
-so its declared structure ends where the receipt descriptor begins.
+A child deny list names nested properties by adapter, field and literal path
+through a record. The decoder checks the whole map:
+
+- Each known target type must occur exactly once. A missing type is not an
+  empty list, and an unknown type is invalid.
+- Each list must fit the per-type capacity. References must be unique within
+  the list, point below the root and use valid, canonical fields.
+- The frame must end after the map.
+
+If any check fails, the client rejects the frame and keeps both previous
+values. Otherwise the new mask and child deny map become visible together.
+They limit the [target content preview](../presentation/presentation_snapshot.md#target-content-preview)
+and the hints the client shows for the current interaction.
+
+That advertised view does **not** determine a marker's content. At creation
+the server uses its own policy, permission checks and child rules to decide
+what each recipient may see. It does not wait for a `RESET` or for recipients
+to be ready. Two pings of the same target type can therefore have different
+grants. A later `RESET` does not reauthorize either marker.
+
+### What `CREATED` installs
+
+The client accepts `CREATED` as one unit. Its fields follow this order:
+
+1. Canonical marker snapshot, including the physical `target` immediately
+   followed by the mandatory logical `targetKey`.
+2. Owner name.
+3. Default property reference for display.
+4. Marker content grant.
+5. Receipt content descriptor.
+6. Framed Basic section.
+
+Only `CREATED` carries a grant and descriptor. Omitting either corrupts the
+frame. The client never reconstructs a missing grant from the current mask, a
+previous `CREATED`, earlier `SECTION` values or the Basic fields.
+
+### Physical targets and logical keys
+
+The server establishes group membership when it creates the marker. The
+decoder checks the supplied [target and key](../identity/target_model.md#frozen-logical-block-groups)
+without looking up live membership. `WINNER` uses the same key shape as
+`CREATED`.
+
+| BLOCK key tag | Identity |
+| --- | --- |
+| `0` | Exact ordinary block |
+| `1` | Stable external key |
+| `2` | Double-chest pair |
+| `3` | Vault controller |
+| `4` | Create fluid-tank controller |
+
+Tags `3` and `4` carry controller X, Y and Z as three fixed-width 32-bit
+integers followed by the block registry ID. Tag `4` requires exactly
+`create:fluid_tank`. These are **key** tags. A client sending a BLOCK
+**target** can use only ordinary `0` or external `1` and cannot claim a group.
+
+The decoder rejects the whole frame if the target and key disagree on kind,
+dimension or expected registry identity. Unknown tags, noncanonical encodings,
+malformed pairs, missing keys, truncation and trailing bytes also invalidate
+the frame. The decoder never normalizes a pair or derives a missing key from
+the target.
+
+### Marker content grant and replay
+
+The server retains the complete [frozen recipient content authorization](../presentation/presentation_snapshot.md#frozen-recipient-content-authorization)
+for the marker. To encode a grant, it intersects that set with the recipient's
+negotiated adapter catalogue, accepted schemas and field kinds. This may omit
+a field the recipient cannot decode. It cannot add a permission or replace
+the server's canonical grant.
+
+The client decodes a field only if it still accepts the field's schema and
+kind. It uses the retained grant for later `SECTION` updates, not the server's
+current policy. A replay or a fresh delivery of the baseline for a known
+marker must carry the same grant. If the grant differs, the client rejects
+the replay and keeps both the retained grant and the existing values.
+
+The grant has no length prefix of its own. The receipt descriptor begins
+immediately after this structure:
 
 ```text
 grant     = adapterCount, adapter*, childDenyCount, childDeny*,
@@ -163,277 +191,446 @@ field     = fieldId, kind
 childDeny = adapterId, fieldId, pathDepth, pathKey*
 ```
 
-`adapterCount` is at most 32 and each adapter is written once in strictly
-ascending adapter-ID order; each ID is a grammar-valid namespaced ID of at most
-193 characters. `schema` is a canonical varint from 1 through 255. `fieldCount`
-is at most 48 per adapter and at most 256 fields are written across the grant;
-each adapter's field IDs are strictly ascending, grammar-valid IDs of at most
-193 characters. `kind` is the canonical varint ordinal of `TEXT`, `NUMBER`,
-`FLAG`, `SEQUENCE`, `RECORD` in that order. `childDenyCount` is at most 256;
-each entry is a nested, unique reference in strictly ascending canonical
-property-reference order (adapter ID, field ID, the record-path key sequence,
-then path length), with a path depth of at most four and nonblank record keys of
-at most 128 UTF-8 bytes. A root reference is invalid here. `trackingPresent`
-occupies one strict boolean byte; when true, exactly one canonical varint
-follows as the tracking-kind wire id (`0` `ITEM`, `1` `FLUID`) and any other
-value rejects. The tracking kind records the marker's immutable inventory
-domain, not an authorization bit: it remains present when the receipt is
-suppressed, and ordinary or Property markers keep it absent even when their
-grant includes an inventory field. Zero adapters and zero child denials are
-valid and encode an explicit deny-all grant; they are not an absent grant.
+| Field | Wire constraint |
+| --- | --- |
+| `adapterCount` | At most 32 adapters, once each in strictly ascending order by adapter ID. |
+| `adapterId` | Valid namespaced ID of at most 193 characters. |
+| `schema` | Canonical varint from 1 through 255. |
+| `fieldCount` | At most 48 per adapter and 256 fields across the grant. |
+| `fieldId` | Valid ID of at most 193 characters. IDs must be strictly ascending within each adapter. |
+| `kind` | Canonical varint ordinal in this order: `TEXT`, `NUMBER`, `FLAG`, `SEQUENCE`, `RECORD`. |
+| `childDenyCount` | At most 256 unique nested references in strictly ascending canonical order. |
+| `trackingPresent` | One strict boolean byte. If true, exactly one `trackingKind` follows. If false, none follows. |
+| `trackingKind` | Canonical varint: `0` for `ITEM` or `1` for `FLUID`. |
 
-Strings use canonical bounded UTF-8: a non-negative length prefix, valid UTF-8
-without malformed or unmappable bytes, and the character bound. Over-capacity
-counts, a duplicate or out-of-order entry, a noncanonical number, a malformed or
-overlong string, an unknown kind or tracking id, truncation, and an invalid
-reference reject the whole frame before the receipt or Basic section is read or
-applied.
+Compare child references by adapter ID, field ID, record-path key sequence,
+then path length. Each path has one to four nonblank keys of at most 128 UTF-8
+bytes each. A root reference is invalid. Zero adapters and zero child denials
+encode an explicit deny-all grant, not a missing grant.
 
-The creation snapshot payload starts with one resource-lane byte (`0` for
-`ITEM`, `1` for `FLUID`), followed by the bounded UTF opaque key, resource ID
-and label, a strict display-present boolean and the optional display JSON, the
-amount as a fixed-width signed non-negative 64-bit long, a strict aggregate
-boolean, the required annotation Ping Type ID as bounded UTF, and strict
-`previewComplete` and `quantityUncertain` booleans. `ITEM` amount is a count and
-`FLUID` amount is exact `U`. An incomplete snapshot with
-`quantityUncertain=false`, an unknown lane or annotation, a negative amount, a
-non-boolean flag, a JSON/ID mismatch, a malformed, overlong or non-canonical UTF
-length, truncation, and trailing payload bytes reject the snapshot and the
-frame. The payload is limited to 133120 bytes before allocation, matching the
-inventory entry ceiling; its canonical length prefix is part of the receipt
-encoding and the unchanged 1048576-byte `CREATED` body ceiling still applies.
-The snapshot reader validates display against the closed item or fluid
-projection grammar without a native component codec, rich-text decode or
-registry lookup. Known Ping Type IDs are accepted structurally; target-specific
-annotation eligibility remains server-owned. The frame version remains
-presentation version two, and inventory version two, inventory schema two and
-the mod version are unchanged.
+The tracking kind identifies the marker's immutable inventory domain. It does
+not grant access. An inventory marker keeps the kind even if its receipt is
+suppressed. Ordinary and Property markers omit it even if their grant includes
+an inventory field.
+
+Each string must fit its character limit and have a canonical nonnegative
+length prefix. UTF-8 must contain no malformed or unmappable bytes.
+
+The decoder checks the grant **before reading or applying the receipt or
+Basic section**. It rejects the whole frame for excess counts, duplicate or
+out-of-order entries, noncanonical numbers, malformed or overlong strings,
+invalid references, unknown field kinds or tracking IDs, or truncation.
+
+### Receipt content descriptor
+
+The descriptor starts with a kind tag, a reference count and that many
+property references in the same bounded format as a create selection. Only
+`INVENTORY` adds a length-prefixed creation snapshot after the list.
+
+| Kind | Property references | Creation snapshots |
+| --- | --- | --- |
+| `WHOLE` | Empty | None |
+| `PROPERTIES` | Nonempty, bounded | None |
+| `INVENTORY` | Empty | Exactly one |
+| `SUPPRESSED` | Empty | None |
+
+The list must be unique and in deterministic sorted order. The decoder rejects
+duplicates, out-of-order references, malformed or over-capacity references,
+noncanonical numbers, unknown kinds, missing or extra snapshots and trailing
+bytes. It does not normalize the list. Property descriptors contain references
+only. Values, annotations, item counts, content types and client-uploaded
+content stay in the authorized stores.
+
+### Inventory creation snapshot
+
+The decoder checks the payload against the 133120-byte inventory entry ceiling
+before allocating it. The canonical length prefix counts as part of the
+receipt encoding. The entire `CREATED` body must fit in 1048576 bytes.
+The payload fields follow this order:
+
+1. One resource-lane byte: `0` for `ITEM`, `1` for `FLUID`.
+2. Opaque key, resource ID and label as bounded UTF strings.
+3. A strict display-present boolean followed by display JSON only when true.
+4. A nonnegative amount in a fixed-width signed 64-bit long. `ITEM` uses a
+   count and `FLUID` uses exact `U`.
+5. A strict aggregate boolean.
+6. The required annotation Ping Type ID as bounded UTF.
+7. Strict `previewComplete` and `quantityUncertain` booleans.
+
+If the Preview is incomplete, `quantityUncertain=false` is invalid. The reader
+checks display JSON against the resource ID and the closed item or fluid
+projection grammar without a native component codec, rich-text decoding or a
+registry lookup. It accepts known Ping Type IDs structurally. The server
+decides whether an annotation is eligible for that target.
+
+Any violation rejects both snapshot and frame. This includes unknown lanes or
+annotations, negative amounts, non-boolean flags, mismatched JSON and IDs,
+malformed, overlong or noncanonical UTF lengths, truncation and trailing
+payload bytes. The snapshot uses presentation version two without changing
+inventory version two, inventory schema two or the mod version.
 
 ## Inventory preview/tracking route (`inventory-v2`)
 
-The dedicated inventory route (`pingforit-c2s:inventory-v2` client-to-server
-and `pingforit-s2c:inventory-v2` server-to-client) carries preview and tracking
-requests and responses, parallel to the presentation snapshot and presentation
-policy routes. Every frame declares protocol version two. Both endpoints require
-this version; inventory-v1 is not registered as a fallback and its bytes are
-never reinterpreted.
-The response side carries the effective size budgets.
-`HELLO` is the epoch-zero handshake; every other request runs under the
-negotiated nonzero epoch and a non-negative request id, and only while the
-current presentation epoch/view fence matches, with one exception: a `CLOSE`
-for an existing Preview request may carry the current view or an earlier one
-when the request belongs to the same authenticated connection and the same
-inventory and presentation epochs; a later view is rejected like any other
-fenced request. The exception applies only to `CLOSE`; the request ID keeps its
-established meaning, and no request changes its target. A same-epoch view
-rebuild retains the request, so an in-flight `CLOSE` carrying the previous view
-is still honored. `OPEN`, `SELECT`, and `RESYNC` remain strictly bound to the
-current view. `OFFER` and `POLICY` are session messages; `OPEN`, `CLOSE`,
-`SELECT`, the `OPENED` and `OPEN_REJECTED` responses, `PREVIEW_STATE`, and the
-`PREVIEW` response are request-scoped;
-`RESYNC` and the `SNAPSHOT`, `STREAM`, `STATUS`, and `HEARTBEAT` responses are
-marker-scoped.
+The client uses `pingforit-c2s:inventory-v2` to inspect inventory and select
+an entry. The server uses `pingforit-s2c:inventory-v2` to send Preview data for
+a request and Tracking updates for a marker. Both endpoints require protocol
+version two in every frame. `inventory-v1` is not registered.
 
-The resource-lane byte is `0` for `ITEM` and `1` for `FLUID`; any other value
-rejects the whole frame. C2S `SELECT` and `RESYNC` carry it immediately after
-the common kind/version/epoch/presentation-epoch/view header and before the
-request ID. C2S `HELLO`, `OPEN` and `CLOSE` carry no lane byte. Every S2C kind
-except the session-wide `OFFER` and the request-scoped `OPENED` and
-`OPEN_REJECTED` carries one after its common
-kind/version/epoch/request-ID/presentation-epoch/view header, including empty
-data, policy, selection outcomes, status controls and lane state notices. A
-frame is homogeneous:
-its lane alone chooses the resource registry, amount unit and display decoder;
-an entry cannot override that interpretation.
+| Scope | Client sends | Server sends |
+| --- | --- | --- |
+| Player's session | `HELLO` | `OFFER`, `POLICY` |
+| Preview request | `OPEN`, `CLOSE` | `OPENED` or `OPEN_REJECTED` for the request, `PREVIEW_STATE` and `PREVIEW` for individual lanes |
+| Selection within a request | `SELECT` | `SELECTED` or `REJECT` |
+| Tracked marker | `RESYNC` for repair | `SNAPSHOT`, `STREAM`, `STATUS`, `HEARTBEAT` |
 
-Client requests: `HELLO` is empty. `OPEN(epoch, presentationEpoch, view,
-requestId, target, face)` binds a preview request to one bounded
-server-validated ordinary block target or one uncommitted external provider
-candidate carrying its provider locator, expected registry and block-entity
-classification, together with its carried real local face, under a request id
-that must advance past the session's last opened preview request id; it is
-ignored otherwise, and a request id never changes its target. A committed
-external target, an entity or location target, a missing face, an overlong or
-non-canonical field, a wrong protocol version, and trailing bytes are rejected
-rather than reinterpreted. One `OPEN` serves both independently authorized lanes
-of that target. `CLOSE(epoch, requestId)` releases the entire request, not only
-one lane. `RESYNC(resourceKind, epoch, requestId, markerId)` schedules
-tracked-Ping repair for that marker's lane only; an
-unknown marker has no request-preview fallback. After the common kind, version,
-epoch, presentation epoch and view header and lane byte, its body is the non-negative
-`requestId` as a fixed-width long, a strict one-byte presence boolean of `1`,
-and the marker ID as a long. The decoder rejects the frame for a missing, false
-or non-boolean presence byte, a missing or truncated marker ID, a negative request
-ID, or trailing bytes.
-`SELECT(resourceKind, epoch, requestId, commitId, baselineId,
-stateRevision, entryKey, pingType)` carries one opaque retained entry reference
-and the commit/baseline/state fences; the server derives the authoritative
-target and count from its own retained reference and answers `SELECTED` or `REJECT`
-correlated by request, commit ID and lane. `REJECT` retains the existing generic
-marker rejection and adds the inventory-specific failure cause separately; the
-generic rejection vocabulary is not extended by inventory reasons. A successful
-selection is a Ping
-creation and resolves that marker's own
-[frozen recipient content authorization](../presentation/presentation_snapshot.md#frozen-recipient-content-authorization),
-not an inherited Preview freeze or an older marker's grant; the inventory domain
-owns the exact Preview and selection freeze points in
-[inventory](../presentation/inventory.md#receiver-authorization-freeze-points).
-Commit replay is shared across the
-request: changing the lane cannot execute a second selection under an already
-used commit ID. A repeated `SELECT` replays its stored outcome instead of
-re-running materialization, marker storage or rate charging. Cross-lane entry
-references and repair requests never fall back to the item lane.
+### Establishing the inventory session
 
-Server messages: `OFFER(epoch, previewPeriodTicks, trackingPeriodTicks,
-resyncMinPeriods, heartbeatPeriods, effectiveDisplayBytes, effectiveFrameBytes)`
-establishes the epoch, the server-selected periods, and the effective display
-and frame byte budgets, where an explicit zero heartbeat period disables the
-periodic heartbeat and a zero resynchronization period disables its cooldown
-check. These values use their field-specific validated bounds; preview and
-tracking periods remain positive. The two budgets form an exact legal size-grid
-pair that keeps the reserved metadata relationship; their persisted form and
-relationship remain owned by
+1. The client sends inventory `HELLO` with epoch zero and an empty body to
+   start or renew its Preview session. The server accepts this handshake only
+   if the player's presentation session is ready.
+2. The server sends `OFFER(epoch, previewPeriodTicks, trackingPeriodTicks,
+   resyncMinPeriods, heartbeatPeriods, effectiveDisplayBytes, effectiveFrameBytes)`.
+   Accepting the offer establishes the nonzero inventory epoch, periods and
+   effective byte budgets for this connection. The client requires an offer
+   before accepting data.
+3. The server sends `POLICY` with the target types allowed for each resource
+   lane. A lane is either items (`ITEM`) or fluids (`FLUID`). Each policy
+   message covers one lane.
+
+The server chooses the periods within each field's bounds. Preview and
+Tracking periods must be positive. A zero heartbeat period disables periodic
+heartbeats. A zero resynchronization period disables the cooldown check for
+repair. The display and frame budgets must form an exact pair on the legal
+size grid with room for the metadata reserve. See
 [server configuration](../../config/server.md#inventory-policy-object) and
-[inventory](../presentation/inventory.md). `POLICY` carries its lane's inventory
-target-type policy view.
-`OPENED` follows `HEARTBEAT` in the current kind order; the complete order is
-`OFFER`, `POLICY`, `SELECTED`, `REJECT`, `PREVIEW`, `SNAPSHOT`, `STREAM`,
-`STATUS`, `HEARTBEAT`, `OPENED`, `OPEN_REJECTED`, `PREVIEW_STATE`, and each kind
-retains its established encoding. `OPENED` answers an accepted `OPEN` as the
-request-scoped Preview grant: after the common header it carries one lane-bit
-byte and no resource-lane byte, marker, entries or other body. Its request id
-must be positive, and `laneBits` is one byte from `0` through `3`, where the low
-two bits independently authorize the `ITEM` and `FLUID` lanes in wire-id order
-(`0` is valid and grants no lane); any other value rejects the frame. The client
-accepts a request's `PREVIEW` data only after its `OPENED` grant, so `OPENED`
-precedes any `PREVIEW` fragment for that request and a data frame cannot widen
-the grant. A repeated `OPENED` with the same session epoch, presentation epoch,
-view, request id and lane bits is idempotent; a conflicting repeat is rejected
-rather than merged, and the accepted grant neither widens nor narrows. A later
-`POLICY` frame updates only the lane policy view and does not revoke, widen or
-replace an accepted `OPENED` grant. `OPENED` neither establishes the inventory
-session nor replaces the `OFFER` data gate.
+[inventory](../presentation/inventory.md) for those relationships.
 
-`OPEN_REJECTED` is the paired whole-request admission rejection for the same
-request id. Like `OPENED` it is session/request scoped and carries no
-resource-lane byte, marker, status, entries or completion field, and it grants
-no lane. After the common header its body is exactly one positive failure-reason
-wire id; zero, an unknown id and a noncanonical id reject the entire frame.
-Every admitted `OPEN` owns exactly one typed outcome, `OPENED` or
-`OPEN_REJECTED`, and the server retains that owner until a successful control
-handoff or `CLOSE`. A transport deferral retries the same typed outcome; it does
-not rerun admission or create a second outcome for the request id.
+After `HELLO`, each request needs a nonnegative request ID and the negotiated
+inventory epoch. The server also checks the presentation epoch and view.
+`OPEN`, `SELECT` and `RESYNC` must match the current view. After `OFFER`, the
+client checks both epochs and the current presentation view before accepting
+other responses.
 
-`PREVIEW_STATE` is one lane-scoped control and progress notice. After the common
-header and its resource-lane byte, its body is the positive `controlRevision`
-and non-negative `progressRevision` as fixed-width signed 64-bit longs, the
-`ADMISSION`, `SCAN` or `DELIVERY` phase, the `PROGRESS`, `DEFERRED`,
-`UNSUPPORTED` or `FAILED` condition, and a strict reason-presence byte followed
-by one positive failure-reason id when present. A non-`PROGRESS` condition
-requires a reason; `PROGRESS` may omit it. A repeated or older
-`controlRevision` for the same request and lane is rejected. Only a strictly
-newer `PROGRESS` `progressRevision` records real progress; a repeated
-`DEFERRED`, a duplicate notice or a stale attempt does not advance it.
-`PREVIEW_STATE` never grants a lane, installs rows or declares source
-completion: `DEFERRED` is a scheduling condition, `UNSUPPORTED` reports an
-unavailable lane, and `FAILED` reports a terminal lane failure, while data
-completion remains with the data frames and their `completeScan` and status. An
-accepted `OPENED` grant or accepted data is not widened by a later state
-notice.
+**Only `CLOSE` can use an older view.** The authenticated connection, inventory
+epoch and presentation epoch must still match. For the given request ID:
 
-The current inventory body also carries explanatory failure metadata. `REJECT`
-follows its existing generic marker rejection with one optional inventory
-failure reason. `PREVIEW`, `SNAPSHOT`, `STREAM` and `STATUS` carry one optional
-failure reason after their status. An entry's optional quality may carry its own
-optional quality reason only when a quality value is present. Each reason uses a
-strict presence byte and one positive explicit wire id; unknown, zero,
-noncanonical and unscoped reason ids reject the whole frame. The generic marker
-rejection vocabulary is not extended: shared causes remain that marker
-rejection, and the inventory-specific cause travels separately in the inventory
-field. Failure and quality metadata never changes keys, counts, revisions,
-checksum domains or completion evidence.
+- The current view passes the view check.
+- An older view passes only if it exactly matches the original `OPEN` input
+  view retained for the existing Preview request or its pending `OPENED` or
+  `OPEN_REJECTED` outcome.
+- A newer view never passes.
 
-There is one current inventory version-two body. A frame missing a current
-presence field or reason slot is corrupt; it is never completed from its
-remaining bytes, a default reason or an earlier unreleased inventory body, and
-`inventory-v1` remains unregistered. The route, protocol version two, inventory
-adapter schema two, server-configuration version five and the mod version are
-unchanged. This route's established kind bodies carry no wire version or schema
-of their own beyond the route version.
+Rebuilding the view within the same epoch preserves the original input view
+even if the server updates the pending response to carry the new view. This
+lets an in-flight `CLOSE` cancel the same request without changing its target.
 
-`PREVIEW`, `SNAPSHOT` and `STREAM` each carry one fragment under an independent
-`(resourceKind, epoch, requestId, markerId, baselineId)` identity plus `statusRevision`,
-`watermark`, `partIndex`/`partCount`, `completeScan`, a status, a checksum, an
-optional failure reason, and a bounded entry list; `markerId` is required for
-`SNAPSHOT`/`STREAM` and absent for `PREVIEW`, `SNAPSHOT` is the baseline
-fragment, and `STREAM` continues it. `STATUS` carries the same state fields,
-including the optional failure reason, without entries. `HEARTBEAT` carries
-state and checksum without items and never resends values. Entry fields are
-`key`, `itemId`, `label`, optional `displayJson`, `count`, `itemRevision`,
-`fallback`, an optional per-entry `quality` status, an optional `qualityReason`
-present only with that quality, `groupRevision`, `replaceGroup`, and an optional
-`itemPingType`; duplicate keys, negative
-counts, unknown kinds or statuses, invalid part ranges, oversized frames and
-trailing bytes are rejected. `partCount` describes the multipart cut, not an
-entry allowance for one frame: the per-frame entry bound remains independent of
-the number of parts. Status values are `UPDATING`, `READY`,
-`UNCERTAIN`, `INCOMPLETE`, `INVALID` and `COMPONENT_TOO_LONG`. Status and optional
-entry quality use UTF names rather than ordinals; `UNAVAILABLE` and `EXPIRED`
-are rejected in data-frame status, control-frame status and entry quality alike.
-The retained item-named entry fields denote a resource ID, authoritative amount,
-resource revision and annotation in their containing lane: `count` is an item
-count in `ITEM` and exact `U` in `FLUID`. The fluid unit and closed display
-grammar are owned by
-[inventory](../presentation/inventory.md#fluid-variants-and-quantities), not an
-ItemStack decoder. Checksum domains include the lane, including an empty cut;
-failure and quality reasons are outside the checksum domain.
+### Frame headers and lane bytes
 
-`completeScan` describes source-scan completion, not receipt of all
-`partIndex`/`partCount` fragments. A marker-scoped selected-preview bootstrap
-uses the existing quantity-bearing data frames with `completeScan=false`; its
-fully installed transport baseline is still source-incomplete. The first
-source-completion barrier, bootstrap eligibility, history and quality are owned
-by [inventory tracking](../presentation/inventory.md#tracking); this adds no
-field, status value or wire version.
+The request signatures below list logical arguments, not byte order. On the
+wire, `SELECT` and `RESYNC` put the `resourceKind` byte immediately after
+`view` and before `requestId`.
 
-Byte accounting on this route counts the whole encoded inventory frame —
-including its header, kind and entry framing — and excludes compression and the
-underlying Minecraft transport. The frame has a fixed absolute decode ceiling
-and a negotiated server effective cap carried by `OFFER`; the server writes
-under its effective display and frame budgets, and the whole-frame,
-entry-payload and per-entry bounds are enforced during encoding and rejected
-during decoding before any large allocation. An entry display value has its own
-absolute decode bound, independent of the effective display budget. The
-`inventory-v2` route ID is version-bound: it does not decode another inventory
-wire version, and no fallback reinterprets one. Route
-registration and grammar remain owned here; the dedicated adapter's delivery
-boundary is owned by
-[presentation snapshot](../presentation/presentation_snapshot.md#dedicated-delivery-adapters),
-and inventory status, zero/fallback, baseline and budget semantics are owned by
-[inventory](../presentation/inventory.md).
+| Direction | Header fields in order | Resource-lane byte immediately after the header |
+| --- | --- | --- |
+| C2S | Kind, version, epoch, presentation epoch, view | Only `SELECT` and `RESYNC`. `HELLO`, `OPEN` and `CLOSE` omit it. |
+| S2C | Kind, version, epoch, request ID, presentation epoch, view | Every kind except `OFFER`, `OPENED` and `OPEN_REJECTED`, even for empty data or control messages. |
+
+The lane byte must be `0` for `ITEM` or `1` for `FLUID`. Any other value
+invalidates the whole frame. The lane selects the registry, amount unit and
+display decoder for every entry in that frame. Entries cannot override it.
+
+The S2C kinds are defined in this order: `OFFER`, `POLICY`, `SELECTED`,
+`REJECT`, `PREVIEW`, `SNAPSHOT`, `STREAM`, `STATUS`, `HEARTBEAT`, `OPENED`,
+`OPEN_REJECTED`, `PREVIEW_STATE`. Delivery follows the request flow below.
+
+### Opening and closing a Preview
+
+`OPEN(epoch, presentationEpoch, view, requestId, target, face)` asks to inspect
+one target through its real local face. The server ignores an ID that does not
+advance past the last Preview request it opened in this session. One request
+covers both lanes, which the server authorizes independently.
+
+The server validates one of two bounded targets: an ordinary block or an
+uncommitted external provider candidate. The candidate carries its provider
+locator, expected registry identity and block-entity classification. The
+decoder rejects committed external targets, entities, locations, missing faces,
+overlong or noncanonical fields, a wrong protocol version and trailing bytes.
+
+For each `OPEN` admitted for processing, the server records **one** outcome
+for the positive request ID. The response body consists only of the following
+field after the common header:
+
+| Response | Body | Effect |
+| --- | --- | --- |
+| `OPENED` | One `laneBits` byte from `0` through `3` | Bit 0 grants `ITEM`, bit 1 grants `FLUID`. `0` is valid and grants neither. |
+| `OPEN_REJECTED` | One canonical positive failure-reason wire ID | Reject the entire request and grant no lane. |
+
+Neither response carries a resource-lane byte, marker, status, entries or
+completion field. Out-of-range bits or a zero, unknown or noncanonical reason
+ID invalidate the frame. The server retains the outcome until the transport
+accepts it or the request closes. If the transport defers it, the server
+retries that same response without repeating admission or deciding again.
+
+The server sends `OPENED` before any `PREVIEW` fragment for that request.
+The client requires both the session's `OFFER` and the request's `OPENED`
+grant before accepting Preview data for an authorized lane. Repeating `OPENED`
+with the same inventory epoch, presentation epoch, view, request ID and lane
+bits has no effect. The client rejects conflicting repeats instead of merging them.
+Neither data nor a later `POLICY` can change the grant. `POLICY` updates only
+the lane's policy view.
+
+`CLOSE(epoch, requestId)` releases the whole request, not just one lane.
+
+### Preview progress
+
+`PREVIEW_STATE` reports the condition of one lane. After the common header
+and lane byte, the fields are:
+
+1. Positive `controlRevision` and nonnegative `progressRevision`, both
+   fixed-width signed 64-bit longs.
+2. Phase: `ADMISSION`, `SCAN` or `DELIVERY`.
+3. Condition: `PROGRESS`, `DEFERRED`, `UNSUPPORTED` or `FAILED`.
+4. A strict reason-presence byte and, when present, one positive failure-reason
+   ID. Only `PROGRESS` may omit the reason.
+
+The client rejects a repeated or older `controlRevision` for the same request
+and lane. Only `PROGRESS` with a strictly newer `progressRevision` advances
+progress. A duplicate, stale attempt or repeated `DEFERRED` does not.
+
+`DEFERRED` means the scheduler postponed work. `UNSUPPORTED` means the lane is
+unavailable. `FAILED` reports a terminal failure for that lane.
+These notices cannot grant a lane, widen an accepted grant or data set, or
+install rows. Only the data frames' `completeScan` and status indicate whether
+the source scan is complete.
+
+### Selecting an entry and receiving the outcome
+
+1. The client sends `SELECT(resourceKind, epoch, requestId, commitId, baselineId,
+   stateRevision, entryKey, pingType)`. The opaque key refers to one entry the
+   server retained. Inventory requests carry no player identity, item count or
+   authoritative target supplied by the client.
+2. The server checks the commit, baseline and state revision and resolves the
+   target and count from its own entry. A reference for the wrong lane never
+   falls back to the item lane.
+3. A successful selection creates a Ping. The server resolves that marker's
+   own [frozen recipient content authorization](../presentation/presentation_snapshot.md#frozen-recipient-content-authorization)
+   rather than inheriting the Preview's authorization or an older marker's
+   grant. See [when inventory authorization freezes](../presentation/inventory.md#receiver-authorization-freeze-points).
+4. The server answers `SELECTED` or `REJECT`. The client accepts the outcome
+   only for a pending commit with the same request ID, commit ID and lane.
+
+The server keeps a bounded history of commit IDs and outcomes for the entire
+inventory session, shared across requests and lanes. A repeated `SELECT` must
+still match both current epochs and the current presentation view. The server
+looks up the commit ID and replays a retained outcome only if the request ID
+and lane also match:
+
+- `SELECTED` records a committed selection. After a view rebuild within the
+  same epoch, the server can send that outcome again with the new view.
+- `REJECT` can be replayed only in its original presentation epoch and view.
+  A pending rejection does not carry over to the rebuilt view.
+
+If no outcome remains for a commit ID at or below the last one recorded, the
+server ignores the attempt. Eviction can therefore prevent a reply, but it
+does not make the ID reusable. Changing the request or lane cannot turn a
+used ID into another selection. Replay never repeats materialization,
+authorization, grant evaluation, marker storage or rate charging.
+
+### Repairing a tracked marker
+
+`RESYNC(resourceKind, epoch, requestId, markerId)` schedules repair only for
+that marker's lane. An unknown marker does not redirect repair to a Preview
+request, and a lane mismatch never falls back to items.
+
+After the C2S header and lane byte, the body contains a nonnegative `requestId`
+as a fixed-width long, a strict one-byte presence flag of `1` and the marker
+ID as a long. A missing, false or non-boolean flag, missing or truncated marker
+ID, negative request ID or trailing bytes invalidates the frame.
+
+### Data fragments and completion
+
+The client groups fragments by `(resourceKind, epoch, requestId, markerId, baselineId)`.
+Each `PREVIEW`, `SNAPSHOT` or `STREAM` frame carries one fragment. `PREVIEW`
+belongs to the request and omits `markerId`. `SNAPSHOT` starts a Tracking
+baseline and `STREAM` continues it. Both require `markerId`.
+
+After the identity fields, a data fragment carries `statusRevision`,
+`watermark`, `partIndex`, `partCount`, `completeScan`, status, an optional
+failure reason, checksum and a bounded entry list. Two marker controls send
+state without entries:
+
+- `STATUS` carries the baseline ID, status revision, watermark, status,
+  optional failure reason and checksum.
+- `HEARTBEAT` carries the baseline ID, status revision, watermark and checksum.
+  It never resends values.
+
+`partCount` says how many fragments make up a delivery. It does not raise the
+entry limit for any one frame. `completeScan` says whether the **source scan**
+finished, not whether the client received all the parts. For example, when
+Tracking starts from a selected Preview, the usual data frames carry quantities
+with `completeScan=false`. The client can install that entire baseline while
+the source scan is still incomplete. This uses no extra field, status or wire
+version. See [inventory tracking](../presentation/inventory.md#tracking) for
+when this start is allowed and how the first completed scan affects history
+and quality.
+
+### Entries, status and failure reasons
+
+An entry carries these fields in order:
+
+1. `key`, `itemId`, `label` and optional `displayJson`.
+2. `count`, `itemRevision`, `fallback` and optional `quality`.
+3. `groupRevision`, `replaceGroup` and optional `itemPingType`.
+4. An optional `qualityReason`, allowed only if `quality` is present.
+
+The item-named fields describe the resource ID, authoritative amount, resource
+revision and annotation for the frame's lane. `count` is an item count in
+`ITEM` and exact `U` in `FLUID`. For fluids, use the [fluid unit and closed
+display grammar](../presentation/inventory.md#fluid-variants-and-quantities),
+not an ItemStack decoder.
+
+Data status, control status and entry quality all use UTF names, not ordinals.
+The only values are `UPDATING`, `READY`, `UNCERTAIN`, `INCOMPLETE`, `INVALID`
+and `COMPONENT_TOO_LONG`. All three positions reject `UNAVAILABLE` and
+`EXPIRED`.
+
+`REJECT` carries the generic marker rejection first, then an optional
+inventory-specific reason. Shared causes keep their generic rejection code.
+Inventory reasons do not extend that vocabulary. `PREVIEW`, `SNAPSHOT`,
+`STREAM` and `STATUS` put their optional reason after status.
+
+Each optional reason requires a strict presence byte. If present, it has one
+explicit positive wire ID. A zero, unknown, noncanonical or out-of-scope ID
+invalidates the frame. Failure and quality metadata explain the outcome without
+changing keys, counts, revisions or evidence of completion. Checksums include
+the lane even for an empty delivery and exclude failure and quality reasons.
+
+### Size and version checks
+
+The byte count covers the whole encoded inventory frame: header, kind, entry
+framing and payload. It excludes compression and the underlying Minecraft
+transport. The server writes within the effective display and frame budgets
+in `OFFER`. The decoder also has independent absolute limits for the frame
+and each entry's display value.
+
+The encoder enforces bounds on the whole frame, the entry payload and each
+entry. The decoder checks those bounds before any large allocation. It rejects
+oversized frames, duplicate keys, negative counts, unknown kinds or statuses,
+invalid part ranges and trailing bytes.
+
+Version two defines one body format for each kind, with no separate version or
+schema inside the body. A missing presence field or reason slot corrupts the
+frame. The decoder neither infers missing fields from remaining bytes nor uses
+default reasons or an earlier unreleased body. This format uses inventory
+adapter schema two without changing server-configuration version five or the
+mod version.
+
+See [dedicated delivery adapters](../presentation/presentation_snapshot.md#dedicated-delivery-adapters)
+for how inventory delivery fits into presentation, and [inventory](../presentation/inventory.md)
+for status, zero values, fallbacks, baselines and budgets.
 
 ## Inventory monitor routes (`inventory-monitor-v1`)
 
-The optional monitor family uses three dedicated version-one routes:
-`pingforit-c2s:inventory-monitor-subscribe-v1` client-to-server,
-`pingforit-s2c:inventory-monitor-status-v1` server-to-client, and
-`pingforit-s2c:inventory-monitor-sample-v1` server-to-client. Each route ID is
-version-bound: a frame from another monitor wire version is not decoded, and no
-other route or version is a fallback. Subscription is latest transmission
-demand, never a collection or configuration command; collection is server-owned
-and independent of viewers, as recorded in
-[inventory performance monitoring](../presentation/inventory.md#performance-monitoring).
-Numeric telemetry authority is owned by
-[server configuration authority](../authority/server-config.md#remote-performance-telemetry),
-metric selection and its string selector grammar by
-[client configuration](../../config/client.md#performance-monitor),
-control presentation by
-[settings screen](../../UI/settings-screen.md#performance-monitor-controls), and
-HUD projection and presentation by [inventory HUD
-presentation](../presentation/inventory.md#hud-projection-and-presentation).
-This section owns the wire grammar and acceptance.
+The optional monitor lets a client ask which measurements the server can send
+and request the latest readings. A subscription changes only what the server
+sends. It cannot configure, enable, disable or reset [server collection](../presentation/inventory.md#performance-monitoring),
+which runs independently of viewers.
 
-The three bodies have this fixed order:
+| Message | Version-one route | Whole-body decode ceiling |
+| --- | --- | ---: |
+| `SUBSCRIBE` | `pingforit-c2s:inventory-monitor-subscribe-v1` | 4096 bytes |
+| `STATUS` | `pingforit-s2c:inventory-monitor-status-v1` | 128 bytes |
+| `SAMPLE` | `pingforit-s2c:inventory-monitor-sample-v1` | 16384 bytes |
+
+### Starting, changing and stopping a watch
+
+`SUBSCRIBE` carries the client's latest demand: a positive `revision`, a
+`watching` flag and the selected remote raw metric IDs. On each connection
+the server accepts only a strictly higher revision. Gaps are valid.
+
+| Watch flag | Metric count | What the client requests |
+| --- | --- | --- |
+| `watching=true` | Positive `metricCount` | Control `STATUS` and, if authorized, numeric `SAMPLE` data |
+| `watching=true` | `metricCount=0` | `STATUS` only |
+| `watching=false` | `metricCount=0` | Stop the watch. Send neither `STATUS` nor `SAMPLE` for this demand. |
+
+The server rejects a stop carrying metric IDs or a watch with an invalid list.
+After a valid stop the server unregisters the watch but retains the revision
+as a tombstone. A repeated or older demand cannot revive the watch. A higher
+revision can start another one. Disconnect, connection replacement and server
+lifecycle reset clear the tombstone and all monitor state for that connection.
+Queued callbacks remain bound to the connection that received them.
+
+### Accepting control status
+
+Any authenticated watcher can receive a `STATUS`. It echoes the demand
+revision and carries no numeric telemetry. `authorized` reports whether the
+watcher may receive numbers, and `permissionGeneration` changes when that
+permission changes. `previewEnabled` and `trackingEnabled` describe the
+server's collection lanes, not the client's selection.
+
+An absent monitor family is unsupported. If the family is present but the
+client has not accepted a status, its state is unknown. Within a status,
+`sampleCapability` describes the separate `SAMPLE` route:
+
+| Tag | Capability | Meaning |
+| --- | --- | --- |
+| `0` | `UNKNOWN` | Support is unresolved. No numbers are permitted. |
+| `1` | `AVAILABLE` | The route can carry numbers if the other checks pass. |
+| `2` | `UNAVAILABLE` | The route was observed to be absent. No numbers are permitted. |
+
+The client checks each `STATUS` before using it:
+
+1. The connection and demand revision must be current. All generations must
+   be positive and the server generation cannot go backward.
+2. A higher server generation starts new collection and permission epochs.
+   Within the same server generation neither of those generations may decrease.
+3. If all generations are unchanged, conflicting `authorized`, `previewEnabled`
+   or `trackingEnabled` values invalidate the frame.
+
+The client keeps a valid control status but clears numeric values if
+`authorized=false`, the sample capability is not `AVAILABLE`, or both lanes
+are disabled. See the [settings screen](../../UI/settings-screen.md#performance-monitor-controls)
+and [inventory HUD](../presentation/inventory.md#hud-projection-and-presentation)
+for how the client displays these states.
+
+### Accepting numeric samples
+
+Only administrators may receive numeric telemetry. The server rechecks
+[permission](../authority/server-config.md#remote-performance-telemetry)
+before handing off each `SAMPLE`. It sends only readings implied by the
+current raw selection and enabled lanes. It omits unobserved fields,
+unavailable budgets and lanes with no selected reading.
+
+The client drops the sample unless **all** of these checks pass:
+
+- It has accepted a `STATUS` for the same connection and current demand
+  revision. A sample cannot establish authorization or revive a watch after
+  a stop, reset or connection replacement.
+- The status authorizes numbers, reports `AVAILABLE` sample capability and
+  has at least one collection lane enabled. The client has selected at least
+  one server or shared metric.
+- The server, collection and permission generations match the accepted status.
+  The positive `sequence` exceeds the last accepted sequence for those
+  generations.
+- Each Preview or Tracking region comes from the server and its lane is both
+  requested and enabled. A shared region requires a subscription that includes
+  shared metrics.
+
+The client checks the subscription **by region**, not by individual metric.
+It rejects a sample containing an unrequested region, but not one merely
+because an allowed region contains an extra valid reading. The server uses
+the metric selection to choose readings to send. The client uses it to choose
+which readings to display.
+
+Samples are latest-only and carry no string labels or units. The server may
+coalesce transmissions. The protocol promises no fixed delivery interval,
+retained history, retry or acknowledgement.
+
+### Monitor body layout
+
+The decoder checks the whole-body ceilings above before allocating lists.
+The sample encoder also enforces its ceiling. Each body has this fixed order:
 
 ```text
 SUBSCRIBE = version, revision, watching, metricCount, metricWireId*
@@ -451,23 +648,28 @@ REGION    = scopeId, timingCount, (phaseId, totalNs, count, maxNs)*,
             memoryPresent, [retained, reserved, cap, remaining]
 ```
 
-`version` is `1` in every monitor body. `revision`, `serverGeneration`,
-`collectionGeneration`, `permissionGeneration` and `sequence` are positive
-canonical varlongs; counts, IDs and all other numbers are canonical nonnegative
-varints or varlongs. The two `remaining` fields are fixed-width signed 64-bit
-big-endian values and may be negative, including the minimum value. Every boolean
-is exactly one byte, `0` or `1`. A zero is valid for `firstTick`, `lastTick`,
-`elapsedNs`, timing totals, counts and peaks, and counter and gauge values;
-`lastTick` must not precede `firstTick`, and zero elapsed is valid warm-up.
-`memoryPresent` is a strict boolean, and its four fields are present exactly when
-it is true; a false `memoryPresent` has no memory fields.
+- `version` is `1` in every body. `revision`, `serverGeneration`,
+  `collectionGeneration`, `permissionGeneration` and `sequence` are positive
+  canonical varlongs.
+- Both `remaining` fields are fixed-width signed 64-bit big-endian values.
+  They may be negative, including the minimum value. All other numbers,
+  including counts and IDs, are canonical nonnegative varints or varlongs.
+- Every boolean is exactly one byte, `0` or `1`. The four memory fields are
+  present if and only if `memoryPresent` is true.
+- `firstTick` and `lastTick` may be zero, but `lastTick` cannot precede
+  `firstTick`. Zero `elapsedNs` is valid during warm-up. Timing totals, counts
+  and peaks, counters and gauges can also be zero.
 
-The closed wire identities are explicit values, not enum ordinals:
+### Monitor IDs and allowed scopes
+
+The following catalogues use explicit wire IDs, not enum ordinals. Each
+region groups readings for one scope. It can contain only the readings listed
+for that scope.
 
 | Scope ID | Scope | Wire use |
 | ---: | --- | --- |
-| 1 | `local.preview` | Client-only; rejected in a monitor frame |
-| 2 | `local.tracking` | Client-only; rejected in a monitor frame |
+| 1 | `local.preview` | Client only (rejected on the wire) |
+| 2 | `local.tracking` | Client only (rejected on the wire) |
 | 3 | `server.preview` | Accepted in a region |
 | 4 | `server.tracking` | Accepted in a region |
 | 5 | `shared` | Accepted in a region |
@@ -481,9 +683,9 @@ The closed wire identities are explicit values, not enum ordinals:
 | 5 | detached_encode | 3, 4 |
 | 6 | measure | 3, 4 |
 | 7 | publish | 3, 4 |
-| 8 | apply | None; client-only |
-| 9 | prepare | None; client-only |
-| 10 | draw | None; client-only |
+| 8 | apply | None (client only) |
+| 9 | prepare | None (client only) |
+| 10 | draw | None (client only) |
 
 | Counter ID | Counter | Allowed remote scopes |
 | ---: | --- | --- |
@@ -503,9 +705,9 @@ The closed wire identities are explicit values, not enum ordinals:
 | 14 | sync.not_handed_off_frames | 3, 4 |
 | 15 | sync.unobserved_handoff_frames | 3, 4 |
 | 16 | sync.unobserved_handoff_candidate_bytes | 3, 4 |
-| 17 | apply.accepted | None; client-only |
-| 18 | apply.rejected | None; client-only |
-| 19 | sync.repair_requests | None; client-only |
+| 17 | apply.accepted | None (client only) |
+| 18 | apply.rejected | None (client only) |
+| 19 | sync.repair_requests | None (client only) |
 | 20 | work.read_attempts | 5 |
 | 21 | work.read_failures | 5 |
 
@@ -516,11 +718,11 @@ The closed wire identities are explicit values, not enum ordinals:
 | 3 | queue.cap | 3, 4 |
 | 4 | queue.pending_entries | 3, 4 |
 | 5 | queue.admitted_frames | 3, 4 |
-| 6 | state.channels | None; client-only |
+| 6 | state.channels | None (client only) |
 | 7 | state.sessions | 5 |
-| 8 | buffer.frames | None; client-only |
-| 9 | buffer.entries | None; client-only |
-| 10 | buffer.estimated_bytes | None; client-only |
+| 8 | buffer.frames | None (client only) |
+| 9 | buffer.entries | None (client only) |
+| 10 | buffer.estimated_bytes | None (client only) |
 | 11 | state.consumers | 5 |
 | 12 | state.active_observations | 5 |
 | 13 | memory.outstanding_leases | 5 |
@@ -547,142 +749,95 @@ budget        = 4000 + 100*scopeId + budgetId
 shared.memory = 5001
 ```
 
-Summary selectors are client-side groupings owned by
-[client configuration](../../config/client.md#performance-monitor); they expand
-on the client and are never transmitted. A watch expands selected summaries,
-removes `LOCAL` entries, collapses duplicates and sorts the remaining known
-remote raw IDs ascending. The closed remote raw catalogue has 85 entries, which
-bounds `metricCount`; a summary, local, unknown or non-ascending ID rejects the
-frame rather than being normalized.
+Before sending a watch, the client expands [summary selectors](../../config/client.md#performance-monitor),
+removes `LOCAL` entries, collapses duplicates and sorts the remaining remote
+raw IDs in ascending order. Summaries never travel on the wire. The remote
+catalogue has 85 raw metrics, so `metricCount` cannot exceed 85. The IDs must
+be strictly ascending. The server rejects an unordered list or one containing
+summary, local, unknown or duplicate IDs instead of normalizing it.
 
-The whole-body decode ceilings are 4096 bytes for `SUBSCRIBE`, 128 for `STATUS`
-and 16384 for `SAMPLE`, checked before list allocation; the sample encoder also
-enforces its ceiling. Exact-end is required. Counts are bounded by the closed
-catalogue sizes (10 phases, 21 counters, 13 gauges and 8 budgets), and every
-entry must support its region's scope. Regions are at most three, ordered by
-ascending scope, at most one per scope, and at least one is present. `SHARED`
-timing count is zero; lane regions carry `memoryPresent=false`, while `SHARED`
-may carry memory. Timing `totalNs`, `count` and `maxNs` are nonnegative;
-`count=0` requires both other values to be zero, `maxNs` may not exceed
-`totalNs`, and `ceil(totalNs/count)` may not exceed `maxNs` when the count is
-positive. A saturated counter is exactly `Long.MAX_VALUE`; a false saturation
-flag does not require that value. Budget `periodId`, `limit`, `used`, `reserved`
-and `admissibleRemaining` are nonnegative; an unavailable budget carries zero in
-all six numeric fields; `admissibleRemaining` may not exceed
-`max(0, remaining)`. Memory `retained`, `reserved` and `cap` are nonnegative, and
-`remaining` must equal `cap - retained - reserved` exactly, without overflow.
-Unknown IDs, a
-leaf/scope mismatch, an unknown capability tag, a non-strict boolean,
-noncanonical or overflowing numbers, missing or truncated fields, and trailing
-bytes reject the whole frame; safe decoding drains and drops it.
+### Validating sample regions
 
-`revision` is the client's positive latest-demand revision and strictly
-increases per connection. Gaps are valid, and an equal or lower revision cannot
-replace the accepted demand. `watching=true` may carry zero metrics: that watch
-receives the control `STATUS` but requests no numeric `SAMPLE`. `watching=false`
-is an explicit stop and requires `metricCount=0`; it unregisters the watch,
-produces no further `STATUS` or `SAMPLE` for that demand, and retains its
-revision as a per-connection tombstone so a repeated or lower demand cannot
-re-register. A higher revision may watch again. A stop with metric IDs or any
-invalid metric list rejects the frame. Disconnect, connection replacement and
-server lifecycle reset clear the tombstone and all monitor state, so the next
-connection has no prior demand.
+Each sample contains one to three regions, one per included scope, in strictly
+ascending scope order. Counts cannot exceed the catalogue sizes: 10 phases,
+21 counters, 13 gauges and 8 budgets. `SHARED` has zero timings and may carry
+memory. Both lane regions require `memoryPresent=false`.
 
-A `STATUS` reports the current control summary for the echoed revision.
-`authorized` is the current numeric telemetry authority, and
-`permissionGeneration` changes with it. `previewEnabled` and `trackingEnabled`
-report the server collection lanes, not client metric selection.
-`sampleCapability` is the tag `0` for `UNKNOWN`, `1` for `AVAILABLE` and `2` for
-`UNAVAILABLE`; `UNKNOWN` is an unresolved capability, `UNAVAILABLE` is an
-observed absent `SAMPLE` route, and neither permits numeric data. An absent
-optional monitor family is unsupported, while a present family without an
-accepted status remains unknown; no other route or wire version supplies that
-state. The control `STATUS` remains available to any authenticated watching
-client; numeric `SAMPLE` is administrator-only and rechecked before numeric
-handoff, as owned by
-[server configuration authority](../authority/server-config.md#remote-performance-telemetry).
+- **Timing.** `totalNs`, `count` and `maxNs` are nonnegative. If `count=0`,
+  both other values must be zero. Otherwise `ceil(totalNs/count)` cannot
+  exceed `maxNs`. The peak can never exceed `totalNs`.
+- **Counters.** A saturated counter must equal `Long.MAX_VALUE`. A false
+  saturation flag does not require that value.
+- **Budgets.** `periodId`, `limit`, `used`, `reserved` and `admissibleRemaining`
+  are nonnegative. `admissibleRemaining` cannot exceed `max(0, remaining)`.
+  An unavailable budget must encode zero in all six numeric fields.
+- **Memory.** `retained`, `reserved` and `cap` are nonnegative. `remaining`
+  must equal `cap - retained - reserved` exactly, without overflow.
 
-A client accepts a `STATUS` only for the current connection and demand
-revision, with positive generations, and only while its server, collection and
-permission generations do not move backward within their epochs. A
-server-generation change starts new collection and permission epochs; otherwise
-collection and permission may not move backward. A conflicting `authorized`,
-`previewEnabled` or `trackingEnabled` value at unchanged generations rejects the
-frame. An accepted status with `authorized=false`, a sample capability other
-than `AVAILABLE`, or both lanes disabled clears numeric values but remains a
-valid control status.
-
-A client accepts a `SAMPLE` only after an accepted `STATUS` for the same
-connection and demand revision, with numeric authorization, `AVAILABLE` sample
-capability, at least one enabled collection lane, and at least one selected
-server or shared metric. The sample's server, collection and permission
-generations must match that status, its `sequence` must be positive and strictly
-greater than the last accepted sequence under the current status generations.
-Each present lane region must match a selected lane demand and enabled lane, and
-a shared region must be selected. A sample before that status, before
-authorization, after stop or reset, from a replaced connection, with a stale
-generation or replayed sequence, or with an unselected or disabled region is
-dropped, never applied. Numeric data cannot establish
-authorization. Queued callbacks are bound to the connection that received them
-and cannot apply to a replacement connection.
-
-Samples are latest-only. The server projects only readings implied by the
-current raw selection and enabled lanes; unobserved fields are omitted,
-unavailable budgets are not projected, and a lane with no selected reading is
-omitted. Delivery cadence and coalescing are implementation scheduling; the
-protocol promises no fixed interval, retained history, retry or acknowledgement.
-A sample carries no string labels or units.
+On all three routes the safe decoder drains and drops the whole frame on a
+violation. This includes unknown IDs or capability tags, readings outside
+their scope, invalid booleans, noncanonical or overflowing numbers, missing
+or truncated fields and trailing bytes.
 
 ## Presentation preview route (`presentation-preview-v1`)
 
-The dedicated presentation preview route (`pingforit-c2s:presentation-preview-v1`
-and `pingforit-s2c:presentation-preview-v1`) carries the wheel's one-shot
-content hint and its response, parallel to the presentation snapshot and
-presentation policy routes. Every frame declares protocol version one and
-is bound to the current accepted presentation epoch and view plus a positive
-request id. `READ` carries one target, its target type, one adapter id, and the
-non-empty requested field ids; it asks only for fields the client cannot
-observe locally and is not a subscription, capability grant, or authority.
-`CANCEL` withdraws the pending request. The dedicated inventory adapter is
-excluded from this route and keeps its own route.
+The [wheel](../picking/wheel.md) can ask once for presentation fields the
+client cannot observe locally. This hint grants no authority or subscription
+and creates no marker, lease, winner slot or lifetime. Inventory uses its own
+route and cannot use this adapter request.
 
-The server answers only under fresh authorization for the same epoch, view,
-and target type, and only for an accepted adapter whose accepted fields contain
-every requested field. The accepted mask intersection, advertised/fresh child
-denial union, and promotion after a new `RESET` remain the no-Ping preview
-authorization owned by
-[presentation snapshot](../presentation/presentation_snapshot.md#target-content-preview).
-`RESULT` carries one framed presentation section;
-`UNAVAILABLE`, `DEFERRED` and `REJECTED` are control statuses without a
-section. The section bytes stay undecoded until the current request
-authorization is available, and are then decoded strictly against that
-authorization: a mismatched adapter or schema, an unaccepted field, a stale
-section, any annotation, or trailing bytes rejects the response rather than
-widening the accepted mask. Oversized request or response frames, empty or
-duplicate requested fields, unknown kinds, unknown target types, and trailing
-bytes are rejected during decoding.
+Every frame on `pingforit-c2s:presentation-preview-v1` and
+`pingforit-s2c:presentation-preview-v1` declares protocol version one. It must
+match the accepted presentation epoch and view and carry a positive request ID.
 
-The `presentation-preview-v1` route ID is version-bound: it does not decode
-another wire version, and no fallback reinterprets one. Route registration and
-grammar remain owned here; preview field authorization, provenance and fallback
-are owned by [presentation snapshot](../presentation/presentation_snapshot.md),
-and the [wheel](../picking/wheel.md) owns the branch's native presentation
-while [capture](../picking/capture.md) owns the interaction abort.
+1. **Request.** The client sends `READ` with one target, its target type, one
+   adapter ID and a nonempty list of requested field IDs. `CANCEL` withdraws
+   the pending request.
+2. **Authorize.** The server checks authorization afresh for that epoch, view
+   and target type. It answers only if the adapter and schema are accepted
+   and every requested field is allowed. See [target content preview](../presentation/presentation_snapshot.md#target-content-preview)
+   for how the server intersects field masks, denies a child if either the
+   advertised or fresh rules deny it, and promotes fields after a new `RESET`.
+3. **Respond.** `RESULT` carries one framed presentation section.
+   `UNAVAILABLE`, `DEFERRED` and `REJECTED` carry no section.
+4. **Accept on the client.** The client accepts responses only for the current
+   request. It leaves section bytes undecoded until it has the accepted schema
+   and field permissions for that request. It rejects a mismatched adapter or
+   schema, an unaccepted field, a stale section, any annotation or trailing
+   bytes rather than widening the mask.
+
+Both decoders drop corrupt frames. Oversized requests or responses, empty or
+duplicate requested fields, unknown kinds, unknown target types and trailing
+bytes are invalid. See [presentation snapshot](../presentation/presentation_snapshot.md)
+for where preview values come from and what replaces unavailable values, and
+[capture](../picking/capture.md) for when the interaction ends early.
 
 ## Server-configuration routes (`server-config-request-v5`, `server-config-update-v5`, `server-config-snapshot-v5`)
 
-The server-configuration surface travels on three dedicated version-five route
-IDs (`pingforit-c2s:server-config-request-v5`,
-`pingforit-c2s:server-config-update-v5`, and
-`pingforit-s2c:server-config-snapshot-v5`), separate from the presentation policy
-route and the inventory routes.
-The request and update routes are client-to-server; the snapshot route is
-server-to-client. A request carries one positive request identifier and asks
-for the server's current authoritative values; the snapshot echoes that
-identifier and is correlated to the still-pending request on the same
-connection. An update carries a changed-field mask and the fixed-shape
-configuration values as a one-way mutation request with no acknowledgement or
-update result.
+### Reading settings and requesting changes
+
+Reading and editing use separate routes. The client and server must both
+support version five for the remote settings screen. The messages carry a
+fixed set of [server settings](../../config/server.md), not the entire
+`ServerConfig` as JSON.
+
+| Message | Version-five route | Purpose |
+| --- | --- | --- |
+| `REQUEST` | `pingforit-c2s:server-config-request-v5` | Ask for the server's current values. |
+| `SNAPSHOT` | `pingforit-s2c:server-config-snapshot-v5` | Return the complete remote settings and echo the request ID. |
+| `UPDATE` | `pingforit-c2s:server-config-update-v5` | Ask the server to apply the fields selected by a mask. |
+
+Any connected player may request a snapshot. The client accepts it only if
+the positive ID matches a request still pending on the same connection. It
+accepts or rejects the snapshot as a whole.
+
+An update is one-way. The server [checks editing permission](../authority/server-config.md)
+and [enforces it before mutation](../security.md#server-configuration-update-enforcement).
+It sends neither an acknowledgement nor an update result. A snapshot answers
+a read, not an edit. See [changing server configuration](../config/changing-server-config.md)
+for how the server merges and applies selected values.
+
+### Configuration body layout
 
 The complete packet bodies have this fixed order:
 
@@ -698,15 +853,17 @@ SNAPSHOT = requestId, canEdit, defaultChannelMode, playerTrackingEnabled,
            previewMonitorEnabled, trackingMonitorEnabled
 ```
 
-`requestId` is a positive canonical varlong. `changedFields` is a canonical
-nonnegative varlong carrying the field mask; its defined bits are owned by
-[changing server configuration](../config/changing-server-config.md#update-surface).
-The channel-mode ordinal (`AUTO`, `DISABLED`,
-`GLOBAL`, `TEAM_ONLY` in that order), the original numeric settings and
-`loggingProfile` are canonical non-negative varints. The logging profile tags
-are `0` for `NORMAL`, `1` for `DEEP`, and `2` for `DEBUG`; any other tag is
-invalid. Booleans occupy exactly one byte, `0` or `1`. `inventory` supplies all
-leaves, regardless of the update mask, in this order:
+- `requestId` is a positive canonical varlong. It is the entire `REQUEST` body.
+- `changedFields` is a canonical nonnegative varlong. The [field mask](../config/changing-server-config.md#update-surface)
+  selects what to change, not what to transmit.
+- The channel-mode ordinal, `msToRegenerate`, `rateLimit`, `syncDuration` and
+  `loggingProfile` are canonical nonnegative varints. Channel modes are ordered
+  `AUTO`, `DISABLED`, `GLOBAL`, `TEAM_ONLY`. The only logging profile tags are
+  `0` for `NORMAL`, `1` for `DEEP` and `2` for `DEBUG`.
+- Booleans occupy exactly one byte, `0` or `1`.
+
+Both `UPDATE` and `SNAPSHOT` include every `inventory` leaf in this order,
+regardless of the update mask:
 
 ```text
 physicalSlotsPerTick, pendingMemoryMiB,
@@ -722,87 +879,84 @@ displayByteMultiplier, frameByteMultiplier,
 tracking.distinguishFaces, tracking.distinguishPlayers
 ```
 
-Each inventory leaf that supports unlimited mode carries its strict boolean
-flag followed by a varint retaining its finite value; finite-only numeric leaves
-carry only their varint. The two final inventory leaves each carry exactly one
-strict boolean byte, with no numeric value or unlimited flag.
-Integer leaves encode their integer value, send-byte multipliers encode exact
-grid quanta, and the two size scalars encode positive quarter-multiplier quanta.
-UI-only step sizes for integer leaves do not restrict wire values.
-Legal numeric forms and relationships belong to
-[server configuration](../../config/server.md#inventory-policy-object).
-The strict `budgetDelayNotificationsEnabled` byte follows the complete
-inventory block in both UPDATE and SNAPSHOT, and the `loggingProfile` tag
-follows that byte. The two monitor booleans follow `loggingProfile` in the same
-Preview, Tracking order in both bodies; each is a strict one-byte `0` or `1`
-and is carried regardless of the field mask. A SNAPSHOT whose logging profile
-is not `DEBUG` must carry both monitor booleans as `false`; a true value rejects
-that frame because the snapshot reports normalized authoritative state rather
-than a pre-normalization candidate. REQUEST has no added field.
+| Inventory leaf | Encoding |
+| --- | --- |
+| Numeric, supports unlimited mode | Strict boolean flag, then a varint retaining the finite value even in unlimited mode |
+| Numeric, finite only | One varint |
+| Final two Tracking partition settings | One strict boolean byte each, with no numeric value or unlimited flag |
 
-Overflow, overlong or non-canonical numbers, a negative or overflowing mask,
-unknown mask bits, invalid enum or inventory values, invalid logging-profile
-tags, missing fields, non-boolean bytes, and trailing bytes are rejected in full
-before any value is applied. Exact-end validation follows the second monitor
-boolean. A missing or invalid profile tag rejects the whole frame even when the
-update mask does not select the profile; a missing or invalid monitor boolean
-rejects it even when its bit is unselected. An UPDATE or SNAPSHOT without either
-Tracking partition byte, the memory mode byte, `budgetDelayNotificationsEnabled`,
-either monitor boolean, or the logging-profile tag is corrupt rather than
-defaulted or accepted as a prefix; safe rejection drains the frame. All three
-route IDs are version-bound, including the unchanged request body. There is one
-current version-five body shape: an earlier unreleased development version-five
-shape is not accepted, a released version-four payload is not parsed as version
-five, and a frame is never completed from its remaining bytes or a default
-monitor value. Other server-configuration route versions are not fallbacks, and
-payloads are never reinterpreted across route versions.
-Remote settings GUI endpoints must match this
-configuration protocol; this does not change the independent presentation,
-inventory, preview or presentation-policy routes, persisted configuration version
-or mod version. The fixed remote surface is not whole-`ServerConfig` JSON on the
-wire. Route registration and grammar
-remain owned here; the disclosed field catalogue is owned by
-[server configuration](../../config/server.md), the transaction, correlation,
-field mask, merge and apply rules by
-[changing server configuration](../config/changing-server-config.md), and
-authority and enforcement by
-[server configuration authority](../authority/server-config.md) and
-[security](../security.md#server-configuration-update-enforcement).
+Integer settings encode the integer itself. UI step sizes do not restrict wire
+values. Send-byte multipliers encode exact grid quanta and the two size scalars
+encode positive quarter-multiplier quanta. See [inventory policy](../../config/server.md#inventory-policy-object)
+for legal values and relationships.
+
+### Validating the whole configuration frame
+
+After `inventory`, both `UPDATE` and `SNAPSHOT` require the strict
+`budgetDelayNotificationsEnabled` byte, the `loggingProfile` tag and the
+Preview and Tracking monitor booleans, in that order. The body ends immediately
+after the second monitor boolean.
+
+A `SNAPSHOT` reports the server's normalized state. With a profile other than
+`DEBUG`, both monitor booleans must be `false`. The client rejects such a
+snapshot if either is `true`. With `DEBUG`, either boolean may be true or
+false independently. This restriction does not apply to `UPDATE`, which
+carries candidate values for the server to check.
+
+The decoder drains and rejects the whole frame before applying any value in
+these cases:
+
+- A number overflows, is overlong or is not canonical. This includes a negative
+  or overflowing mask. Unknown mask bits also invalidate the frame.
+- An enum, inventory value, profile tag or boolean byte is invalid.
+- A field is missing or bytes remain after the body. In particular, the memory
+  mode byte, both Tracking partition bytes, the notification byte, the profile
+  tag and both monitor booleans are mandatory even when their update bits are
+  unselected.
+
+All three routes, including `REQUEST`, require the exact version-five format.
+Neither an earlier unreleased version-five layout nor a released version-four
+payload qualifies. The decoder never fills missing fields from leftover bytes
+or default monitor values. This protocol is independent of the presentation,
+inventory, preview and presentation-policy routes, the persisted configuration
+version and the mod version.
 
 ## Route effects and channel establishment
 
-`UpdateChannelC2SPacket` establishes the server-stored
-channel that marker creation consumes; a create request does not carry its own
-channel.
-Channel operations bypass the create-only courtesy gate; their rate and policy
-behavior is owned by [rate policy](../config/rate-limit.md).
+The client sends `UpdateChannelC2SPacket` separately from marker requests.
+The server stores the authenticated sender's channel for use when creating a
+marker. Channel operations bypass the create-only courtesy check.
+
+The server sends `RateLimitPolicyS2CPacket` to synchronize the client's
+courtesy check. See [rate policy](../config/rate-limit.md) for when the server
+sends it and how the client applies it.
 
 ## Authority and feedback boundaries
 
-The authoritative creation order and exact audience matrix are owned by
-[target validation](../authority/target_validation.md). In particular, the
-client's inability to provide a marker-create channel or audience applies to
-the negotiated presentation `CREATE` and inventory `SELECT` intents.
+Neither presentation `CREATE` nor inventory `SELECT` can specify a channel or
+audience. The server determines the recipients from its own state in the
+[creation checks](../authority/target_validation.md).
 
-Rejection presentation and the eligible-message rule are owned by
-[ping feedback](../../UI/ping-feedback.md).
+Receiving a rejection does not by itself trigger a player message. The client
+uses the [ping feedback rules](../../UI/ping-feedback.md) to decide which
+responses qualify. A [diagnostic report](../logging.md) is independent of that
+decision.
 
 ## Encoded identity constraints
 
-This section records only the encoded identity constraints that the wire
-boundary imposes on an otherwise domain-owned identity; it remains part of the
-logical protocol description and is not a complete wire-format catalogue.
+The [target model](../identity/target_model.md#external-block-identity)
+requires only that `dimensionId` be nonblank. When encoding `Target` or
+`TargetKey`, `writeUtf` imposes a separate limit of 256 **characters** on
+`dimensionId`. This is neither a byte limit nor a limit on external identifiers
+in the target model.
 
-- `Target` and `TargetKey` encode `dimensionId` with a 256-character `writeUtf`
-  limit. This is a wire character limit, not a domain external-identifier limit
-  or a byte limit; the domain requires only that `dimensionId` is non-blank.
-- `targetTypeId`, including `entity_block`, survives marker codec round trips.
-
-The identity variants, provider-independent external identity constraints, and
-the non-blank dimension requirement are owned by the
-[target model](../identity/target_model.md#external-block-identity).
+The marker codec preserves `targetTypeId`, including `entity_block`, across
+round trips.
 
 ## Evidence
 
-See the [testing and verification entry](../../testing/verification/README.md)
-for subsystem tests.
+The [grant acceptance and replay checks](../../testing/verification/presentation.md#frozen-recipient-content-authorization-coverage)
+exercise the client and codec headlessly. Validation in a live game remains
+pending. See [inventory verification](../../testing/verification/inventory.md)
+for client session checks and [testing and verification](../../testing/verification/README.md)
+for other subsystem tests and manual scenarios.

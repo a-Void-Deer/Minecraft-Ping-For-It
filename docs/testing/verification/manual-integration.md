@@ -4,12 +4,29 @@
 
 ## Manual and integration scenarios
 
+The client checks need a running game. Use a development client for fault
+injection and controlled inputs. Run the GPU probes separately in hidden
+windows. They inspect pixels or native draw calls without a game session.
+
+| Environment | Scenarios |
+| --- | --- |
+| Client input | [Selector text](#selector-readability), [Back and ice](#wheel-back-progress-and-ice), [rendering diagnostics and interruption](#rendering-diagnostics-and-wheel-interruption) |
+| Client settings and display | [Settings](#settings), [marker scales](#marker-target-presentation), [direction indicator](#direction-indicator) |
+| Connected clients and server | [Negotiation and policy](#presentation-negotiation-and-policy), [world-backed preview](#world-backed-preview-and-property-creation), [local target loss](#local-target-loss), [receipts](#multiplayer-receipts-and-updates), [entity tracking](#entity-tracking-on-a-multiplayer-client) |
+| Multiplayer HUD | [Marker names and extra information](#marker-names-and-extra-information), [dropped items](#dropped-item-name-and-count) |
+| Installed optional mods | [Sable and Simulated in a live world](#sable-and-simulated-in-a-live-world), [installed external presentations](#installed-external-presentations) |
+| Hidden OpenGL window | [Stock GUI](#stock-gui-gpu-probe), [pointer clipping](#pointer-renderer-and-nested-scissor), [native item depth](#native-item-depth), [HUD submission and overlap](#marker-hud-submission-and-overlap), [marker outlines](#marker-outline-gpu-scenario) |
+| Hidden GLFW framebuffer | [Offscreen selector frames](#offscreen-selector-frames) |
+
 ### Selector readability
 
-1. Selecter readability under languages other than English(US) and Simplified Chinese.
-   - Switch Minecraft to each [bundled locale](../../../README.md#languages) other than English (US) and Simplified Chinese. Hold the ping key and open the root wheel and populated submenus.
-   - Move focus between entries and inspect the visible titles. Look for clipped
-   or unreadable text, untranslated keys, or unintended fallback text.
+Repeat for every [bundled locale](../../../README.md#languages) except
+English (US) and Simplified Chinese.
+
+1. Switch Minecraft to the locale. Hold the ping key and open the root wheel
+   and populated submenus.
+2. Move focus between entries. Look for clipped or unreadable titles,
+   untranslated keys and unintended fallback text.
 
 ### Wheel Back progress and ice
 
@@ -23,13 +40,13 @@
    In separate visits, move directly to another choice or wait for the thaw.
    Shards should fly from the last visible Back frame in both cases. Check
    that the new choice can be selected and released during the burst.
-3. Repeat frozen Back at different GUI Scales, after resizing, with long
-   localized titles and with reduced motion: the ice follows the painted title
-   frame and stays readable under its label and border, while reduced motion
-   keeps the melting ice visible without moving shards.
+3. Repeat with different GUI Scales, a resized window and long localized
+   titles. The ice should follow the painted title frame and remain visible
+   beneath the label and border. With reduced motion, check for melting ice
+   without moving shards.
 4. Cancel, close the selector, or open a native Minecraft menu while ice or
-   shards show; on the next hold or screen no stale ice or shatter appears, and
-   normal menu and pointer behavior returns.
+   shards are visible. On the next hold or screen, check that no ice or shards
+   remain and normal menu and pointer behavior returns.
 
 ### Rendering diagnostics and wheel interruption
 
@@ -48,67 +65,210 @@
    fault and open the wheel again. Repeat the fault after reconnecting and
    after restarting the game to check the
    [localized notice and its lifetime](../../UI/ping-feedback.md#wheel-interruption).
+   Reconnecting should not repeat the notice. A new launch should allow it again.
+
+### Local target loss
+
+1. With another player, hold the wheel open on a block. Have that player
+   replace it with a different block type. Wait until your client shows the
+   replaced block before you release on a create choice. Releasing before your
+   client sees the replacement can send the create and trigger a server
+   rejection instead, and the same invalid-target line can appear from either
+   path.
+2. Check the local chat overlay for the
+   [invalid-target message](../../UI/ping-feedback.md#local-pre-commit-target-loss).
+   Check that no marker appears.
+
+### Presentation negotiation and policy
+
+1. Connect a client and server through the loader's registered channels.
+   Follow [negotiation](../../architecture/presentation/presentation_snapshot.md#route-and-negotiated-session)
+   from `HELLO` through `OFFER` and `RESET`. Check when marker actions become
+   available. Repeat with a mixed-version peer. Distinguish a connection that
+   never negotiates the route from a compatible session that omits an adapter.
+2. With two connected clients, read the [server policy rule view](../../architecture/presentation/presentation_snapshot.md#server-policy-rule-view).
+   Have an authorized editor change a rule. Compare the saved policy, the
+   editor's reply and the broadcast to the other client. Inspect focus,
+   feedback and layout in the open editor. See [Server Policy input](#server-policy-input)
+   for drafts and menu input during an incoming change.
+3. Repeat the edit with a real persistence failure. Check that the editor gets
+   failure feedback, the previous policy and revision remain in effect and the
+   other client receives no update for the failed edit.
+
+### World-backed preview and property creation
+
+1. Open **Details** on a live target with the native selector. Compare the
+   [preview](../../architecture/presentation/presentation_snapshot.md#target-content-preview)
+   for received block state with a pending client prediction. Check that the
+   prediction guard prevents the predicted state from supplying a local value.
+2. Use the world's tag manager to compare targets with and without a tag that
+   changes the allowed [property Ping Types](../../architecture/presentation/presentation_snapshot.md#property-ping).
+   Release on a property and follow the request through server admission.
+   Compare the preview with the value the server recaptures at creation.
+3. With [Create](../../integrations/create.md#create-presentation-summary-adapter)
+   or Sable installed, follow the provider from candidate preview to committed
+   sampling. Check membership before a provider read and record packet order.
+   For Sable, include the [live sampling and timing checks](#sable-sampling-and-refresh).
+
+### Sable and Simulated in a live world
+
+Install Sable on the client and server and load a sub-level. Check the
+installed API with actual chunks and poses. The [headless fixtures](integrations.md#sable-integration-coverage)
+use synthetic plots and stand-ins for provider access.
+
+#### Capture, names and tracking references
+
+1. Ping a block inside a live plot. Check containment and distinguish the
+   resident plot chunk from a parent-level chunk. Inspect the rendered external
+   frame as the sub-level moves. Check that the server uses the logical pose
+   for the validation anchor and the client uses the render pose for the
+   [external presentation](../../integrations/sable.md#client-capture-and-presentation).
+2. Compare the received name with the authoritative block state and, when
+   present, its `Nameable` block entity. Check how an unavailable provider
+   affects the external target and unrelated ordinary pings. See
+   [Sable names and diagnostics](../../integrations/sable.md#names-permissions-and-diagnostics)
+   and [target validation](../../architecture/authority/target_validation.md).
+3. Observe the tracking-point reference count during validation and
+   [materialization](../../integrations/sable.md#server-validation-and-materialization).
+   Validation alone should not acquire a reference. Compare successful creates
+   sharing a point with a failed create that must roll back its acquisition.
+4. Follow release on removal, expiry, owner disconnect and server shutdown.
+   Include cleanup when the audience becomes empty. Check that the tracking
+   point retires only when the last reference is released.
+
+#### Sable sampling and refresh
+
+Use the production registry and provider with a real `ServerLevel`. Follow
+[server sampling](../../integrations/sable.md#server-information-sampling)
+and [refresh](../../integrations/sable.md#refresh-lifecycle) separately.
+
+| Change | What to observe |
+| --- | --- |
+| Relocate the tracking point, then rotate and translate the sub-level. | Samples should follow the current local position. An available refresh can update the locator and anchor without replacing the marker or extending its lifetime. |
+| Unload and reload the plot chunk or sub-level. | Check that sampling does not force a load. A temporarily unavailable refresh should retain the marker. Check recovery while the marker and session are still active. |
+| Change block state, then replace the block with a different registry ID. | Compare a sample from the same block type with an invalid refresh. Check removal and winner selection when the target becomes invalid. |
+
+Check the marker and session lifetimes during these changes. Measure the cost
+of sampling loaded sub-levels. With a large live set of sub-levels, also
+measure wall-clock performance.
+
+#### Sable content reads and Details
+
+1. Exercise the additional content read source with a live multi-member
+   capability. Check the reflected Companion containment and unique-ID lookups
+   against the live sub-level identity. Vary which members are loaded and
+   inspect the content-read diagnostics. Distinguish item member checks from
+   the fluid provider's own checks on internal storage.
+2. Open **Details** on the external target. Compare a received chunk with a
+   missing chunk and a pending prediction. Follow an authorized field that
+   cannot be observed locally through bounded server fallback. Check the
+   request and response on the network and the result in the wheel.
+
+#### Installed external presentations
+
+| Installed integration | What to compare in the live client |
+| --- | --- |
+| Create on a Sable plot | Check the scoped [door](../../integrations/create.md#entityblock-doors) and [large water-wheel](../../integrations/create.md#large-water-wheel-master-proxy) resolutions against the actual members and owner. Also inspect a native Create contraption view. |
+| Simulated on NeoForge | Target a [paired docking connector](../../integrations/simulated.md#paired-docking-connector) in the plot. Compare a valid owner with a missing or mismatched owner. A failed pair should not invent an owner. |
+| Sable or Aeronautics | Check native containment with the installed APIs. Compare the logical and render poses for the [transformed frame](../../integrations/sable.md#transformed-entity-frames-and-frozen-block-proof). |
+
+### Multiplayer receipts and updates
+
+Use a sender and a recipient in the same dimension with sound and chat enabled.
+Compare the rendered marker, HUD, chat overlay and audible feedback with the
+[receipt lifecycle](../../architecture/rendering/names_chat.md#content-receipt-lifecycle).
+
+1. Send a property ping whose selected content arrives after the marker.
+   Listen for the initial sound. Check that chat waits for the complete
+   selection and shows one message rather than a partial or ordinary line.
+2. Select an item or fluid from Preview. Check for an immediate message with
+   the creation quantity. Change the amount and wait for Tracking to update
+   the HUD. The original message should neither change nor repeat.
+3. Combine property and Tracking selections on one target using the
+   [container checks](#shared-container-rows). On both clients, observe one
+   marker icon and a separate information row for each marker. After a resource
+   reload and after switching the locale, send a new ping and check its localized
+   text on screen and its sound. Neither a reload nor a locale switch replays
+   the earlier message.
 
 ### Entity tracking on a multiplayer client
 
-On Fabric, Forge and NeoForge, have two players ping the same moving entity.
-Keep the markers active while the receiving client leaves and re-enters the
-entity's tracking range. Check that the HUD holds its last known position
-while the entity is absent and resumes following it when tracking returns.
-Check that the outline returns on the same target. Use a client profiler to
-confirm that the [render lookup](../../architecture/rendering/outline.md#render-entity-uuid-lookup)
-performs no traversal of the world's renderable entities in either interval.
-Exclude vanilla rendering and fresh lookups when creating or cancelling a ping.
+Repeat on Fabric, Forge and NeoForge.
+
+1. Have two players ping the same moving entity. Keep both markers active as
+   the receiving client leaves and re-enters the entity's tracking range.
+2. Check that the HUD holds the last known position during the absence. When
+   tracking resumes, the HUD should follow the entity and the outline should
+   return on the same target.
+3. Profile the client's [render lookup](../../architecture/rendering/outline.md#render-entity-uuid-lookup)
+   in both intervals. Check that it never traverses the world's renderable
+   entities. Exclude vanilla rendering and fresh lookups when creating or
+   cancelling a ping.
 
 ### Settings
 
-1. Open [Player Info and Team Color](../../UI/settings-screen.md#dropdown-controls)
-   in two locales. Narrow the window and change GUI Scale. Check the arrows,
-   stacked rows, upward opening, one-row menu, wheel and scrollbar. With the
-   narrator on, move between choices by mouse and Up/Down. Check that the
-   selected value stays marked, the narrator follows the highlight and the
-   tooltip leaves the choices visible where space permits. Rebind the player
-   list key and check that Hold names the new key. Switch to Compact and
-   verify that the closed button still explains what Player Info controls.
-2. Click the caption or arrow to open the menu, then click a choice to confirm.
+#### Player Info and Team Color
+
+Open the [Player Info and Team Color dropdowns](../../UI/settings-screen.md#dropdown-controls).
+Repeat these checks in two locales.
+
+1. Narrow the window and change GUI Scale. Check the arrows, stacked rows,
+   upward opening, one-row menu, mouse wheel and scrollbar.
+2. With the narrator on, move between choices by mouse and Up/Down. The
+   selected value should stay marked while narration follows the highlight.
+   Check that tooltips leave choices visible where space permits.
+3. Rebind the player list key and check that Hold names the new key. Switch to
+   Compact. The closed button should still explain what Player Info controls.
+4. Click the caption or arrow to open the menu, then click a choice to confirm.
    Repeat using Enter, keypad Enter and Space. Hold a key across opening or
-   confirmation and check for unintended edits. Try Escape, Tab, Shift+Tab,
-   clicking the original button and clicking Back through an open menu. Check
-   that cancellation preserves the value and focus traverses in both directions.
-3. On Linux and macOS, test both [logging menus](../../UI/settings-screen.md#logging-profile-controls)
-   by mouse and keyboard. Start each run at `NORMAL` with permission to edit
-   server settings. Check that the closed help and ordinary choices do not
-   reveal the hidden entry. Press Alt/Option after opening and verify that
-   `DEBUG` stays hidden. Reopen with the modifier held and check that each
-   choice explains whether sensitive information is logged. Release the
-   modifier and choose `DEBUG`. Check the monitor subgroup,
-   immediate client change and server draft. Reopen without the modifier: the
-   caption still shows `DEBUG`, the menu omits it and help keeps the gesture
-   hidden. Check the server row becomes read-only if permission is revoked
-   during selection.
+   confirmation and check for unintended edits.
+5. Try Escape, Tab, Shift+Tab, clicking the original button and clicking Back
+   through an open menu. Check that cancellation preserves the value and that
+   focus moves in both directions.
+
+#### Logging and server permission
+
+On Linux and macOS, test both [logging menus](../../UI/settings-screen.md#logging-profile-controls)
+by mouse and keyboard. Start each run at `NORMAL` with permission to edit
+server settings.
+
+1. Check that the closed help and ordinary choices do not reveal the hidden
+   entry. Press Alt/Option after opening. `DEBUG` should stay hidden.
+2. Reopen with the modifier held. Check that each choice explains whether
+   sensitive information is logged. Release the modifier and choose `DEBUG`.
+   Check the monitor subgroup. The client change should take effect immediately
+   while the server change stays in the draft.
+3. Reopen without the modifier. The caption should still show `DEBUG`, the
+   menu should omit it and help should keep the gesture hidden. Revoke edit
+   permission during selection and check that the server row becomes read-only.
 4. Start a new session with edit permission and `DEBUG` already active on the
    server. Open the server Debug page and revoke edit permission. Once the
    Preview and Tracking switches become read-only, restore permission and
    press a switch while it still appears disabled. Drag and release after it
    becomes editable. Verify that only a fresh click toggles it.
-5. In Server Policy, type distinct white and black list drafts, switch target
-   types and return. Check the drafts survive and switching views sends no
-   request. While a field toggle is editable, open the menu over it and have
-   another editor update policy. Check that a click aimed at the disappearing
-   menu cannot toggle the field. Repeat the view switch as a read-only viewer.
+
+#### Server Policy input
+
+1. Type distinct white and black list drafts, switch target types and return.
+   Check that the drafts survive and switching views sends no request.
+2. While a field toggle is editable, open the menu over it and have another
+   editor update policy. Check that a click aimed at the disappearing menu
+   cannot toggle the field.
+3. Repeat the view switch as a read-only viewer.
 
 ### Marker target presentation
 
 1. Open **Markers & Range** in English and one other bundled locale. Check the
    [row layout](../../UI/settings-screen.md#category-layout), hover and keyboard
    help, then narrow the window until the half-width controls need full rows.
-2. Set the target name, icon, distance, extra text and author label to 2×,
-   1.5×, 0.5×, 1× and 3× respectively. Change one at a time. Compare near and
-   far targets with a diamond, a backed item, health labels and tracked items
-   or fluids. Switch between compact and full author display. Check the
+2. Change one scale at a time. Set the target name to 2×, the icon to 1.5×,
+   distance to 0.5×, extra text to 1× and the author label to 3×. Compare near
+   and far targets with a diamond, an item on a backplate, health labels and
+   tracked items or fluids. Switch between compact and full author display. Check the
    [scale assignments](../../config/client.md#sound-reach-and-local-presentation)
    and inspect row separation at opposite scale extremes. In both pointer
-   modes, check that distance affects the companion icon but not the arrow.
+   modes, check that moving farther away shrinks the companion icon but not
+   the arrow.
 3. With the client closed, set `pingTargetTextScale` to `2.37`. Restart and
    check the caption and rendered size against the saved value. Click within
    the occupied stop, change a different setting and press Done. Confirm the
@@ -133,13 +293,15 @@ Allow enough time for several pings to overlap. Have both players turn on
 and both marker color options. Compare the results with
 [HUD row allocation and colors](../../architecture/rendering/hud_marker.md#target-information-rows-and-colors).
 
+#### Properties on one target
+
 1. In **Details**, ping two different state properties of the same block in
    succession. Check for one icon, name, distance and author, with the newer
    property closest to the name. Have a teammate mark the first property with
    a different allowed annotation. Check that it appears once, then have the
    teammate cancel it while the first selection is still active. Check the
    restored annotation and current value. Each ping should produce one chat
-   receipt; updates and cancellations should leave those messages intact.
+   receipt. Updates and cancellations should leave those messages intact.
 2. Repeat on opposite halves of a double chest. Follow a property selection
    with a **Danger** ping. Check that the primary changes and the property
    keeps its source marker's color. **Details** uses the target type's default
@@ -149,19 +311,22 @@ and both marker color options. Compare the results with
    gains emphasis once, the name keeps its original colors and the row occupies
    one slot. Turn each color option off in turn and repeat. Compare distance,
    author and chat colors separately.
-4. Ping a dropped stack of 64 cobblestone blocks. Look for one centered label,
+
+#### Dropped-item name and count
+
+1. Ping a dropped stack of 64 cobblestone blocks. Look for one centered label,
    `Cobblestone x 64` in English, with a white suffix. Vary **Target Text Size**
    and **Extra Text Size** so each part is taller in turn. Check the shared
    background, bottom alignment and spacing. Set **Maximum Target Info Lines**
    to `0` and repeat with a renamed single item. Check that its full name and
    ` x 1` remain visible. Restore the line limit.
-5. Select **Item** in **Details** and have a teammate select **Item count**
+2. Select **Item** in **Details** and have a teammate select **Item count**
    on the same drop. Check for two chat receipts and one HUD label without
    annotation prefixes. Have the teammate cancel. Only the count should lose
    its emphasis. For fresh pings, deny the count field on the server and
    check that the suffix disappears. Then allow the count and deny the item
    ID instead. Check that the suffix returns. Restore the original policy.
-6. Color part of a translated item name with a resource pack. Mark **Item**
+3. Color part of a translated item name with a resource pack. Mark **Item**
    with **Preserve Target Name Colors** enabled. Check that **Marker Content
    Color** switches the entire name between the source marker color and its
    original colors, even with **Marker Name Color** off. The count stays
@@ -169,30 +334,38 @@ and both marker color options. Compare the results with
    and the suffix switches between the source color and white. In a development
    client, supply contrasting marker colors for the two selections and verify
    that each part uses its own color.
-7. Start with an unmarked container. Mark a property and track an item or
+
+#### Shared container rows
+
+1. Start with an unmarked container. Mark a property and track an item or
    fluid. Have a teammate track a second resource in the same container.
    Check the property first, followed by separate quantities without gaps.
-   Have the teammate use **Unping** and confirm that only their row disappears.
-   Have the two viewers use different limits. Set yours to `0` and change the
+2. Have the teammate use **Unping** and confirm that only their row disappears.
+3. Have the two viewers use different limits. Set yours to `0` and change the
    remaining resource's amount. While the rows are hidden, check that the name
    keeps its original colors. Restore the limit and check that the updated
-   count returns without a new chat message. In a development client, inject
-   an `UNCERTAIN` tracking status and check that the row stays grey with
-   content coloring on and off.
-8. Use a resource pack that colors only part of a block's translated name.
+   count returns without a new chat message.
+4. In a development client, inject an `UNCERTAIN` tracking status and check
+   that the row stays grey with content coloring on and off.
+
+#### Name color and row limits
+
+1. Use a resource pack that colors only part of a block's translated name.
    With name coloring on, toggle preservation of existing colors. Compare the
    whole name in both modes, then hide and restore the preservation control
    by toggling name coloring. Check that the previous choice returns.
-9. In a development client, supply enough authorized annotations to fill the
+2. In a development client, supply enough authorized annotations to fill the
    maximum number of rows. Reduce the limit one step at a time and check which
    rows remain closest to the name. Inspect spacing at different GUI scales,
    near the top of the screen and where two markers overlap.
 
 ### Direction indicator
 
-Start from the default client configuration. Use a live client with a target on
-screen, a target just outside the viewport in front of the camera, and a target
-behind the camera. Open **Markers & Range** and:
+Start with the default client configuration. In a live client, compare targets
+on screen, just outside the viewport in front of the camera and behind the
+camera. Use **Markers & Range** to change modes and sizes.
+
+#### Modes, bearings and help
 
 1. Set **Off-Screen Target Pointer Position** to `Off`, `Crosshair`, and
    `Screen Edge` with both mouse and keyboard focus. Check that the controls
@@ -204,40 +377,49 @@ behind the camera. Open **Markers & Range** and:
    below the viewport edge. Check that the bottom pointer sits above the armor
    row at the current GUI Scale, then change GUI Scale both up and down and
    check it stays there. Reduce Bottom Margin toward its minimum and confirm the
-   vanilla HUD, with the hotbar still in front, may now occlude the pointer.
+   vanilla HUD can obscure the pointer. The hotbar should stay in front.
 3. Set four distinct margin values. Ping each target while facing it, then turn
    until it is on screen or outside the viewport in front of the camera, and
-   finally until it is behind the camera; ping again if a marker expires. `Off`
-   must draw no pointer, including for the behind-camera target. `Crosshair`
-   must place each pointer on its bearing from the crosshair at the configured
-   GUI radius while the complete pointer has room; near the edge it retracts
-   along that bearing instead. `Screen Edge` must place it inside the margins
-   on the matching edge, with front and behind bearings preserved under
-   asymmetric margins. An on-screen front target must not get a pointer.
+   finally until it is behind the camera. Ping again if a marker expires.
+   No mode should draw a pointer for an on-screen front target.
+
+   | Mode | Front target outside the viewport or target behind the camera |
+   | --- | --- |
+   | `Off` | No pointer, even behind the camera. |
+   | `Crosshair` | The arrow lies on the target's bearing at the configured GUI radius if the complete pointer fits. Near an edge it retracts along that bearing. |
+   | `Screen Edge` | The pointer sits inside the margins on the matching edge. Asymmetric margins preserve both front and behind bearings. |
+
 4. In English and one other bundled locale, hover and keyboard-focus the
    position, radius and margin controls. Check that keyboard focus is visible.
    The closed position button should describe its purpose across mode changes.
    Highlight each mode and check that its tooltip and narration explain where
    the pointer appears or that it is hidden. Check both directions' effects in
    each slider's help.
-5. Set left and top to maximum and right and bottom to minimum. Close settings
+
+#### Margins and saved radius
+
+1. Set left and top to maximum and right and bottom to minimum. Close settings
    with Done and note the four saved values in the client configuration file.
    With GUI Scale fixed, shrink only the width until 40% of the GUI width falls
    between the two horizontal settings. The left pointer should sit at 40% of
-   the width; the right should keep its configured inset. Restore the width,
+   the width. The right should keep its configured inset. Restore the width,
    then repeat vertically with the top and bottom pointers. While a cap is
    active, check that the four values in the file have not changed. Restoring
-   the window should restore the original positions. If the window cannot
-   reach a cap on a given axis, record that axis as covered only by the CPU
-   fixture.
-6. Change GUI Scale and confirm the crosshair radius keeps its configured
+   the window should restore the original positions.
+2. Change GUI Scale and confirm the crosshair radius keeps its configured
    GUI-pixel distance whenever the viewport has room, and is not clamped by
    the Screen Edge margins. If the viewport is too small, confirm the pointer
    retracts without changing the saved radius or the slider caption. Edit the
    radius in `Crosshair`, switch to `Screen Edge` to hide it, switch back to
-   `Crosshair` and confirm the edit is shown again, then switch away and finish
-   with Done; reopen and confirm the hidden edit persisted.
-7. At an ordinary GUI Scale, select `Crosshair`, set its radius to 50 GUI
+   `Crosshair` and confirm the edit is shown again. Switch away and finish
+   with Done. Reopen and confirm the hidden edit persisted.
+
+If the window cannot reach a cap on a given axis, only the CPU fixture covers
+that axis.
+
+#### Icon placement, retraction and clipping
+
+1. At an ordinary GUI Scale, select `Crosshair`, set its radius to 50 GUI
    pixels and Marker Icon Size to 1.5×, then return to the overview and press
    Done. Stand between two targets about one block to your left and right. Turn
    to ping each in turn, then face midway between them so both are off screen.
@@ -246,107 +428,205 @@ behind the camera. Open **Markers & Range** and:
    renewing the pings for each observation. At the 20-pixel radius in an
    ordinary-sized window, the complete groups still have room, so both arrows
    should stay on that radius while the larger icons move beyond their arrow
-   tips. If no icon moves outside, the fallback has not been verified.
-8. Set the radius to 500, return to the overview, press Done, and note the saved
+   tips.
+2. Set the radius to 500, return to the overview, press Done, and note the saved
    value in the file. Turn to ping a target to the right and another above,
    then face forward so both are off screen. In a wide, short window the upper
    pointer should retract farther than the right one. Check each bearing and
    the 20-GUI-pixel margin for both arrow and icon. The icon may change sides
-   of the arrow if it no longer fits inside at the reduced radius. Enlarge the
-   window or reduce GUI Scale until the groups fit at the requested radius;
-   renew the pings and check their positions and the unchanged file value.
-9. With a nearby marker and Marker Icon Size at its maximum, make the
+   of the arrow if it cannot fit inside at the reduced radius. Enlarge the
+   window or reduce GUI Scale until the groups fit at the requested radius.
+   Renew the pings and check their positions and the unchanged file value.
+3. With a nearby marker and Marker Icon Size at its maximum, make the
    viewport small enough that the whole group cannot fit. Check that excess is
    clipped without reducing the drawing scale. At that window size, check an
    ordinary marker near the visible edge and a `Screen Edge` pointer with a
-   margin smaller than 20: neither should acquire the crosshair clip. If the
-   window cannot reach the impossible-fit condition, record that part as
-   unexercised.
-10. Switch back to `Crosshair`, return to the overview and press Done to save
-    the mode. Exit the client, set `directionIndicatorRadius` to 31 in
-    `pingforit.json`, and restart. In a window with room, check the
-    31-pixel radius and caption, with the handle at 30. Click or drag within
-    that stop, close through Done, and confirm the file still contains 31.
-    Reopen: one right arrow should select 35, then one left arrow should select
-    30. Check the 20 and 500 endpoints and uneven increments, such as 23 to 25
-    and 400 to 450. On reset, 100 should occupy the center stop.
-11. Enable **Item Icons** and **Item Icon Background**. With no custom marker
-    texture active, ping a block and a dropped diamond sword. Check on screen
-    and in both pointer modes, over bright and dark terrain. The sword keeps
-    its native colors over a translucent plate tinted by the Ping Type. Change
-    the Ping Type and check the plate color. The default diamond and every
-    arrow keep their Ping Type fill and RGB-inverse outline.
-12. Repeat the diamond, sword and arrow checks at GUI scales 1, 2 and 3. Use
-    the impossible-fit setup from step 9 to exercise actual clipping of the
-    pointer's icon and plate. Separately, check that an ordinary on-screen near
-    diamond marker overlapping a far item marker stays in front.
-13. With an off-screen pointer visible, reload a test resource pack containing
-    invalid JSON in `assets/pingforit/shaders/core/pingforit_direction_arrow.json`.
-    Check that Minecraft reports the failed reload and recovers without a HUD
-    crash. After recovery, ping again and check that the arrow draws. Repeat in
-    both `Screen Edge` and `Crosshair` modes.
-14. Turn **Item Icon Background** off. Check that the sword appears without a
-    plate on screen, by the crosshair and at the screen edge.
-    Turn **Item Icons** off: the background control should disappear
-    and the fallback icon should have no plate. Save with Done, reopen settings
-    and re-enable **Item Icons**. Check that the background preference is still
-    off. Repeat the fallback check with a replacement marker texture.
+   margin smaller than 20. Neither should acquire the crosshair clip.
 
-Visible placement, scale, clipping, marker body and outline colors,
-item backplates and value retention are the manual acceptance surface.
-Buffer batching and flush counts are quantitative and belong to automated or
-performance measurement, not visual inspection.
+If no icon moves outside its arrow, the fallback remains unverified. If the
+window cannot reach the impossible-fit condition, clipping remains unexercised.
+
+#### Radius between slider stops
+
+1. Switch back to `Crosshair`, return to the overview and press Done to save
+   the mode. Exit the client, set `directionIndicatorRadius` to 31 in
+   `pingforit.json`, and restart.
+2. In a window with room, check the 31-pixel radius and caption, with the
+   handle at 30. Click or drag within that stop, close through Done and confirm
+   the file still contains 31.
+3. Reopen. One right arrow should select 35, then one left arrow should select
+   30. Check the 20 and 500 endpoints and uneven increments, such as 23 to 25
+   and 400 to 450. On reset, 100 should occupy the center stop.
+
+#### Icon colors, backgrounds and shader reload
+
+1. Enable **Item Icons** and **Item Icon Background**. With no custom marker
+   texture active, ping a block and a dropped diamond sword. Check on screen
+   and in both pointer modes, over bright and dark terrain. The sword should
+   keep its native colors over a translucent plate tinted by the Ping Type.
+   Change the Ping Type and check the plate color. The default diamond and
+   every arrow should keep their Ping Type fill and RGB-inverse outline.
+2. Repeat the diamond, sword and arrow checks at GUI scales 1, 2 and 3. Use
+   the [impossible-fit setup](#icon-placement-retraction-and-clipping) to
+   exercise actual clipping of the pointer's icon and plate. Separately,
+   check that an ordinary on-screen near diamond marker overlapping a far item
+   marker stays in front.
+3. With an off-screen pointer visible, reload a test resource pack containing
+   invalid JSON in `assets/pingforit/shaders/core/pingforit_direction_arrow.json`.
+   Check that Minecraft reports the failed reload and recovers without a HUD
+   crash. After recovery, ping again and check that the arrow draws. Repeat in
+   both `Screen Edge` and `Crosshair` modes.
+4. Turn **Item Icon Background** off. Check that the sword appears without a
+   plate on screen, by the crosshair and at the screen edge.
+5. Turn **Item Icons** off. The background control should disappear and the
+   fallback icon should have no plate. Save with Done, reopen settings and
+   re-enable **Item Icons**. Check that the background preference is still
+   off. Repeat the fallback check with a replacement marker texture.
+
+Visual checks cover placement, scale, clipping, body and outline colors and
+backplates. Saved values need a file or relaunch check. Visual inspection
+cannot establish how many batches or flushes the renderer used.
+
+### Stock-GUI GPU probe
+
+Use stock game assets, real GUI shaders and the production path for submitting
+quads in a hidden OpenGL context.
+
+1. Queue GUI draws around the test quad and call `GuiGraphics.flush`. Check
+   opacity, tint and draw order in the framebuffer, including draws that
+   follow the quad.
+2. Compare the caller's graphics state before and after drawing. Inject a
+   failure and check recovery. Verify that subsequent stock draws use their
+   default uniforms.
+
+This checks stock GUI drawing without launching Minecraft or a loader.
+
+### Pointer renderer and nested scissor
+
+1. In a hidden OpenGL window, set a parent scissor and note whether depth
+   testing is enabled and which depth function is active.
+2. Draw a pointer quad across the boundary of a nested scissor. Read the two
+   pixels on opposite sides of the boundary. The last pixel inside should be
+   colored and the first outside should keep its background color.
+3. Check that the parent scissor, depth-test enable state and depth function
+   are restored on normal exit. Inject a submission failure and repeat the
+   restoration checks.
+
+This probe neither draws the in-game HUD nor measures frame time.
+
+### Native item depth
+
+Use Minecraft's `GuiGraphics` and `ItemRenderer` in a hidden OpenGL window.
+
+1. Overlap a far marker carrying a vanilla paper item with a near diamond
+   marker. Try the ordinary and `CROSSHAIR` paths for the near diamond.
+   It should fill the overlap, with the far paper visible outside it.
+2. Draw a vanilla 3D stone item and compare it with a native reference.
+   Every foreground pixel should match in both color and depth.
+3. As a negative control, apply an extra -150 Z translation. The depth of
+   every foreground pixel should change.
+
+This compares native item draws without the in-game HUD, loader hooks or
+world projection.
 
 ### Marker HUD submission and overlap
 
-In a hidden OpenGL window, record the marker overlay's draw calls and GUI
-flushes separately. Compare an empty overlay, one marker and increasing numbers
-of separated markers at fixed GUI Scale. Include front-facing targets inside
-and outside the viewport and targets behind the camera. Compare the two
-pointer modes, repeated and alternating tints, and a native item between flat
-icons. Count nonempty draws even when the GPU clips all of their pixels.
-
-Compare color and depth against the same forms drawn in painter order. Include
-a near translucent label background crossing a far glyph or diamond, two
-overlapping replacement icons with low-alpha texels, and a portrait with a
-translucent hat. Check that the crosshair clip ends before ordinary labels and
-that later tracking annotations and the selector retain their own draw order.
+1. In a hidden OpenGL window, record draw calls and GUI flushes separately.
+   Keep GUI Scale fixed. Compare an empty overlay, one marker and increasing
+   numbers of separated markers. Count nonempty draws even if the GPU clips
+   all of their pixels.
+2. Include front-facing targets inside and outside the viewport and targets
+   behind the camera. Compare the two pointer modes, repeated and alternating
+   tints, and a native item between flat icons.
+3. Compare color and depth against the same forms drawn in painter order.
+   Include a near translucent label background crossing a far glyph or diamond,
+   two overlapping replacement icons with low-alpha texels and a portrait with
+   a translucent hat.
+4. Check that the crosshair clip ends before ordinary labels and that later
+   Tracking annotations and the selector retain their own draw order.
 
 ### Marker outline GPU scenario
 
-Use a hidden OpenGL window with Minecraft's `GuiGraphics` and `ItemRenderer`.
-Compare stock sword and stone items with vanilla, including the native glint
-on an enchanted sword. Use the same background under both the marker and the
-reference, with the backplate on and off. Check a locally authored vanilla-baked
-partial-alpha paper item with an interior hole and a disconnected out-of-slot
-piece over nonuniform backgrounds. The hole should reveal the backing color
-without changing its depth. Within a single pass, check a far diamond through
-a near translucent backplate. For the
-[two-pass check](../../architecture/rendering/hud_batching.md#boundaries),
-verify that the farther ordinary diamond paints over the exposed part of the
-nearer crosshair backplate. Check a 3D model extending behind its center plane.
-Exercise direct and batched drawing at GUI scales 1, 2 and 3, including the
-clip, depth and draw-order checks. Start with depth testing and writes disabled
-and the depth function set to `GL_GREATER`. Check the enchanted sword's glint
-and verify that both paths restore all three settings with either plate choice.
+Use Minecraft's `GuiGraphics` and `ItemRenderer` in a hidden OpenGL window.
+Compare direct and batched drawing at GUI scales 1, 2 and 3. Exercise clipping,
+depth and draw order with the backplate both on and off.
 
-Compare warmed item-heavy scenes with both settings, logging
-draw submissions and elapsed time separately from framebuffer readback. At
-3840x2160 with GUI Scale 4 and `pingIconScale` 1.5, draw the same item at
-GUI X 120 and 480 (left side and center). At the same distance and icon scale,
-the plate should keep the same dimensions and alignment at both positions.
+| Input | What to inspect |
+| --- | --- |
+| Stock sword, enchanted sword and stone | Compare each item with vanilla over the same background. Include the native enchantment glint. |
+| Locally authored paper item baked by vanilla | Use partial alpha, an interior hole and a disconnected piece outside the slot. Over nonuniform backgrounds, the hole should show the backing color without changing its depth. |
+| Far diamond and near translucent plate in one pass | Check that the diamond shows through the plate. |
+| [Two passes](../../architecture/rendering/hud_batching.md#boundaries) | The farther ordinary diamond should paint over the exposed part of the nearer crosshair plate. |
+| 3D item extending behind its center plane | Check that the plate does not cut off the rear of the model. |
+| Depth testing and depth writes disabled, depth function `GL_GREATER` | Check the enchanted sword's glint. Both paths should restore all three settings with either plate choice. |
 
-Substitute a low-alpha replacement arrow through the resource manager and check
-its body and inverse outline. With the stock arrow at an 800x600 viewport,
-GUI Scale 1 and `pingIconScale` 0.5, the due-right
-`SCREEN_EDGE` arrow should keep its single body pixel and inverse cardinal
-neighbors. In `CROSSHAIR` at a 100-GUI-pixel radius, check the body and inverse
-stroke at `pingIconScale` 0.4, 0.5, 0.6 and 1.5; include `pingIconScale` 0.5 at
-185° and `pingIconScale` 0.85 at 27°, measured clockwise from right, and vary
-the subpixel position phase. Check that the layout stays the same in all
-cases. Except for the due-right `SCREEN_EDGE` baseline above, a very small arrow
-may lack rim pixels only beyond its original drawing bounds.
+Compare warmed item-heavy scenes with each plate setting. Record draw
+submissions and elapsed time separately from framebuffer readback. At 3840x2160,
+GUI Scale 4 and `pingIconScale` 1.5, draw the same item at GUI X 120 and 480
+(left side and center). Keep the distance fixed. The plate should have the
+same dimensions and alignment at both positions.
+
+For arrows, check the body, inverse outline and unchanged layout. Substitute
+a low-alpha arrow through the resource manager, then use the stock arrow at
+800x600 and GUI Scale 1 for these comparisons:
+
+| Mode | Inputs and observations |
+| --- | --- |
+| `SCREEN_EDGE` | Aim due right at `pingIconScale` 0.5. Check for one body pixel and inverse neighbors in all four cardinal directions. |
+| `CROSSHAIR` | Set a radius of 100 GUI pixels. Vary `pingIconScale` across 0.4, 0.5, 0.6 and 1.5. Include 0.5 at 185° and 0.85 at 27°, measured clockwise from right. Vary the subpixel position phase. |
+
+Except for the due-right `SCREEN_EDGE` baseline, a very small arrow may lack
+rim pixels only beyond its original drawing bounds.
 
 This developer GPU scenario is not a permanent repository test and does not
 launch a loader or the game. It does not cover real client resource-pack
 discovery, loader UI or arbitrary custom renderers.
+
+### Offscreen selector frames
+
+Run the production selector painter and renderer in a hidden GLFW framebuffer
+with the Minecraft 1.21.1 font and GUI shader. Capture steady frames and
+transitions. Compare pixels separately from native draw counts.
+
+#### Branch titles and focus
+
+1. Keep labels and layout fixed. Vary the number of expandable entries
+   between zero, one and four. At 35% target opacity, compare exposed rear
+   edges and the translucent front with an undecorated control. Include
+   titles exactly on the axes and an off-center submenu. The rear frame
+   should point away from the owning wheel's origin.
+2. Sample both ends of the progress line during dwell and withdrawal.
+   In each host mode, managed and unmanaged, compare the counts of nonempty
+   `RenderType.draw` and `glDrawElements` calls across the three inputs.
+3. Drive the controller with synthetic movement and time. Check the sector
+   hint below the entry stroke, the follower, connector and crosshair at the
+   stroke, and the return to rest.
+4. Focus Back below the stroke and again at or beyond it. Check the crosshair
+   and both ends of the lower-edge progress line in each range. Back should
+   have no rear frame.
+
+#### Guide geometry and contrast
+
+1. Use deadzone/entry-stroke radii of 20/64, 40/64 and 40/40 GUI pixels.
+   Compare each ring with its radius. Equal radii should produce one ring.
+   In nested menus, only the active layer should have an entry ring. Each
+   ancestor should retain only its deadzone ring.
+2. Compare a missing high-contrast preference key, explicit Off and On. Check
+   root and nested guides against dark-cave, snow and stone backgrounds.
+   Include 20% and 150% wheel opacity, 150% target opacity and a 400% font
+   setting.
+3. Contrast changes should be confined to visible center guides. Check that
+   menu links and the follower connector keep their own colors. Guide junctions
+   should not brighten twice during opening or closing.
+
+#### Radial and inventory navigation
+
+1. Descend two radial levels and return one level. Check when the parent's
+   Back and dividers disappear and return. Its breadcrumb, deadzone ring and
+   links should stay visible while it is an ancestor.
+2. Open an item submenu from the list, return, then repeat for a fluid.
+   Check the handoff between the list's exterior Back and the resource menu's
+   Back. The list panel and selected row should remain visible.
+
+The framebuffer shows what the probe drew, not the in-game HUD. It does not
+exercise loader hooks or live world projection.
