@@ -131,29 +131,34 @@ preferences. An absent or `null` object is initialized by the config model, and
 a missing member keeps its model-initialized value. Explicit members follow
 validation and the preference relationships below.
 
+When the player presses the Ping key, the client takes an immutable snapshot of
+the validated settings for that hold. Edits to `spatialSelector` take effect on
+the next hold. Enabling long-press compatibility can still
+[cancel a pending gesture shortcut](../architecture/picking/wheel.md#opening-and-selection).
+
 | Key | JSON form | Local meaning |
 | --- | --- | --- |
 | `spatialSelector` | object | Container for the preferences below. It is never sent to the server. |
 | `spatialSelector.gestureSkipHoldEnabled` | boolean | Opt-in gesture shortcut, disabled by default, allowing a physical Ping-key hold and displacement to qualify for early selector opening. [Long-press timing](../architecture/input/long-press.md#optional-physical-hold-gesture) owns eligibility. Compatibility mode takes priority under the preference relationship below. |
 | `spatialSelector.gestureSkipHoldMillis` | number, milliseconds | Minimum continuous physical hold before the optional gesture shortcut may qualify, independent of the ordinary long-press threshold. |
-| `spatialSelector.virtualPointerSensitivity` | number, multiplier | Client-local exact decimal multiplier for admitted mouse movement of the selector's single logical pointer. It is shared by radial navigation and the inventory list. Values outside the supported interval clamp to its endpoints. Any legal value inside it is retained exactly rather than rounded, including one that does not coincide with an editing stop. It freezes into the held gesture's snapshot like the other selector preferences. [Wheel](../architecture/picking/wheel.md#headless-spatial-menu-model) owns where the multiplier applies and where raw displacement still governs. |
+| `spatialSelector.virtualPointerSensitivity` | number, multiplier | Client-local exact decimal multiplier for admitted mouse movement of the selector's single logical pointer. It is shared by radial navigation and the inventory list. Values outside the supported interval clamp to its endpoints. Any legal value inside it is retained exactly rather than rounded, including one that does not coincide with an editing stop. [Wheel](../architecture/picking/wheel.md#headless-spatial-menu-model) owns where the multiplier applies and where raw displacement still governs. |
 | `spatialSelector.deadzone` | number, GUI pixels | Radial center deadzone and inventory-side intent threshold. Its effective maximum is the lower of the preference's absolute maximum and the current `spatialSelector.stroke`, so the two distances may coincide. A deadzone value above that maximum, whether loaded or edited, is lowered to it. Raising the stroke later does not restore the earlier deadzone. [Wheel](../architecture/picking/wheel.md#inventory-list) owns the inclusive boundary and how the held value applies at a list panel edge. |
 | `spatialSelector.stroke` | number, GUI pixels | Distance for radial submenu entry, inventory-side navigation and Back dwell admission. The [inventory list](../architecture/picking/wheel.md#inventory-list) measures it from the panel edge. |
 | `spatialSelector.dwellMillis` | integer, milliseconds | Dwell threshold before a focused branch entry is entered. A value outside the supported interval clamps to its endpoints. Any legal value inside it is retained exactly rather than rounded, including one that does not coincide with an editing stop. [Configuration UI](../UI/settings-screen.md#input-interaction-controls) owns the displayed unit and slider projection of this stored value. |
 | `spatialSelector.gestureSelectionModeEnabled` | boolean | Persisted key for global gesture awareness, disabled by default. It gates the gesture shortcuts owned by [wheel](../architecture/picking/wheel.md#headless-spatial-menu-model). It is independent of `spatialSelector.gestureSkipHoldEnabled`, which only opens the root selector early. |
 | `spatialSelector.rootDistance` | number, GUI pixels | Visual root-menu distance from the center. Its effective minimum is the higher of its absolute minimum and the current `spatialSelector.stroke`. A loaded or edited value below that minimum is raised to it. Raising the stroke later raises a shorter distance to the new minimum, and lowering the stroke does not shorten an already legal distance. It does not change the deadzone or entry stroke. |
-| `spatialSelector.submenuRadiusScale` | number, multiplier | Client-local visual multiplier of the viewport-derived non-root radial radius. It applies to every radial submenu, including an inventory item's or fluid row's radial menu. It does not change the root menu's distance or any gesture threshold, and it freezes into the held gesture's snapshot like the other selector preferences. [Wheel](../architecture/picking/wheel.md#native-selector-presentation) owns the resulting option-distance layout and the inventory list's clearance. |
+| `spatialSelector.submenuRadiusScale` | number, multiplier | The client calculates each radial submenu's radius from the viewport size, then multiplies it by this value. This includes inventory item and fluid submenus. It does not change the root menu's distance or any gesture threshold. See [wheel](../architecture/picking/wheel.md#native-selector-presentation) for the resulting option layout and inventory-list clearance. |
 | `spatialSelector.inventoryMaxWidthFraction` | number, viewport-width fraction | Maximum inventory content-panel width as a fraction of the current GUI-scaled viewport width, not a fixed panel width. |
 | `spatialSelector.inventoryMaxHeightFraction` | number, viewport-height fraction | Maximum inventory content-panel height as a fraction of the current GUI-scaled viewport height, not a fixed panel height. |
 | `spatialSelector.hoverEnabled` | boolean | Persisted key for the Back gesture exception, disabled by default. When `true`, it disables [Back retrace and turn shortcuts](../architecture/picking/wheel.md#headless-spatial-menu-model). It controls neither sustained Back dwell nor protection after turn entry. While gesture awareness is disabled, the stored choice is retained unchanged but has no effect. |
-| `spatialSelector.hoverMillis` | integer, milliseconds | Sustained Back-hover dwell. `-1` (the default) follows the Entry Dwell value from the same held snapshot. Otherwise it uses the same supported interval as `spatialSelector.dwellMillis`, and every legal integer is preserved exactly without quantization. The value freezes into the held gesture's snapshot. |
+| `spatialSelector.hoverMillis` | integer, milliseconds | Sustained Back-hover dwell. `-1` (the default) follows the Entry Dwell value from the same held snapshot. Otherwise it uses the same supported interval as `spatialSelector.dwellMillis`, and every legal integer is preserved exactly without quantization. |
 | `spatialSelector.showTrail` | boolean | Whether the shared pointer/active-option trail is drawn. False hides both pointer and option trail without changing gesture selection. |
 | `spatialSelector.trailLength` | integer, retained points | Maximum retained points in the shared trail history. A larger retained history can draw a longer trail when sufficient movement exists. |
 | `spatialSelector.trailOpacity` | integer, percent | Independent opacity multiplier applied only to the trail. Zero makes the trail fully invisible without changing its history or gesture selection. Percentages above full coverage are accepted. [Wheel](../architecture/picking/wheel.md#native-selector-presentation) owns the rendered result. |
 | `spatialSelector.reduceMotion` | boolean | Reduces selector animation without changing gesture timing or selection. |
-| `spatialSelector.highContrastEnabled` | boolean | Local toggle for [high-contrast center guides](../architecture/picking/wheel.md#native-selector-presentation), disabled by default. Each hold uses the value from its press-time snapshot. |
-| `spatialSelector.preciseCapturePeriodTicks` | positive integer, ticks | Live candidate capture period for the Precise branch while it is active. A change applies to the next hold, not to the running one. |
-| `spatialSelector.contentIntentEnabled` | boolean | Whether the Details hierarchy offers its additional property and inventory-item Ping Type selection menus. While disabled, an otherwise selectable property or a directly released inventory item requests the Attention annotation instead, without changing the whole-marker Ping Type. It is frozen into the held gesture's snapshot like the other selector preferences. |
+| `spatialSelector.highContrastEnabled` | boolean | Local toggle for [high-contrast center guides](../architecture/picking/wheel.md#native-selector-presentation), disabled by default. |
+| `spatialSelector.preciseCapturePeriodTicks` | positive integer, ticks | Live candidate capture period for the Precise branch while it is active. |
+| `spatialSelector.contentIntentEnabled` | boolean | Whether the Details hierarchy offers its additional property and inventory-item Ping Type selection menus. While disabled, an otherwise selectable property or a directly released inventory item requests the Attention annotation instead, without changing the whole-marker Ping Type. |
 | `spatialSelector.inventorySelectionStayOpenEnabled` | boolean | Opt-in stay-open session for an open selector's inventory list and item menu, disabled by default. [Wheel](../architecture/picking/wheel.md#inventory-selection-stay-open) owns the behavior. |
 
 The [inventory-list sizing contract](../architecture/picking/wheel.md#inventory-list)
@@ -167,16 +172,10 @@ rewrite. Unknown nested-member preservation, guarded writeback, and
 future-version protection remain owned by
 [configuration revisioning](../architecture/config/revisioning.md).
 
-The config model supplies an immutable validated snapshot for one held gesture.
-Ordinary preference edits therefore apply to the next hold rather than mutating
-that snapshot. Compatibility's disabling relationship below still applies. The
-gesture-shortcut choice and minimum wait belong to that snapshot. Enabling
-long-press compatibility takes priority. It forces the gesture shortcut off,
-clears any previously enabled preference for persistence, and prevents it from
-being enabled while compatibility is active. Disabling compatibility does not
-restore that choice. The player must explicitly enable it again. Observing
-compatibility enabled can also end a pending shortcut under
-[wheel's input-handoff contract](../architecture/picking/wheel.md#opening-and-selection).
+Enabling long-press compatibility takes priority. It forces the gesture shortcut
+off, clears any previously enabled preference for persistence, and prevents it
+from being enabled while compatibility is active. Disabling compatibility does
+not restore that choice. The player must explicitly enable it again.
 
 The same priority applies to the double-click danger angle. Enabling
 compatibility forces its effective stored value to zero. A non-zero value is
@@ -201,10 +200,9 @@ future-version protection and invalid-file recovery remain owned by
 The controls' disabled presentation is owned by the
 [configuration UI](../UI/settings-screen.md#input-interaction-controls).
 
-Trail visibility, length, and opacity are frozen in that snapshot. Explicit
-persisted values are retained, and missing or `null` members use the model's
-initialized values without a migration that rewrites or rescales them. Gesture
-behavior is owned by
+Explicit trail visibility, length, and opacity values are retained, and missing
+or `null` members use the model's initialized values without a migration that
+rewrites or rescales them. Gesture behavior is owned by
 [wheel](../architecture/picking/wheel.md#headless-spatial-menu-model), which
 also owns the
 [Back-hover return state](../architecture/picking/wheel.md#back-hover-return-state)

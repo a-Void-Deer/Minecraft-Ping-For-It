@@ -184,12 +184,13 @@ Compare the rendered marker, HUD, chat overlay and audible feedback with the
 2. Select an item or fluid from Preview. Check for an immediate message with
    the creation quantity. Change the amount and wait for Tracking to update
    the HUD. The original message should neither change nor repeat.
-3. Combine property and Tracking selections on one target using the
-   [container checks](#shared-container-rows). On both clients, observe one
-   marker icon and a separate information row for each marker. After a resource
-   reload and after switching the locale, send a new ping and check its localized
-   text on screen and its sound. Neither a reload nor a locale switch replays
-   the earlier message.
+3. On both clients, set **Maximum Target Info Lines** (`maxTargetInfoLines`)
+   to at least `3`. Combine property and Tracking selections on one target
+   using the [container checks](#shared-container-rows). On both clients,
+   observe one marker icon and a separate information row for each marker.
+   After a resource reload and after switching the locale, send a new ping and
+   check its localized text on screen and its sound. Neither a reload nor a
+   locale switch replays the earlier message.
 
 ### Entity tracking on a multiplayer client
 

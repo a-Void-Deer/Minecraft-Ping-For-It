@@ -161,9 +161,9 @@ The inventory adapter (`pingforit:inventory`, schema 2) is dedicated. It
 declares two record fields, `pingforit:inventory.items` and
 `pingforit:inventory.fluids`, each enabled by default at permission level zero.
 Their tracking values travel only on the dedicated inventory route owned by
-[network protocol](../network/protocol.md). The atomic creation receipt carries
-one bounded creation snapshot for the selected resource as a creation-scoped
-value.
+[network protocol](../network/protocol.md). The atomic creation receipt can
+carry one bounded creation snapshot for the selected resource, as defined by
+[inventory](inventory.md#creation-snapshot-receipt).
 
 Dedicated adapters share the same creation-time authorization resolution as
 section fields. The target type's selector policy decides the manifest default,
@@ -855,36 +855,46 @@ to have caught up. A stale lane denial is neither a veto nor a grant. The
 marker-scoped creation projection creates no global lane allowance, clears no
 existing marker denial, and does not change ordinary Tracking authorization. A
 later policy, mask, permission, or child-deny change neither suppresses nor
-extends an existing marker's descriptor. A replayed or refreshed initial applies
-the same frozen set and carries the same retained creation snapshot when that
-set authorized it, never a recaptured or later Tracking quantity.
+extends an existing marker's descriptor.
 
-- No admitted non-null property Ping selection, including a create whose
-  selections are all null-annotation observations, and no active committed
-  inventory tracking yields the whole-marker kind. Those null observations stay
-  retained and projected as frozen-authorized data rather than being discarded.
-- Only admitted non-null Ping Type selections enter the explicit reference set.
-  The property kind carries exactly the complete set of admitted non-null
-  references in their deterministic order. A create mixing nullable and
-  annotated selections contributes that full non-null subset only, and a partial
-  list is never sent. A null-annotation observation is retained and projected as
-  frozen-authorized data but is not an explicit reference.
-- A marker with an active committed inventory tracking association yields the
-  inventory kind. It carries exactly one creation snapshot supplied by
-  [inventory](inventory.md#creation-snapshot-receipt) and no property refs.
-  Every other kind carries no snapshot. The kind is derived from that existing
-  tracking association and the creation step, not from a second chat metadata
-  cache or a later Tracking revision.
-- For a property content kind, the result is the suppressed kind with no
-  references when any explicit selected reference is field-denied, child-denied,
-  or incompatible under the marker's frozen authorization, when any required
-  formatting dependency of a selected property is denied (the health pair
-  requires its maximum-health field), or when the Basic target name is denied by
-  that set. This hides the whole content message rather than showing a partial
-  list. The inventory kind is suppressed with no snapshot and no references only
-  on a field, target-type, or recipient-permission denial in that frozen
-  resolution. A budget defer is not a denial and does not convert a valid
-  receipt into a payload-free `SUPPRESSED` message.
+A replayed or refreshed initial uses the same frozen grant. If the grant
+authorizes the snapshot and the server can still publish it, the initial
+carries the original value. The server never substitutes a new reading or a
+later Tracking quantity.
+
+Only an admitted property selection with a non-null Ping Type counts as an
+explicit reference. The server retains observations with null annotations and
+projects them under the frozen grant, even if all annotations are null.
+
+- **Whole marker:** The marker has no explicit property references and no
+  active, committed Tracking association.
+- **Property:** The receipt lists all explicit references in deterministic
+  order. The server never sends a partial list.
+- **Inventory:** An active, committed Tracking association selects this kind.
+  Only this kind carries a creation snapshot. It has no property references.
+
+The server suppresses the entire property receipt if any of the following
+applies under the marker's frozen authorization:
+
+- An explicitly selected property is incompatible or the grant denies access
+  to its field or child reference.
+- A required formatting dependency of a selected property is denied. Health, for
+  example, also requires maximum health.
+- The Basic target name is denied.
+
+The server suppresses the inventory receipt if any of the following applies:
+
+- The frozen grant does not authorize the selected inventory field or the Basic
+  target name.
+- The recipient's accepted manifest or schema cannot decode that lane.
+- The server can no longer publish the retained snapshot, for example because
+  the source is invalid at handoff.
+
+A `SUPPRESSED` receipt contains neither property references nor an inventory
+snapshot. The client shows no content message in chat. `CREATED` can still
+carry the marker, Basic section and frozen grant. If the server needs to wait
+for validation or budget, it [delays delivery](inventory.md#creation-snapshot-receipt)
+instead.
 
 Missing frozen-authorized property data does not suppress the descriptor. A
 selected reference that is frozen-authorized but whose value has not yet arrived

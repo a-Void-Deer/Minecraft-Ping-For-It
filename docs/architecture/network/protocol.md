@@ -46,8 +46,10 @@ common handlers. C2S means client to server. S2C means server to client.
 | [Server configuration](#reading-settings-and-requesting-changes) | `ServerConfigRequestC2SPacket`, `ServerConfigUpdateC2SPacket` | `ServerConfigSnapshotS2CPacket` |
 | [Channel update and rate policy](#route-effects-and-channel-establishment) | `UpdateChannelC2SPacket` | `RateLimitPolicyS2CPacket` |
 
-Each versioned route accepts only its own wire version. Neither endpoint tries
-another route or reinterprets bytes from another version as a fallback.
+Routes are versioned independently of one another, adapter schemas, persisted
+configuration formats and the mod version. Each versioned route accepts only
+its own wire version. Neither endpoint tries another route or reinterprets
+bytes from another version as a fallback.
 
 ### Presentation policy requests
 
@@ -72,9 +74,7 @@ broadcasts revisions.
 Every frame on `pingforit-c2s:presentation-v2` and
 `pingforit-s2c:presentation-v2` declares protocol version two. A version-one
 frame cannot establish or change the session. Version two requires no
-persistent-data migration. It does not change the Basic adapter schema, the
-inventory, presentation preview or policy route versions, the configuration
-formats or the mod version.
+persistent-data migration.
 
 ### Session and marker messages
 
@@ -83,6 +83,10 @@ then sends `RESET` with its current field choices. It ignores `CREATE` and
 `REMOVE` unless the session is ready and the intent carries the negotiated
 epoch. See [presentation snapshot](../presentation/presentation_snapshot.md)
 for negotiation and the field manifest.
+
+Every presentation response starts with the same header. Its fields in wire
+order are `kind`, `protocol`, `epoch`, `view` and `revision`. The epoch must
+be nonzero. The view and revision must be nonnegative.
 
 After negotiation the client accepts the following messages only for the
 current epoch and view. It drops corrupt presentation packets and any that
@@ -98,11 +102,12 @@ arrive when the client runtime is absent.
 
 ### What `RESET` changes
 
-`RESET` carries the epoch, a positive view number, the field mask and the
-complete child deny map, in that order. The
+`RESET` requires a positive view. Its body carries the field mask (`mask`)
+followed by the complete child deny map (`childBlack`). The
 [presentation session](../presentation/presentation_snapshot.md#route-and-negotiated-session)
 checks the epoch and view before applying the policy. Once the session is
-ready, only a newer view in that session can replace the policy.
+ready, only a newer view in that session can replace the policy. The revision
+does not determine which policy is newer.
 
 A child deny list names nested properties by adapter, field and literal path
 through a record. The decoder checks the whole map:
@@ -126,7 +131,7 @@ grants. A later `RESET` does not reauthorize either marker.
 
 ### What `CREATED` installs
 
-The client accepts `CREATED` as one unit. Its fields follow this order:
+The client accepts `CREATED` as one unit. Its body fields follow this order:
 
 1. Canonical marker snapshot, including the physical `target` immediately
    followed by the mandatory logical `targetKey`.
@@ -266,8 +271,8 @@ decides whether an annotation is eligible for that target.
 Any violation rejects both snapshot and frame. This includes unknown lanes or
 annotations, negative amounts, non-boolean flags, mismatched JSON and IDs,
 malformed, overlong or noncanonical UTF lengths, truncation and trailing
-payload bytes. The snapshot uses presentation version two without changing
-inventory version two, inventory schema two or the mod version.
+payload bytes. The snapshot has no separate version field and is decoded under
+presentation version two.
 
 ## Inventory preview/tracking route (`inventory-v2`)
 
@@ -346,9 +351,14 @@ The S2C kinds are defined in this order: `OFFER`, `POLICY`, `SELECTED`,
 ### Opening and closing a Preview
 
 `OPEN(epoch, presentationEpoch, view, requestId, target, face)` asks to inspect
-one target through its real local face. The server ignores an ID that does not
-advance past the last Preview request it opened in this session. One request
-covers both lanes, which the server authorizes independently.
+one target through its real local face. One request covers both lanes, which
+the server authorizes independently.
+
+Each `OPEN` must use a request ID greater than the last one admitted in this
+session. The server consumes the ID on admission, even if the outcome is
+`OPEN_REJECTED`. If the ID does not increase or the window for active Preview
+requests and pending `OPEN` outcomes is full, the server silently ignores the
+request without consuming a new ID.
 
 The server validates one of two bounded targets: an ordinary block or an
 uncommitted external provider candidate. The candidate carries its provider
@@ -494,10 +504,17 @@ The only values are `UPDATING`, `READY`, `UNCERTAIN`, `INCOMPLETE`, `INVALID`
 and `COMPONENT_TOO_LONG`. All three positions reject `UNAVAILABLE` and
 `EXPIRED`.
 
-`REJECT` carries the generic marker rejection first, then an optional
-inventory-specific reason. Shared causes keep their generic rejection code.
-Inventory reasons do not extend that vocabulary. `PREVIEW`, `SNAPSHOT`,
-`STREAM` and `STATUS` put their optional reason after status.
+After the common S2C header and lane byte, both selection outcomes carry a
+positive `commitId` as a fixed-width long, then a strict marker-presence byte:
+
+- `SELECTED` requires `true`, followed by the marker ID as a fixed-width long.
+- `REJECT` requires `false` and omits the marker ID. The next field is the
+  generic `MarkerRejectReason` encoded by UTF name. The optional
+  inventory-specific reason follows.
+
+Shared causes keep their generic marker rejection. Inventory reasons do not
+extend that vocabulary. `PREVIEW`, `SNAPSHOT`, `STREAM` and `STATUS` put their
+optional reason after status.
 
 Each optional reason requires a strict presence byte. If present, it has one
 explicit positive wire ID. A zero, unknown, noncanonical or out-of-scope ID
@@ -522,8 +539,7 @@ Version two defines one body format for each kind, with no separate version or
 schema inside the body. A missing presence field or reason slot corrupts the
 frame. The decoder neither infers missing fields from remaining bytes nor uses
 default reasons or an earlier unreleased body. This format uses inventory
-adapter schema two without changing server-configuration version five or the
-mod version.
+adapter schema two.
 
 See [dedicated delivery adapters](../presentation/presentation_snapshot.md#dedicated-delivery-adapters)
 for how inventory delivery fits into presentation, and [inventory](../presentation/inventory.md)
@@ -917,9 +933,7 @@ these cases:
 All three routes, including `REQUEST`, require the exact version-five format.
 Neither an earlier unreleased version-five layout nor a released version-four
 payload qualifies. The decoder never fills missing fields from leftover bytes
-or default monitor values. This protocol is independent of the presentation,
-inventory, preview and presentation-policy routes, the persisted configuration
-version and the mod version.
+or default monitor values.
 
 ## Route effects and channel establishment
 

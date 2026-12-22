@@ -174,13 +174,12 @@ remains an authoritative removal reason and is never a client record state.
 The renderable-record projection includes every stored record whose independent
 visual deadline is still active. This includes non-winners and `STALE` records.
 
-The **HUD winner slot** normally holds the server-assigned winner for a target.
-The server chooses that winner for each recipient. The client exposes the slot
-only while the referenced record is known, matches the key and is visually
-active.
-Loss-recovery cleanup can locally recompute the slot among visually active
-same-target records (see [Temporary local winner](#temporary-local-winner)). A
-later authoritative update replaces the local choice.
+For each target, the server chooses a winner for each recipient. That choice
+sets the outline assignment and normally fills the **HUD winner slot**. The
+client exposes the slot only while the referenced record is known, matches the
+key and is visually active. Loss-recovery cleanup can locally recompute the slot
+among visually active same-target records (see
+[Temporary local winner](#temporary-local-winner)).
 
 The HUD groups renderable records by frozen logical target key. For each group,
 the client considers sources from all senders, ordered newest first by the
@@ -197,31 +196,15 @@ group as follows:
    renderable sources.
 2. Otherwise use the newest renderable same-target record in source order.
 
-This primary choice is a client display decision. It can differ from the
-server-assigned winner when the winner slot is unknown, mismatched, hidden by an
-elapsed visual deadline or locally replaced after packet loss. Outline selection
-does not follow the HUD primary or the HUD winner slot. It has its own rule in
-[Outline target and retained last winner](#outline-target-and-retained-last-winner).
+Grouping records, selecting sources and choosing a primary leave records,
+visual deadlines, synchronization state, the winner slot and outline history
+unchanged.
 
-Selecting groups, sources and a primary is a read-only projection. It leaves
-records, visual deadlines, synchronization state, the winner slot and outline
-history intact. The newest-source fallback is a display choice only. It does not
-write the newest source into the HUD winner slot or change any record.
-
-| Question | Who decides | Result |
-| --- | --- | --- |
-| Which same-target marker is the announced winner? | Server, by recipient | Uses the [authoritative ordering](../authority/ping_winner.md#deterministic-authoritative-ordering). Feeds the outline assignment and the HUD winner slot. |
-| Which marker is the HUD primary? | Client | One primary per target group. It supplies the icon and position. |
-| Which content appears for a HUD target? | Client | Sources from all senders, including non-winners and displayable `STALE` records, may each contribute their own authorized information while eligible. |
-| What recovers from lost packets? | Client housekeeping | The synchronization fallback can mark records `STALE`, sibling cleanup removes superseded stale records, and fallback cleanup may locally recompute a HUD winner slot. It never assigns an outline target. |
-| Which marker supplies the outline? | Client, from the current server assignment or retained expiry history | Separate from HUD grouping, sources and local winner recomputation. See [Outline target](#outline-target-and-retained-last-winner). |
-
-For example, Alice and Bob ping the same chest. The server announces Alice's
-marker as the winner. If Alice's marker reaches its display deadline first
-while Bob's remains visible and the server has not reassigned the winner, the
-HUD can use Bob's marker as the primary. The chest does not gain an outline from
-that HUD choice. Outline selection follows the server assignment and retained
-expiry history below, not the HUD primary.
+Alice and Bob ping the same chest. The server chooses Alice's marker as the
+winner. If Alice's marker reaches its local display deadline while Bob's remains
+visible and the server assigns no new winner, the HUD uses Bob's icon and
+position. This change alone does not give Bob's marker an
+[outline](#outline-target-and-retained-last-winner).
 
 ## Outline target and retained last winner
 
@@ -234,39 +217,29 @@ record keeps that history.
 
 An accepted same-connection presentation `RESET` retires the old view's current
 assignment. If the remembered record is still stored, its history carries into
-the new view. It needs a new assignment to supply an outline unless it already
-carries, or later receives, an authoritative `EXPIRED` and remains visually
-active. A non-empty assignment in the new view replaces the remembered ID.
-Packets from the old view are rejected. A new session or store clear discards
-all history.
+the new view without a current assignment. A non-empty assignment in the new
+view replaces the remembered ID. Packets from the old view are rejected. A new
+session or store clear discards all history.
 
-Outline rendering consumes this projection. While the key's current
-authoritative assignment yields a known, matching, visually active record, that
-record is the outline target. A non-empty assignment that does not resolve that
-way leaves the key with no outline target. The projection does not revert to an
-earlier remembered ID. When the current assignment is empty, the remembered last
-winner supplies the outline target only if it carries an authoritative `EXPIRED`
-tombstone and remains within its local visual deadline. If the remembered record
-is unknown, belongs to another key, is not authoritatively expired or is no
-longer visually active, the key has no outline target. The projection never
-substitutes another visually active same-target record, whether that record is a
-`STALE` non-winner, a synchronized non-winner or a HUD presentation selection.
-The HUD primary, group sources and local HUD winner recomputation are not outline
-inputs.
+While the key's current authoritative assignment yields a known, matching,
+visually active record, that record is the outline target. A non-empty
+assignment that does not resolve that way leaves the key with no outline target
+and does not revert to an earlier remembered ID. When there is no current
+assignment, the remembered last winner supplies the outline target only if that
+record is known, matches the key, carries an authoritative `EXPIRED` tombstone
+and remains visually active. Otherwise the key has no outline target. The
+projection never substitutes another visually active same-target record.
 
-Only the record selected here is the outline target.
-[Outline rendering](../rendering/outline.md#common-entity-outlines) owns its
-consumption.
+Only the selected record is eligible for
+[outline rendering](../rendering/outline.md#common-entity-outlines).
 
 ## Temporary local winner
 
 When fallback cleanup has to remove an announced winner, the client may locally
 recompute the affected HUD winner slot among remaining visually active
-same-target records. It consumes the authoritative ordering defined in
-[ping winner](../authority/ping_winner.md) rather than restating its comparator.
-This HUD-slot recomputation is packet-loss recovery only. It never supplies the
-outline target. A later authoritative winner update replaces it. It does not
-change the server rule.
+same-target records using the authoritative ordering defined in
+[ping winner](../authority/ping_winner.md). A later authoritative winner update
+replaces the local choice.
 
 ## Local retention is not server cancellation authority
 

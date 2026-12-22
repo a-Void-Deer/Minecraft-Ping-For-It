@@ -152,7 +152,7 @@ Atomicity assertions apply to explicit snapshots, not to native sweeps across ti
 | `InventoryBudgetDelayIntegrationTest`, `InventorySyncPublisherTest` | Follow queued work through memory pressure, refusal by the transport and retry. Retained work can reach delivery without repeating content reads. |
 | `InventoryReconfigurationTest` | After a lower display allowance takes effect, the client gets a new baseline with less detail. Stripping display data does not change exact identity. |
 | `ClientInventoryV2Test`, `InventoryClientStoreTest`, `ClientInventoryTest` | Check that the request uses the captured face. Reject stale epochs and baselines, wait for distinct parts and clear state on removal. |
-| `ClientPingRuntimeContentReceiptTest` | Compares the creation message with later Tracking data while extra rows are hidden. |
+| `ClientPingRuntimeContentReceiptTest` | Receives a Tracking update while extra rows are hidden, restores the line limit and compares the updated HUD count with the unchanged creation message. |
 | `SpatialInventoryRowDisplayTest`, `SpatialInventoryLayoutTest`, `NativeSelectorContentTest` | Inspect the row data passed from preparation to painting, including the owned count-one icon stack, measured dimensions and selectable reference. |
 
 These CPU checks do not verify the pixels of the selector icon.

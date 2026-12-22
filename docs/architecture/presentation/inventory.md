@@ -522,8 +522,9 @@ second chat metadata cache nor a later Tracking revision.
 
 Each selection has one terminal outcome. The client matches it by request and
 commit, so a newer selection cannot hide a delayed result for an older commit.
-A repeated `SELECT` replays the stored outcome without repeating materialization,
-storage or the rate charge.
+Repeating a `SELECT` cannot create another marker or incur another rate charge.
+The [network protocol](../network/protocol.md#selecting-an-entry-and-receiving-the-outcome)
+defines when the server can replay the outcome.
 
 If creation fails, [ping feedback](../../UI/ping-feedback.md#inventory-tracking-creation-failure)
 shows exactly one dedicated localized line. This covers typed server rejections,
@@ -566,8 +567,18 @@ After the [selection checks](#from-preview-to-tracking), the server freezes
 the selected row it retains: resource identity, label, optional bounded display,
 authoritative `long` amount, aggregate mode and admitted annotation. Neither a
 client upload nor a recipient cache can supply a missing row. Creation would
-fail instead. For an authorized recipient, the atomic `CREATED` initial carries
-one bounded creation snapshot together with the marker and Basic section.
+fail instead.
+
+If the source is still valid at handoff, an authorized recipient gets one
+bounded snapshot in the same atomic `CREATED` initial as the marker and Basic
+section. If the source becomes invalid after creation but before handoff, the
+server can still send `CREATED` with the marker, Basic section and a
+`SUPPRESSED` receipt but no snapshot.
+
+The server stops publishing the snapshot permanently if the source becomes
+invalid, the owner loses read access or a fresh scan folds the selected exact ID
+into an aggregate. If source validation is deferred or the budget blocks
+delivery, the server retries delivery of `CREATED` later.
 
 `previewComplete` records whether the server handed off the **current complete
 cumulative Preview cut**. Finishing the physical sweep, emptying the publisher
@@ -583,8 +594,7 @@ Later Tracking revisions never rewrite this snapshot. Tracking uses a separate
 The receipt supplies no Tracking baseline, checksum input, absence-derived zero
 or evidence of source completion.
 
-Source invalidity, scope loss or a completed fold stops further publication of
-the snapshot. Marker expiry or removal neither resends it nor extends its life.
+Marker expiry or removal neither resends the snapshot nor extends its life.
 See the [receipt content descriptor](presentation_snapshot.md#receipt-content-descriptor)
 for projection authority, [names and chat](../rendering/names_chat.md#content-receipt-lifecycle)
 for the message and separate property lifecycle, and
