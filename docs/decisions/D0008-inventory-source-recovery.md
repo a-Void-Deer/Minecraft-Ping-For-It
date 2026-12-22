@@ -12,29 +12,30 @@ This record explains the identity and recovery rationale.
 
 Inventory tracking for an ordinary block ping uses the existing live Ping
 identity (the stable marker ID) and the original target identity. It adds no
-new inventory "source-instance generation"; that phrasing would make the
-lifetime of the current world object the identity, and its use of "generation"
-has no connection to Minecraft loot or world generation. Ordinary block source
-identity is dimension, block position and the original block registry ID. A
-matching Ping ID alone is not sufficient, and a BlockState or property change
-with the same registry ID does not create a new source identity.
+new inventory "source-instance generation". That phrasing would make the
+lifetime of the current world object the identity, and the term "generation"
+here has no connection to Minecraft loot or world generation. Ordinary block
+source identity is the dimension, block position and the original block
+registry ID. A matching Ping ID alone is not sufficient. A BlockState or
+property change with the same registry ID does not create a new source
+identity.
 
 A destroyed, missing or otherwise unavailable original source is a detected
-invalidity, not an empty result. On detection the live inventory status becomes
-invalid: tracking stops publishing valid updates, cancels or discards queued old
+invalidity, not an empty result. On detection, the live inventory status becomes
+invalid. Tracking stops publishing valid updates, cancels or discards queued old
 valid state, and sends the invalidation state to recipients. This status is
-separate from the Ping's normal marker lifetime; invalidation and recovery never
+separate from the Ping's normal marker lifetime. Invalidation and recovery never
 remove, shorten or extend the ordinary marker record, whose existing lifecycle
 is owned by [marker lifecycle](../architecture/authority/marker_lifecycle.md).
-While the same Ping remains alive and within its hard tracking duration — the
-Ping's ordinary marker lifetime, ending exactly at its expiry — a same-type
-container at the same coordinates may recover, even when it is a different
-world object or container instance. A trusted scan of a present
-container may legitimately report zero for a tracked item: a selected item
-absent from a complete, successful, authoritative scan is a zero even when the
-container holds other items, and an empty container is one such observation.
+While the same Ping remains alive and within its hard tracking duration, a
+same-type container at the same coordinates may recover, even when it is a
+different world object or container instance. The hard tracking duration is the
+Ping's ordinary marker lifetime and ends exactly at its expiry. A trusted scan of
+a present container may legitimately report zero for a tracked item. A selected
+item absent from a complete, successful, authoritative scan is a zero even when
+the container holds other items, and an empty container is one such observation.
 Absence before a completed observation, or an incomplete or unknown scan, is
-never a definite zero, and a different block type is not a valid source while it
+never a definite zero. A different block type is not a valid source while it
 occupies the location. If the original registry ID later returns while the same
 Ping and its hard tracking duration remain valid, the source may recover.
 
@@ -42,23 +43,22 @@ Recovery keeps the existing Ping ID. The exact recovery baseline and
 stale-data retirement mechanics are owned by
 [inventory source identity and recovery](../architecture/presentation/inventory.md#source-identity-invalidation-and-recovery).
 This inventory baseline is a new inventory-protocol concept, not a rename of the
-existing marker snapshot identity or its initial delivery, and it changes no
-marker identity.
-Baselines are per Ping+recipient: one recipient's resynchronization neither
-advances nor resets another recipient's baseline. Recipients may share an actual
-source read, but shared reads are not a shared protocol baseline and are not a
-provider source generation.
+existing marker snapshot identity or its initial delivery. It changes no marker
+identity. Each baseline belongs to one Ping and one recipient. One recipient's
+resynchronization neither advances nor resets another recipient's baseline.
+Recipients may share an actual source read, but a shared read does not create a
+shared protocol baseline or a provider source generation.
 
-Status revisions, baselines and invalidation remain required fences: they keep
+Status revisions, baselines and invalidation remain required fences. They keep
 queued or in-flight valid data from before an invalidation from resurrecting the
-invalid state, and data from before a recovery baseline from overwriting the
-recovered state. Inventory statuses, baseline and revision mechanics, and
-execution details are owned by
-[inventory preview and tracking](../architecture/presentation/inventory.md);
-wire messages are owned by [network protocol](../architecture/network/protocol.md).
+invalid state. They also keep data from before a recovery baseline from
+overwriting the recovered state. Inventory statuses, baseline and revision
+mechanics, and execution details are owned by
+[inventory preview and tracking](../architecture/presentation/inventory.md).
+Wire messages are owned by [network protocol](../architecture/network/protocol.md).
 
-The inventory tracking duration ends in a hard stop. The hard deadline follows
-the Ping's own marker lifetime exactly; the
+The inventory tracking duration ends at a hard deadline that follows the Ping's
+own marker lifetime exactly. The
 [inventory recovery contract](../architecture/presentation/inventory.md#source-identity-invalidation-and-recovery)
 owns the detailed boundary behavior and display states. Normal Ping expiry or
 removal removes the marker record as usual and is not extended by tracking,
@@ -67,30 +67,29 @@ ping after the old one is a new lifetime with its own identity and baselines.
 
 This ordinary-block decision does not change external provider identity, lease
 or removal rules, and replacement tolerance cannot revive an expired lease.
-Entity and private-inventory tracking require their own owning contracts; see
+Entity and private-inventory tracking require separate owning contracts. See
 [inventory source identity and recovery](../architecture/presentation/inventory.md#source-identity-invalidation-and-recovery).
 
 ## Rationale
 
 The ping expresses intent about a place and an original target, not about a
 particular live world object. A container can be broken and an equivalent
-same-type container can stand at the same coordinates; requiring the original
+same-type container can stand at the same coordinates. Requiring the original
 container instance for validity would reject exactly the replacement case that
 recovery exists to cover. Ordinary-block source identity therefore anchors to
 dimension, position and the original registry ID rather than to the live
-object's identity or instance lifetime, preserving the original target identity
-across ordinary world edits while still rejecting a different block.
+object's identity or instance lifetime. This preserves the original target
+identity across ordinary world edits while still rejecting a different block.
 
 The stale-data problem is a fencing problem, not an identity problem. Status,
-baseline and per-item revisions order updates inside one ping; they do not
+baseline and per-item revisions order updates inside one ping. They do not
 identify the source object. A queued update captured before invalidation, or
 before a recovery scan, is old protocol data, so advancing those fences is the
-correct tool to retire it. Fencing does not require tracking the generation or
-instance lifetime of the source object, and this boundary does not make the
-original container instance a validity requirement: same-type recovery at the
-same coordinates is explicitly allowed. Keeping the Ping ID and only advancing
-inventory state keeps the pending-ping interaction, marker record and winners as
-one continuous Ping even while inventory tracking invalidates and re-baselines.
+correct tool to retire it. Fencing therefore does not need the source object's
+generation or instance lifetime, and same-type recovery at the same coordinates
+remains valid. Keeping the Ping ID and only advancing inventory state keeps the
+pending-ping interaction, marker record and winners as one continuous Ping even
+while inventory tracking invalidates and re-baselines.
 
 ## Why not other approaches
 
@@ -119,9 +118,9 @@ one continuous Ping even while inventory tracking invalidates and re-baselines.
 
 ## Consequences
 
-Inventory tracking requires per-Ping+recipient status and baseline fences
-against queued and in-flight stale updates. These fences do not replace marker
-identity, marker lifetime or provider authority. See
+Inventory tracking requires status and baseline fences for each Ping and
+recipient against queued and in-flight stale updates. These fences do not
+replace marker identity, marker lifetime or provider authority. See
 [inventory source recovery tests](../testing/verification/inventory.md).
 
 ## Related docs

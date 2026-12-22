@@ -17,27 +17,28 @@ and current-frame renderability as separate concepts.
   `BakedModel`.
 - BER, direct entity dispatch, and VoxelShape edges can render without being
   baked models.
-- A presentation subject is the work item offered to sources; it is not itself
+- A presentation subject is the work item offered to sources. It is not itself
   evidence of geometry.
 - A subject is renderable in the current frame only when an allowed source
   emits and commits geometry and reports `RENDERED`.
 
-Canonical target identity versus presentation ownership is a separate,
-orthogonal decision recorded in
+The boundary between canonical target identity and presentation ownership is a
+separate, orthogonal decision recorded in
 [D0003](D0003-multipart-presentation-types.md).
 
 ## Rationale
 
 Eligibility cannot predict output. A live model route may be unhandled, empty,
-or failed; a non-model state may still have dynamic BER geometry. Shared-buffer
+or failed. A non-model state may still have dynamic BER geometry. Shared-buffer
 sources may also commit partial output before a recoverable exception, while an
 attempt-local buffer can discard uncommitted partial work. Honest fallback and
-duplicate suppression therefore depend on the final committed-output outcome,
-not on class names, render shape, source ownership, or invocation.
+duplicate suppression therefore depend on the final committed-output outcome
+rather than on class names, render shape, source ownership, or invocation.
 
-The separation also permits each source to use its native context: world-aware
-model data and render types for baked models, dynamic block-entity state for
-BER, instance/material data for Flywheel, and native edges for VoxelShape.
+The separation also lets each source work from its native context: baked models
+use world-aware model data and render types, BER uses dynamic block-entity
+state, Flywheel uses instance and material data, and VoxelShape uses native
+edges.
 
 ## Alternatives considered
 
@@ -59,10 +60,10 @@ BER, instance/material data for Flywheel, and native edges for VoxelShape.
 
 Every source reports `RENDERED`, `EMPTY`, or `FAILED` according to committed
 output. Route policies express attempt eligibility only. Fallback and coverage
-consume source outcomes rather than guessing from model presence. Documentation
-must use qualified terms such as "baked-model source," "Flywheel model," or
-"presentation subject" instead of using "model" or "renderable" as an
-unbounded synonym.
+consume source outcomes rather than guessing from model presence. In
+documentation, use qualified terms such as "baked-model source," "Flywheel
+model," or "presentation subject" rather than treating "model" or "renderable"
+as interchangeable general terms.
 
 ## Related docs
 

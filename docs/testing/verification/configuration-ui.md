@@ -3,22 +3,23 @@
 [Verification index](README.md) ·
 [Manual and integration scenarios](manual-integration.md#manual-and-integration-scenarios)
 
+Unless a section notes otherwise, the fixtures on this page run headlessly. They
+do not open a game client or draw the settings screen.
+
 ## Configuration recovery and selection grammar
 
 `BlockDisplayWhitelistTest` covers block-whitelist grammar and evaluation.
 `ConfigHandlerResetTest` and `ConfigDefaultsIsolationTest` cover reset and
-isolated-default state, including resetting all five marker scales;
-`ConfigHandlerDiagnosticsTest`,
-`ConfigHandlerPersistenceTest`, `ConfigHandlerVersionTest` and
-`ConfigPresentationMigrationTest` cover handler persistence, diagnostics and
-migration; `ClientConfigValidationTest` and
+isolated-default state, including resetting all five marker scales.
+`ConfigHandlerDiagnosticsTest`, `ConfigHandlerPersistenceTest`,
+`ConfigHandlerVersionTest` and `ConfigPresentationMigrationTest` cover handler
+persistence, diagnostics and migration. `ClientConfigValidationTest` and
 `ClientConfigRangePersistenceTest` cover client distances, marker scales and
 direction-indicator radius, including range limits, exact off-stop values and
-preservation of the same-version file on an untouched load and save;
+preservation of the same-version file on an untouched load and save.
 `TransparentBlockSelectionMigrationTest` covers transparent-selection migration
-and guarded writeback; and `ClientChannelCommandTest` covers the
-`pingforit channel` command with temporary files and bundled locales. These are
-headless model, handler, filesystem, command and resource fixtures.
+and guarded writeback. `ClientChannelCommandTest` covers the `pingforit channel`
+command with temporary files and bundled locales.
 
 `MarkerScaleTest` checks ordered scale stops, nearest-stop projection and exact
 midpoints. `MarkerScaleMigrationTest` exercises percentage conversion before
@@ -31,27 +32,29 @@ independently of item icon visibility. `ConfigHandlerResetTest` covers resetting
 the choice.
 
 For marker text, `ConfigHandlerPersistenceTest` covers missing keys, independent
-edits and out-of-range line counts in a same-version file. `ClientConfigValidationTest`
-checks direct edits and clamp warnings. `ConfigHandlerResetTest` includes the
-hidden name-color preference in a full reset.
+edits and out-of-range line counts in a same-version file.
+`ClientConfigValidationTest` checks direct edits and clamp warnings.
+`ConfigHandlerResetTest` includes the hidden name-color preference in a full
+reset.
 
 `ClientConfigValidationTest` checks Player Info and Team Color with explicit
-nulls and unknown names before validation, and checks the serialized values
-after validation or a null setter call. Each case retains the other mode.
+nulls and unknown names before validation, and checks the serialized values after
+validation or a null setter call. Each case retains the other mode.
 
 `ClientConfigDirectionIndicatorTest` covers the canonical position enum
-roundtrip, missing/null/unknown recovery, the 100 GUI-pixel radius default,
+roundtrip, missing, null and unknown recovery, the 100 GUI-pixel radius default,
 an off-stop 31-pixel value, and the four margin clamps.
-`DirectionIndicatorRadiusScaleTest` covers the 41 ordered radius stops, the
-center default, nearest-stop projection and clamped endpoint indices.
+`DirectionIndicatorRadiusScaleTest` covers the 41 ordered radius stops, the center
+default, nearest-stop projection and clamped endpoint indices.
 `DirectionIndicatorPositionMigrationTest` covers the real handler migration of
 the legacy visibility boolean under
 [same-version shape normalization](../../architecture/config/revisioning.md#same-version-shape-normalization),
 including present-position precedence and guarded writeback.
 
 The transformation and recovery contracts remain owned by
-[configuration revisioning](../../architecture/config/revisioning.md#ordered-migration-and-writeback);
-the selection grammar by [client configuration](../../config/client.md).
+[configuration revisioning](../../architecture/config/revisioning.md#ordered-migration-and-writeback).
+The selection grammar is owned by [client configuration](../../config/client.md).
+These are headless model, handler, filesystem, command and resource fixtures.
 
 ## Inventory and spatial-selector configuration
 
@@ -64,91 +67,96 @@ APIs.
 `SpatialSelectorSettingsTest`, `SpatialSelectorMigrationTest`,
 `SpatialSelectorStrokeMigrationTest`, `SpatialSelectorDwellMigrationTest`,
 `SpatialSelectorHoverMillisBoundaryTest` and `GestureSkipHoldConfigTest` cover
-selector settings, migrations, gesture-skip configuration and the
-inventory-panel fraction fixtures, including the obsolete keys catalogued by
-[client configuration](../../config/client.md#obsolete-keys). The settings
-cases include the stroke-bounded deadzone maximum, equality, frozen snapshots,
-non-restoring stroke edits and extended trail-opacity clamping. Entry Dwell cases
-cover saturation only outside the supported interval, exact manual and loaded
-off-stop retention, the confirmed default stop, and the ordered scale's ascending
-stops, endpoint saturation, nearest-stop round trips and upward midpoint
-projection. Back-dwell cases cover the follow default and sentinel, every legal
-explicit duration, resolution against the same held snapshot's Entry Dwell, and
-freezing. The Back-dwell boundary case keeps the exact sentinel ahead of integer
-narrowing, clamps out-of-range and fractional values, leaves a same-version
-source unrewritten, and persists clamped older-source values through guarded
-writeback.
+selector settings, migrations, gesture-skip configuration and the inventory-panel
+fraction fixtures, including the obsolete keys catalogued by
+[client configuration](../../config/client.md#obsolete-keys). The settings cases
+include the stroke-bounded deadzone maximum, equality, frozen snapshots,
+non-restoring stroke edits and extended trail-opacity clamping.
+
+Entry Dwell cases cover saturation only outside the supported interval, exact
+manual and loaded off-stop retention, the confirmed default stop, and the ordered
+scale's ascending stops, endpoint saturation, nearest-stop round trips and upward
+midpoint projection. Back-dwell cases cover the follow default and sentinel,
+every legal explicit duration, resolution against the same held snapshot's Entry
+Dwell, and freezing. The Back-dwell boundary case keeps the exact sentinel ahead
+of integer narrowing, clamps out-of-range and fractional values, leaves a
+same-version source unrewritten, and persists clamped older-source values through
+guarded writeback.
+
 `SpatialSelectorSettingsTest` covers root-distance normalization against the
-stroke; `SettingsScreenInputLayoutTest` covers the Wheel Appearance lower bound
+stroke. `SettingsScreenInputLayoutTest` covers the Wheel Appearance lower bound
 and displayed value after switching pages. The spatial-selector 0.5.2 migration
 fixtures cover the boundary, old-source-only rewrite, independent member
 revision, exact numeric matching, target and later retention, malformed-shape
 preservation and guarded handler writeback, including the Back-dwell follow
-revision. The positive wheel and target opacity preference floors and clamping
-of an explicit zero are covered by `ClientConfigBoundsTest`;
-`ClientConfigValidationTest` covers JSON
-validation and round trip across those floors alongside a trail-opacity value;
-`SpatialSelectorSettingsTest` covers trail-opacity clamping including its zero
-Off value, and `ConfigHandlerPersistenceTest` covers the combined load/save
-round trip. These are headless model, persistence and handler fixtures.
-`ClientConfigBoundsTest` also covers the 400% wheel and target font-size ceilings
-and a 1000% input clamping to them; `SettingsScreenInputLayoutTest`
-covers both mounted font-size sliders displaying and reaching the 400% ceiling.
-`SpatialSelectorSettingsTest` covers the high-contrast default Off for fresh,
-missing and null input, explicit choices and held-snapshot freezing;
-`ConfigHandlerPersistenceTest` covers its load/save round trip;
-`SettingsScreenInputLayoutTest` covers the mounted toggle updating the preference.
-These are headless model, persistence and mounted-screen cases. The render seam's
-separate zero-alpha inputs are inventoried under
-[selector overlay layout and frame rendering](rendering.md#selector-overlay-layout-and-frame-rendering).
+revision.
 
-`GestureSelectionModeConfigTest` covers Gesture Awareness's off default for
-fresh, missing and null input, the previous full snapshot constructor defaulting
-off, filesystem-backed loads without a rewrite, explicit awareness and Back
-exception choices saved under their retained keys and reloaded independently,
-and independence from long-press compatibility and opening-shortcut
-normalization. `SettingsCategoryCatalogTest` checks the Spatial selector
-gestures group's row order, including the exception's own row.
-`SettingsScreenInputLayoutTest` covers the mounted Gesture Awareness switch and
-its press-time snapshot independence, the exception appearing only while
-awareness is enabled and retaining and restoring its stored choice across
-hiding and re-enabling, Gesture Awareness remaining editable while compatibility
-mode is enabled, and the Back-Hover Dwell slider's follow stop and every Entry
-Dwell position while awareness is off. Its Back-Hover Dwell cases keep an
-off-stop duration exact through resize, category re-entry and same-stop pointer
-or keyboard input, leave the source untouched when a close saves no edit, and
-reload a crossed stop; they also cover the seconds-boundary captions.
-`ClientConfigLocalizationTest`, `SpatialSelectorSettingsLocalizationTest` and
-`SettingsLocalizationCoverageTest` cover the renamed labels, help and
-follow-value resources across the bundled locales, including the simplified
-Chinese Gesture Awareness terminology. These are headless model, persistence,
-catalog, mounted-screen and resource fixtures.
+The positive wheel and target opacity preference floors and clamping of an
+explicit zero are covered by `ClientConfigBoundsTest`. `ClientConfigValidationTest`
+covers JSON validation and round trip across those floors alongside a
+trail-opacity value. `SpatialSelectorSettingsTest` covers trail-opacity clamping
+including its zero Off value, and `ConfigHandlerPersistenceTest` covers the
+combined load and save round trip.
+
+`ClientConfigBoundsTest` also covers the 400% wheel and target font-size ceilings
+and a 1000% input clamping to them. `SettingsScreenInputLayoutTest` covers both
+mounted font-size sliders displaying and reaching the 400% ceiling.
+`SpatialSelectorSettingsTest` covers the high-contrast default Off for fresh,
+missing and null input, explicit choices and held-snapshot freezing.
+`ConfigHandlerPersistenceTest` covers its load and save round trip.
+`SettingsScreenInputLayoutTest` covers the mounted toggle updating the preference.
+
+`GestureSelectionModeConfigTest` covers Gesture Awareness's off default for fresh,
+missing and null input, the previous full snapshot constructor defaulting off,
+filesystem-backed loads without a rewrite, explicit awareness and Back exception
+choices saved under their retained keys and reloaded independently, and
+independence from long-press compatibility and opening-shortcut normalization.
+`SettingsCategoryCatalogTest` checks the Spatial selector gestures group's row
+order, including the exception's own row. `SettingsScreenInputLayoutTest` covers
+the mounted Gesture Awareness switch and its press-time snapshot independence.
+It checks the exception appearing only while awareness is enabled and retaining
+and restoring its stored choice across hiding and re-enabling. Gesture Awareness
+remains editable while compatibility mode is enabled. The mounted Back-Hover Dwell slider cases cover its follow stop and every Entry
+Dwell position while awareness is off. Its
+Back-Hover Dwell cases keep an off-stop duration exact through resize, category
+re-entry and same-stop pointer or keyboard input, leave the source untouched when
+a close saves no edit, and reload a crossed stop. They also cover the
+seconds-boundary captions. `ClientConfigLocalizationTest`,
+`SpatialSelectorSettingsLocalizationTest` and `SettingsLocalizationCoverageTest`
+cover the renamed labels, help and follow-value resources across the bundled
+locales, including the simplified Chinese Gesture Awareness terminology.
+
 Runtime gating, Back gestures and the pre-open trajectory are inventoried under
 [interaction verification](interaction.md#gesture-awareness-and-back-gestures).
 
 `VirtualPointerSensitivityScaleTest` covers stop ordering, spacing and index
 round trips, including out-of-range, nearest-stop and midpoint inputs.
-`VirtualPointerSensitivityConfigTest` covers defaults and reset, clamping,
-frozen snapshots and filesystem-backed persistence, including loads without a
-rewrite and exact off-stop save/reload. Both are headless fixtures. Runtime
-eligibility and pointer motion are covered under
+`VirtualPointerSensitivityConfigTest` covers defaults and reset, clamping, frozen
+snapshots and filesystem-backed persistence, including loads without a rewrite
+and exact off-stop save and reload. Runtime eligibility and pointer motion are
+covered under
 [interaction verification](interaction.md#gesture-shortcut-opening). The
 preference contract remains owned by
 [client configuration](../../config/client.md#spatial-selector-interaction).
 Performance controls are covered under
 [server performance contract verification](#server-performance-contract-verification).
 
+These are headless model, persistence and mounted-screen cases. The render seam's
+separate zero-alpha inputs are inventoried under
+[selector overlay layout and frame rendering](rendering.md#selector-overlay-layout-and-frame-rendering).
+
 ## Double-click Danger and inventory stay-open configuration
 
 `DoubleClickDangerConfigTest`, `ClientConfigBoundsTest`,
 `DoubleClickDangerWindowMigrationTest`, `SpatialSelectorSettingsTest`,
 `ClientConfigLocalizationTest`, `SettingsCategoryCatalogTest` and
-`OptionUtilsDecimalTest` cover the window/angle preferences, beta2 migration,
-stay-open choice, localization and catalog placement. These are headless model,
-handler, codec and resource fixtures.
-The transformation and exact values remain owned by
-[configuration revisioning](../../architecture/config/revisioning.md#ordered-migration-and-writeback);
-screen presentation by
+`OptionUtilsDecimalTest` cover the window and angle preferences, beta2 migration,
+stay-open choice, localization and catalog placement.
+
+These are headless model, handler, codec and resource fixtures. The transformation
+and exact values remain owned by
+[configuration revisioning](../../architecture/config/revisioning.md#ordered-migration-and-writeback).
+Screen presentation is owned by
 [configuration UI](../../UI/settings-screen.md#input-interaction-controls).
 
 ## Server-settings snapshots and updates
@@ -156,11 +164,8 @@ screen presentation by
 `ServerSettingsModelTest`, `ServerConfigUpdateTest`,
 `ServerConfigUpdateServiceTest`, the server-config packet fixtures,
 `ChannelPlaceholderTest` and `ChannelPlaceholderScreenTest` cover the
-server-settings request/session model, partial-merge and packet seams, and the
-channel hint/page behavior. These are headless model, packet and widget seams.
-The [transaction](../../architecture/config/changing-server-config.md) and
-[wire](../../architecture/network/protocol.md#server-configuration-routes-server-config-request-v5-server-config-update-v5-server-config-snapshot-v5)
-owners retain exact field selection and grammar.
+server-settings request and session model, partial-merge and packet seams, and the
+channel hint and page behavior.
 
 `InventoryConfigValuesTest`, `ServerInventoryConfigPacketsTest`,
 `ServerConfigVarNumbersTest`, `ServerInventoryDraftTest`,
@@ -172,47 +177,50 @@ persistence seams and the packet-facing server core.
 Each loader's `ServerConfigTransportDiagnosticsTest` exercises the production
 config send seam with headless diagnostics.
 
+These are headless model, packet and widget seams. The
+[transaction](../../architecture/config/changing-server-config.md) and
+[wire](../../architecture/network/protocol.md#server-configuration-routes-server-config-request-v5-server-config-update-v5-server-config-snapshot-v5)
+owners retain exact field selection and grammar.
+
 ## Logging-profile configuration and controls
 
 `LoggingProfileConfigTest`, `ServerConfigLoggingProfileTest`,
 `ServerSettingsLoggingProfileTest`, `LoggingProfileScreenTest`,
 `SettingsCategoryCatalogTest`, `SettingsLocalizationCoverageTest` and
-`ServerConfigVarNumbersTest` cover the client and server profile
-configuration, remote leaf, drafts, mounted dropdown rows, catalog placement
-and bundled locales. These are headless configuration, mounted-screen and
-resource fixtures.
+`ServerConfigVarNumbersTest` cover the client and server profile configuration,
+remote leaf, drafts, mounted dropdown rows, catalog placement and bundled locales.
 
 `LoggingProfileScreenTest` substitutes the GLFW key read and counts Alt checks
-when opening the [logging menus](../../UI/settings-screen.md#logging-profile-controls)
-by mouse and keyboard. It varies physical keys independently of event flags,
-changes Alt mid-menu, and checks the offered values, retained `DEBUG` caption,
-separate button and profile hints, concealment of the activation gesture and
-the effects of confirmation on the client runtime and server draft. It
-also exercises read-only rows, permission loss and configuration replacement
-while a menu is open.
+when opening the
+[logging menus](../../UI/settings-screen.md#logging-profile-controls) by mouse and
+keyboard. It varies physical keys independently of event flags, changes Alt
+mid-menu, and checks the offered values, retained `DEBUG` caption, separate
+button and profile hints, concealment of the activation gesture and the effects
+of confirmation on the client runtime and server draft. It also exercises
+read-only rows, permission loss and configuration replacement while a menu is
+open.
 
-The permission tests cover the first editable snapshot on a loading server
-Debug page and permission restoration with the menu open, just dismissed or
-absent. They simulate the frame swap and check the Preview switch and server
-draft across repeated presses, a drag and release, and the first fresh click.
+The permission tests cover the first editable snapshot on a loading server Debug
+page and permission restoration with the menu open, just dismissed or absent.
+They simulate the frame swap and check the Preview switch and server draft across
+repeated presses, a drag and release, and the first fresh click.
+
+These are headless configuration, mounted-screen and resource fixtures.
 
 ## Performance monitor coverage
 
 The [performance monitor controls](../../UI/settings-screen.md#performance-monitor-controls)
-have headless catalog, navigation, model, mounted-screen and localization
-coverage in
-`SettingsCategoryCatalogTest`, `SettingsNavigationModelTest`,
+have headless catalog, navigation, model, mounted-screen and localization coverage
+in `SettingsCategoryCatalogTest`, `SettingsNavigationModelTest`,
 `LoggingProfileScreenTest`, `ServerSettingsMonitorTest` and
 `SettingsLocalizationCoverageTest`. `MonitorLabelsLocalizationTest` loads the
-eight bundled `assets/pingforit/lang/<locale>.json` resources and asserts that
-every required monitor key is a non-blank string; that every display metric's
-label, short label and tooltip and every scope label resolve to bundled keys;
-that format and unit keys carry compatible signatures accepted by the Java
-formatter, while the other required keys contain no argument placeholders; that
-compact labels omit source and lane keys and summary short labels equal the full
-label; and that prepared HUD rows, raw-metric output and
-every status resolve per locale, with exactly three localized
-`hud.status.off` segments for an OFF status and none otherwise.
+eight bundled `assets/pingforit/lang/<locale>.json` resources. It asserts:
+
+- every required monitor key is a non-blank string.
+- every display metric's label, short label and tooltip and every scope label resolve to bundled keys.
+- format and unit keys carry compatible signatures accepted by the Java formatter, while the other required keys contain no argument placeholders.
+- compact labels omit source and lane keys, and summary short labels equal the full label.
+- prepared HUD rows, raw-metric output and every status resolve per locale, with exactly three localized `hud.status.off` segments for an OFF status and none otherwise.
 
 ### HUD UX coverage
 
@@ -227,6 +235,9 @@ Disabled-path allocation and clock coverage is under
 The projection contract is
 [HUD projection and presentation](../../architecture/presentation/inventory.md#hud-projection-and-presentation).
 
+These are headless catalog, mounted-screen, resource and HUD data checks. They do
+not verify on-screen HUD appearance.
+
 ## Server performance contract verification
 
 The [UI](../../UI/settings-screen.md#server-performance-category),
@@ -239,32 +250,34 @@ contracts are exercised by the headless fixtures below.
 `InventoryPerformanceOptionTest`, `InventoryPerformanceScaleTest` and
 `InventoryConfigRangeTest` cover the performance controls, slider scales and
 range parsing headlessly. The five slot sliders add native track coverage at
-compact and standard widths. Slot-scale cases keep the four ordinary slot
-counts' fine low stops shared with the variants field and expect one constant
-stop spacing and stop count per full doubling region from 256; the server
-tracking count keeps its own grid with doubling regions from 2048, and the
-variants field keeps its 8-step high grid. Raw snapshot and rate-only update
-frames carrying one value above each slot-field maximum, in both limit modes,
-are marked corrupt with all bytes consumed. The persistence fixture loads
-values above the current ceilings in both limit modes and expects clamping to
-those ceilings, writes nothing until a real edit, and then persists and reloads
-the clamped values without a broken backup. Common coverage spans the range,
-values, persistence, settings, packet, draft, slider-option, scale, runtime-scale
-and pooled-backend classes. The runtime-scale fixture uses a 16,384-address
-source, 64 physical slots and a 512-tick window.
+compact and standard widths. Slot-scale cases keep the four ordinary slot counts'
+fine low stops shared with the variants field and expect one constant stop
+spacing and stop count per full doubling region from 256. The server tracking
+count keeps its own grid with doubling regions from 2048, and the variants field
+keeps its 8-step high grid. Raw snapshot and rate-only update frames carrying one
+value above each slot-field maximum, in both limit modes, are marked corrupt with
+all bytes consumed. The persistence fixture loads values above the current
+ceilings in both limit modes and expects clamping to those ceilings. It writes
+nothing until a real edit, and then persists and reloads the clamped values
+without a broken backup. Common coverage spans the range, values, persistence,
+settings, packet, draft, slider-option, scale, runtime-scale and pooled-backend
+classes. The runtime-scale fixture uses a 16,384-address source, 64 physical slots
+and a 512-tick window.
 
 `PendingMemoryMigrationTest` covers pending-memory migration and guarded
-writeback for unknown data.
-`ServerInventoryConfigPacketsTest`, `ServerConfigVarNumbersTest` and
-`ModIdentityTest` cover version-five packet IDs and strict raw fixtures.
-Inventory `OFFER` value-bound coverage is owned by
+writeback for unknown data. `ServerInventoryConfigPacketsTest`,
+`ServerConfigVarNumbersTest` and `ModIdentityTest` cover version-five packet IDs
+and strict raw fixtures. Inventory `OFFER` value-bound coverage is owned by
 [inventory verification](inventory.md#resynchronization-and-budget-policy-verification).
 The server Performance localization fixtures cover all eight bundled locales.
 
+These are headless model, packet, persistence, slider-option and runtime-scale
+fixtures.
+
 ## Settings-screen navigation, catalog, layout and localization
 
-The [configuration UI](../../UI/settings-screen.md) fixtures cover model,
-catalog, geometry, headless native-widget/list and resource behavior.
+The [configuration UI](../../UI/settings-screen.md) fixtures cover model, catalog,
+geometry, headless native-widget/list and resource behavior.
 `SettingsNavigationModelTest`, `SettingsCategoryCatalogTest` and
 `PresentationFieldOutcomeTest` cover navigation, catalog and the server
 presentation policy role. The
@@ -278,118 +291,122 @@ grouping rules.
 `ClientConfigValidationTest` cover layout, native widget/list, focus, codec,
 formatting and cooldown-feedback coverage. `SettingsDropdownMenuTest` checks
 placement above and below the button, tooltip clearance, compact viewports,
-selection after scrolling and narration when the current value is absent from
-the menu.
+selection after scrolling and narration when the current value is absent from the
+menu.
 
 `SettingsCategoryCatalogTest` covers the marker scale rows and the off-screen
-pointer position entry with its mode-filtered rows: `OFF` adds neither radius nor
-margins, `CROSSHAIR` adds the radius, and `SCREEN_EDGE` adds the two paired
-margin rows. `SettingsEnumOptionTest` opens all five client enum menus and
-checks candidate order, captions, the setting hint after confirmation and the
-highlighted choice's narration, including the player-list key binding. It
-counts native saves during browsing, reselection and confirmed changes. It
-also checks that opening the marker page after clearing Player Info and Team
-Color shows both default captions without saving.
-`SettingsLocalizationCoverageTest` checks the button and candidate resources
-and their argument signatures in all eight locales, along with position value
-labels, dropdown narration usage and the formatted radius and margin labels
-and help.
+pointer position entry with its mode-filtered rows. `OFF` adds neither radius nor
+margins. `CROSSHAIR` adds the radius. `SCREEN_EDGE` adds the two paired margin
+rows. `SettingsEnumOptionTest` opens all five client enum menus and checks
+candidate order, captions, the setting hint after confirmation and the highlighted
+choice's narration, including the player-list key binding. It counts native saves
+during browsing, reselection and confirmed changes. It also checks that opening
+the marker page after clearing Player Info and Team Color shows both default
+captions without saving. `SettingsLocalizationCoverageTest` checks the button and
+candidate resources and their argument signatures in all eight locales, along
+with position value labels, dropdown narration usage and the formatted radius and
+margin labels and help.
 
-`SteppedSliderTest` covers headless integer and float slider projection,
-off-stop value and caption retention, and value codecs. The integer edit cases
-distinguish no-op and stop-crossing input from direct option edits by counting
-setter, save and change callbacks, not file writes. The
+`SteppedSliderTest` covers headless integer and float slider projection, off-stop
+value and caption retention, and value codecs. The integer edit cases distinguish
+no-op and stop-crossing input from direct option edits by counting setter, save
+and change callbacks, not file writes. The
 [settings-screen contract](../../UI/settings-screen.md#client-slider-display-and-editing)
 owns the display and editing rules.
 
 `ClientConfigLocalizationTest`, `SettingsLocalizationCoverageTest`,
 `ConfigEnumLocalizationTest`, `InventorySettingsLocalizationTest`,
 `BudgetDelayLocalizationTest`, `SpatialInventoryLocalizationTest`,
-`SpatialSelectorLocalizationTest`,
-`SpatialSelectorSettingsLocalizationTest` and
+`SpatialSelectorLocalizationTest`, `SpatialSelectorSettingsLocalizationTest` and
 `PresentationSettingsLocalizationTest` cover localization resources and format
 expectations across all eight bundled locales.
+
+These are headless model, catalog, layout, widget and resource fixtures. They do
+not show rendered controls or narration.
 
 ## Assembled settings-screen input and close coverage
 
 `SettingsScreenInputLayoutTest` assembles the production screen and dispatches
 native mouse, keyboard, wheel and slider-drag input headlessly, with caption
-reflow, dialog recovery and binding/close-path cases. Its mounted sensitivity
+reflow, dialog recovery and binding and close-path cases. Its mounted sensitivity
 slider cases check off-stop caption and value retention with handle projection
 through resize and re-entry. They distinguish same-stop input from drag and
-keyboard edits, and compare an unchanged source file on untouched close with
-the persisted final value after editing.
+keyboard edits. They compare an unchanged source file on untouched close with the
+persisted final value after editing.
 
-The [dropdown cases](../../UI/settings-screen.md#dropdown-controls) count
-setter and native save calls when skipping intermediate choices. They cover
-caption and arrow clicks, held keys, Tab traversal, cancellation without
-activating Back, wheel routing, scrollbar dragging, focus after row reflow and
-stale input after resize, configuration replacement or a policy broadcast.
-The server cases check the button and candidate hints for Default Channel
-Mode and the Server Policy target type. They inspect the channel draft and its
-dirty fields before and after permission loss. For Server Policy they check
-the selected rule view and pending requests for both a read-only viewer and
-an editor. During a permission broadcast, initial load or refresh, the tests
-check that stale clicks neither focus a newly enabled selector field nor
-submit a whitelist-only change. A fresh click after the frame swap lets the
-user type in the field.
+The [dropdown cases](../../UI/settings-screen.md#dropdown-controls) count setter
+and native save calls when skipping intermediate choices. They cover caption and
+arrow clicks, held keys, Tab traversal, cancellation without activating Back,
+wheel routing, scrollbar dragging, focus after row reflow and stale input after
+resize, configuration replacement or a policy broadcast. The server cases check
+the button and candidate hints for Default Channel Mode and the Server Policy
+target type. They inspect the channel draft and its dirty fields before and after
+permission loss. For Server Policy they check the selected rule view and pending
+requests for both a read-only viewer and an editor. During a permission broadcast,
+initial load or refresh, the tests check that stale clicks neither focus a newly
+enabled selector field nor submit a whitelist-only change. A fresh click after the
+frame swap lets the user type in the field.
 
-The mounted marker controls check independent edits, exact off-stop captions
-and handle projection through resize and category re-entry, and persistence
-after selecting the last stop. The layout cases check a full row for each of
-the first two controls, a pair, and a left half-row with no focusable neighbor.
-They exercise narrow windows and a caption too long for a half-width slider.
-Keyboard edits that join or split a pair check focus and scroll position at
-both edges of the list viewport.
-For live rendering and interaction, see
+The mounted marker controls check independent edits, exact off-stop captions and
+handle projection through resize and category re-entry, and persistence after
+selecting the last stop. The layout cases check a full row for each of the first
+two controls, a pair, and a left half-row with no focusable neighbor. They exercise
+narrow windows and a caption too long for a half-width slider. Keyboard edits that
+join or split a pair check focus and scroll position at both edges of the list
+viewport. For live rendering and interaction, see
 [marker target presentation](manual-integration.md#marker-target-presentation).
 
-The same headless fixture also covers the linked Center Deadzone and Entry
-Stroke Length sliders under mouse drag and keyboard edit, including immediate
-deadzone clamping, the refreshed slider cap and no restoration on a later
-increase. It also covers the mounted Wheel and Wheel Target Opacity sliders at
-their positive minimum, the Trail Opacity slider at zero, and legal off-stop
-retention. Entry Dwell mounted cases write every pointer stop's exact duration
-and keep a hand-loaded off-stop duration, its projected handle and its caption
-unchanged through resize, category re-entry and same-stop pointer or keyboard
-input until a different stop commits. Caption cases show exact milliseconds
-below one second and exact seconds from one second upward, including fractional
-and whole-second forms. The fixture injects snapshot, permission, parent-screen,
-file-writer and failure state while bypassing GPU, mouse/window and title work.
+The same headless fixture covers the linked Center Deadzone and Entry Stroke
+Length sliders under mouse drag and keyboard edit, including immediate deadzone
+clamping, the refreshed slider cap and no restoration on a later increase. It
+also covers the mounted Wheel and Wheel Target Opacity sliders at their positive
+minimum, the Trail Opacity slider at zero, and legal off-stop retention. Entry
+Dwell mounted cases write every pointer stop's exact duration. They keep a
+hand-loaded off-stop duration, its projected handle and its caption unchanged
+through resize, category re-entry and same-stop pointer or keyboard input until a
+different stop commits. Caption cases show exact milliseconds below one second
+and exact seconds from one second upward, including fractional and whole-second
+forms. The fixture injects snapshot, permission, parent-screen, file-writer and
+failure state while bypassing GPU, mouse, window and title work.
 
 The same headless fixture covers the off-screen pointer controls through native
-dispatch: switching the position rebuilds the mode-specific rows while retaining
-focus, list scroll and values hidden by the previous mode, and exposes the radius
+dispatch. Switching the position rebuilds the mode-specific rows while retaining
+focus, list scroll and values hidden by the previous mode. It exposes the radius
 or paired margin sliders for the active mode. The radius slider has 41 editing
 stops at equal track spacing, covering 20 to 500 GUI pixels with 100 at the
-center; the mouse selects the nearest stop, endpoint clicks reach 20 and 500, and
-either arrow advances one stop, at compact and standard widths. A hand-written
-31 GUI pixels remains the effective and displayed value while the handle
-projects to the nearest stop (30); clicks or drags within that stop do not
-rewrite 31, and selecting another stop uses that stop's value. The margin
-sliders retain one-GUI-pixel arrow steps and endpoint clicks, and the four
-margin controls also check narrow-viewport pair stacking, while the radius stays
-a single row. Both slider groups check formatted captions and attached help.
-Editing a control, switching to a mode that hides it, and then finishing with
-Done saves the hidden edit, while returning to the overview with Back alone does
-not write.
+center. The mouse selects the nearest stop, endpoint clicks reach 20 and 500, and
+either arrow advances one stop, at compact and standard widths. A hand-written 31
+GUI pixels remains the effective and displayed value while the handle projects to
+the nearest stop (30). Clicks or drags within that stop do not rewrite 31, and
+selecting another stop uses that stop's value. The margin sliders retain
+one-GUI-pixel arrow steps and endpoint clicks. The four margin controls also check
+narrow-viewport pair stacking, while the radius stays a single row. Both slider
+groups check formatted captions and attached help. Editing a control, switching
+to a mode that hides it, and then finishing with Done saves the hidden edit.
+Returning to the overview with Back alone does not write.
 
 The Item Icon Background case checks that toggling Item Icons hides and restores
 the row after input dispatch, retaining focus, scroll and the draft across all
-pointer modes. The marker text case checks independent color controls, a
-keyboard edit to Preserve Target Name Colors that survives hiding the row,
-and clicks at both ends of the line slider, including the Hidden caption.
-Both cases check that Back alone
-leaves the file untouched and Done saves a hidden edit for the next session.
+pointer modes. The marker text case checks independent color controls, a keyboard
+edit to Preserve Target Name Colors that survives hiding the row, and clicks at
+both ends of the line slider, including the Hidden caption. Both cases check that
+Back alone leaves the file untouched and Done saves a hidden edit for the next
+session.
 
 Live mode switching, tooltip presentation and keyboard-focus visibility for the
-off-screen pointer controls still need client validation; see the
-[direction-indicator scenario](manual-integration.md#direction-indicator).
-Live dropdown rendering, tooltips, spoken narration, GUI scale changes and
-physical Alt or Option input still need client validation; see the
+off-screen pointer controls remain unverified. See the
+[direction-indicator scenario](manual-integration.md#direction-indicator). Live
+dropdown rendering, tooltips, spoken narration, GUI scale changes and physical
+Alt or Option input also remain unverified. See the
 [settings scenario](manual-integration.md#settings).
 
 ## Assembled settings-screen resize
 
 `SettingsScreenResizeTest` assembles production widgets and runs four headless
-resize cases.
+resize cases. A client overview reset recovers after a native resize without
+rebuilding the page. Reset is never offered on the server overview or on either
+scope's leaf pages. A retained subgroup heading keeps full-text help when a
+native resize makes it clip. The server presentation heading retains its
+dedicated help instead of generic full-text help.
+
+These are headless mounted-widget layout checks. They do not render the screen.

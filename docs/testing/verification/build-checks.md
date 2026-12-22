@@ -8,48 +8,60 @@
 Use the [repository README](../../../README.md#install-build-and-verify) for
 wrapper commands and JDK requirements.
 
-| Check | Task | Purpose |
-| --- | --- | --- |
-| Common tests | `:common:test` | Exercise the shared JUnit Platform suite. |
-| Loader tests | `:fabric:test`, `:forge:test`, `:neoforge:test` | Exercise headless fixtures on each loader's classpath. Native tests with additional requirements are listed [below](#native-classpath-verification). |
-| Compilation | `compileJava`, `compileTestJava` | Compile main and test source sets against their resolved dependencies. |
-| Verification lifecycle | `check` | Run the project's configured verification tasks. |
-| API docs | `javadoc` | Generate Javadoc. |
-| Loader packaging | `:fabric:build`, `:forge:build`, `:neoforge:build` | Build each loader and its artifacts. |
-| Shippable jar identity | `verifyModIdentity` | Build all three loader packages and inspect their expected main jars in `build/libs` for fork metadata, resource and Mixin packaging, and selected legacy references. |
+| Task | What it checks or produces |
+| --- | --- |
+| `:common:test` | Runs the shared suite on the JUnit Platform. |
+| `:fabric:test`, `:forge:test`, `:neoforge:test` | Run headless fixtures on each loader's test classpath. Some [native fixtures](#native-classpath-verification) require a different classpath. |
+| `compileJava`, `compileTestJava` | Compile the main and test source sets against their resolved dependencies. |
+| `check` | Runs the project's configured verification tasks. |
+| `javadoc` | Generates the API documentation. |
+| `:fabric:build`, `:forge:build`, `:neoforge:build` | Build each loader's artifacts. |
+| `verifyModIdentity` | Builds all three loader packages and inspects the expected main jars in each loader's `build/libs`. It checks fork metadata, resources, Mixin packaging and selected legacy references. |
 
-Each loader compiles Common Java and packages shared resources. Fabric uses the
-common Mixin config and Loom's intermediary refmap; Forge and NeoForge use
-loader-local official-Mojmap configs. Archive content and loader launch are
-separate check scopes.
+Each loader compiles the Common Java sources and packages shared resources. Fabric uses the
+common Mixin configuration and Loom's intermediary refmap. Forge and NeoForge
+each supply a configuration for official Mojmap names.
+
+Inspecting a jar does not establish that a loader can launch it.
 
 ## Documentation tooling coverage
 
 | Command | Purpose |
 | --- | --- |
-| `python -B scripts/docs/broken_link_check.py` | Resolve local links and heading anchors; report external URLs without fetching them. |
+| `python -B scripts/docs/broken_link_check.py` | Resolve local links and heading anchors. Report external URLs without fetching them. |
 | `python -B scripts/docs/count_duplicate_links.py` | Report repeat document links, optionally grouping sections of the same destination with `--ignore-chapter-anchors`. |
-| `python -B scripts/docs/tests/test_documentation_links.py -v` | Exercise the shared Markdown scanner and both CLIs with parser, target resolution, Git ignore and UTF-8 process fixtures. Deterministic work checks count operations over finite inputs, rather than measuring runtime or proving full Markdown conformance. |
+| `python -B scripts/docs/tests/test_documentation_links.py -v` | Exercise the shared Markdown scanner and both CLIs. Fixtures check parsing, target resolution, Git ignore rules and UTF-8 handling across processes. |
+
+The work checks count operations on finite inputs. They neither measure
+elapsed time nor establish conformance to the full Markdown grammar.
 
 ## Native classpath verification
 
-| Fixture | Classpath and assertions |
-| --- | --- |
-| `InventoryFluidLoaderIntegrationTest` | An external Gradle init script supplies `fluidSourceIntegration` for each loader's native classpath and selects the fixture with `pingforit.test.fluidLoader`. The fixtures check that re-acquiring a native route with the same detached layout cannot reuse stale source proof, and that a fresh scan recovers after proof is cleared. A Common-only classpath lacks the required loader fixtures. |
-| Forge fluid presentation, amount, registry and freezer | Dedicated tests require the patched Forge jar first; `:forge:test` is vanilla-first and lacks the patched `Fluid.getFluidType()` API. The native fixtures exercise `FluidType` descriptions and still textures, native amount handling, registry lookup and freezing. The Forge fluid source selection also uses the patched-first classpath. |
-| `FluidPresentationClassSafetyTest`, `FluidRegistryClassSafetyTest` | Use a client-free classpath to check that service discovery and selected failure cases do not require client classes. The registry fixture also exercises discovery through a real service-loader module layer. |
+An external Gradle init script supplies `fluidSourceIntegration` for each
+loader's native classpath. `pingforit.test.fluidLoader` selects the loader
+for `InventoryFluidLoaderIntegrationTest`.
 
-These are headless classpath checks, not Forge ModLauncher/FML or game launch
-tests. See [native fluid regressions](inventory.md#native-fluid-boundary-regressions)
-for individual test locators.
+| Fixture | Required input | What the fixture checks |
+| --- | --- | --- |
+| `InventoryFluidLoaderIntegrationTest` | Native APIs and test fixtures for the selected loader. | Reacquiring a native route with the same detached layout cannot reuse stale proof. After the fixture clears the proof, a fresh scan recovers. |
+| Forge fluid tests | Put the patched Forge jar first, including for the Forge fluid source run. | The fixtures exercise `FluidType` descriptions and still textures, native amounts, registry lookup and freezing. |
+| `FluidPresentationClassSafetyTest`, `FluidRegistryClassSafetyTest` | Use a classpath without client classes. | Service discovery and selected failure paths work without linking the client. The registry test also discovers a provider through a real service-loader module layer. |
+
+The Common classpath alone lacks the loader fixtures. `:forge:test` puts
+vanilla first, so it lacks the patched `Fluid.getFluidType()` API. These
+[native fluid checks](inventory.md#native-fluid-boundary-regressions) run
+headlessly. They do not launch Forge ModLauncher, FML or the game.
 
 ## Archive content checks
 
+These are separate inspections, not assertions made by `verifyModIdentity`.
+
 | Artifact or input | What to check |
 | --- | --- |
-| Main jars | Inspect pool classes and the common tank key in all three loaders; check that the tank topology and resolver are NeoForge-only. Inspect selected production service descriptors, protocol constants and exclusions for test fixtures and foreign-loader packages. |
-| Main, source and Javadoc jars | Check that the test network SPI is absent from the loader archives. For shared pool sources, compare selected Forge/NeoForge sources after line-ending normalization and check presence, not text equality, in Fabric's remapped sources. |
-| NeoForge creation-snapshot classpaths | Check that the native loader event class resolves on the test runtime classpath and is absent from the compile classpath. This checks class resolution, not FML launch. |
+| Main jars | Look for pool classes and the common tank key in all three loaders. Only NeoForge should contain the tank topology and resolver. Inspect selected production service descriptors and protocol constants. Exclude test fixtures and packages for other loaders. |
+| Main, source and Javadoc jars | Check that none of the loader archives contains the test network SPI. |
+| Shared pool sources | Normalize line endings before comparing selected Forge and NeoForge sources. In Fabric's remapped sources, check presence rather than text equality. |
+| NeoForge creation snapshot | Check that the native loader event class resolves on the test runtime classpath and is absent from the compile classpath. This tests class resolution, not FML launch. |
 
 ### Slot-budget artifact check
 
@@ -61,26 +73,22 @@ cap constants. The network and persistence fixtures are listed under
 
 | Fixture | Input and assertion |
 | --- | --- |
-| `PlatformInventoryResidentTest` (Common) | Compare inherited and overridden methods with a generated overlong class name. Refusal at the lookup bound must remain unclassified, not proof of an override. |
-| `Log4jDiagnosticOutputBoundaryTest` | Use a synchronous appender fixture to check logger and appender filtering and which escaping output failures are reported as diagnostics self-faults. |
-| `InventoryMonitorHudAbiTest` | Check the hook and render contract on mapped target bytecode. The executable gate truth table substitutes only the terminal draw and needs `LoadingModList` bootstrap on the Forge and NeoForge classpaths; the static ABI checks do not require it. |
+| `PlatformInventoryResidentTest` (Common) | Compares inherited and overridden methods with a generated overlong class name. A lookup refused at the bound stays unclassified rather than counting as an override. |
+| `Log4jDiagnosticOutputBoundaryTest` | A synchronous appender distinguishes logger filters from appender filters. Only output failures that escape the appender reach diagnostics as self-faults. |
+| `InventoryMonitorHudAbiTest` | Static checks inspect the hook and rendering calls in mapped bytecode. The executable test varies the conditions for drawing and replaces only the final draw with a counter. On Forge and NeoForge that test needs `LoadingModList` bootstrap. The static checks do not. |
 
 ## Stock-GUI GPU probe
 
-Use stock game assets, real GUI shaders, `GuiGraphics.flush` and production quad
-submission in a hidden OpenGL context. Check framebuffer opacity and tint,
-queued and following draw order, caller-state preservation, injected-failure
-recovery and default uniforms on subsequent stock draws. This exercises the
-stock-GUI path, not live Minecraft or a loader launch. See
-[base-fluid icon presentation](rendering.md#base-fluid-icon-presentation) for the
-headless icon fixtures.
+The [hidden-window probe](manual-integration.md#stock-gui-gpu-probe) checks
+framebuffer pixels and graphics state. The [base-fluid icon fixtures](rendering.md#base-fluid-icon-presentation)
+exercise the icon path headlessly. Neither is a live game or loader launch.
 
 ## Verification negative controls
 
 | Fixture | Controlled input | Expected behavior |
 | --- | --- | --- |
-| `InventoryFluidCoordinatedSourceTest` | Sibling removal during the guarded fluid source's tail authority check; getter or codec reentry | Sibling removal prevents the getter. Reentry refuses the outer read without publishing the provisional value. |
-| `InventoryProductionPolicyTest` | Canonical marker or only its sidecar removed at creation handoff | Canonical removal prevents `CREATED` delivery to all recipients; sidecar-only removal preserves the remaining audience fallback. |
-| `InventoryTerminalPreviewResetTest` | Transport, byte-budget or retained-memory refusal defers terminal `INVALID` across a same-epoch reset | Retry preserves `INVALID` rather than substituting `INCOMPLETE`. |
-| `InventoryPreviewResetLifecycleTest` | A full control queue defers replacement `OPENED` | Deliver the replacement `OPENED` before the retained terminal outcome. |
-| `InventoryPreviewResetLifecycleTest` | Old-view `CLOSE` with matching and mismatched session identity | Permit cancellation only for the matching request in the matching session. |
+| `InventoryFluidCoordinatedSourceTest` | Remove a sibling during the final authority check on the guarded fluid source. | The provider rejects the read before the getter runs. |
+| `InventoryFluidCoordinatedSourceTest` | Reenter the read from a getter or codec. | The outer read fails without publishing its provisional value. |
+| `InventoryProductionPolicyTest` | Suppress the initial inventory content in `CREATED`. | The [marker can still be delivered](inventory.md#creation-snapshot-server-coverage) without the selected resource. A [separate client check](presentation.md#immediate-inventory-creation-snapshot-coverage) finds no content chat. |
+| `InventoryTerminalPreviewResetTest` | Reset within the same epoch. | [Terminal retry](inventory.md#terminal-preview-evidence-and-active-demand) preserves `INVALID` rather than substituting `INCOMPLETE`. |
+| `InventoryPreviewResetLifecycleTest` | Defer replacement `OPENED` or send an old-view `CLOSE`. | Check [handoff order](inventory.md#terminal-preview-evidence-and-active-demand) and [cancellation ownership](inventory.md#current-preview-retry-typed-outcome-and-tracking-feedback-coverage). |

@@ -1,81 +1,62 @@
 # Double-click Danger
 
-This focused architecture contract owns the client-local repeated short-press
-gesture that derives additional ordinary `danger` creates from one short-press
-interaction. It does not own press-time capture, target identity, catalog
-membership, validation, rate enforcement, marker lifecycle, presentation or
-feedback, and it does not define a second marker type. The two preference keys
-are catalogued in
-[client configuration](../../config/client.md#press-wheel-and-cancellation-interaction),
-and the controls that expose them are owned by the
-[configuration UI](../../UI/settings-screen.md#input-interaction-controls).
+Tap Ping again quickly without turning too far to request a `danger` ping on
+the first tap's target. Each qualifying tap requests another ordinary ping
+rather than changing the first marker. The client recognizes the gesture
+locally. See
+[client configuration](../../config/client.md#press-wheel-and-cancellation-interaction)
+for the two preferences and the
+[configuration UI](../../UI/settings-screen.md#input-interaction-controls)
+for their controls.
 
 ## Ordinary first short press
 
-A first short press is never delayed to detect a repeat. Its release follows the
-ordinary [baseline release outcome](../picking/capture.md#baseline-release-and-actual-wheel-opening)
-unchanged: an immediate default-Ping-Type create once capture is ready, a wait
-for a pending capture, or the same default create after an eligibility threshold
-when no wheel actually opened. The first press's own action is never replaced by
-`danger`, and no extra double-click wait is inserted before it.
+The first tap never waits for a repeat. If no wheel actually opened, the
+[ordinary release rule](../picking/capture.md#baseline-release-and-actual-wheel-opening)
+requests the default Ping Type as soon as capture is ready. This applies even
+if the press lasted long enough to open the wheel. The gesture never replaces
+that first action with `danger`.
 
 ## Adjacent-press qualification
 
-A later physical press participates only when two independent conditions hold:
+Each later physical press must pass both checks:
 
-- its physical down edge is no later than the configured adjacent-press window
-  after the preceding qualifying physical down edge, with equality at the window
-  boundary still qualifying; and
-- its pointer turn remains strictly inside the configured angle tolerance.
+| Check | Measure from | Qualifies when |
+| --- | --- | --- |
+| Time between key-down events | Previous qualifying press | The gap is **at most** the configured window. |
+| Turn angle | First press in the sequence | The turn is **strictly less than** the configured tolerance. |
 
-The window is compared between adjacent down edges, while the angle is always
-measured from the first press of the sequence. Second and later presses can
-therefore each qualify on their own adjacency and still derive the same
-`danger` intent, so a sequence can continue beyond a single pair. A tolerance at
-the angle boundary does not qualify, and a zero tolerance disables the gesture
-entirely rather than demanding an exactly unchanged ray. The window and the
-tolerance are bounded; the
+For a third tap, compare the time with the second tap but the angle with the
+first. The sequence can continue beyond a pair. A zero tolerance disables the
+gesture even if the ray never moves. Both settings are bounded. See the
 [client configuration](../../config/client.md#press-wheel-and-cancellation-interaction)
-catalogue owns their keys and meanings.
+catalogue for their keys and meanings.
 
 ## Capture, identity and dispatch
 
-A qualifying press's short-release action reuses the sequence's first capture:
-its target, ray and resolved Target Type. It dispatches one ordinary `danger`
-create carrying a new
-interaction token and request identity derived from that stored capture; it does
-not cast a second selection ray for the short-press target, so a later ray or
-camera motion never retargets the action. Reusing the frozen capture is input
-policy only: [capture](../picking/capture.md) retains ownership of the captured
-context and of the asynchronous-completion fence, and
-[long-press compatibility](long-press-compatibility.md) retains ownership of its
-own fresh and deferred presses.
+Each qualifying tap reuses the first [capture](../picking/capture.md): its
+ray, target and resolved Target Type. The client issues one ordinary `danger`
+request with a fresh interaction token and request identity. It never casts
+another ray to choose the tap's target.
 
-Derivation also depends on the first interaction's default create reaching its
-qualifying local dispatch outcome: a first action whose create is rejected before
-dispatch, or whose interaction is aborted, discards the sequence instead of
-yielding derived creates.
+The resolved Target Type must allow `danger` as a whole-marker Ping Type under
+the [catalogs](../identity/catalogs.md#target-type-resolution-and-fixed-order).
+There is no substitute type, and the gesture grants no extra property or item
+permissions.
 
-The derived create is otherwise an ordinary action. Each one receives its own
-local and server validation, courtesy rate decision, Marker ID assignment,
-arrival ordering, expiry, audience, chat and sound feedback, and same-target
-winner outcome. It adds no network message shape, no server-side mutation and no
-new feedback event. The whole-marker type is `danger`, so the resolved Target
-Type's ordered Ping Type set must allow it under
-[catalogs](../identity/catalogs.md#target-type-resolution-and-fixed-order); no
-other type is substituted, and property or item Ping Type permissions are not
-widened.
+Each request goes through its own local and server validation and courtesy
+rate check. Marker ID assignment, arrival order, expiry, audience, chat and
+sound feedback, and same-target winner selection apply independently. The
+gesture needs no new packet format, server operation or feedback event.
 
 ## Active mouse input
 
-The angle uses the player's active mouse input. Only an ordinary gameplay mouse callback with the
-mouse grabbed and the window focused contributes. Each valid sample is converted
-to degrees with the vanilla sensitivity in force when that sample is delivered,
-without camera smoothing, including vanilla spyglass sensitivity and invert
-options. Yaw and pitch keep their direction and combine into one net turn, so an
-out-and-back movement cancels. The compared angle is the three-dimensional angle
-between the first press ray and the virtual endpoint reached by applying that net
-turn to the same ray.
+Only gameplay mouse callbacks with the mouse grabbed and the window focused
+contribute to the angle. The client converts each sample to degrees using the
+vanilla sensitivity, spyglass and invert options in effect when it arrives.
+It skips camera smoothing. Signed yaw and pitch combine into one net turn, so
+an out-and-back movement cancels. Apply that turn to the first press ray and
+measure the three-dimensional angle between the original and resulting rays.
 
 Smoothed camera residuals, camera motion applied directly by another mod, input
 while a GUI is open or the selector owns the mouse, an unfocused window, and
@@ -88,41 +69,32 @@ it.
 
 ## Short release, wheel and pending first capture
 
-A qualifying press's short release dispatches the derived `danger` create. If
-that press actually opens a wheel, only that press follows the wheel: the open
-selector's hold timing is measured from that press, that press's own ray is
-captured under [capture](../picking/capture.md#ordinary-and-asynchronous-capture),
-and the sequence does not retroactively change the open selector or replay into
-another press. Without an actual open, the ordinary short-tap boundary applies
-unchanged.
+If a qualifying press opens a wheel, that wheel alone handles the release.
+It uses the later press's own time, ray and Cancel Marker choice under
+[ordinary capture](../picking/capture.md#ordinary-and-asynchronous-capture).
+The client never replays that press. If no wheel opens, the release counts
+as a tap even if the player held the key past the threshold.
 
-While the first capture is still pending, qualifying later presses may be
-retained within a bounded store (a memory bound, not a product tap-count cap)
-and submitted one at a time after the first interaction's default create
-reaches its qualifying local dispatch outcome.
+The first tap's default request must reach the sender before any dependent
+`danger` request can go out. The client need not wait for server confirmation.
 
-A later press that does not match is not deferred by this gesture: it returns to
-the ordinary fresh-press path. If that fresh press supersedes the first
-interaction, the retained dependent `danger` presses become stale with it and
-are discarded. [Capture](../picking/capture.md#ordinary-and-asynchronous-capture)
-owns ordinary token replacement and pending ownership; this gesture adds no
-deferred press.
+| First tap | What happens to qualifying later taps |
+| --- | --- |
+| Capture still pending | Keep a bounded count for this sequence only. The bound limits storage, not the number of taps allowed in play. |
+| Default request dispatched locally | Submit the taps one at a time. A later server rejection of the first request cannot undo a submission. |
+| Aborted, superseded or otherwise ended without dispatch | Discard the dependent taps without retrying. |
 
-A first interaction that is aborted, or whose create is not handed to the
-sender, clears those dependent presses instead of submitting them. Submission
-does not wait for server acknowledgement, and a late server rejection of the
-first create does not roll back a later submitted create. This is not a
-multi-target queue: it holds only the dependent repeated presses of one
-sequence, and the existing fresh/deferred ownership remains in force.
+A press that fails either check starts an ordinary fresh interaction. If it
+replaces the first interaction's token, the first capture and its pending taps
+become stale together. Only [long-press compatibility](long-press-compatibility.md)
+can defer a fresh press.
 
 ## Compatibility and input priority
 
-Long-press compatibility and this gesture are mutually exclusive. The
-[mode owner](long-press-compatibility.md#observed-mode-and-slice) determines
-when the gesture is unavailable and how its recognition state is cleared, and
-keeps the abort behavior of an observed mode change. The persisted angle is
-held at its disabled zero value while compatibility is enabled; that persistence
-relationship is owned by
+Long-press compatibility and this gesture are mutually exclusive. See
+[mode changes](long-press-compatibility.md#observed-mode-and-slice) for when
+the client clears recognition or aborts an interaction. The persisted angle
+stays at zero while compatibility is enabled. See
 [client configuration](../../config/client.md#press-wheel-and-cancellation-interaction)
 and [configuration revisioning](../config/revisioning.md#same-version-shape-normalization).
 

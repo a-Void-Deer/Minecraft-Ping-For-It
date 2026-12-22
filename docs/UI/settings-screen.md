@@ -1,60 +1,64 @@
 # Configuration UI
 
-This topic owns the client settings screen, its client/server scope navigation
-and category layout, and its server-settings UI workflow. It does not own the
-client file catalogue ([client configuration](../config/client.md)), the
-persisted server file catalogue
-([server configuration](../config/server.md)), the remote change transaction
-([changing server configuration](../architecture/config/changing-server-config.md)),
-the presentation policy rule-view route and selector semantics
-([presentation snapshot](../architecture/presentation/presentation_snapshot.md)),
-the permission requirement for editing
-([server configuration authority](../architecture/authority/server-config.md)),
-server-side enforcement ([security](../architecture/security.md)), or handler
-persistence policy
-([configuration revisioning](../architecture/config/revisioning.md)).
+The settings screen lets a player edit client preferences, view server
+settings, and use server editing and presentation policy controls when allowed.
+It has scope tabs for the client and server sides, with category pages inside
+each scope. Client changes are local. Any authenticated player can view the
+server settings and presentation policy rule view, while editing requires
+inherent server permission level 3 and server-side enforcement. See
+[server configuration authority](../architecture/authority/server-config.md) and
+[security](../architecture/security.md). This page describes the screen
+structure, control behavior, client and server workflows, saving, reset, and
+file actions.
+
+[Client configuration](../config/client.md) catalogues the client file and
+[server configuration](../config/server.md) the persisted server file.
+[Changing server configuration](../architecture/config/changing-server-config.md)
+covers the remote change transaction.
+[Presentation snapshot](../architecture/presentation/presentation_snapshot.md)
+covers the policy rule-view route and selector semantics, and
+[configuration revisioning](../architecture/config/revisioning.md) covers
+handler persistence policy.
 
 ## Screen structure
 
 The settings screen is a root screen with native vanilla-style scope tabs for
 the client and server scopes. Each scope tab opens an overview of category
-navigation buttons; a category button carries an ellipsis to mark that it opens
+navigation buttons. A category button carries an ellipsis to mark that it opens
 a further page instead of performing an action.
 
 A category opens a leaf page:
 
-- the root scope tabs are hidden;
-- the title identifies the scope and the category;
+- the root scope tabs are hidden
+- the title identifies the scope and the category
 - related options are introduced by plain-text, non-interactive subgroup
-  headings rather than interactive boxes or collapsing sections;
-- options use native option widgets; and
-- only explicitly related controls share a row.
+  headings rather than interactive boxes or collapsing sections
+- options use native option widgets
+- only explicitly related controls share a row
 
 A pair stacks vertically, in its original order, when the viewport is too narrow
 for native half-width controls or either current translated label does not fit
-its half-width control. This also applies to presentation-editor pairs, including
-Allow/Block and selector/action rows. A lone half-width control expands to full
-width under the same conditions. Dropdowns reserve room for the arrow when
-measuring label fit. The native full-width list maximum is retained; rows and
-headings fit inside the GUI-scaled viewport with room for the scrollbar. Footer
-controls stay inside the viewport without overlapping the scrollable content.
-A clipped subgroup heading exposes its complete localized text through a
-native tooltip without becoming interactive.
+its half-width control. This also applies to presentation-editor pairs,
+including Allow/Block and selector/action rows. A lone half-width control
+expands to full width under the same conditions. Dropdowns reserve room for the
+arrow when measuring label fit. The native full-width list maximum is retained.
+Rows and headings fit inside the GUI-scaled viewport with room for the
+scrollbar. Footer controls stay inside the viewport without overlapping the
+scrollable content. A clipped subgroup heading exposes its complete localized
+text through a native tooltip without becoming interactive.
 
-The footer is fixed. Back and Escape return to the current scope overview;
-Done and Escape at the root close the screen. Keyboard traversal uses the
-platform's native widget navigation in visual order. Scrollable content stays
-above the footer rather than covering it, and each page retains its scroll
-position and focus context, so returning to an overview and re-entering a
-category resumes where the player left. If a keyboard edit changes the row
-layout, the list scrolls only as far as needed to keep a previously visible
-focused control in view. A window resize or GUI-scale change does not discard
-the session or a draft.
+The footer is fixed. Back and Escape return to the current scope overview. Done
+and Escape at the root close the screen. Keyboard traversal uses the platform's
+native widget navigation in visual order. Scrollable content stays above the
+footer rather than covering it. Each page retains its scroll position and focus
+context, so returning to an overview and re-entering a category resumes where
+the player left. If a keyboard edit changes the row layout, the list scrolls
+only as far as needed to keep a previously visible focused control in view. A
+window resize or GUI-scale change does not discard the session or a draft.
 
-When a server page becomes editable or read-only, a press aimed at the
-previous view, including its drag and release, cannot activate a newly
-exposed or enabled control. The refreshed list accepts new clicks once it
-is visible.
+When a server page becomes editable or read-only, a press aimed at the previous
+view, including its drag and release, cannot activate a newly exposed or enabled
+control. The refreshed list accepts new clicks once it is visible.
 
 ## Category layout
 
@@ -72,10 +76,10 @@ The client scope has eight categories:
     in the left half-row, followed by paired Item Icons and Off-Screen Target
     Pointer Position, then Item Icon Background, paired Marker Name Color and
     Marker Content Color, Preserve Target Name Colors and Maximum Target Info
-    Lines on separate rows, then the mode-specific rows:
-    Off-Screen Target Pointer Radius for Crosshair; paired Top Margin and Bottom
-    Margin, then paired Left Margin and Right Margin, for Screen Edge; Off shows
-    no mode-specific row.
+    Lines on separate rows, then the mode-specific rows. For Crosshair, they
+    show Off-Screen Target Pointer Radius. For Screen Edge, they show paired Top
+    Margin and Bottom Margin, then paired Left Margin and Right Margin. Off
+    shows no mode-specific row.
   - Author presentation: paired Player Info and Team Color.
 - **Target Selection**: Mark Transparent Blocks, Mark Blacklisted
   Targets, and Mark Fluids under a target-selection heading.
@@ -115,14 +119,14 @@ The server scope has six categories:
 - **Channel & Players**: Default Channel Mode and Player Tracking.
 - **Send Rate**: Regeneration Time and Rate Limit.
 - **Marker Duration**: Sync Duration.
-- **Performance**: a Monitoring subgroup with Budget Delay Notifications; a
-  Shared inventory budgets subgroup with Physical Slots per Tick, Pending
-  Memory, Display Byte Size, and Frame Byte Size; an Inventory preview subgroup
-  with Preview Period, Preview Variants per Client Period, Preview Slots per
+- **Performance**: a Monitoring subgroup with Budget Delay Notifications. The
+  Shared inventory budgets subgroup contains Physical Slots per Tick, Pending
+  Memory, Display Byte Size, and Frame Byte Size. The Inventory preview subgroup
+  contains Preview Period, Preview Variants per Client Period, Preview Slots per
   Client, Preview Slots Server-wide, Preview Targets per Client, Preview Client
-  Byte Multiplier, and Preview Global Byte Multiplier; and an Inventory tracking
-  subgroup with Tracking Period, Separate Tracking by Face, Separate Tracking by
-  Player, Tracking Variants per Target, Tracking Slots per Target, Tracking
+  Byte Multiplier, and Preview Global Byte Multiplier. The Inventory tracking
+  subgroup contains Tracking Period, Separate Tracking by Face, Separate Tracking
+  by Player, Tracking Variants per Target, Tracking Slots per Target, Tracking
   Slots Server-wide, Tracking Stream Byte Multiplier, Tracking Snapshot Byte
   Multiplier, Tracking Global Byte Multiplier, Resync Cooldown, Heartbeat
   Cadence, and Byte Smoothing Window.
@@ -140,12 +144,12 @@ configuration catalogues. This page owns their UI placement, layout and help,
 and whether a group edits local or server policy.
 
 Changing the Off-Screen Target Pointer Position mode updates its mode-specific
-rows immediately on the same page; values hidden by the switch are retained. Its
+rows immediately on the same page. Values hidden by the switch are retained. Its
 persisted keys and placement behavior are owned by
 [client configuration](../config/client.md#direction-indicator-safe-area).
 
 Item Icon Background is present only while Item Icons is on, regardless of the
-Off-Screen Target Pointer Position mode; turning Item Icons off hides the row
+Off-Screen Target Pointer Position mode. Turning Item Icons off hides the row
 and retains its stored choice. Its key and value semantics are owned by
 [client configuration](../config/client.md#sound-reach-and-local-presentation).
 
@@ -153,9 +157,9 @@ Preserve Target Name Colors appears only while Marker Name Color is on.
 Hiding the row retains its value. Maximum Target Info Lines displays the
 localized Hidden label at zero.
 
-The screen exposes no control for the hidden native raycast cap; its file
-semantics remain in the client catalogue. The retired wheel radius and wheel
-timeout keys are absent from the screen and have no persisted meaning
+The screen exposes no control for the native raycast cap. Its file semantics
+remain in the client catalogue. The retired wheel radius and wheel timeout keys
+are absent from the screen and have no persisted meaning
 ([client configuration](../config/client.md#obsolete-keys)). There is no
 user-facing reload control.
 
@@ -198,23 +202,22 @@ an asynchronous rebuild cannot activate a newly exposed control.
 ## Contextual help and localization
 
 Every exposed value control provides native hover and keyboard-focus help. Help
-answers what the setting changes for the player before anything else: what the
-player can see, how the game feels or behaves, or what the player can do. It
-uses ordinary language and gives only the information needed to choose a value.
+first answers what the setting changes for the player: what the player can see,
+how the game feels or behaves, or what the player can do. It uses ordinary
+language and gives only the information needed to choose a value.
 Implementation mechanics, protocol or authority boundaries, shared-budget
 accounting, and sampling, frame, stream, or snapshot internals stay out of value
-help. A term is not banned merely because it is technical: when a technical
+help. A term is not banned merely because it is technical. When a technical
 concept is the setting itself, help explains what choosing it changes. Debugging
 and performance options still state accurately what the choice shows or changes.
 
 Numeric controls give each direction's benefit. Boolean controls explain Off
 and On. Mention a cost only if the opposite direction's benefit does not
-already explain it.
-When the setting is itself a behavior, such as the Double-Click Danger window,
-both directions may describe the resulting feel instead of only a benefit. For
-example, Physical Slots per Tick help says that decreasing uses less performance
-and increasing allows more processing content. Ping Distance help says the
-farthest distance at which a target can be marked.
+already explain it. When the setting is itself a behavior, such as the
+Double-Click Danger window, both directions may describe the resulting feel
+instead of only a benefit. For example, Physical Slots per Tick help says that
+decreasing uses less performance and increasing allows more processing content.
+Ping Distance help says the farthest distance at which a target can be marked.
 
 Help includes a meaningful zero or unlimited value, a related-setting
 interaction, a genuine restart requirement, or an irreversible consequence only
@@ -223,26 +226,27 @@ that fact, rather than every control. Save timing and when a mechanic takes
 effect remain with their owning contracts.
 
 All fourteen category buttons state the category's purpose in a short phrase
-rather than listing its controls; draft, permission, and save timing stay with
+rather than listing its controls. Draft, permission, and save timing stay with
 the owning screen contracts. The category title and current scope supply
 client/server context, so client and server counterparts may each use a short
-purpose phrase; for example, the server Debug button may say
+purpose phrase. For example, the server Debug button may say
 `Options for debugging the mod`, and the client button may use the
 same-purpose client-scoped phrase.
 
 Navigation and action controls also provide native hover and keyboard-focus
 help. Scope tabs, category buttons, and Back identify where they lead and
-distinguish navigation from final close. Done names the save-and-close action;
-the persistence attempt and its outcome are owned by
+distinguish navigation from final close. Done names the save-and-close action.
+The persistence attempt and its outcome are owned by
 [Client configuration loading, edits, and close](#client-configuration-loading-edits-and-close).
 Reset help is one short action sentence naming the action and its client-wide
 scope. In the Chinese locale it reads `重置客户端的全部设置项`, where the
 localized fragments `重置` and `全部` use native red (`ChatFormatting.RED`,
 `#FF5555`) and are passed as component arguments so each locale controls word
-order; the confirmation dialog carries the consequences. The configuration-file
-action describes its save, close, and open result and retains the client-restart
-requirement for external edits. Presentation-editor help distinguishes a
-view-only action and a refresh request from an action that changes policy.
+order. The confirmation dialog carries the consequences. The configuration-file
+action describes its save, close, and open result and retains the
+client-restart requirement for external edits. Presentation-editor help
+distinguishes a view-only action and a refresh request from an action that
+changes policy.
 
 Labels, subgroup headings, tooltips, notices, and assembled visible format
 strings, including presentation field descriptions, outcomes, and name/value
@@ -254,17 +258,17 @@ Configuration catalogues remain the owners of detailed value meanings.
 
 For a client numeric slider, a hand-written value between stops remains the
 displayed and effective value. Only the handle projects to the nearest
-selectable stop; the value is not snapped to that stop. A value outside the
+selectable stop. The value is not snapped to that stop. A value outside the
 track but accepted by the configuration model places the handle at the nearer
 endpoint. For an ordinary client stepped integer control such as Wheel Opacity,
 mouse or keyboard adjustment that stays within the occupied stop preserves an
-off-stop exact value; crossing into a different stop selects that stop's value.
+off-stop exact value. Crossing into a different stop selects that stop's value.
 The off-screen pointer radius, virtual-pointer sensitivity and five marker
 scale sliders follow the same rule with varying numeric increments. The marker
-sliders space their stops evenly along the track. An exact midpoint projects
-to the higher stop, and each arrow-key adjustment moves one stop.
-Opening, rebuilding, or leaving a slider without input does not change its
-in-memory value. Disk persistence follows
+sliders space their stops evenly along the track. An exact midpoint projects to
+the higher stop, and each arrow-key adjustment moves one stop. Opening,
+rebuilding, or leaving a slider without input does not change its in-memory
+value. Disk persistence follows
 [Client configuration loading, edits, and close](#client-configuration-loading-edits-and-close).
 
 [Client configuration](../config/client.md) owns accepted ranges, clamping,
@@ -272,7 +276,7 @@ and the stored format.
 
 Wheel Opacity, Wheel Target Opacity, and Trail Opacity use percentage sliders
 that accept and display values above full coverage. Wheel Opacity and Wheel
-Target Opacity have no Off stop and always display a percentage; Trail Opacity
+Target Opacity have no Off stop and always display a percentage. Trail Opacity
 keeps its Off value at zero. [Wheel's presentation
 contract](../architecture/picking/wheel.md#native-selector-presentation) owns
 how those values render.
@@ -285,35 +289,34 @@ stop keep their separate rule under
 ## Input interaction controls
 
 Virtual Pointer Sensitivity, Center Deadzone, and Entry Stroke Length are
-shared controls for radial and inventory-side gestures; there is no separate
+shared controls for radial and inventory-side gestures. There is no separate
 inventory-only pointer or vertical mouse-sensitivity control. The sensitivity
 row uses the shared
 [client slider display and editing](#client-slider-display-and-editing) rule.
-These shared controls' value semantics and persisted form are owned
-by [client configuration](../config/client.md#spatial-selector-interaction).
-Center Deadzone and Entry Stroke Length form a linked pair: the deadzone
+These shared controls' value semantics and persisted form are owned by
+[client configuration](../config/client.md#spatial-selector-interaction).
+Center Deadzone and Entry Stroke Length form a linked pair. The deadzone
 slider's available maximum follows the current stroke, and moving either slider
 refreshes the pair on the same page without a rebuild. A lowered stroke
 therefore refreshes the deadzone slider's limit and any displayed value above
 that limit. Opening the Wheel Appearance category shows the Root Menu Distance
-slider's lower bound and displayed value for the current entry stroke. A lowered
-stroke leaves an already-legal root distance and its displayed value unchanged.
-The value relationship is owned by
+slider's lower bound and displayed value for the current entry stroke. A
+lowered stroke leaves an already-legal root distance and its displayed value
+unchanged. The value relationship is owned by
 [client configuration](../config/client.md#spatial-selector-interaction).
 
 Entry Dwell displays milliseconds below 1000 ms and seconds from 1000 ms
-upward, keeping the exact seconds fraction
-(for example, 1500 ms displays as `1.5s`). Neither that display nor the handle's
-nearest-stop projection changes the stored integer milliseconds or a hand-written
-off-stop value; the shared
+upward, keeping the exact seconds fraction (for example, 1500 ms displays as
+`1.5s`). Neither that display nor the handle's nearest-stop projection changes
+the stored integer milliseconds or a hand-written off-stop value. The shared
 [client slider display and editing](#client-slider-display-and-editing) rule
 covers the handle and edit behavior, and
 [client configuration](../config/client.md#spatial-selector-interaction) owns
 the accepted range and clamping.
 
 Gesture Awareness and Return Ignores Gesture Awareness are the two switches in
-this group. The exception row is present only while Gesture Awareness is on;
-turning Gesture Awareness off hides it without changing its stored choice.
+this group. The exception row is present only while Gesture Awareness is on.
+Turning Gesture Awareness off hides it without changing its stored choice.
 Back-Hover Dwell is always exposed. Its leftmost stop is the Follow Entry Dwell
 choice, and later stops reuse the Entry Dwell editing stops. A hand-written
 duration between stops stays the displayed and effective value with the handle
@@ -323,8 +326,8 @@ accepted values and gesture semantics are owned by
 [wheel](../architecture/picking/wheel.md#headless-spatial-menu-model) owns the
 gestures and return behavior.
 
-While compatibility mode is enabled, Gesture Skips Long Press displays OFF;
-that toggle and Minimum Gesture Hold are disabled, and changing compatibility
+While compatibility mode is enabled, Gesture Skips Long Press displays OFF.
+That toggle and Minimum Gesture Hold are disabled, and changing compatibility
 refreshes their displayed value and availability on the same page. Leaving
 compatibility mode makes them editable again without turning the shortcut back
 on. The persisted preference-clearing relationship is owned by
@@ -333,12 +336,12 @@ gesture timing is owned by
 [long-press timing](../architecture/input/long-press.md#optional-physical-hold-gesture).
 
 Double-Click Danger Window and Double-Click Danger Angle are the two controls of
-the [double-click Danger gesture](../architecture/input/double-click-danger.md);
-their keys and meanings are owned by
+the [double-click Danger gesture](../architecture/input/double-click-danger.md).
+Their keys and meanings are owned by
 [client configuration](../config/client.md#press-wheel-and-cancellation-interaction).
 The angle control's leftmost stop is its disabled value and presents the
-complete localized `<setting name>: <off value>` label rather than a bare zero;
-a non-zero value is presented as that setting's degree value. While compatibility
+complete localized `<setting name>: <off value>` label rather than a bare zero.
+A non-zero value is presented as that setting's degree value. While compatibility
 mode is enabled the control is disabled and shows the same disabled label.
 Inventory Selection Stay Open is the
 [inventory stay-open](../architecture/picking/wheel.md#inventory-selection-stay-open)
@@ -381,7 +384,7 @@ Each side's subgroup is visible only while that side's logging profile is
 `DEBUG`. The client subgroup follows the current client runtime
 `loggingProfile`. The server subgroup follows the server settings page's draft
 when editable, and the known authoritative snapshot for a read-only viewer. The
-two profiles control their subgroups independently; one side's `DEBUG` does not
+two profiles control their subgroups independently. One side's `DEBUG` does not
 reveal the other side's subgroup.
 [Diagnostics and logging](../architecture/logging.md#profiles-and-disclosure)
 owns profile meaning, while [client configuration](../config/client.md) and
@@ -389,27 +392,27 @@ owns profile meaning, while [client configuration](../config/client.md) and
 profile-derived clearing relationship.
 
 Leaving `DEBUG` hides that side's subgroup. On the client it also turns the HUD
-off and retains the metric-selection preferences; returning to `DEBUG` does not
+off and retains the metric-selection preferences. Returning to `DEBUG` does not
 turn the HUD back on. On an editable server page it sets both collection
 switches off in the ordinary server-settings draft, and actual collection
-changes only when that draft is accepted; returning to `DEBUG` does not restore
+changes only when that draft is accepted. Returning to `DEBUG` does not restore
 either switch. A read-only server viewer changes no collection state.
 
 The server subgroup has two independent collection switches, Preview and
-Tracking. Either lane can be enabled alone, and a switch is
-an ordinary server-settings draft leaf: a draft edit does not start collection,
-and an accepted update decides the applied value. The two lanes collect
-independently. Measurement meaning and accounting remain owned by [inventory
-performance monitoring](../architecture/presentation/inventory.md#performance-monitoring);
+Tracking. Either lane can be enabled alone, and a switch is an ordinary
+server-settings draft leaf. A draft edit does not start collection, and an
+accepted update decides the applied value. The two lanes collect independently.
+Measurement meaning and accounting remain owned by [inventory performance
+monitoring](../architecture/presentation/inventory.md#performance-monitoring).
 HUD grouping, formatting and state presentation are owned by [HUD projection
 and presentation](../architecture/presentation/inventory.md#hud-projection-and-presentation).
 
 The client subgroup has a HUD master switch and the metric-selection
-preferences. Turning the HUD on enables the local monitor
-display. The selections control what the client displays and requests; they do
-not enable or disable server collection. The default summary selection and
-opt-in detail and peak behavior remain owned by
-[client configuration](../config/client.md#performance-monitor); HUD placement
+preferences. Turning the HUD on enables the local monitor display. The
+selections control what the client displays and requests. They do not enable or
+disable server collection. The default summary selection and opt-in detail and
+peak behavior remain owned by
+[client configuration](../config/client.md#performance-monitor). HUD placement
 and its remaining presentation contract are owned by [HUD projection and
 presentation](../architecture/presentation/inventory.md#hud-projection-and-presentation).
 
@@ -428,50 +431,49 @@ The Performance category begins with a plain-text, non-interactive Monitoring
 subgroup and one full-width row: the Budget Delay Notifications server-value
 toggle. The notice toggle's help states that enabling it tells administrators
 when server work is held up for a sustained period, and disabling it stops those
-notices; value semantics and the persisted key are owned by
+notices. Value semantics and the persisted key are owned by
 [server configuration](../config/server.md#persisted-fields).
 
-The inventory administration controls follow in three
-plain-text, non-interactive subgroups: Shared inventory budgets, Inventory
-preview, and Inventory tracking. Each control edits one atomic leaf, and all
-twenty-one numeric inventory settings use sliders. For integer settings,
-piecewise step sizes apply only to UI adjustment, not file or server validation.
-Each integer slider uses its field's validated bounds and preserves an in-range
-integer between UI stops exactly as an additional stop. The five byte
-multipliers and two size scalars retain their
-exact grids and the size-pair constraint owned by
-[server configuration](../config/server.md#inventory-policy-object).
-Opening the page, rebuilding it, resizing, or navigating never snaps a value or
-makes a clean draft dirty. The authoritative snapshot's extra integer stop
-remains available throughout the editing session even after another value is selected,
-so selecting it again can revert the leaf to clean.
+The inventory administration controls follow in three plain-text,
+non-interactive subgroups: Shared inventory budgets, Inventory preview, and
+Inventory tracking. Each control edits one atomic leaf, and all twenty-one
+numeric inventory settings use sliders. For integer settings, piecewise step
+sizes apply only to UI adjustment, not file or server validation. Each integer
+slider uses its field's validated bounds and preserves an in-range integer
+between UI stops exactly as an additional stop. The five byte multipliers and
+two size scalars retain their exact grids and the size-pair constraint owned by
+[server configuration](../config/server.md#inventory-policy-object). Opening the
+page, rebuilding it, resizing, or navigating never snaps a value or makes a
+clean draft dirty. The authoritative snapshot's extra integer stop remains
+available throughout the editing session even after another value is selected.
+Selecting it again can therefore revert the leaf to clean.
 
 Separate Tracking by Face and Separate Tracking by Player are native boolean
 toggles immediately after Tracking Period, in that order, each in its own
 full-width row. Their native hover and keyboard-focus help is localized in all
-bundled locales and explains Off and On by their result: Off uses less server
+bundled locales and explains Off and On by their result. Off uses less server
 work when player or face views match, and On tracks each player or face
 separately. Keys and defaults remain owned by
-[server configuration](../config/server.md#inventory-policy-object), and certified
-view reuse and transition semantics by
+[server configuration](../config/server.md#inventory-policy-object). Certified
+view reuse and transition semantics are owned by
 [inventory pools](../architecture/presentation/inventory.md#certified-tracking-observation-pools).
 
 Each setting that supports unlimited mode has one explicit unlimited stop after
 its maximum finite stop. Selecting that tail stop changes only the mode and
-retains the finite value; selecting a finite stop exits unlimited mode and uses
+retains the finite value. Selecting a finite stop exits unlimited mode and uses
 that selected value. One step left from the unlimited stop selects the maximum
 finite value. Mode and retained value remain one atomic leaf. The persisted
-keys, normalization behavior, and unlimited semantics are owned
-by [server configuration](../config/server.md#inventory-policy-object) and
+keys, normalization behavior, and unlimited semantics are owned by
+[server configuration](../config/server.md#inventory-policy-object) and
 [inventory preview and tracking](../architecture/presentation/inventory.md).
 
 The two inventory byte-size controls are sliders shown as physical KiB sizes
 while their persisted form remains the finite display and frame size scalars
 owned by [server configuration](../config/server.md#inventory-policy-object).
-The display slider's maximum follows the current frame value; lowering the
+The display slider's maximum follows the current frame value. Lowering the
 frame can lower the display value in the same atomic adjustment, which updates
 both leaves and recomputes their dirty bits against the authoritative snapshot,
-and shows a polite localized notice directly after the Frame Byte Size row; the
+and shows a polite localized notice directly after the Frame Byte Size row. The
 screen never raises the frame by itself to fit a display value. These two leaves
 have no unlimited mode. The server's merged-pair validation, including its
 rejection of a conflicting pair without mutating an unselected member, and the
@@ -479,7 +481,7 @@ no-acknowledgement transaction are owned by
 [changing server configuration](../architecture/config/changing-server-config.md).
 
 These controls belong to the shared ordinary server settings session and its
-correlated snapshot, not to a separate inventory session; the draft, close, and
+correlated snapshot, not to a separate inventory session. The draft, close, and
 read-only rules in [Server settings session](#server-settings-session) apply to
 them.
 
@@ -504,24 +506,24 @@ target-type views, but the page renders one selected type at a time. The
 target-type dropdown switches only the local view, stays available to a
 read-only viewer, preserves selector drafts, and sends no rule-view read or
 policy mutation request. The mirror has no authoritative values before the
-first successful snapshot: until then the status line presents the unsupported,
-unknown, loading, timed-out, or errored state instead of a selector list,
-and a silent or timed-out request is never
-reported as an unsupported route. Once a view is known, its field outcome labels
-and retained selectors remain visible with their state while a request is
-pending or the last response failed; only a known empty list is rendered as
-empty. A field's description states the value it represents, and its displayed
-outcome states how the selected target type treats the field.
-When the viewer may edit, the field rows keep their paired allow and block
-toggles, and the advanced lists offer Add and Remove and a whitelist-only
-control for the selected target type; otherwise those controls are inert. Each
-list keeps its own draft and feedback: text typed in one list survives page
-rebuilds, navigation, and server events, and a successful server add clears only
-that list's unchanged draft, while a failed, denied, or timed-out add keeps its
-text for correction. Refresh asks the server for a fresh correlated rule-view
-read and is available again for retry after a bounded no-response timeout.
-Policy mutation actions send their requests when activated rather than waiting
-for final root close; typing a selector draft alone sends no mutation.
+first successful snapshot. Until then the status line presents the unsupported,
+unknown, loading, timed-out, or errored state instead of a selector list, and a
+silent or timed-out request is never reported as an unsupported route. Once a
+view is known, its field outcome labels and retained selectors remain visible
+with their state while a request is pending or the last response failed. Only a
+known empty list is rendered as empty. A field's description states the value
+it represents, and its displayed outcome states how the selected target type
+treats the field. When the viewer may edit, the field rows keep their paired
+allow and block toggles, and the advanced lists offer Add and Remove and a
+whitelist-only control for the selected target type. Otherwise those controls
+are inert. Each list keeps its own draft and feedback. Text typed in one list
+survives page rebuilds, navigation, and server events. A successful server add
+clears only that list's unchanged draft, while a failed, denied, or timed-out
+add keeps its text for correction. Refresh asks the server for a fresh
+correlated rule-view read and is available again for retry after a bounded
+no-response timeout. Policy mutation actions send their requests when activated
+rather than waiting for final root close. Typing a selector draft alone sends no
+mutation.
 
 The rule-view route, its disclosure, correlation, revision, and pending
 lifecycle are owned by
@@ -538,7 +540,7 @@ Selector grammar and persisted shape are owned by
 The Marker Display Duration option displays the complete localized label
 `<setting name>: <value>` for both explicit durations and the follow-server value.
 Its value semantics are owned by
-[client configuration](../config/client.md); this page owns its displayed label.
+[client configuration](../config/client.md). This page owns its displayed label.
 
 ## Channel preference option
 
@@ -553,30 +555,31 @@ channel name the player is typing.
 ## Client configuration loading, edits, and close
 
 The client configuration loads at client initialization. Client option widgets
-read and edit the configuration object the handler currently holds; opening or
+read and edit the configuration object the handler currently holds. Opening or
 reopening the screen uses that already-loaded object and does not reload an
 externally edited file. If the handler reloads and replaces that object during a
 save attempt, the screen refreshes the displayed values and subsequent edits use
 the replacement. Client modifications are live in memory while the screen is
-open; client persistence happens on the final root leave, apart from the file
+open. Client persistence happens on the final root leave, apart from the file
 action and reset behaviors below.
 
-On final root close, the screen first attempts local `saveSafely`; only if that
+On final root close, the screen first attempts local `saveSafely`. Only if that
 succeeds does it commit any dirty server-settings draft. On a failed local save,
 the screen reports the local save failure without claiming that the
-configuration file was written and offers the player a choice: continue
+configuration file was written. It then offers the player a choice: continue
 editing, retaining the server-settings draft so the next explicit root close
 retries both steps, or leave without saving, which returns to the parent screen
 without sending the ordinary server-settings update and does not guarantee that
 already-applied in-memory client changes are rolled back. After a successful
 local save, an invalid server-settings draft blocks the close and routes to the
-owning category and first invalid field, checking Send Rate before Marker
-Duration before Performance so a draft with several invalid leaves lands
+owning category and first invalid field. It checks Send Rate before Marker
+Duration before Performance, so a draft with several invalid leaves lands
 deterministically. Because local persistence is attempted first, it can succeed
 before a later server-draft commit fails. The snapshot-request, correlation,
 field-mask, and no-acknowledgement transaction is owned by
-[changing server configuration](../architecture/config/changing-server-config.md),
-so the screen does not promise that the server applied or persisted an update.
+[changing server configuration](../architecture/config/changing-server-config.md).
+The screen therefore does not promise that the server applied or persisted an
+update.
 
 ## Server settings session
 
@@ -589,17 +592,17 @@ administration leaves. Entering the server scope or opening **Channel, Sound &
 Notices** in the client scope requests the current server configuration when the
 client is connected and the session has no loaded or in-flight snapshot. The
 loaded snapshot, the draft, and any in-flight request are retained across scope
-and category changes; entering an ordinary server category does not request
-another snapshot. The separate Server
-Presentation category is not part of this session; its policy snapshot and
-status follow the independent workflow described in
+and category changes. Entering an ordinary server category does not request
+another snapshot. The separate Server Presentation category is not part of this
+session. Its policy snapshot and status follow the independent workflow
+described in
 [Server presentation category](#server-presentation-category).
 
-The ordinary server scope overview and its ordinary server leaf pages show
-the session status: loading while a request is pending, a permission state when
-a snapshot is viewable but not editable, and an unavailable state when no
+The ordinary server scope overview and its ordinary server leaf pages show the
+session status: loading while a request is pending, a permission state when a
+snapshot is viewable but not editable, and an unavailable state when no
 authoritative snapshot exists. A snapshot the server marks non-editable is
-retained as the read-only authoritative view rather than being discarded; for a
+retained as the read-only authoritative view rather than being discarded. For a
 locally privileged requester it also records a denial, which is never presented
 as an editable snapshot.
 
@@ -616,11 +619,11 @@ and [security](../architecture/security.md) own.
 The draft begins when an editable authoritative snapshot is accepted. Controls
 are inert unless `canEdit` holds. Each control recomputes dirty bits against the
 authoritative snapshot. The Regeneration Time, Rate Limit, and Sync Duration
-fields must parse as non-negative integers; inventory booleans use their two
+fields must parse as non-negative integers. Inventory booleans use their two
 toggle states, while each numeric inventory leaf validates under its own kind,
 bounds and, for decimal settings, exact grid and size-pair constraints. An
 empty, malformed or out-of-range draft, or a decimal draft outside its exact
-grid, remains dirty but makes the update plan unavailable; an in-range integer
+grid, remains dirty but makes the update plan unavailable. An in-range integer
 between UI-only adjustment stops is valid and retained exactly. A draft that
 returns every edited value to its authoritative value has no dirty bits and
 produces no update plan. Thus no-change and invalid-draft states do not
@@ -629,7 +632,7 @@ and the no-update-result consequence are owned by
 [changing server configuration](../architecture/config/changing-server-config.md#no-update-result).
 
 Category, scope-tab, and overview navigation neither dispatches an update nor
-discards, commits, or resets the server draft; returning to an overview or
+discards, commits, or resets the server draft. Returning to an overview or
 leaving the server scope retains the draft and the loaded snapshot. A late
 snapshot continues to obey the request correlation owned by
 [changing server configuration](../architecture/config/changing-server-config.md)
@@ -638,10 +641,10 @@ even when the player has navigated elsewhere or a confirmation dialog is open.
 Disconnecting clears all connection-scoped ordinary-server permission, denial,
 snapshot, pending-request, dirty, and draft state. Losing the local permission
 state removes edit ability and drops the ordinary-server draft but retains a
-safe authoritative view, and an open ordinary server leaf page keeps rendering
-its retained values read-only instead of returning to the overview. A retained
+safe authoritative view. An open ordinary server leaf page keeps rendering its
+retained values read-only instead of returning to the overview. A retained
 editable snapshot reopens with the draft reset to its values when permission
-returns; a retained read-only snapshot requires a fresh request after promotion
+returns. A retained read-only snapshot requires a fresh request after promotion
 to editor. An observed false-to-true local permission transition is required
 before a previously recorded server denial can be retried. The permission
 requirement itself is owned by
@@ -651,26 +654,24 @@ requirement itself is owned by
 
 The configuration-file action saves and closes the screen before opening the
 complete client configuration file. Its label and tooltip may name the
-block-shape context it is offered from. It first runs the
-persistence sequence used on final root close; if that sequence fails, it
-returns without opening the file. On success it suppresses a stale close-save,
-closes the screen, and asks the platform file opener to open the client
-configuration file.
+block-shape context it is offered from. It first runs the persistence sequence
+used on final root close. If that sequence fails, it returns without opening
+the file. On success it suppresses a stale close-save, closes the screen, and
+asks the platform file opener to open the client configuration file.
 
 Reset is available only on the client scope overview and confirms resetting
 all client settings. A confirmed reset suppresses a stale screen save, resets
-the in-memory configuration to its defaults, and recreates the screen session;
-recreating the session discards any
-server-settings draft. When a draft exists, the reset confirmation explicitly
-warns that the unsaved server changes are discarded. The configuration handler
-determines the reset result;
-[configuration revisioning](../architecture/config/revisioning.md) owns handler
+the in-memory configuration to its defaults, and recreates the screen session.
+Recreating the session discards any server-settings draft. When a draft exists,
+the reset confirmation explicitly warns that the unsaved server changes are
+discarded. The configuration handler determines the reset result.
+[Configuration revisioning](../architecture/config/revisioning.md) owns handler
 protection and persistence policy.
 
 Headless settings-screen input, close, external-replacement and reset coverage is
 under
-[assembled settings-screen input and close coverage](../testing/verification/configuration-ui.md#assembled-settings-screen-input-and-close-coverage);
-live external-edit and UI behavior is outside that evidence.
+[assembled settings-screen input and close coverage](../testing/verification/configuration-ui.md#assembled-settings-screen-input-and-close-coverage).
+Live external-edit and UI behavior is outside that evidence.
 
 ## Evidence boundary
 

@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="900" height="402" viewBox="0 0 900 402" role="img" aria-labelledby="title desc"
+     font-family="Arial, sans-serif" font-size="18" fill="#182d42">
+  <title id="title">Two ways to enter a radial submenu</title>
+  <desc id="desc">Both paths start at the menu origin and move right toward a branch,
+    past the shaded deadzone and the dashed entry stroke. A dwell opens the submenu
+    at the stationary pointer. A qualifying turn opens it at the corner beyond the
+    stroke, even though the outbound segment ends inside the stroke circle.</desc>
+
+  <defs>
+    <!-- Both examples approach the same branch along the same radius. -->
+    <g id="approach">
+      <circle cx="152" cy="187" r="105" fill="none" stroke="#087572" stroke-width="2.5" stroke-dasharray="8 6"/>
+      <circle cx="152" cy="187" r="46" fill="#e5ecf3" stroke="#50677d" stroke-width="2.5"/>
+      <path d="M152 187 H333" stroke="#165ba8" stroke-width="5"/>
+      <path d="M237 187 L218 177 V197 Z" fill="#165ba8"/>
+      <circle cx="152" cy="187" r="7" stroke="#fff" stroke-width="2"/>
+      <text x="152" y="215">Origin</text>
+    </g>
+  </defs>
+
+  <rect width="900" height="402" fill="#fff"/>
+  <path d="M450 22 V327" stroke="#cbd7e1" stroke-width="2"/>
+  <g text-anchor="middle">
+    <g>
+      <text x="225" y="40" font-size="23" font-weight="bold">Dwell on a branch</text>
+      <use xlink:href="#approach"/>
+      <circle cx="333" cy="187" r="16" fill="#165ba8"/>
+      <path d="M329 180 V194 M337 180 V194" stroke="#fff" stroke-width="4"/>
+      <text x="333" y="228" font-weight="bold">Hold still</text>
+      <text x="225" y="326">The submenu opens where you pause.</text>
+    </g>
+
+    <g transform="translate(450 0)">
+      <text x="225" y="40" font-size="23" font-weight="bold">Turn into a branch</text>
+      <use xlink:href="#approach"/>
+      <!-- Measure the turn from the forward extension of the inbound radius. -->
+      <path d="M333 187 H410" stroke="#50677d" stroke-width="2" stroke-dasharray="3 4"/>
+      <path d="M367 187 A34 34 0 0 0 301.72 173.67" fill="none" stroke="#50677d" stroke-width="2"/>
+      <text x="382" y="149">Turn</text>
+      <path d="M333 187 L213.2 135.92" stroke="#b44c0a" stroke-width="5"/>
+      <path d="M204 132 L225.4 130.25 L217.55 148.65 Z" fill="#b44c0a"/>
+      <text x="173" y="125">End</text>
+      <circle cx="333" cy="187" r="8" fill="#b44c0a" stroke="#fff" stroke-width="2"/>
+      <text x="333" y="228" font-weight="bold">Corner</text>
+      <text x="225" y="326">The submenu opens at the corner.</text>
+    </g>
+  </g>
+
+  <rect y="348" width="900" height="54" fill="#f1f5f9"/>
+  <g transform="translate(0 375)">
+    <circle cx="40" r="10" fill="#e5ecf3" stroke="#50677d" stroke-width="2.5"/>
+    <text x="60" y="6">Deadzone (edge included)</text>
+    <path d="M316 0 H352" stroke="#087572" stroke-width="2.5" stroke-dasharray="8 6"/>
+    <text x="362" y="6">Entry stroke</text>
+    <path d="M503 0 H532" stroke="#165ba8" stroke-width="4"/>
+    <path d="M542 0 L527 -8 V8 Z" fill="#165ba8"/>
+    <text x="552" y="6">Inbound to branch</text>
+    <path d="M781 0 H752" stroke="#b44c0a" stroke-width="4"/>
+    <path d="M742 0 L757 -8 V8 Z" fill="#b44c0a"/>
+    <text x="791" y="6">Outbound</text>
+  </g>
+</svg>

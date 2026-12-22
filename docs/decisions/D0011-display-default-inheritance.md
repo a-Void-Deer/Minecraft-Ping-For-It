@@ -3,7 +3,7 @@
 ## Status
 
 Confirmed product decision represented by the linked topic contract. This record
-explains the display-transport trade-off, not completed implementation or
+explains the display-transport trade-off, not the state of implementation or
 verification.
 
 ## Decision
@@ -11,7 +11,7 @@ verification.
 Inventory item display travels as a sparse persistent patch over the recipient's
 local prototype defaults, while variant identity keeps the actual explicit
 persistent patch. Defaults are inherited without being transported or traversed
-by Ping. Ordinary intentional strips use explicit suppressions; the terminal
+by Ping. Ordinary intentional strips use explicit suppressions. The terminal
 size-only exception is explained by
 [D0012](D0012-explicit-patch-identity-and-display.md). Display inheritance uses no
 default fingerprint, handshake or synchronized default version.
@@ -26,15 +26,16 @@ owns generic admission and accounting, not this display policy.
 A per-item display value is repeated across preview and tracking frames, while
 most components on an ordinary stack are the item's prototype defaults. Sending
 those defaults again for every entry spends wire budget on data the recipient
-can obtain locally. Exactness is already carried by identity, so display can be
-approximate without changing variant separation, counts or selection meaning.
+can obtain locally. Exactness is already carried by identity, so display does
+not need to carry every default to preserve variant separation, counts or
+selection meaning.
 
 Local defaults are a property of each client installation rather than a
 negotiated session value. This choice accepts that two ends may render different
 defaults for the same marker and does not make display a certificate that both
 installations share a default. Ordinary intentional strips therefore still need
 explicit suppression, but inheritance does not certify or deep-copy the local
-default graph. Minecraft and installed mods own the native default behavior;
+default graph. Minecraft and installed mods own the native default behavior.
 Ping's isolation and validation boundary is the explicit patch, including
 entries introduced there by construction or hooks.
 
@@ -54,8 +55,8 @@ entries introduced there by construction or hooks.
 
 ## Consequences
 
-Display may differ between recipients when local defaults differ; identity,
-counts, selection references, aggregate folding and marker lifetime do not.
-Patch retention remains owned display data rather than a resident value or a
-provider read. See
+Display may differ between recipients when local defaults differ. Identity,
+counts, selection references, aggregate folding and marker lifetime are
+unaffected. Patch retention remains Ping-owned display data rather than a
+resident value or a provider read. See
 [display default inheritance tests](../testing/verification/inventory.md).

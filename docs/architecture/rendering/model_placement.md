@@ -1,34 +1,34 @@
 # Vanilla model placement and random seed
 
 Placement rules are source-specific. A Minecraft baked-model source, a BER, a
-provider-owned transform, and a native shape must not be collapsed into one
-generic "model offset" operation.
+provider-owned transform, and a native shape each have their own placement
+rules. They must not be collapsed into one generic "model offset" operation.
 
 ## Ordinary world block through a virtual display
 
 For a whitelisted ordinary world `block`, validate the live state first and
 compute `BlockState#getOffset` once for the current frame. Keep the synthetic
 BlockDisplay's own position anchored at the integer block **MIN corner**. Add
-the live offset exactly once to the camera-relative dispatcher coordinates; do
+the live offset exactly once to the camera-relative dispatcher coordinates. Do
 not also add it through PoseStack translation or the display position.
 
 This route is for ordinary block model glow. It does not substitute for an
-`entity_block` world-aware baked source and does not define placement for BER or
-VoxelShape geometry. The synthetic display follows the
-[world-bound render state lifetime](outline.md#world-bound-render-state-lifetime);
-it is never reused across a client-world replacement or unload.
+`entity_block` world-aware baked source, and it does not define placement for
+BER or VoxelShape geometry. The synthetic display follows the
+[world-bound render state lifetime](outline.md#world-bound-render-state-lifetime).
+It is never reused across a client-world replacement or unload.
 
 ## Provider-owned ordinary block
 
 A provider-owned ordinary `block` resolves its live state, local level, local
-position, and transformed render pose through its provider rather than looking
-up a main-world block at numerically similar coordinates. Its transformed world
+position, and transformed render pose through its provider. It does not look up
+a main-world block at numerically similar coordinates. Its transformed world
 origin includes the live model offset exactly once. The prepared PoseStack owns
 camera-relative translation, orientation, and scale, so dispatcher x/y/z stay
 zero and cannot double-transform the display.
 
 This rule applies to the established provider-owned presentation route. Stable
-marker identity and live provider presentation remain separate; see
+marker identity and live provider presentation stay separate. See
 [Sable](../../integrations/sable.md).
 
 ## Entity-block geometry
@@ -41,9 +41,8 @@ fall back to the ordinary virtual display and must not reuse the display's
 offset injection as an extra transform.
 
 These independent sources are governed by the
-[geometry outcome contract](../geometry/geometry_sources.md). Having a
-`MODEL` state is only baked-source eligibility, not proof of successful
-rendering.
+[geometry outcome contract](../geometry/geometry_sources.md). Having a `MODEL`
+state is only baked-source eligibility, not proof of successful rendering.
 
 ## Position-dependent variants and scoped seed
 

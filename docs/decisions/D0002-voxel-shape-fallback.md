@@ -14,16 +14,16 @@ not render, or when `VOXEL_SHAPE_ONLY` explicitly selects the shape route.
 Eligibility alone never suppresses fallback. Only a source outcome of
 `RENDERED` covers the matching subject for the current frame. Once selected,
 the shape route uses the current live `BlockState#getShape` and
-`VoxelShape#forAllEdges`, together with the complete no-depth line-render and
+`VoxelShape#forAllEdges`. It also keeps the complete no-depth line-render and
 late-submission invariant.
 
 ## Rationale
 
 BER, baked-model, and optional geometry follow a target's established rendering
 form more closely, including dynamic block-entity details and backend-specific
-meshes. A VoxelShape represents native selection shape rather than a rendered
-model silhouette. Keeping successful native glow therefore produces a more
-faithful outline, while the shape route remains a deterministic fail-soft
+meshes. A VoxelShape represents the native selection shape rather than a
+rendered model silhouette. Keeping successful native glow therefore produces a
+more faithful outline, while the shape route remains a deterministic fail-soft
 fallback for absent, unsupported, empty, or failed sources.
 
 The native shape still matters: it preserves non-full-cube geometry and its own
@@ -49,8 +49,8 @@ successful normal geometry from being overdrawn by a duplicate shape mask.
 Normal sources run first and report honest outcomes. Uncovered subjects retain
 shape fallback. The [native VoxelShape geometry](../architecture/geometry/voxel_shape.md)
 and [VoxelShape GPU render invariant](../architecture/rendering/outline.md#voxelshape-gpu-render-invariant)
-document the live-edge acquisition and render-state/submission portions of one
-invariant.
+document the live-edge acquisition and the render-state and submission parts of
+one invariant.
 
 ## Related docs
 

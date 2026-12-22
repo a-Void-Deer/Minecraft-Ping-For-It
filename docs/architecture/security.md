@@ -2,93 +2,100 @@
 
 ## Trust boundaries
 
-Client intent on presentation `CREATE`/`REMOVE` and dedicated inventory requests
-is untrusted request data. The server derives the requester from the
-authenticated connection; marker admission and removal are adjudicated from
-trusted server state. The request field boundary is owned by
-[network protocol](network/protocol.md); the admission stages and outcomes,
-including removal adjudication, are owned by
-[target validation](authority/target_validation.md). Inventory selection resolves
-the server's retained entry reference rather than trusting a client-uploaded
-target or count, as specified by [inventory](presentation/inventory.md).
+The authenticated connection tells the server **who** sent a request. It does
+not establish that the request is valid. The server treats presentation
+`CREATE` and `REMOVE` messages and all dedicated inventory requests as untrusted.
+It uses its own state to decide whether to create or remove a marker.
 
-The channel in `UpdateChannelC2SPacket` requests a change to the authenticated
-sender's stored channel; it is not an audience claim attached to marker
-creation. Channel establishment and marker request fields are owned by
-[network protocol](network/protocol.md#route-effects-and-channel-establishment).
+The [network protocol](network/protocol.md) defines what the client can send.
+When [validating a target](authority/target_validation.md), the server
+distinguishes the player's choice from the facts it must establish:
 
-Presentation snapshot values come from server-side capture. Client-uploaded
-property observations are untrusted claims; accepted selections use
-server-recaptured values.
-[Presentation snapshot](presentation/presentation_snapshot.md) owns negotiation,
-field authorization, projection, and retention.
-
-Entity-local geometry remains client capture metadata, while whole-entity
-identity and anchor validation are a server boundary; the server does not claim
-to replay a client ray. Exact geometry and whole-entity rules are owned by
-[local geometry picking](picking/local_geometry.md#frozen-metadata-and-whole-entity-identity).
-External provider candidates and opaque locators must pass provider
-validation/materialization before gaining committed identity; see
-[Sable](../integrations/sable.md).
+- **Audience.** `UpdateChannelC2SPacket` asks the server to change the
+  authenticated sender's [stored channel](network/protocol.md#route-effects-and-channel-establishment).
+  A create request cannot specify its own channel or audience.
+- **Properties.** [Presentation snapshot](presentation/presentation_snapshot.md)
+  values come from server-side capture. For an accepted selection the server
+  recaptures the properties rather than trusting the client's observations.
+- **Inventory.** The client selects an entry by reference. The server looks up
+  the [inventory entry](presentation/inventory.md) it retained to determine
+  the target and count.
+- **Entities.** The server checks the identity and anchor of the whole entity.
+  [Entity-local geometry](picking/local_geometry.md#frozen-metadata-and-whole-entity-identity)
+  describes the client's capture. The server does not replay the client's ray.
+- **External blocks.** An opaque locator identifies a candidate. The provider
+  must validate and materialize that candidate before it has a committed
+  identity. See [Sable](../integrations/sable.md).
 
 ## Server configuration update enforcement
 
-For configuration updates and presentation policy mutations, the server derives
-the requester's identity and permission from trusted server-side state and
-rechecks current editing authority before mutation. Corrupt, invalid, or
-unauthorized requests leave configuration state unchanged. Neither a
-client-provided edit hint nor a request identifier is an authorization
-credential. Who may read or edit is owned by
-[server configuration authority](authority/server-config.md); the
-request/correlation, merge, and rule-view transaction is owned by
-[changing server configuration](config/changing-server-config.md) and
-[presentation snapshot](presentation/presentation_snapshot.md).
+Reading a configuration snapshot or a presentation policy rule view does not
+grant permission to edit it. Neither an edit hint from the client nor a request
+identifier is a credential.
+
+Before applying a [configuration update](config/changing-server-config.md) or
+changing a [presentation policy rule](presentation/presentation_snapshot.md),
+the server identifies the requester and rechecks their current
+[editing permission](authority/server-config.md) against trusted server state.
+Corrupt, invalid or unauthorized requests leave configuration state unchanged.
 
 ## Rate and malformed-state handling
 
-Send-rate enforcement and policy synchronization are owned by
-[rate policy](config/rate-limit.md). The client courtesy mirror is not trusted
-authority; zero and negative policy semantics and all other authoritative rate
-handling are defined there.
+The server enforces the send rate even if the client skips its courtesy check.
+The client uses a synchronized copy of the policy only to decide whether to
+send. If a policy packet is corrupt, the client keeps its previous policy.
+See [rate policy](config/rate-limit.md) for synchronization and how each side
+handles zero and negative values.
 
-Which rejection response may show the local invalid-target error, and the
-silent/debug-only outcomes for other responses, are owned by
-[ping feedback](../UI/ping-feedback.md).
+A corrupt packet need not produce a rejection response. When the server
+rejects `CREATE` or `REMOVE`, the [ping feedback rules](../UI/ping-feedback.md)
+determine whether the client shows the invalid-target error, logs the outcome
+only for debugging or stays silent.
 
 ## Isolation and resource lifetime
 
-Optional-mod gates and lazy/reflective boundaries prevent linkage failures from
-breaking unrelated pings. Render registries use immutable snapshots and
-retained, idempotently closed registration handles. [Outline rendering](rendering/outline.md#common-entity-outlines)
-owns scoped render-state isolation; [Create/Flywheel](../integrations/create.md#createflywheel-entity-block-geometry)
-owns live visual-handle access.
+The mod checks for optional integrations and loads them lazily or through
+reflection so that a linkage failure does not break unrelated pings. Render
+registries use immutable snapshots and retain registration handles that are
+safe to close more than once. See [outline rendering](rendering/outline.md#common-entity-outlines)
+for how each pass isolates render state and [Create/Flywheel](../integrations/create.md#createflywheel-entity-block-geometry)
+for access to live visual handles.
 
-For geometry source attempts, only `Exception`, `LinkageError` and
-`AssertionError` are recoverable. Fatal JVM/resource errors propagate. This
-enumeration scopes only the shared geometry-source attempt; it is not a general
-optional-integration or registry catch policy. A partial recoverable emission
-follows the exact
-[source outcome contract](geometry/geometry_sources.md), not a blanket catch or
-duplicate fallback render. [Configuration revisioning](config/revisioning.md#invalid-file-recovery-differs-by-config-type)
-owns the distinct client and server recovery rules.
+Recovery depends on what the failed operation could have changed:
 
-Client rendering isolates recoverable preparation and resource lookup failures
-when it can discard the affected work or use a known fallback. A failed
-preparation must not publish stale or partially prepared UI. If a failure may
-leave shared buffers, host rendering state or resource publication inconsistent,
-propagate it after cleanup under the [single-report rule](logging.md#profiles-and-disclosure).
-Restoring a local pose alone does not establish that drawing can continue.
+- **Trying a geometry source.** Only `Exception`, `LinkageError` and
+  `AssertionError` are recoverable in the shared source attempt. Fatal JVM or
+  resource errors propagate. If the source emitted some geometry before a
+  recoverable failure, follow the [source outcome contract](geometry/geometry_sources.md)
+  to avoid drawing it twice. This exception list does not apply generally to
+  optional integrations or registries.
+- **Preparing the UI or looking up a resource.** The client can isolate a
+  recoverable failure if it can discard the affected work or use a known
+  fallback. A failed preparation must not publish stale or partially prepared UI.
+- **Drawing or publishing resources.** If a failure may leave shared buffers,
+  Minecraft's rendering state or resource publication inconsistent, the
+  renderer must clean up and propagate the failure under the
+  [single-report rule](logging.md#profiles-and-disclosure). Restoring a local
+  pose alone does not establish that drawing can continue.
+
+The client and server follow [different recovery rules for invalid files](config/revisioning.md#invalid-file-recovery-differs-by-config-type)
+when loading configuration.
 
 ## Diagnostic detail and user feedback
 
-[Diagnostics and logging](logging.md) owns logging profiles, severity, report
-admission, bounded exception detail, disclosure and diagnostic-output
-isolation. Selecting a higher-disclosure profile does not authorize a source
-read, widen a business catch or change user feedback. Those reporting rules do
-not replace the authority and business-failure boundaries above.
+A more detailed [logging profile](logging.md) changes what a report may
+disclose. It does not authorize a source read, let the operation catch
+more failures or change what the player sees.
 
-Do not add toast or action-bar feedback for rate or integration failures. The
-required local invalid-target message, including its color and chat output, is
-separately specified in [ping feedback](../UI/ping-feedback.md). These are
-established product boundaries, not evidence of a completed security audit;
-coverage limitations remain in [verification](../testing/verification/README.md).
+Server rate-limit rejections and integration failures must not trigger a toast
+or action-bar message. If the client's courtesy check blocks an ordinary
+create before dispatch, the client can show a separate
+[local cooldown notice](../UI/ping-feedback.md#courtesy-cooldown-notice) in
+the action bar or chat, or hide it. That preference does not affect the
+[inventory tracking failure message](../UI/ping-feedback.md#inventory-tracking-creation-failure).
+
+See [ping feedback](../UI/ping-feedback.md) for the required local invalid-target
+chat message and its color.
+
+These rules do not establish that a security audit has been completed. See
+[verification](../testing/verification/README.md) for coverage limitations.

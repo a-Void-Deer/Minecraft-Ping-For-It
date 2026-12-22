@@ -1,119 +1,99 @@
 # Capture range and authoritative acceptance
 
-This topic owns the distinct client capture-range and server acceptance-range
-boundaries. A capture limit only controls what a client can select; it is never
-authority to create a marker. Conversely, the server check does not extend a
-client's trace.
+The client decides how far to look for a target. The server separately checks
+whether that target is close enough to ping. A client hit can be too far away
+for the server to accept, and a longer server range cannot extend a client ray.
 
 ## Fields and ownership
 
 | Field / value | Sampling and owner |
 | --- | --- |
-| Client `pingDistance` | Read once at hold start; local only, not synchronized to a server. Its persisted-file catalogue is [client configuration](../../config/client.md). |
-| Client `raycastDistance` | Read once at hold start; native vanilla/Create trace cap. Its persisted-file catalogue is [client configuration](../../config/client.md). |
-| Effective native trace distance | `min(raycastDistance, pingDistance)`: one finite frozen segment for the ordinary vanilla world/entity selection and its Create candidate refinement. |
-| Precise live cast segment | Current camera ray, re-cast on the configured capture period while the Precise branch is active; bounded by the hold's frozen client range snapshot. Ownership is [Precise live candidate capture](capture.md#precise-live-candidate-capture). |
+| Client `pingDistance` | Read once at capture start for the hold. Local only. |
+| Client `raycastDistance` | Read at the same time. Caps the native vanilla and Create trace. |
+| Effective native trace distance | `min(raycastDistance, pingDistance)` bounds the ordinary world and entity trace, including Create refinement. |
+| Precise live cast segment | [Precise](capture.md#precise-live-candidate-capture) periodically samples the current camera ray but keeps the hold's range settings. |
 | Distant Horizons trace range | Fixed integration range after a native miss, independent of both client distance fields. |
-| Server `pingDistance` | Constructed into each authoritative validator; separate from the client field and not sent to clients as a capture setting. |
+| Server `pingDistance` | Set when the server constructs each authoritative validator. Not sent to clients as a capture setting. |
 
-The client field and the server field share a name but are separate
-configuration objects. The client setter/UI does not synchronize a server
-setting, and server configuration is not a promise that a native client trace
-will reach that far. Server-settings editing and its permission/UI boundary are
-owned elsewhere; this document records only the range used for acceptance.
+The two `pingDistance` fields belong to separate configurations. Changing
+the client value in code or in the UI does not update the server. See
+[client configuration](../../config/client.md) for both local fields.
 
 ## Capture pipeline application
 
-At ordinary capture start, the client captures one ray and reads the current
-client fields once. It builds the native finite segment with
-`min(hidden raycastDistance, client pingDistance)` and gives that exact segment
-to the native raycast. The represented endpoint stays within that frozen
-distance in final world coordinates, including when ordinary or Precise capture
-uses it as a fallback location. Neither a non-unit view vector nor coordinate
-rounding may extend the native reach. The native trace selects Minecraft world
-blocks/fluids and entity candidates, while a claimed Create candidate receives
-the same segment through the common raycast request. Create transforms that
-already-bounded segment into its local space and scans its frozen local shapes;
-it does not reuse Create's interaction picker or add a second range. This
-segment reuse is the ordinary native trace only; the Precise branch's live
-casts are owned by
-[capture](capture.md#precise-live-candidate-capture) and their range by
-[Selector candidate supplements](#selector-candidate-supplements).
+1. **At ordinary capture start**, take the press ray and read both client
+   fields once. Limit the native segment to
+   `min(hidden raycastDistance, client pingDistance)`. The endpoint in final
+   world coordinates must stay within that distance even with a non-unit
+   view vector or coordinate rounding. This also applies when ordinary or
+   Precise capture uses the endpoint as a fallback Location.
+2. **Trace blocks, fluids and entities** on that segment. If Create claims
+   an entity, it receives the same segment in the common raycast request.
+   It transforms the segment into local space and scans its frozen shapes
+   without using Create's interaction picker or adding a separate range.
+3. **Follow the native result.** A block hit can go to Sable. A miss can go
+   to Distant Horizons. [Precise supplements](#selector-candidate-supplements)
+   use a separate live ray, not a longer ordinary segment.
 
-The ordinary Sable capture attempt occurs only after that native route yielded
-a block hit. It receives the native hit plus the same origin and endpoint of
-the effective segment; Sable candidate projection requires the transformed
-point to lie on that segment, with only the integration's small projection
-epsilon. It therefore has no independent range expansion. Sable's separate
-transformed-behind discovery is the additive provider supplement bounded in
-[Selector candidate supplements](#selector-candidate-supplements).
+**Sable** receives the native block hit and the same segment endpoints. The
+transformed point must project onto that segment, allowing only Sable's small
+projection epsilon. Finding transformed blocks behind obstructions requires
+a separate [supplement](#selector-candidate-supplements).
 
-After a native miss, Distant Horizons can supply a distant hit asynchronously.
-It uses the frozen press ray for ordinary capture and the live camera ray of that
-cast for Precise Location. Both use a fixed integration range independent of the
-client `pingDistance` and the hidden `raycastDistance` cap.
+**[Distant Horizons](../../integrations/distant-horizons.md)** can supply a
+distant hit asynchronously. It uses the frozen press ray for ordinary capture
+and the live ray of each Precise cast for Location. Both traces use the
+integration's fixed range independently of the two client fields. If there is no hit for the
+captured world, [capture](capture.md) keeps the native miss. Distant hits still
+face the server range check.
 
-If the [Distant Horizons integration](../../integrations/distant-horizons.md)
-returns no hit for the captured world, that [capture path](capture.md) keeps
-its native miss result. A distant hit still faces the independent server
-acceptance check below.
-
-The deferred and rapid-click compatibility captures described in
-[long-press compatibility](../input/long-press-compatibility.md)
-retain a ray rather than a target. When their
-new baseline capture actually starts, it reads the current range fields and
-then follows this same pipeline. They do not freeze range at the raw deferred
-press edge.
+**[Long-press compatibility](../input/long-press-compatibility.md)** retains
+a ray rather than a target for rapid clicks and deferred presses. Both paths
+read the range fields when the new baseline starts capture, not when a
+deferred press first arrives.
 
 ## Selector candidate supplements
 
-The native selector's Precise branch re-casts a bounded supplemental scan from
-the current camera ray while the branch is active, not a second capture range.
-Each cast shares the hold's frozen
-[selection policy](selection_policy.md#raycast-use-and-blacklist-boundary) and
-client range snapshot and is bounded by that hold's frozen client
-`pingDistance`; within that bound it may find surfaces behind occluders along
-the live ray. It never extends, replaces or re-samples the ordinary
-press-frozen native effective segment
-(`min(raycastDistance, pingDistance)`), and it neither starts nor changes the
-Distant Horizons route; the location candidate's independent Distant Horizons
-completion is owned by
-[Precise live candidate capture](capture.md#precise-live-candidate-capture).
-The same hold-frozen bound applies to provider supplements: Sable's
-transformed-behind discovery shares the live ray and the hold-frozen client
-`pingDistance`, and its local traversal, completion and candidate rules are
-owned by the
-[Sable integration](../../integrations/sable.md#supplemental-transformed-behind-discovery).
-Leaf enablement, refresh retention and fallback for a missing, incomplete or
-failed result are owned by
-[Precise live candidate capture](capture.md#precise-live-candidate-capture).
-Supplemental candidates still face the independent server acceptance check.
+While Precise is active, each live cast can find surfaces behind obstructions
+up to the **client `pingDistance`** frozen for the hold. This can reach past
+the native cap. It does not extend, replace or resample the original press
+segment, which remains bounded by `min(raycastDistance, pingDistance)`.
+
+Each supplement uses the hold's [selection policy](selection_policy.md#raycast-use-and-blacklist-boundary).
+[Sable's search for transformed blocks behind obstructions](../../integrations/sable.md#supplemental-transformed-behind-discovery)
+shares the live ray and the same client `pingDistance` bound. The supplement
+neither starts nor changes the separate Distant Horizons trace for Location.
+See [Precise live candidate capture](capture.md#precise-live-candidate-capture)
+for that trace, pending refreshes and leaf availability after a missing,
+incomplete or failed result. The server still checks supplemental targets.
 
 ## Server acceptance
 
-For every create request, the server uses its own `pingDistance` to validate
-range. It measures the requesting player's current eye against the authoritative
-world anchor and rejects a squared distance strictly greater than range squared
-as `OUT_OF_RANGE`; equality is accepted. For an ordinary entity the anchor is
-its live base position in the requester's world. For an exact retained rotor it
-is the native base position projected through the copied logical parent frame;
-the projection must be finite and is never replaced by the raw native plot
-position. Projection-failure adjudication is owned by
-[target validation](../authority/target_validation.md#creation-time-validation-and-outcomes).
-Block center, exact location and provider-derived external anchors
-keep their existing definitions. The server validates identity/current
-dimension/live state and classification separately; it does not replay the
-client ray, infer validity from a client capture distance, or substitute a
-client-side local hit point for the whole-entity anchor.
+For every create request, the server measures from the requesting player's
+current eye position to the authoritative world anchor. It rejects a squared
+distance **strictly greater** than its own `pingDistance` squared as
+`OUT_OF_RANGE`. Equality passes the range check.
 
-For a large Create contraption this means a client may select a nearby exact
-surface but still be rejected if the whole entity's authoritative anchor is too
-far away. For Sable, provider validation first supplies a normalized,
-nonallocating candidate/match context and logical-pose **validation anchor**;
-the server range-checks that anchor. Only later can materialization replace it
-with committed target/anchor values. There is no second range check on that
-replacement anchor. The two-phase provider transaction and its release handling
-are owned by [Sable server validation and materialization](../../integrations/sable.md#server-validation-and-materialization).
+- For an ordinary entity, use its live base position in the requester's world.
+  A nearby surface on a large Create contraption can therefore be selectable
+  even when the whole entity's anchor is too far away.
+- For an exact retained rotor, project the native base position through the
+  copied logical parent frame. The projection must be finite. Never substitute
+  raw plot coordinates. See [target validation](../authority/target_validation.md#creation-time-validation-and-outcomes)
+  for projection failures.
+- Use the block center for a block, the exact point for a location and the
+  provider's anchor for an external target.
+
+For Sable, validation supplies a normalized candidate and match context
+without allocating a target. The server checks the **validation anchor**
+from the logical pose. Later materialization can replace the target and
+anchor with committed values. The server does not check range a second time
+on that replacement anchor. See [Sable server validation and materialization](../../integrations/sable.md#server-validation-and-materialization)
+for the two phases and release handling.
+
+Identity, current dimension, live state and classification are separate
+checks. The server does not replay the client ray or infer validity from the
+client's range. A local surface hit never replaces the whole entity's anchor.
 See [target validation](../authority/target_validation.md) for the admission and
 ordinary lifecycle contract.
 
@@ -122,13 +102,13 @@ ordinary lifecycle contract.
 | Route | Client segment / input | Range source | Result before authority |
 | --- | --- | --- | --- |
 | Vanilla blocks, fluids, entities | Frozen finite press segment | `min(client raycastDistance, client pingDistance)` | Native hit or location miss |
-| Selector candidate supplements | Live current camera ray while the Precise branch is active; occluders allowed within the hold-frozen client ping distance | Hold-frozen client `pingDistance` | Nearest certified candidate per type, or incomplete/unavailable; leaf enablement follows [Precise live candidate capture](capture.md#precise-live-candidate-capture) |
-| Sable transformed-behind supplement | Live current camera ray; provider-local sublevel traversal | Hold-frozen client `pingDistance` | Provider candidate only when the local trace completes; otherwise incomplete/unavailable |
-| Create contraption local shapes | Ordinary trace passes the finite segment through the common entity-candidate request and transforms it locally; Precise live casts use the current ray | Ordinary trace reuses the native effective segment; Precise live casts use the hold-frozen range; no Create interaction-picker range | Exact whole-entity hit, or owned miss/unavailable/failure with no coarse-AABB revival |
-| Aeronautics normal/gyro rotor local shapes | Ordinary trace reuses the native effective segment; Precise live casts use the current ray; local native shapes come from the captured rotor view | No separate rotor capture range; the authoritative check uses the projected logical-world base anchor | Exact whole-entity hit, or owned miss/unavailable/failure with no coarse-AABB revival |
-| Sable external candidate (ordinary projection) | Native block hit plus that same segment's frozen origin/end | Reuses native effective segment; point must project onto the segment | External candidate only after provider checks; otherwise existing projected/location or vanilla fallback |
-| Distant Horizons | Frozen press origin/direction after the ordinary native miss; the live cast ray for the Precise location candidate | Integration-specific fixed API trace, independent of both client fields | Distant block hit, or the ordinary native location miss |
-| Server validator | Current server player eye and authoritative world anchor | Server `pingDistance` | Accept or `OUT_OF_RANGE`, independently of client capture; an exact rotor uses its logical-frame projection and an external candidate's provider validation anchor is checked before later materialization |
+| Selector candidate supplements | Current camera ray while Precise is active, including behind obstructions | Client `pingDistance` frozen for the hold | Nearest certified candidate per type or an incomplete or unavailable result. See [Precise live candidate capture](capture.md#precise-live-candidate-capture). |
+| Sable transformed-behind supplement | Live ray through the provider's local sublevel | Client `pingDistance` frozen for the hold | Provider candidate only after a complete local trace. Otherwise incomplete or unavailable. |
+| Create contraption local shapes | Ordinary segment transformed locally or live Precise ray | Native segment for ordinary capture, held range for Precise. No Create picker range. | Exact hit on the whole entity. No coarse AABB fallback on miss, unavailability or failure. |
+| Aeronautics normal/gyro rotor local shapes | Ordinary segment or live Precise ray against native shapes from the captured rotor view | No separate rotor range | Exact hit on the whole entity. No coarse AABB fallback on miss, unavailability or failure. |
+| Sable external candidate (ordinary projection) | Native block hit with frozen segment endpoints | Point must project onto the native segment | External candidate after provider checks, otherwise projected location or vanilla fallback. |
+| Distant Horizons | Press ray after a native miss or live ray for Precise Location | Fixed API range independent of both client fields | Distant block hit or native miss location. |
+| Server validator | Current player eye and authoritative world anchor | Server `pingDistance` | Pass or `OUT_OF_RANGE`. Use the projected rotor base or the provider's validation anchor before materialization where applicable. |
 
 ## Evidence and remaining verification
 

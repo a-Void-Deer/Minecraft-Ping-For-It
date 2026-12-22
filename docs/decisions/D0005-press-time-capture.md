@@ -8,11 +8,11 @@ Confirmed product decision represented by the linked topic contracts.
 
 Preserve press-time intent across synchronous and asynchronous completion.
 [Capture](../architecture/picking/capture.md) owns the sampling, target locking,
-release outcomes and actual-wheel-open boundary;
-[wheel interaction](../architecture/picking/wheel.md) owns an opened wheel's
+release outcomes and actual-wheel-open boundary.
+[Wheel interaction](../architecture/picking/wheel.md) owns an opened wheel's
 selection and cancellation behavior. The confirmed Precise live-candidate
 exception is recorded in
-[D0009](D0009-precise-live-candidate-capture.md): only the Precise branch
+[D0009](D0009-precise-live-candidate-capture.md). Only the Precise branch
 re-casts while it is active, and ordinary press-time freezing is unchanged.
 
 Allow only the established narrow deferred-capture exception under

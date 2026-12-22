@@ -1,1194 +1,1107 @@
 # Inventory preview and tracking
 
-This topic owns the inventory domain of the versioned presentation subsystem:
-preview, tracking, incremental reads, detached source snapshot capture and
-schema, the bounded creation snapshot carried by an atomic inventory receipt,
-the held Preview's attempt, retry and no-progress lifecycle, typed lane
-conditions and selection-failure feedback boundary, item and fluid variant
-identity, exact quantities, zero and identity-fallback
-rules, budget and sync policy, capacity and retained-structure admission, the
-session lane policy hint and its refresh
-boundary, source recovery deadlines, and the performance monitor's measurement
-meaning, lane attribution, non-interference, sampling lifetime, and HUD
-projection and presentation. The generic
-mechanism — source access, capture results, cost accounting, and sync publication — is
-owned by [shared sources](shared_sources.md). The reason a tracked inventory
-keeps the live Ping and original target identity instead of a source-instance
-generation is recorded in
-[D0008](../../decisions/D0008-inventory-source-recovery.md). The compatibility
-trade-off for native persistent component codecs is explained by
-[D0010](../../decisions/D0010-persistent-component-codec-trust.md). The display
-default-inheritance trade-off is explained by
-[D0011](../../decisions/D0011-display-default-inheritance.md). The actual-patch
-identity and processing boundary, and the size-only default-icon exception, are
-explained by
-[D0012](../../decisions/D0012-explicit-patch-identity-and-display.md). The native
-read-cost and mixed-time accuracy boundary is explained by
-[D0013](../../decisions/D0013-native-incremental-inventory-sweeps.md). The rationale
-for metadata reuse and bounded on-demand scratch, rather than validity or content
-caches, is recorded in
-[D0015](../../decisions/D0015-inventory-metadata-reuse-and-scratch.md). Certified
-observation pooling and active-prefix admission without shared authority are
-explained by
-[D0017](../../decisions/D0017-certified-tracking-observation-pools.md).
-Provider-owned fluid validation and the separation between frozen recipient
-content authorization and current source authority are explained by
-[D0019](../../decisions/D0019-provider-trust-and-frozen-recipient-authorization.md).
+Hold the ping key over a supported container to preview its contents. In
+Details, you can select one item or fluid to track. Preview and Tracking are
+enabled by default and require no separate opt-in.
 
-Preview, Tracking and selection tests are inventoried in
-[inventory verification](../../testing/verification/inventory.md), including
-[fluid inventory coverage](../../testing/verification/inventory.md#fluid-inventory-coverage). Wire routes
-and message families are owned by
-[network protocol](../network/protocol.md); persisted keys and formats are owned
-by the configuration topics.
-Marker lifetime remains owned by
-[marker lifecycle](../authority/marker_lifecycle.md), target identity by
-[target model](../identity/target_model.md), and mod-specific providers by
-[Create integration](../../integrations/create.md).
+| Stage | What the player or recipient sees | What the server does |
+| --- | --- | --- |
+| [Preview](#preview) | The inventory list can show rows while the scan is still in progress. | Checks access and scans the authorized item and fluid views once for the frozen target and face. |
+| [Selection](#from-preview-to-tracking) | A successful selection creates one Ping. Authorized recipients can get a [chat receipt](#creation-snapshot-receipt) without waiting for Tracking. | Validates the selected row and freezes its retained value at creation, even if Preview is partial. |
+| [Tracking](#tracking) | The marker can show that provisional quantity as updating. Later totals change the marker, not the chat line. | Scans for the selected resource and publishes totals from complete, usable observations while the Ping lives. |
+
+Suppose the server accepts `SELECT` and creates a Ping for iron ingots in a
+chest. At creation, the server's retained Preview row shows 12 ingots. The
+server has not yet handed off the full set of item rows for this Preview
+revision, including unchanged rows from earlier batches. As a result, the
+chat receipt for authorized recipients reports 12 with an uncertainty
+indicator. If Tracking finds 20 in a complete scan, the marker
+can show 20. If a later complete scan finds none, it shows zero. If the Ping
+owner loses read access to the chest, the source is invalid, not empty.
+
+Use these sections to trace a particular decision:
+
+- **Who can see or read the contents?** [Recipient grants](#receiver-authorization-freeze-points),
+  [session hints](#lane-policy-hint-and-refresh) and [provider checks](#provider-layer-and-safety).
+- **What happens if work stops?** [Preview retries](#preview-attempts-retry-and-no-progress-watchdog),
+  [selection failures](#selection-outcome-and-tracking-creation-failure),
+  [source recovery](#source-identity-invalidation-and-recovery) and [repair](#completed-scans-and-repair).
+- **What does a count mean?** [Item variants](#item-variants-and-component-fallback),
+  [fluid quantities](#fluid-variants-and-quantities) and [status presentation](#status-presentation).
+- **How does the server scan and send data?** [Incremental reads](#native-incremental-reads),
+  [detached snapshots](#detached-snapshot-capture-and-schema), [shared rounds](#certified-tracking-observation-pools),
+  [publication checks](#publication-authority-and-progress) and [budgets](#budgets-queues-and-memory).
+- **How can I interpret a report or HUD row?** [Diagnostics](#limit-and-failure-diagnostics),
+  [performance monitoring](#performance-monitoring) and [HUD presentation](#hud-projection-and-presentation).
+
+This page defines the inventory rules for versioned presentation. See
+[related contracts and decisions](#related-contracts-and-decisions) for the
+shared mechanisms, rationale and verification coverage.
 
 ## Resource lanes and scope
 
-The inventory domain has two closed resource lanes, `ITEM` and `FLUID`. One
-preview request opens both authorized lanes for the same frozen target and face;
-it does not open a second target or session for fluid. Each lane has its own
-recipient field authorization, source binding, status, baseline, revisions,
-checksum, completion barrier and historical publication proof. Equal registry
-IDs, opaque entry keys or baseline numbers in different lanes never identify
-the same data.
-Invalidating or repairing one lane cannot clear or complete the other, and a
-later recipient content-authorization change does not retroactively clear an
-already frozen lane.
-The shared request, commit replay and close boundary is owned by
-[network protocol](../network/protocol.md#inventory-previewtracking-route-inventory-v2),
-and field declarations by
-[presentation snapshot](presentation_snapshot.md#dedicated-delivery-adapters).
+There are exactly two resource lanes: `ITEM` and `FLUID`. One Preview request
+opens each authorized lane in the same session for the same frozen target and
+face. The [network protocol](../network/protocol.md#inventory-previewtracking-route-inventory-v2)
+defines the shared request, commit replay and close rules. The
+[presentation snapshot](presentation_snapshot.md#dedicated-delivery-adapters)
+declares the fields.
 
-A selection creates one marker tracking one resource identity, not a marker
-containing both lanes or a staged selection set. The common preview, handoff,
-bootstrap, complete-only absence-zero, publication and recovery rules below
-apply independently to either lane. The item component and display sections
-remain item-specific; fluid identity and display are owned by
-[fluid variants and quantities](#fluid-variants-and-quantities). Certified
-observation pools are item-only; fluid keeps exact owner/face isolation and
-fresh observation eligibility under [shared sources](shared_sources.md#observation-eligibility-and-sharing).
+Each lane has its own recipient field authorization, source binding, status,
+baseline, revisions, checksum, completion barrier and historical publication
+proof. Equal registry IDs, opaque entry keys or baseline numbers in different
+lanes never identify the same data. Invalidating or repairing one lane cannot
+clear or complete the other.
 
-Fluid access covers static block storage through the supported loader storage
-or handler route. It adds no cauldron reader, moving-structure storage reader,
-entity/private-inventory context or new Target Type. A provider-confirmed
-external block remains eligible only in the already supported target contexts;
-the [Sable binding](../../integrations/sable.md#server-information-sampling)
+Each selection tracks one resource identity in one lane. Both lanes follow the
+same rules for Preview, handoff, bootstrap, publication and recovery. In either
+lane, only a complete scan can establish zero by absence. Item component and
+display rules do not apply to [fluid identity and display](#fluid-variants-and-quantities).
+Only items can use certified observation pools.
+Fluids require the exact owner and face and a fresh observation under
+[shared sources](shared_sources.md#observation-eligibility-and-sharing).
+
+Fluid access covers static block storage through a supported loader storage
+or handler route. It excludes cauldrons, moving structures, entities and private
+inventories and introduces no new Target Type. A provider-confirmed
+external block remains eligible only in supported target contexts.
+The [Sable binding](../../integrations/sable.md#server-information-sampling)
 does not enable moving or otherwise unsupported storage by itself.
 
 ## Receiver authorization freeze points
 
-The [global frozen recipient content authorization](presentation_snapshot.md#frozen-recipient-content-authorization)
-contract owns the complete effective set, its resolution inputs, and the effects
-of later grants and revocations. Inventory owns only when its own recipient set
-freezes:
+The server makes two independent decisions about who can receive content:
 
-- Opening a Preview request resolves and freezes that request's recipient
-  content authorization for each lane it opens. The request-scoped `OPENED`
-  response carries that per-lane grant before any Preview data; its wire
-  grammar is owned by
-  [network protocol](../network/protocol.md#inventory-previewtracking-route-inventory-v2).
-  The Preview set is independent of any Ping.
-- A successful `SELECT` resolves and freezes the new Ping's recipient content
-  authorization at creation, including the creation snapshot receipt and later
-  Inventory Tracking content. The new Ping's set is independent of the Preview
-  that supplied its selection.
+| When | What the server freezes |
+| --- | --- |
+| `OPEN` | The request's grant for each lane it opens, independently of any Ping. The request's [`OPENED` response](../network/protocol.md#inventory-previewtracking-route-inventory-v2) carries these grants before any Preview data. |
+| Successful `SELECT` | The new Ping's grants for the creation snapshot receipt and later Tracking content. The server resolves them at creation, independently of the Preview grant. |
 
-A later lane denial or configuration change that only changes recipient content
-authorization does not retroactively clear an existing Preview lane or Ping.
-Current session and view validity, known-marker eligibility, marker expiry and
-source-owner read authority remain current gates. Those source-owner checks
-cover actual read conditions such as world state, lock or key, loot table, lease
-and read scope; they do not re-evaluate a presentation field permission that was
-already frozen. Resource-budget refusal and source failure remain separate
-outcomes.
+The [global authorization contract](presentation_snapshot.md#frozen-recipient-content-authorization)
+defines the effective set, its inputs and the effects of later grants and
+revocations. A later lane denial or configuration change that affects only
+recipient permissions does not clear an existing Preview lane or Ping.
 
-When the recipient is also the source owner, the source-owner recheck remains
-only the independent read conditions above; revoking that recipient's
-presentation field permission does not terminate the old Ping through that
-recheck. [D0019](../../decisions/D0019-provider-trust-and-frozen-recipient-authorization.md)
-explains the low-overhead and timeliness trade-offs.
+The server still checks the current session and view, known-marker eligibility,
+marker expiry and the source owner's right to read. Read conditions include
+world state, lock or key, loot table, lease and read scope. Even when the owner
+is also a recipient, a read check does not revisit frozen presentation field
+permissions. Revoking that permission cannot end the old Ping through a read
+check. A budget refusal and a source failure are separate outcomes.
+See [D0019](../../decisions/D0019-provider-trust-and-frozen-recipient-authorization.md)
+for the trade-off between overhead and timeliness.
 
 ## Lane policy hint and refresh
 
-The per-lane `POLICY` view is a future-input hint for the inventory session: it
-advertises which target types may open a new Preview or submit a new selection
-in that resource lane. It is not the authorization of an accepted Preview or an
-existing Ping. The Preview freeze at `OPEN` and the Ping freeze at creation are
-owned by [receiver authorization freeze points](#receiver-authorization-freeze-points);
-a hint refresh neither clears nor widens either.
+The session's `POLICY` hint advertises which target types may open a new Preview
+or submit a new selection in each lane. It cannot grant access. A new `OPEN`
+checks current authorization for the actual target type. A new Ping does so
+for its actual audience. Refreshing the hint neither clears nor widens
+[frozen grants](#receiver-authorization-freeze-points). Source-owner authority,
+read scope, source identity, marker expiry and resource budgets stay live checks.
 
-The server re-evaluates the hint at future-input boundaries: a `HELLO` that
-creates or renews the session, a new `OPEN`, a new `SELECT` that creates a Ping,
-a presentation session or compatible-schema change that changes the session view
-or the lane's decode eligibility, and an explicit configuration change or
-permission-provider replacement that can change the lane's target-type
-authorization. A new `OPEN` resolves its actual target type and a new create
-resolves its actual audience from current authorization; neither is authorized
-by the retained hint. Current source-owner read authority, read scope, source
-identity, marker expiry and resource budgets remain live checks at their
-existing points.
+The server re-evaluates the hint when:
 
-Between those triggers, the session may retain the last generated hint. A
-replaceable permission provider whose internal state changes without a
-replacement or another observable trigger is not polled merely to keep the hint
-current; the hint and any diagnostics derived from it may report the old view
-until a trigger refreshes it. A stale hint is not authority for a new Preview or
-create; each resolves its own authorization.
+- `HELLO` creates or renews the session.
+- A new `OPEN` arrives or a new `SELECT` creates a Ping.
+- A presentation session or compatible schema changes the session view or
+  whether the lane can be decoded.
+- An explicit configuration change or permission-provider replacement can
+  change which target types the lane allows.
 
-A newly generated hint supersedes an older queued hint for the same resource
-lane. A queued hint is delivered only while the inventory session that owns it
-and its final epoch/view stamp remain current; an older or fenced hint is
-discarded rather than advertised. The existing `POLICY` kind and the current
-inventory route and schema versions are unchanged; the
-[inventory-v2 route](../network/protocol.md#inventory-previewtracking-route-inventory-v2)
-owns the wire grammar.
+Between triggers the session may keep its last hint. The server does not poll
+a replaceable permission provider just to detect internal changes. Until a
+trigger occurs, the hint and diagnostics based on it may show the old view.
 
-This refresh boundary governs only the inventory lane hint. The independent
-non-Ping Property preview keeps its advertised/fresh intersection under
-[target content preview](presentation_snapshot.md#target-content-preview), and
-the session `SECTION` mask and property-preview checks remain separate work.
+A new hint replaces any older queued hint for that lane. The server discards
+the queued hint unless its inventory session and final epoch/view stamp are
+still current. Refresh uses the same `POLICY` kind, route and schema versions.
+The [inventory-v2 route](../network/protocol.md#inventory-previewtracking-route-inventory-v2)
+defines the wire grammar.
+
+These triggers apply only to inventory hints. The session `SECTION` mask and
+Property preview checks are separate. The non-Ping Property preview uses the
+intersection of advertised and fresh permissions under
+[target content preview](presentation_snapshot.md#target-content-preview).
 
 ## Source identity, invalidation and recovery
 
-An ordinary-block source identity is the dimension, the block position, and the
-original block registry ID, or a canonical container alias. For a double chest,
-the source identity is a canonical alias over both half positions and the
-original registry ID, so either half addresses the same physical source. The
-original hit half remains the physical target and exact read binding; the
-marker separately retains its server-frozen
-[logical group key](../identity/target_model.md#frozen-logical-block-groups).
-A consumer binds tracking to the live Ping and original physical target.
-Ping identity and logical grouping are not part of the physical source key,
-no source-instance generation is introduced, and a block-state or property
-change with the same registry ID is not a new source. A capture observation,
-including a complete detached snapshot, is evidence about the source, never its
-identity: it does not become the source key, a source-instance generation, or a
-protocol baseline generation. Detecting a destroyed, missing or otherwise
-unavailable source is an invalidity, not an empty result.
+Each accepted inventory marker has one Tracking consumer, even if several
+markers refer to the same chest or Vault. It tracks the live Ping and its
+original physical target. It aggregates and publishes independently. Removing
+one marker releases only its own references.
 
-The exact source binding and generic read scope include the read owner's UUID
-and frozen face. They remain unchanged even when the inventory-local
-[certified Tracking pool](#certified-tracking-observation-pools) permits reuse
-across independently authorized bindings. Equal container groups or equal
-permissions alone do not establish equivalent views. Compatible consumers may
-share a paid slot journal regardless of selected item, under the
-[observation eligibility rules](shared_sources.md#observation-eligibility-and-sharing).
-Tracking remains one logical consumer per accepted marker, not one per Vault or
-chest group; aggregation and publication stay independent. Removing a marker
-releases its own references without ending surviving consumers.
+### What identifies the source
 
-An external source identity is the provider scope, the provider-confirmed
-sub-level, the canonical container alias, and the frozen read context of owner
-and face. The original detached target identity stays separate from that
-physical source binding: the provider-confirmed physical position never
-replaces the original target, and a capture observation never becomes the
-source identity. Each external candidate requires its own provider-confirmed
-read binding and validity check; different opaque locators identify different
-candidate read bindings, not necessarily different physical sources. Candidates
-confirmed to share provider, sub-level, dimension, owner and frozen face, and
-canonical container alias may share one physical source; a locator alone does
-not establish physical identity. A committed source is addressed by its active
-lease's current tracking point, so a locator refresh does not create a new
-source and a stale locator is never adopted as the read position.
+| Source | Identity | What stays separate |
+| --- | --- | --- |
+| Ordinary block | Dimension, block position and original block registry ID, or a canonical container alias. | Changing a block state or property under the same registry ID does not create a new source. |
+| Double chest | A canonical alias over both half positions and the original registry ID. Either half addresses that source. | The half hit remains the physical target and exact read binding. The marker also keeps its server-frozen [logical group key](../identity/target_model.md#frozen-logical-block-groups). |
+| External block | Provider scope, provider-confirmed sub-level, canonical container alias and frozen read context (owner and face). | The provider-confirmed position does not replace the original detached target. |
 
-On invalidity or source unavailability, tracking stops publishing valid updates,
-discards or cancels queued old valid state, and sends `INVALID`. That status is
-control information: it is prioritized independently of item quotas and is
-charged to total bytes under [shared sources](shared_sources.md#sync-publication).
-A pairing, slot-mapping or other view-topology change during an in-progress
-observation is detected as the same invalidity: the partial sweep is discarded
-and a later observation starts afresh under the clean baseline and revision
-fences rather than the changed view completing as if continuous. Invalidity is
-separate from the ordinary marker lifetime and never removes, shortens or
-extends it.
-The external-provider paragraph below identifies the narrow updating transition
-that does not take this invalidation path.
+Neither the Ping ID nor the logical group belongs to the physical source key.
+There is no source-instance generation. An observation, even a complete
+detached snapshot, supplies evidence about the source. It does not define the
+source key or a generation for the source or protocol baseline.
 
-Recovery probing and polling are allowed before the hard deadline. Recovery
-keeps the existing Ping ID, advances the inventory status revision, and
-establishes a new inventory snapshot identity with a clean baseline per
-Ping and recipient; the source is scanned afresh and old values and streams are
-invalidated rather than merged. An initial preview seed is permanently retired
-on invalidity: queued seed data is withdrawn, and neither recovery nor repair
-can restore its publication eligibility. A quantity already received may remain
-as grey historical display through rebaseline, outside the new baseline's
-checksum and completion state, until a fresh complete scan replaces it. A
-different block type is not a valid source while it occupies the position. If
-the original registry ID later returns while
-the same Ping is still alive and before its hard deadline, the source may
-recover.
+The exact binding and generic read scope include the read owner's UUID and
+frozen face, even in a [certified pool](#certified-tracking-observation-pools).
+Equal groups or permissions alone do not prove that two views are equivalent.
+Under the [observation eligibility rules](shared_sources.md#observation-eligibility-and-sharing),
+compatible consumers can share a paid slot journal even when they select
+different items.
 
-The hard tracking deadline follows the Ping's own marker lifetime: tracking
-ends exactly at the marker's expiry, and there is no independent inventory
-tracking-duration setting and no earlier tracking-only grey interval. At expiry
-or removal, all scanning and recovery probing stop, and an expired or removed
-Ping never recovers. Client inventory cleanup follows the accepted presentation
-marker lifecycle: presentation removal, including expiry, clears the marker's
-inventory state and known-marker eligibility. Inventory revision fences and the
-presentation and marker tombstones continue to reject late data. Other preview
-or tracking consumers must not reactivate an expired consumer.
+Each external candidate needs its own provider-confirmed read binding and
+validity check. Different opaque locators identify distinct candidate bindings,
+but can refer to one physical source if the provider, sub-level, dimension,
+owner, frozen face and canonical container alias all match. A locator alone
+cannot establish physical identity. After commit, reads use the active lease's
+current tracking point. Refreshing the locator does not create a new source,
+and a stale locator cannot supply a read position.
 
-External providers keep their established stable target IDs, leases and removal
-rules. The ordinary-block replacement tolerance neither extends nor revives an
-expired external lease, and it does not rewrite target identity globally. A
-committed source whose tracking point moved or whose provider-visible member
-topology changed invalidates the old observation, except for the separately
-owned [Sable fluid sub-level transition](../../integrations/sable.md#fluid-sub-level-transition).
-Recovery re-resolves and reauthorizes the current provider-confirmed binding;
-an arbitrary wrong sub-level or tracking point is rejected rather than adopted.
-Ordinary recovery uses a fresh baseline and complete observation, never the old cut or
-retired seed, and preserves the marker, its hard expiry and the current lease.
-Entity and private-inventory contexts require their own owning contract.
+### When a source becomes invalid
+
+A destroyed, missing or otherwise unavailable source is invalid. So is a view
+whose pairing, slot mapping or other topology changes during a sweep. For a
+committed external source, movement of the tracking point or a change in the
+members visible to the provider invalidates the old observation. The narrow
+[Sable fluid sub-level transition](../../integrations/sable.md#fluid-sub-level-transition)
+uses updating instead.
+
+**On invalidity**, Tracking discards any partial sweep, stops valid updates and
+withdraws queued valid state, including the initial Preview seed. It sends
+`INVALID` as a priority control, independent of item quotas but charged to
+[total bytes](shared_sources.md#sync-publication).
+
+The seed is permanently retired. Neither recovery nor repair can republish it.
+A received quantity may stay visible in grey as history until a fresh complete
+scan replaces it. History contributes nothing to a new baseline's checksum or
+completion state.
+
+**Before the hard deadline**, Tracking may probe and poll for recovery while
+the Ping is alive. A different block type at the position is invalid for as
+long as it occupies that position. The source may recover if the original
+registry ID returns in time.
+
+**On recovery**, the server keeps the Ping ID, advances the inventory status
+revision and assigns a new inventory snapshot identity. It starts a clean
+baseline per Ping and recipient under fresh revision fences. It invalidates
+old values and streams rather than merging them into the new observation.
+A replacement total requires a fresh complete scan.
+
+External recovery resolves and authorizes the current provider-confirmed
+binding again. It rejects a wrong sub-level or tracking point. Ordinary block
+replacement rules do not change target identity globally or extend or revive
+an external lease. External providers retain their stable target IDs, current
+leases and removal rules. Entity and private inventories need separate contracts.
+
+### When Tracking ends
+
+Invalidity never removes a marker or changes its lifetime. The marker's expiry
+is the hard Tracking deadline. There is no separate duration setting or earlier
+Tracking-only grey interval. Expiry or removal stops all scans and recovery
+probes permanently. Other Preview or Tracking consumers cannot reactivate the
+expired consumer.
+
+When the client removes the accepted presentation marker, including at expiry,
+it clears that marker's inventory state and known-marker eligibility. Inventory
+revision fences and presentation and marker tombstones reject late data.
 
 ## Certified Tracking observation pools
 
-Certified item Preview and Tracking use independently authorized associations
-to a shared physical observation from its creation, under every partition-policy
-combination. They may pool across exact bindings only when
-the provider certifies an identical ordered read graph. The initial supported
-routes are exact ordinary vanilla chests and trapped chests, including their
-verified pairs, and the ordinary NeoForge
+Two players can share the work of reading a chest without sharing permission
+to read it. Under every partition policy, each certified item Preview or
+Tracking consumer must have its own authorized association with the physical
+observation. This applies even to the consumer that starts the round.
+
+### Which reads can share a round
+
+Sharing across exact bindings requires a provider certificate for an identical
+ordered read graph. The supported routes are exact ordinary vanilla chests and
+trapped chests, including verified pairs, and the ordinary NeoForge
 [Create Vault route](../../integrations/create.md#vault-inventory-provider).
 Unknown providers, decorators, generic capabilities, external/Sable bindings,
-detached snapshots and cursorless enumeration keep exact owner/face isolation.
-Stable cursors or in-place revalidation alone do not certify widened sharing;
-support for other containers is not implied.
+detached snapshots and cursorless enumeration keep exact owner/face isolation
+and their own eligibility rules. A stable cursor or in-place revalidation alone
+does not qualify another route.
 
-Certification is admitted metadata work, with no content read or cached
-permission result. It establishes the concrete route, current world and registry
-objects, exact member objects, ordered membership, segment boundaries and every
-ordered member-local visible address. For a supported vanilla chest route, the
-certificate is built over an owned snapshot of its entity, ordered slot-address
-and member lists, so later producer-side mutation cannot rewrite the certified
-route. The ordered address mapping is proved once when the certificate is built.
-The immutable mapping establishes layout evidence, not a permission or content
-result: later current validation still checks the live world and registry, exact
-member identity and loaded state, chest pairing and container size, and the
-source owner's read authority and lock conditions. Current validation does not
-re-walk the frozen mapping or consult producer-owned address lists, and the
-mapping never substitutes for those live checks. Matching aliases, slot totals or
-hashes alone are insufficient. Hit-relative roles and face labels may be
-normalized only after the physical address sequence is proven identical. Each
-participant retains its own exact binding, proof and owner-authorized read port
-for scanning and completed evidence; one participant's successful check never
-authorizes another.
+Certification consumes an admitted metadata budget. It reads no contents and
+caches no permission result. It establishes the concrete route, current world
+and registry objects, exact member objects in order, segment boundaries and
+every visible member-local address in order. Matching aliases, slot totals or
+hashes alone are insufficient. Only proof of an identical physical address
+sequence permits normalization of hit-relative roles and face labels.
 
-The pool key combines the certified graph and the round's frozen partition
-policy. It additionally includes the owner when player separation is enabled and
-the frozen face when face separation is enabled. The independent switches and
-their defaults are catalogued by
-[server configuration](../../config/server.md#inventory-policy-object). Disabling
-a partition permits certified equivalent-view reuse, never different visible
-slots or bypassed owner authority. A new Tracking consumer may join an active
-Preview- or Tracking-origin observation. A new Preview may borrow an active
-Tracking cohort under the same policy, or join an active participant with an equal
-exact source key and generic read scope. This does not create a general
-Preview-only cross-player or cross-face pool. Tracking presence means an actual
-scanning association, not a departed creator, historical marker or future handoff
-hold. Unsupported routes retain their exact legacy eligibility rules.
+For a supported vanilla chest, the certificate owns a snapshot of the entity
+and ordered address and member lists. Later changes to the producer's lists
+cannot rewrite it. The server proves the mapping once at certification. Later
+checks use neither the producer's lists nor another walk of the frozen mapping.
+They still verify the live world and registry, exact member identity and loaded
+state, chest pairing, container size, owner read authority and locks.
 
-Admission selects the oldest eligible active round with equal full graph and
-proof, matching current unsealed policy, and a successfully admitted current
-`VALID` check through the new consumer's own binding. The round must still own a
-physical journal and actual scanning demand, have no failed or terminal
-preparation/projection, and have either no last result or a readable `CONTINUE`.
-Eligibility is checked again after metadata callbacks. `COMPLETE`, including
-same-tick completion, `INCOMPLETE`, failed, unavailable, released and closed rounds
-cannot admit a new unrelated association. Attachment before physical completion
-does not grant entitlement unless the association was installed while eligible.
-There is no completed-result cache for a new request or selection.
+The pool key combines the graph and the round's frozen partition policy. Player
+separation adds the owner to the key. Face separation adds the frozen face.
+[Server configuration](../../config/server.md#inventory-policy-object) defines
+these independent switches and defaults. Turning either off permits reuse only
+for equivalent views. Each participant keeps its exact binding, proof and
+owner-authorized read port for scanning and for evidence after completion.
 
-Each admitted consumer starts its own cursor and accumulator at zero and replays
-the journal from its beginning; it never copies another consumer's partial sum.
-The prefix may predate attachment or marker creation. Its earlier observations
-and later unread-slot values form the accepted mixed-time sweep, under
-[native incremental reads](#native-incremental-reads). Consumers already associated
-may finish replay after physical completion. Already-granted Tracking successor
-entitlements retain their bounded completed/sealed handoff exception; adopting
-one does not grant completed evidence to an unrelated newcomer.
+### Joining an active round
 
-An eligible, budget-admitted cohort can consume a failure-free N-slot round with
-N content getters, while [logical quotas](#budgets-queues-and-memory) and each
-participant's authority checks still apply. This is not a schedule-independent
-guarantee that every selection shares one round: admission or cadence deferral
-may postpone a first association until an earlier round is complete, when that
-round is ineligible. Fewer physical getters do not waive logical replay costs.
+| New consumer | Eligible active observation |
+| --- | --- |
+| Tracking | A round started by either Preview or Tracking. |
+| Preview | A Tracking cohort under the same policy, or an active participant with the same exact source key and generic read scope. |
+
+Tracking must actually be associated for scanning. A departed creator, a past
+marker or a hold for future handoff cannot enable sharing across players or
+faces for Previews alone.
+
+The server selects the oldest eligible active round. All of these conditions
+must hold, and the server checks eligibility again after metadata callbacks:
+
+- The full graph and proof match. The round uses the current policy and is unsealed.
+- The new consumer's own binding passes an admitted, current `VALID` check.
+- The round still owns a physical journal and has actual demand for scanning.
+- Neither preparation nor projection has failed or reached a terminal state.
+  The round has no last result or has a readable `CONTINUE`.
+
+The association must be installed while eligible. Starting attachment before
+completion is not enough. A `COMPLETE` round, even in the same tick, cannot
+serve an unrelated newcomer. Neither can an `INCOMPLETE`, failed, unavailable,
+released or closed round. New requests and selections have no cache of
+completed results.
+
+### Replay, progress and failure
+
+One round owns the committed slot journal and one catalogue, including collision
+history and detached display metadata. Each consumer starts its cursor and
+accumulator at zero and replays from the beginning, never from a peer's partial
+sum. The prefix can predate attachment or marker creation. It combines with
+later reads of the remaining slots under [mixed-time sweep rules](#native-incremental-reads).
+Associated consumers may finish replay after physical completion. A Tracking
+consumer already entitled to a successor can still use its bounded handoff to a
+completed or sealed round. That exception does not extend to unrelated newcomers.
+
+With sufficient admission and no failures, a cohort can cover N slots with N
+content getters. Each participant still pays [logical replay costs](#budgets-queues-and-memory)
+and undergoes its own authority checks. A delay in admission or scan cadence
+can cause a consumer to miss the round entirely.
+
+The consumer extending the journal uses its own authorized port. Checks
+distinguish valid, authority-denied, structurally invalid, unavailable and
+deferred outcomes.
+
+| Event | Effect on progress |
+| --- | --- |
+| Creator leaves or only one owner loses authority | Release that participant. Authorized peers continue from the committed end. |
+| Authority or read failure | Append none of the attempted page. Getters, processing and catalogue growth already attempted stay charged, even on retry. A common structural or unclassified read failure may invalidate the shared observation. |
+| Capacity exhausted | Keep the validated prefix as explicitly incomplete under the native read rules. |
+| Work deferred | Advance no cursor. Deferral establishes neither completion nor absence-derived zero. |
 
 An ordinary restart excludes that consumer's previous, abandoned and already
-consumed generations, but may join a newer still-active compatible round begun
-before the restart. Staggered cohorts may converge without a global capture
-timer or reset of partial peer progress. Invalidity and recovery impose a stricter
-sequence floor: a surviving peer's pre-invalidity round cannot supply recovery.
-These sequences are local eligibility bookkeeping, not source or wire identity.
+consumed generations. The consumer may join a newer compatible round that
+started before the restart and is still active. Staggered groups can converge
+without a global capture timer or resetting peers' progress. Recovery is
+stricter: a surviving peer's round from before invalidity cannot supply it.
+These sequence limits govern local eligibility, not source or wire identity.
 
-One shared round owns the committed slot journal and one catalogue, including
-collision history and detached display metadata. The consumer advancing its tail
-uses its own authorized port, not the creator's authority. Creator departure or
-owner-only denial releases that participant without resetting an authorized
-peer, which continues from the committed end. Checks distinguish valid,
-authority-denied, structurally invalid, unavailable and deferred outcomes. A
-common structural or unclassified read failure may invalidate the shared
-observation. An authority/read failure appends none of the attempted page;
-attempted getters, processing and catalogue growth remain paid, and retrying its
-tail is not a refund. Capacity exhaustion instead retains its explicitly
-incomplete validated prefix under the existing native-read rules. A defer moves
-no cursor and creates no completion or absence-derived zero.
+### Changing the partition policy
 
-Policy is copied from its primitive values on runtime advance, including a
-same-object mutation in the same tick, and frozen for each round. A change seals
-old rounds against all new certified associations, including Preview, and new
-successor entitlements. Existing scans and already-established Tracking successor
-entitlements finish under their old policy; new scans use the current policy,
-and reversing a switch does not reopen a sealed round. Bounded overlapping
-generations preserve serviceable peer progress; abandoned work must not strand
-replacement capacity or keep an
-unbounded chain alive. A policy change alone does not invalidate data, retire a
-seed, reset a baseline, refund paid work or alter marker lifetime.
+Each time the runtime advances, it copies the primitive policy values, even if
+the same object changed in the same tick. Each round freezes its copy. A change
+seals old rounds against new certified associations (including Preview) and
+new successor entitlements. Reversing a switch does not reopen a sealed round.
+
+Existing scans and previously granted Tracking successors finish under the old
+policy. New scans use the current one. Overlapping generations must stay bounded
+while preserving serviceable peers' progress. Abandoned work must release
+replacement capacity and cannot keep an unbounded chain alive. A policy change
+alone does not invalidate data, retire a seed, reset a baseline, refund work or
+alter marker lifetime.
 
 ## Preview
 
-Inventory preview and tracking are enabled by default; no separate user
-opt-in switch gates them. Each request passes the existing server gates:
-target and field permission, range acceptance, lock state, and safe-read
-validation. Opening the request freezes its per-lane recipient content
-authorization under [receiver authorization freeze points](#receiver-authorization-freeze-points).
-The preview resolves accepted ordinary-block targets and
-uncommitted provider-confirmed external candidates; entity, private-inventory,
-and committed-external contexts report unavailable until their owning contracts
-exist.
+Holding the ping key starts a bounded initial Preview request, not a legacy
+subscription. The player can browse rows as the server scans and select a
+resource before the scan finishes. Opening Preview does not create a Ping.
 
-Holding the ping key starts a bounded initial inventory preview on a new
-request path; it does not reuse the legacy subscription route. The preview is
-served from one initial observation sweep and has no periodic capture cycle of
-its own. Its original rows, references and evidence remain request-owned after
-completion, subject to their current validity rules. An open completed Preview
-receives no future Tracking successor entitlement or legacy handoff hold and
-cannot stall later Tracking sweeps merely by staying open. It is not force-closed,
-restarted or periodically recaptured. A preview may
-begin before the Ping exists and therefore has its own request and session
-identity, which must not be equated with a Ping or with the inventory snapshot
-identity. A preview request binds to one bounded server target at open time and
-never changes that target; the authoritative target is derived server-side, and
-no player identity or client-selected item count travels on the request. The
-server assigns bounded opaque entry keys scoped to the request and resource lane,
-not resource registry IDs.
-Opening the request runs the existing authority gates plus nonallocating
-provider validation for an external candidate; it creates no marker identity,
-provider reference or tracking state and resolves no marker group key. The
-request identity scopes preview state and publication within the inventory
-session; quota accounting is owned by [Budgets, queues and memory](#budgets-queues-and-memory).
+### Opening a request
 
-A retained Preview request keeps its logical request identity, lanes, and any
-pending terminal status across a same-epoch presentation view rebuild. Waiting
-for the rebuilt view's replacement `OPENED` grant is temporary and preserves
-that request and status, not an old publication context: publication is
-re-established for the rebuilt view and baseline, and earlier fences are
-retired. The rebuild does not permanently revoke the request. No `PREVIEW` frame
-for that request, including the terminal `INVALID` status, is handed off until
-the replacement `OPENED` grant has successfully handed off. Cancellation and a
-true presentation epoch change keep their existing release boundaries and are
-not extended by this retention rule; cancellation remains owned by
-[network protocol](../network/protocol.md#inventory-previewtracking-route-inventory-v2).
+The server derives one bounded target at open time and keeps it for the
+request. The request carries neither a player identity nor a client-selected
+count. The server checks target and field permissions, range, locks and safe
+read access, then [freezes the grants](#receiver-authorization-freeze-points)
+for the lanes it opens.
+
+- Accepted ordinary blocks and uncommitted, provider-confirmed external
+  candidates support Preview. An external candidate also requires provider
+  validation without allocating a reference.
+- Entities, private inventories and committed external targets report
+  unavailable until their own contracts exist.
+
+Opening creates no marker identity, provider reference or Tracking state and
+resolves no marker group key. The session and request IDs are independent of
+Ping and inventory snapshot identities. Within the session, the request ID
+scopes Preview state and publication. The server assigns bounded opaque entry
+keys per request and lane, not registry IDs. See [quota scopes](#budgets-queues-and-memory).
+
+### Rows, ordering and completion
+
+Preview uses one sweep. Each resource group orders its rows as follows:
+
+| Event | Row order |
+| --- | --- |
+| First batch | Sort by quantity immediately. |
+| New batch before vertical scrolling | Newly discovered entries may reorder the list. |
+| New batch after vertical scrolling | Keep existing rows in place. Sort the new batch internally and append it. |
+| Only a count changes | Keep the row in place, even at zero. |
+| List reopens | Sort the data discovered so far. |
+
+While the scan is updating, the list may show missing data with progress.
+Successful completion requires at least one visit to every slot and delivery
+of all data through the complete-scan watermark. An empty send queue alone
+cannot establish completion. The list must show any irreparable incompleteness.
+
+A **cut** is the set of data covered by a publication. The final Preview cut
+includes the lane's entire retained projection for the request, even unchanged
+aggregates and entries from earlier sparse batches. A sender handoff is not a
+recipient acknowledgement. Withdrawing the cut cannot replace its data barrier
+with an empty completion.
+
+The server may send partial batches. If a send would exceed the client's
+allowance, the server sends fewer entries or delays the send. It drops an
+indivisible attempt whole. A global overage delays sends, with the lowest
+priority yielding first. The queue merges by request stream (target and client),
+then keeps the latest absolute value for each item key, including zero. Dropping
+one sparse batch must preserve every other key's latest value without
+repackaging duplicates.
+
+After completion, the request retains its original rows, references and
+evidence subject to continued validity. Leaving the list open does not restart,
+recapture or force-close Preview. It holds no legacy handoff or right to a
+future Tracking round, so staying open cannot stall later Tracking sweeps.
+
+### Rebuilding the view within an epoch
+
+The request keeps its logical identity, lanes and any pending terminal status.
+The server retires the old fences and establishes publication for the rebuilt
+view and baseline. Until it successfully hands off the replacement `OPENED`
+grant, it holds back every `PREVIEW` frame for that request, even a terminal
+`INVALID`. This wait does not revoke the request or extend its life through
+cancellation or a true presentation epoch change. See the
+[network protocol](../network/protocol.md#inventory-previewtracking-route-inventory-v2)
+for cancellation.
 
 ### Preview attempts, retry and no-progress watchdog
 
-A held Preview is one stable logical handle for its frozen target, face and
-target type. Each wire attempt has its own request id; a retry never changes the
-frozen input or reuses the failed request. Failure retires the attempt's rows,
-references and request ownership before the replacement is opened, so bounded
-retries do not accumulate request or lane quota. The selector's stable fence and
-status area belong to the logical handle, not to any one request id.
+A held Preview keeps one logical handle for the frozen target, face and target
+type. The selector's fence and status area belong to that handle. Each attempt
+uses a new wire request ID with the same frozen input. Before opening a
+replacement, the client retires the failed attempt's rows, references and
+request ownership so retries do not accumulate request or lane quota.
 
-After the first failed attempt, the client makes at most three additional
-attempts, one per fixed five-second retry delay measured on its monotonic clock
-from the preceding failure. A late tick starts at most one replacement attempt
-and does not catch up several missed deadlines in a burst. During the wait and
-the replacement attempt, the localized status shows the cause followed by the
-current retry ordinal and the maximum of three retries, for example
-`reason: Retrying...(1/3)`. The final failed attempt stops retrying and shows
-only the localized cause; it starts no further request and leaves no pending
-retry. Retry exhaustion keeps the Details inventory entry available and an open
-list as a status-only panel showing the localized final cause.
+**When does the client retry?** Each lane has its own terminal state.
 
-A failure whose typed reason is exactly `SOURCE_UNAVAILABLE` — the source is
-missing or otherwise unavailable for this Preview, not an empty result — is
-terminal for its resource lane in the current held Preview. The handle stops
-retrying that lane immediately: it shows the localized cause without a retry
-ordinal, starts no replacement attempt, and presents the lane as unavailable
-instead of consuming the remaining retry sequence. Only the affected lane stops;
-a sibling lane that is available or still pending keeps its own lane state and
-remains usable, and the stop neither closes the logical handle nor cancels that
-sibling. Once no sibling lane remains available or pending, the terminal source
-loss disables the Details inventory entry and exits an active inventory path to
-the nearest valid ancestor.
-Inventory Tracking is unchanged: an existing Ping follows the
-[source identity, invalidation and recovery](#source-identity-invalidation-and-recovery)
-rules, including recovery before its hard deadline. A later held interaction
-opens a fresh logical Preview and may request the same source again; the stopped
-lane never resumes within the current handle.
+| Result | What the client does |
+| --- | --- |
+| Complete empty view, usable partial row or successful sibling lane | Keeps the result without retrying. A missing, stalled or unsupported optional `FLUID` lane cannot reopen a completed or progressing `ITEM` lane. |
+| Stall with usable partial rows | Ends that lane as incomplete and keeps its rows. |
+| Typed reason exactly `SOURCE_UNAVAILABLE` | Immediately stops that lane for this handle. Shows it as unavailable with the localized cause and no retry ordinal. No replacement attempt runs for that lane. |
+| Other failure without a usable result | Retries within the limit below. |
 
-An attempt also fails after a finite period without real progress while it is
-waiting for the session, opening, scanning or delivering. The attempt's first
-`OPENED` grant initializes the progress clock; a same-epoch view regrant
-preserves it rather than refreshing it. Only a newly accepted progress revision
-or a newly received data part refreshes that no-progress watchdog; a zero
-progress revision only declares the phase, and a repeated `DEFERRED` notice, a
-duplicate packet, a superseded attempt or an older presentation view cannot
-refresh the clock. A healthy large source is not cut off by a total-duration
-limit merely because its bounded scan spans many watchdog periods; per-tick
-work, memory, queue and wire budgets still apply. A stalled attempt that
-already has usable partial rows ends the affected lane as incomplete and keeps
-those rows instead of reopening and discarding them; only an attempt without a
-usable result consumes the retry sequence.
+`SOURCE_UNAVAILABLE` means the source is missing or otherwise unavailable,
+not empty. The stop does not close the handle or cancel an available or pending
+sibling. Once no such sibling remains, source loss disables the Details
+inventory entry and returns an active inventory path to the nearest valid
+ancestor. The stopped lane cannot resume on this handle. A new held interaction
+can request the same source again. An existing Ping may still
+[recover before expiry](#source-identity-invalidation-and-recovery).
 
-A local watchdog stop installs a terminal fence on that same attempt. Late
-non-`INVALID` data, an ordinary same-epoch regrant or a stale progress notice
-cannot reopen the lane or return it to updating. A necessary `INVALID` outcome
-is still processed and retires the retained prefix, and a terminal
-`UNSUPPORTED` control for the stopped lane remains processable.
+**Retry timing.** After the first retryable failure the client makes at most three more
+attempts. It waits five seconds from each preceding failure on its monotonic
+clock. A late tick starts at most one replacement, never a catch-up burst.
+During the wait and replacement attempt, the localized cause precedes the
+retry number and maximum, for example `reason: Retrying...(1/3)`. Exhaustion
+leaves no pending retry or further request. Unlike terminal source loss, it
+keeps the Details entry available. An open list becomes a status-only panel
+showing just the localized final cause.
 
-A complete empty result, a usable partial row and a successful sibling lane are
-not failures and are not retried. A missing, stalled or unsupported optional
-`FLUID` lane does not reopen a completed or progressing `ITEM` lane; each lane's
-terminal state is independent.
+**What counts as progress?** An attempt times out after a finite period of
+inactivity while waiting for the session, opening, scanning or delivering. The
+first `OPENED` grant initializes the progress clock. A same-epoch regrant
+preserves it. Only a newly accepted progress revision or a newly received data
+part refreshes it. Revision zero declares a phase only. Repeated `DEFERRED`
+notices, duplicates, superseded attempts and older views do not count. With
+real progress a large scan can span many watchdog periods, subject to per-tick
+work, memory, queue and wire budgets. There is no total-duration cutoff.
 
-Cancellation, a target or selection change, selection release, a true
-presentation epoch change and disconnect stop the handle immediately. A queued
-retry is discarded, and no later attempt is opened. Wire `CLOSE` and the
-same-request cancellation exception remain owned by
-[network protocol](../network/protocol.md#inventory-previewtracking-route-inventory-v2).
+After a local watchdog stop, the attempt's terminal fence blocks late
+non-`INVALID` data, ordinary same-epoch regrants and stale progress notices from
+reopening the lane or returning it to updating. A necessary `INVALID` still
+retires the retained prefix. The client can still process a terminal
+`UNSUPPORTED` control for that lane.
 
-The preview-to-tracking handoff follows the existing create authority first:
-the server materializes an external candidate once, then binds the preview's
-original input to the committed target through both current provider-confirmed
-physical read bindings. An ordinary block must match its original identity
-exactly; an external candidate's current source and the committed source must
-resolve to the same provider, sub-level, physical root block and registry, so
-same-registry candidates and different hit roots cannot cross-bind. The
-owner's current source read conditions and the preview's original source/layout
-evidence are revalidated through metadata checks, the selection reference and
-annotation are checked, and retained memory is admitted before the tracking
-lease is stored. Any failure releases the acquired reference and stores nothing.
+**When the handle ends.** Cancellation, a target or selection change, selection
+release, a true presentation epoch change or disconnect immediately stops the
+handle. The client discards any queued retry and opens no later attempt. The
+[network protocol](../network/protocol.md#inventory-previewtracking-route-inventory-v2)
+defines `CLOSE` and the same-request cancellation exception.
 
-Selection expresses intent to track the selected resource at an authorized source,
-not proof that its previously observed slot still contains it. Ordinary input
-and output may empty that slot between preview and selection while the source,
-binding and selected identity remain valid. Searching other slots at creation
-would not turn a changing inventory into a fixed snapshot. No resource-presence
-witness, additional content getter, fallback search or asynchronous
-selection deadline is part of this handoff.
+### From Preview to Tracking
 
-The tracking lease keeps the committed input and one detached selected value as
-the initial display seed under [Tracking](#tracking); it never retains the
-preview's consumer state as tracking state, and no preview Ping is invented. A
-certified partial selection attempts metadata-only join admission while Preview
-still owns the active round, before normal Preview close, to pin Tracking's own
-association. This attempt starts no physical round or catalogue and performs no
-content getter. No match or resource defer does not reject an otherwise valid
-synchronous create; a current invalid admission does. A completed Preview cannot
-supply this join; any reuse must independently satisfy active admission. The
-committed tracking association is installed after the marker is stored and
-before the created notification is published. The recipient's atomic initial can
-then project the inventory selection kind
-([receipt content descriptor](presentation_snapshot.md#receipt-content-descriptor))
-from that committed association and its creation snapshot, not from a second
-chat metadata cache or a later Tracking revision.
+A submitted selection asks the server to track one resource at the authorized
+source. The server creates a new Ping synchronously on acceptance. It never
+stages multiple resources for one Ping. The [wheel](../picking/wheel.md#inventory-list)
+defines when release or stay-open interaction submits the selection.
 
-A submitted single-resource selection creates a new Ping immediately; resources
-are never accumulated into a staged multi-resource selection, and the selector
-release and stay-open timing that submits that selection is owned by
-[wheel](../picking/wheel.md#inventory-list).
-The create passes the existing marker-admission authority and gates owned by
-[target validation](../authority/target_validation.md). The server resolves the
-opaque reference only inside the sender's still-open request and its current
-baseline/state fences. A forged, missing, retired, cross-request or
-known-invalidated reference rejects; a missing retained count is not zero.
-An exact reference takes only its exact key's current server-retained count;
-an aggregate reference takes only the current folded key's count, never a
-different resource-ID subtotal or a retired exact entry. The preview may still be
-partial, and the retained count may be newer than the last row delivered to the
-client. No client-screen quantity authorizes the seed. The create resolves the
-new Ping's recipient content authorization afresh and freezes it at creation
-under [receiver authorization freeze points](#receiver-authorization-freeze-points);
-current target, source, owner/face binding, source read conditions, annotation,
-rate, channel, audience, selection-capacity and memory gates still apply.
-Resource absence at the old observed slot does not veto an otherwise valid
-selection: the complete tracking observation decides the subsequent count. The
-new Ping's whole-marker type is the
-frozen Target Type's default Ping Type; the chosen Ping Type travels as a
-separate resource annotation rather than as the whole-marker type. The item
-annotation's eligible Ping Type set is the target's effective
-[property Ping Type policy](presentation_snapshot.md#property-ping) plus one
-known [`take`](../identity/catalogs.md#ping-type-values) entry when the target's
-actual tags carry `#c:chests`; a non-chest target, and every regular property
-selection, keeps the property policy unchanged and never acquires `take`. The
-client's item menu derives its eligible set from the accepted registry's actual
-tags, while the server decides the annotation's allowance from the actual
-provider-confirmed physical block and its live tags, so a client-expected
-registry or a merely claimed tag never authorizes the annotation.
-Fluid annotations use only that ordinary property Ping Type policy, with no
-chest-only `take` addition. The resource annotation initially displays the
-selected server-retained quantity as updating;
-the first complete tracking result follows the rules in [Tracking](#tracking).
+The player selects an identity, not a slot. For example, a hopper can empty
+the observed slot before selection without invalidating the source, binding or
+selection. Creation needs no presence witness, additional content getter,
+fallback search or asynchronous deadline. A complete Tracking observation
+determines the subsequent count.
 
-Within each resource group, the first batch is sorted by quantity immediately
-rather than after the scan finishes. Newly discovered batches may reorder
-entries only before the user has scrolled vertically; once scrolling has occurred, existing rows stay fixed and
-new batches are appended after being sorted internally. A pure count change
-never reorders an open list; reopening sorts the discovered data. Rows with
-count zero are not removed.
+**Which value is selected?** The server resolves the opaque reference only in
+the sender's still-open request under its current baseline and state fences.
+Both normal and component-fallback references must preserve component identity
+in their respective modes. The server rejects a reference if it is forged,
+missing, retired, known to be invalid or from another request. It also rejects
+a missing retained count rather than treating it as zero.
 
-The "updating" state ends only when every slot has been traversed at least once
-and all data has reached the complete-scan watermark and been delivered; a
-temporarily empty send queue is not completion. Unknown or not-yet-seen data
-may be presented as missing with progress, and incompleteness that cannot be
-repaired must be presented explicitly rather than hidden.
-The final preview cut covers the cumulative retained projection, including
-unchanged aggregates and entries from earlier sparse batches. Earlier sender
-handoffs do not acknowledge recipient receipt, and withdrawing that cut cannot
-replace its data barrier with an empty completion.
+- An exact reference uses only the current retained count for its exact key.
+- An aggregate reference uses only the current folded key's count, never a
+  different resource-ID subtotal or a retired exact entry.
 
-Preview may publish partial data. Its queue and merge behavior is bounded: a
-per-client overage sends fewer entries or delays, and an indivisible send
-attempt is dropped whole; a global overage delays, and the lowest-priority
-traffic yields first. Merging is two-layered — the outer layer merges by
-request-stream key (target and client) and the inner layer keeps the latest
-absolute value per item key including zero. Dropping one sparse batch must not
-lose another key's latest value and must not repackage duplicates. Preview
-selection references support both normal and component-fallback forms, and
-component identity must work in both.
+The server's value may be partial or newer than the last row the client saw.
+The count on the player's screen cannot authorize the starting quantity.
+
+**Which Ping Type applies?** The whole marker uses the frozen Target Type's
+default Ping Type. The player's choice annotates the resource separately.
+The target's effective [property Ping Type policy](presentation_snapshot.md#property-ping)
+applies, with one exception: for an item on a block tagged `#c:chests`, add
+one known [`take`](../identity/catalogs.md#ping-type-values) entry. Items on
+non-chest targets, fluid annotations and ordinary property selections never
+gain `take`.
+The client builds the item menu from the accepted registry's actual tags. The
+server checks the provider-confirmed physical block and its live tags, not a
+client-expected registry or claimed tag.
+
+**How the server commits the handoff:**
+
+1. Apply [marker creation authority](../authority/target_validation.md), including
+   current target, range, rate, channel, audience and marker lifetime checks.
+   Materialize an external candidate once, then bind the original input to the
+   committed target.
+   An ordinary block must match its original identity exactly. For an external
+   candidate, both current provider-confirmed read bindings must resolve to the
+   same provider, sub-level, physical root block and registry. Equal registry
+   IDs cannot bridge different hit roots.
+2. Revalidate the source, owner/face binding, current owner read conditions and
+   original Preview source and layout evidence through metadata checks. Check
+   the reference, annotation and selection capacity and admit retained memory.
+3. For a certified partial selection, try to secure Tracking's own association
+   while Preview still holds the active round, before normal close. This
+   metadata-only join starts no round or catalogue and reads no contents.
+   If no round matches or the budget defers the join, an otherwise valid
+   creation can proceed. If the current check finds the source invalid, reject
+   creation. A completed Preview cannot supply the join.
+   Any reuse must meet [active admission rules](#joining-an-active-round).
+4. Resolve and [freeze the new Ping's grants](#receiver-authorization-freeze-points)
+   at creation. Store the marker, install its committed Tracking association,
+   then publish the created notification. A failure before storage releases
+   the acquired reference and stores nothing.
+
+The Tracking lease keeps the committed input and one detached selected value
+as its [display seed](#selected-preview-bootstrap), not the Preview consumer's
+state. The recipient's atomic initial derives the inventory kind of the
+[receipt content descriptor](presentation_snapshot.md#receipt-content-descriptor)
+from the committed association and creation snapshot. It needs neither a
+second chat metadata cache nor a later Tracking revision.
 
 ### Selection outcome and tracking creation failure
 
-A selection attempt has one correlated terminal outcome, matched by its request
-and commit rather than only against the latest pending selection. A delayed
-outcome for an older commit still reports that attempt's own result and cannot
-be hidden by a newer selection. A repeated `SELECT` replays the stored outcome;
-it never materializes, stores or rate-charges a second time.
+Each `SELECT` admitted for processing has one terminal outcome.
+The client matches it to a pending commit by request ID, commit ID and lane
+in the current session and view. A newer selection cannot hide a delayed
+result for an older pending commit.
+Repeating a `SELECT` cannot create another marker or incur another rate charge.
+The [network protocol](../network/protocol.md#selecting-an-entry-and-receiving-the-outcome)
+defines which requests the server ignores and when it can replay an outcome.
 
-A failed tracking creation shows exactly one dedicated localized failure line
-through [ping feedback](../../UI/ping-feedback.md#inventory-tracking-creation-failure),
-with the localized cause after its literal `[pingforit]` marker. This includes a
-typed server rejection and a local pre-dispatch refusal or transport failure.
-Duplicate or replayed outcomes do not repeat the line, and nothing automatically
-resends the selection. The cause is the stable inventory failure reason. The
-existing generic marker rejection remains unchanged for shared causes and the
-inventory-specific cause travels separately, as owned by
+[Ping feedback](../../UI/ping-feedback.md#inventory-tracking-creation-failure)
+shows exactly one dedicated localized line for a matching typed server
+rejection, a local refusal before dispatch or a transport failure.
+The localized inventory failure reason follows the literal `[pingforit]` marker.
+Duplicates and replays do not repeat the line. The client never automatically
+resends the selection. Shared causes keep their generic marker rejection.
+The stable inventory-specific reason travels separately under the
 [network protocol](../network/protocol.md#inventory-previewtracking-route-inventory-v2).
 
-A failure after marker storage is not a creation failure. The committed marker,
-its success outcome, atomic `CREATED` initial, receipt and lifetime are not
-undone or re-created by a later publication or delivery failure; only ordinary
-committed-state diagnostics apply. Synchronous `SELECT`, the atomic creation
-receipt, and the range, rate, channel, audience and marker-lifetime gates remain
-as defined by their owners.
+After storage, a publication or delivery failure calls for ordinary diagnostics
+on committed state. It neither undoes nor repeats creation, the success outcome,
+the atomic `CREATED` initial or the receipt. Marker lifetime stays unchanged.
 
 ## Creation snapshot receipt
 
-A successful single-resource selection carries one bounded creation snapshot in
-the same atomic `CREATED` initial as the marker and Basic section. The server
-freezes the currently selected, already-validated retained Preview row for that
-selection: its resource identity, label, optional bounded display,
-authoritative long amount, aggregate mode and admitted annotation. A missing
-retained row rejects the create and never becomes a zero or an empty entry. The
-snapshot is made from server-retained data, not a client-uploaded quantity, a
-recipient cache or a later Tracking result; current source and token validation,
-target and source binding, owner/face source read conditions, annotation
-eligibility, rate, range, audience and marker-lifetime gates still apply.
+On first receiving the marker, the client can report the creation quantity in
+chat without waiting for Tracking. In the iron ingot example, a recipient
+authorized at creation receives both the marker and later Tracking updates
+without opening Preview.
 
-`previewComplete` describes whether the server handed off the current complete
-Preview cumulative cut. A client acknowledgement, an empty publisher queue or a
-merely completed physical sweep does not establish it. An incomplete Preview is
-always quantity-uncertain. A complete Preview may still be quantity-uncertain
-when its quantity state is independently uncertain; it does not become uncertain
-solely because the first Tracking result has not completed. A false
-`previewComplete` does not block marker creation.
+```mermaid
+sequenceDiagram
+    accTitle: Why the chat receipt and HUD can show different counts
+    accDescr: The server freezes a partial Preview count of 12 iron ingots at creation. The HUD may show 12 while Tracking scans or go straight to the complete total of 20. The chat receipt stays unchanged.
+    participant P as Player
+    participant S as Server
+    participant R as Authorized recipient
+    S->>P: Partial Preview
+    P->>S: SELECT<br/>by row reference
+    Note over S: 12 retained at acceptance
+    S->>R: CREATED snapshot: 12
+    Note right of R: Chat can show 12 as uncertain
+    opt Seed sent before the Tracking scan finishes
+        S->>R: Seed (12, updating)
+    end
+    S->>R: Full Tracking total: 20
+    Note over R: HUD can show 20, chat unchanged
+```
 
-The creation snapshot belongs to creation, not to Tracking. It is not a Tracking
-baseline, checksum input, absence-derived zero or source-completion evidence,
-and later Tracking revisions never rewrite it. The marker's live display keeps
-the separate [selected-preview bootstrap](#selected-preview-bootstrap) seed and
-is replaced only by a closed fresh complete Tracking result.
+After the [selection checks](#from-preview-to-tracking), the server freezes
+the selected row it retains: resource identity, label, optional bounded display,
+authoritative `long` amount, aggregate mode and admitted annotation. Neither a
+client upload nor a recipient cache can supply a missing row. Creation would
+fail instead.
 
-Source invalidity, a scope loss or a completed fold retires further publication
-of that creation snapshot; marker expiry or removal neither resends nor extends
-it. The receipt's projection authorization is owned by the
-[receipt content descriptor](presentation_snapshot.md#receipt-content-descriptor),
-its chat behavior, including the separate property completion lifecycle, by
-[names and chat](../rendering/names_chat.md#content-receipt-lifecycle), and its
-admission by [Budgets, queues and memory](#budgets-queues-and-memory).
+If the source is still valid at handoff, an authorized recipient gets one
+bounded snapshot in the same atomic `CREATED` initial as the marker and Basic
+section. If the source becomes invalid after creation but before handoff, the
+server can still send `CREATED` with the marker, Basic section and a
+`SUPPRESSED` receipt but no snapshot.
+
+The server stops publishing the snapshot permanently if the source becomes
+invalid, the owner loses read access or a fresh scan folds the selected exact ID
+into an aggregate. If source validation is deferred or the budget blocks
+delivery, the server retries delivery of `CREATED` later.
+
+`previewComplete` records whether the server handed off the **current complete
+cumulative Preview cut**. Finishing the physical sweep, emptying the publisher
+queue or receiving a client acknowledgement does not establish that handoff.
+
+| `previewComplete` | Quantity in the receipt |
+| --- | --- |
+| `false` | Always uncertain. This does not block creation. |
+| `true` | Uncertain only if the quantity state is independently uncertain. Waiting for Tracking alone does not make it uncertain. |
+
+Later Tracking revisions never rewrite this snapshot. Tracking may send a
+separate [display seed](#selected-preview-bootstrap) before its first full result.
+The receipt supplies no Tracking baseline, checksum input, absence-derived zero
+or evidence of source completion.
+
+Marker expiry or removal neither resends the snapshot nor extends its life.
+See the [receipt content descriptor](presentation_snapshot.md#receipt-content-descriptor)
+for projection authority, [names and chat](../rendering/names_chat.md#content-receipt-lifecycle)
+for the message and separate property lifecycle, and
+[budgets](#budgets-queues-and-memory) for admission.
 
 ## Tracking
 
-Tracking is a baseline snapshot plus an absolute stream of the Ping's selected
-resource, not a continuous copy of the whole inventory. Normal tracking reads
-whatever slots its selected keys require, which may be a full sweep, and
-publishes only the selected keys; an incomplete scan must not claim a total for a selected
-key. The only full-ID exception is the identity-fallback aggregate, whose
-permission and completeness rules are owned below.
+Tracking sends a baseline snapshot followed by absolute values for the selected
+resource. The server may need to scan every slot but publishes only selected
+keys. Only the [identity-fallback aggregate](#identity-refusal-and-aggregate-folding)
+combines all variants of one ID. An incomplete scan cannot establish a total
+in either mode.
 
 ### Selected-preview bootstrap
 
-A successful single-resource selection retains only its selected identity,
-bounded display and authoritative long quantity independently of the preview.
-Closing the preview releases its ownership of the catalogue, journal and unselected values
-without losing this seed. The preview subtotal reflects what the preview has
-observed, not what the complete tracking observation will find. The seed is
-provisional presentation history, not a `CaptureResult`, completed observation,
-native sweep evidence or tracking accumulator. This display seed is separate
-from the [creation snapshot receipt](#creation-snapshot-receipt), which is a
-one-shot creation value and never becomes a Tracking baseline.
+Tracking can publish the selected Preview quantity as a provisional seed.
+If the first usable scan completes before the server hands off the seed,
+the server withdraws any queued seed and publishes the complete result
+instead. That total can be the first Tracking quantity the recipient sees.
 
-The initial tracking publication carries that quantity with `UPDATING` and
-`completeScan=false`, even if the preview itself completed. An exact seed is not
-grey merely because it is updating; an aggregate keeps its independent All
-variants qualifier and grey identity quality. Publication follows the committed
-Basic notification, the Ping's creation-frozen recipient content authorization,
-and each recipient's current session, known-marker and expiry gates; a recipient
-needs no preview of its own. The owner's current source-read and metadata
-conditions are checked again after creation callbacks and before retained data
-sends.
-Marker storage, sidecar installation, Basic notification and the correlated
-selection outcome remain synchronous. Seed quantities wait for the next
-eligible normal publication tick and its current budgeted source validation;
-`SELECT` does not drain queued resource data. An unknown, duplicate or other valid
-selection cannot release an older queued seed using an earlier same-tick
-authority approval. This adds no per-packet content getter or global authority
-refresh loop, and byte, queue or memory pressure may delay delivery further.
-Admission, replays and failures still create, materialize, rate-charge and store
-at most once under the existing correlated selection outcome; there is no
-pending-selection or cancellation state added by the bootstrap.
+An initial seed is `UPDATING` with `completeScan=false`, even after a complete
+Preview. Updating alone does not turn an exact seed grey. An aggregate keeps
+its grey All variants qualifier. The seed retains only the selected identity, bounded
+display and authoritative `long` quantity. Preview can release its catalogue,
+journal and unselected values on close without losing the seed.
 
-Tracking starts with its own zeroed cursor and accumulators. Certified active
-admission follows the [pool rules](#certified-tracking-observation-pools), so the
-first complete result may legitimately include pre-creation slot observations.
-Fluid and other noncertified routes retain their fresh observation floor.
-Neither route continues the Preview consumer's cursor, adds the seed to a scan
-total, or fabricates capture evidence from it. While this first scan is partial,
-the seed remains the displayed
-quantity, not its partial accumulator. The first complete usable scan explicitly
-supersedes the seed at a newer resource revision, even when the quantities are
-equal, including equal aggregates. If the selected resource is absent it
-publishes zero; this does not delete the marker or change its lifetime. Completed native and
-generic results retain the quality rules in [Status presentation](#status-presentation).
+**When the seed can arrive.** On success, the server synchronously stores the
+marker, installs the Tracking sidecar, initiates Basic notification and records
+the outcome for that commit. The earliest it can send the seed is the next
+eligible normal publication tick after Basic.
+Byte, queue and memory limits may delay it further. The recipient needs no
+Preview of their own, but must have the creation-time grant and pass current
+session, known-marker and expiry checks. After creation callbacks and before
+sending retained data, the server pays for fresh checks of the owner's read
+conditions and source metadata.
 
-Transport installation of every part of a seed baseline is distinct from source
-completion. The first source-complete tracking state requires all parts of a
-complete-scan data cut; a matching checksum, heartbeat or status alone cannot
-certify it or bypass missing fresh parts. Late provisional data cannot downgrade
-an accepted completed cut.
+`SELECT` never drains queued resource data. No selection, whether unknown,
+duplicate or valid, can use an earlier approval in the same tick to release an
+older seed. These checks require neither a content getter per packet nor a
+global authority refresh loop. Bootstrap adds no pending-selection or
+cancellation state. The [at-most-once outcome](#selection-outcome-and-tracking-creation-failure)
+still covers creation, materialization, rate charging and storage.
 
-An accepted early `READY` or `UNCERTAIN` completion control remains control
-evidence, not the displayed quantity's quality. Until the first fresh data cut
-closes, the displayed count stays the last closed seed and its lifecycle stays
-updating, or preserves an existing incomplete/invalid failure. Partially applied
-fresh entries cannot replace that display or become its history if failure
-interrupts multipart delivery. A future completion checksum waits for its data
-before comparison, under the existing waiting and repair rules.
+**What replaces the seed.** Tracking starts its own cursor and accumulators at
+zero. A [certified active round](#certified-tracking-observation-pools) may
+include slot observations from before creation. Fluid and other noncertified
+routes require fresh observations. Neither route continues Preview's cursor
+or adds the seed to the scan. The seed is provisional display history, not a
+`CaptureResult`, native sweep evidence or a completed observation. It is
+separate from the one-shot [creation receipt](#creation-snapshot-receipt).
 
-Only an installed, closed projection can become historical display. Repeated
-invalidation or recovery-updating controls preserve that history when no newer
-cut has closed; they cannot adopt unfinished replacement metadata. A closed
-empty projection remains empty, distinct from having no received history.
+| Event | Recipient display and publication rules |
+| --- | --- |
+| Seed baseline installed, first scan partial | Show the last closed seed, not a partial accumulator. Even delivery of every seed part does not establish source completion. |
+| Early `READY` or `UNCERTAIN`, matching heartbeat or checksum | Keep an installed seed updating or preserve an existing incomplete or invalid state. Controls cannot fill missing parts or change the displayed quantity's quality. |
+| First complete, usable scan | Publish a newer resource revision even for an equal quantity or equal aggregate. Absence yields zero without removing the marker or changing its lifetime. |
+| First readable scan ends `INCOMPLETE` | Keep any received seed as grey history. Withdraw obsolete queued updating cuts before admitting a retry. Repair may replay the retained seed only as incomplete, never as updating or complete. |
+| `INVALID` | Permanently withdraw the seed from publication under [source recovery](#source-identity-invalidation-and-recovery). |
 
-If the first readable scan ends `INCOMPLETE`, the received seed stays grey
-historical display. Obsolete queued updating cuts are withdrawn before retry
-admission; corrective repair may replay the retained seed only as incomplete,
-never restore updating or manufacture completion. Historical display does not
-itself enter a new baseline's digest or establish completion. `INVALID`
-instead permanently withdraws seed eligibility as owned by
-[source recovery](#source-identity-invalidation-and-recovery).
+The client replaces a seed only when all parts of the complete-scan cut arrive.
+Late provisional data cannot downgrade an accepted complete cut. Wait for the
+corresponding data before comparing a future completion checksum under the
+[waiting and repair rules](#completed-scans-and-repair).
+
+Only an installed, closed projection can become history. If delivery fails
+partway through a multipart replacement, neither its entries nor its metadata
+can replace the display or become history. Repeated invalidation or recovery
+updates preserve that history until a newer cut closes. A closed empty
+projection is distinct from having received nothing. History alone contributes
+nothing to a new baseline's digest or completion. See [status presentation](#status-presentation)
+for the quality of completed native and generic observations.
 
 ### Completed scans and repair
 
-Tracking reuses the existing tracking period with no separate capture-cycle
-setting: the next sweep becomes due at completion of the current observation
-plus that period, not at an intervening global period boundary. An unfinished
-sweep continues across ticks and periods without a reset. The last accepted
-completed totals remain displayed while a replacement is partial; partial
-replacement counts never overwrite them. A slow consumer keeps its paid
-observation and progress instead of being starved by newer sweeps.
+**Scan cadence.** The next sweep is due one Tracking period after the current
+observation completes, not at a global period boundary. There is no separate
+capture-cycle setting. A slow consumer keeps its paid observation and progress
+across ticks and periods. Newer sweeps cannot reset or starve it. The last
+accepted totals stay visible while a replacement is partial.
 
-The sampling owner's container read condition is the source-read authority: the
-preview requester, or for tracking the bound Ping owner, is checked for lock,
-loot-table, loaded, block-identity and view-topology state, and those checks
-continue to run on every read, cache consumption and recovery probe. The
-sampled data is delivered to the Ping's normal frozen
-[audience snapshot](../authority/target_validation.md#audience-snapshot-at-create)
-under the Ping's
-[frozen recipient content authorization](presentation_snapshot.md#frozen-recipient-content-authorization),
-which resolves the per-target-type
-[field policy](presentation_snapshot.md#per-target-type-field-policy). A
-recipient does not need to hold the container's key or reproduce the owner's
-look or read condition, and no new inventory distance or audience policy is
-introduced: the marker's established audience and acceptance range remain
-authoritative. The same source-read condition is checked again before cached or
-queued valid inventory is published: if it no longer holds, that data is not
-sent even when the recipient's frozen content authorization includes it. This
-send-time check asks nothing of the recipient and changes no audience or
-distance rule. Ordinary content changes do not rewrite already retained slot
-observations or invalidate the source topology; unread native slots follow
-[incremental read semantics](#native-incremental-reads), while an explicit
-detached snapshot keeps its captured contents.
+**Read authority.** The sampling owner is the Preview requester or, for
+Tracking, the bound Ping owner. Every read, use of cached data and recovery
+probe checks locks, loot tables, loaded state, block identity and view topology
+for that owner. Before publishing cached or queued valid data, the server
+checks again. If the owner can no longer read the source, the server withholds
+the data even from authorized recipients.
 
-Apart from the selected-preview bootstrap above, only a complete scan produces
-a normal valid quantity update. One logical batch may span several periods and
-may contain more entries than one fragment carries; it must not rescan the
-inventory once per fragment. Per-key revision and sparse updates follow
-[sync publication](shared_sources.md#sync-publication).
+Recipients need not hold a key or reproduce the owner's look or read conditions.
+The marker's acceptance range and frozen [audience](../authority/target_validation.md#audience-snapshot-at-create)
+apply. [Frozen recipient authorization](presentation_snapshot.md#frozen-recipient-content-authorization)
+resolves the [field policy](presentation_snapshot.md#per-target-type-field-policy)
+for the target type. A send-time read check does not change those rules.
 
-A selected item that is absent from a complete, successful, authoritative scan
-is reported as zero even when the container holds other items; an empty
-container is one such observation. For a face-scoped source, a complete,
-successful observation that finds no items is a valid empty observation of
-that view, not a claim that the whole source is empty outside the slots the
-frozen face exposes. Partial, unknown or incomplete observations never report
-an absence-derived zero.
+**When zero is valid.** A complete, successful, authoritative scan reports zero
+if the selected resource is absent, even when the container holds other items.
+For a face-scoped source, an empty result covers only the slots that face
+exposes. A partial, unknown or incomplete observation never implies zero.
+Ordinary content changes neither rewrite retained slots nor invalidate the
+layout. Unread native slots follow [incremental read semantics](#native-incremental-reads).
+A detached snapshot keeps the contents it captured.
 
-A periodic heartbeat carries only checksum and watermark information and never
-resends state. A positive heartbeat value selects the periodic cadence within
-the configured range, while an explicit zero disables the periodic heartbeat;
-zero is its own value, not an unlimited sentinel, and does not disable other
-repair or status messages. Abnormal resynchronization uses the negotiated retry
-cooldown measured in tracking periods. A value of zero skips the cooldown check
-on the client and server, including an old deadline retained from a positive
-setting. Zero adds no minimum or same-tick repair limiter. Existing coalescing,
-publication fences and work, queue, memory and byte budgets still apply. The
-initial push for a new Ping is exempt from the cooldown but not the byte budget.
+Apart from the Preview seed, only a complete scan produces a normal valid
+quantity update. One batch can span periods and fragments without rescanning
+per fragment. [Sync publication](shared_sources.md#sync-publication) defines
+per-key revisions and sparse updates.
 
-Client waiting is separate from repair throttling. The common waiting window is
+**Heartbeats and repair.** A periodic heartbeat carries only a checksum and
+watermark. It never resends state. Neither of these zero values means unlimited:
+
+| Setting | Positive value | Zero |
+| --- | --- | --- |
+| Heartbeat | Selects a cadence in the configured range. | Disables only periodic heartbeats, not other repairs or status messages. |
+| Negotiated resynchronization cooldown | Throttles abnormal repair retries in Tracking periods. | Both client and server skip the cooldown, including an old positive deadline. There is no minimum or same-tick limiter. |
+
+Coalescing, publication fences and work, queue, memory and byte budgets still
+apply. A new Ping's initial push is exempt from the cooldown, not the byte budget.
+
+**Waiting for data.** The client waits for missing data separately from
+throttling repair requests. The common window is
 `max(3 * trackingPeriodTicks, 8 ticks, resyncMinPeriods * trackingPeriodTicks)`.
 It governs unknown-baseline streams, completed-data gaps and future-heartbeat
 gaps, so a zero cooldown does not make these waits expire immediately. If an
 unknown baseline is not obtained within the window, its buffered stream is
-dropped and repair is scheduled subject to the cooldown. No independent timeout
-setting is introduced. The waiting window does not expire an admitted,
-stable, serviceable fragment baseline, which may continue beyond it and complete.
-Repeated requests for such a baseline must coalesce, resume, or reuse work
-rather than blindly restarting, and no new timeout value is invented.
-Scheduling must prevent unbounded restart or starvation against a stable,
-serviceable source, but completion is not guaranteed under sustained overload
-or insufficient bandwidth.
+dropped and repair is scheduled subject to the cooldown. There is no independent
+timeout setting. An admitted, stable, serviceable fragmented baseline may
+continue beyond the window and complete. Repeated requests must coalesce,
+resume or reuse that work. Scheduling must prevent unbounded restarts and
+starvation for a stable, serviceable source. Sustained overload or insufficient
+bandwidth can still prevent completion.
 
-Baseline assembly is bounded. Checksums are computed over the recipient's
-selected projection under its frozen content authorization, its identity mode,
-and explicit zeros; a checksum must not compare partial fragments with a future
-state. A gap or mismatch schedules a snapshot repair under the cooldown and
-waiting rules above; a mismatch alone does not justify a TCP-loss conclusion.
+Baseline assembly is bounded. The checksum covers the selected projection the
+recipient's frozen grant allows, including identity mode and explicit zeros.
+Never compare partial fragments with a future state. A gap or mismatch schedules
+snapshot repair under the waiting and cooldown rules. A mismatch alone does
+not establish TCP loss.
 Baseline fragmentation, item-by-item application and offered-versus-delivered
 watermarks follow [sync publication](shared_sources.md#sync-publication).
 
 ### Publication authority and progress
 
-Offered, admitted and delivered cuts each retain the exact historical binding
-and proof for their own observation. A newer offer cannot authorize an older
-admitted cut; a heartbeat uses delivered evidence rather than the latest offer.
-This ownership pins source metadata, not the shared journal or catalogue. The
-bootstrap uses its own admitted metadata evidence without another item getter
-or retained preview round.
+Each offered, admitted or delivered cut retains the exact binding and proof
+from its own observation. A newer offer cannot authorize an older admitted cut.
+A heartbeat uses evidence from delivery, not the latest offer. This pins source
+metadata, not the shared journal or catalogue. Bootstrap uses its own admitted
+metadata without another item getter or retaining the Preview round.
 
-Fluid proofs use the bounded
-[weak identity evidence](shared_sources.md#weak-historical-identity-evidence)
-without retaining external live access. `SAME` permits continuation only through
-the normal current validation gates. `CHANGED` within the same scope takes the
-ordinary [invalidation and recovery path](#source-identity-invalidation-and-recovery).
-`UNVERIFIABLE` makes the old proof unusable and requires proof reconstruction
-before it can support success; it is neither a permanent defer nor an empty
-result. Only an actual budget shortage may defer that work. Scope transitions
-follow the provider's separate continuity contract rather than a weak match
-authorizing a new scope.
+Fluid proofs use bounded [weak identity evidence](shared_sources.md#weak-historical-identity-evidence)
+without retaining external live access. A weak match cannot authorize a new
+scope. Scope changes follow the provider's continuity contract.
 
-Every quantity-bearing frame, including a provisional seed, and every
-success-bearing completion, checksum or heartbeat receives a fresh source-owner
-read-condition check immediately before irreversible transport handoff. It runs
-after actual encoding/budget measurement and wire eligibility, together with
-current session, known-marker and expiry checks. The recipient content
-authorization is the owning Preview request's or Ping's frozen set and is not
-re-evaluated here; an earlier same-tick source approval is not a read-condition
-cache. Failure-only controls need no successful source grant. A
-defer advances no part index, delivered watermark or heartbeat and spends no
-wire bytes for an unhanded frame; attempted validation remains paid. Source
-failures are latched. Affected valid publications are withdrawn through normal
-failure handling outside publisher iteration, so callback-driven revocation
-cannot corrupt the iteration. Owner-only failure stays local while authorized
-pooled peers retain their progress. Invalidity still follows the permanent
-seed-retirement and grey history rules above.
+| Fluid proof | Required action |
+| --- | --- |
+| `SAME` | Continue only if current validation passes. |
+| `CHANGED` within the same scope | Follow [invalidation and recovery](#source-identity-invalidation-and-recovery). |
+| `UNVERIFIABLE` | Rebuild the unusable proof before reporting success. Only an actual budget shortage may defer this work. The result is neither a permanent defer nor an empty view. |
 
-Before scan or ingress work on each new tick, one rotating pending valid-frame
-context may reserve validation capacity from the existing probe, provider-work,
-item-work and workspace ledgers. Same-tick ingress neither resets the ledgers
-nor creates another protected opportunity. Reservation is not a source-read
-grant: the actual outgoing cut's source conditions are checked fresh at
-handoff. Other frames use remaining capacity, and newly queued work may wait
-until the next tick. This adds no
-unmetered budget or guarantee under insufficient memory/wire capacity or an
-unserviceable proof. Fewer shared getters do not remove per-participant
-source-read metadata work or promise lower CPU, memory or allocation rate.
+**Final handoff.** Every frame carrying a quantity (including a seed) and every
+completion, checksum or heartbeat that signals success follows this order:
+
+1. Encode, measure the actual budget cost and establish wire eligibility.
+2. Immediately before irreversible transport handoff, recheck the source
+   owner's read conditions for this cut, along with the current session,
+   known-marker and expiry checks. Use the request's or Ping's frozen recipient
+   grant without re-evaluating it. Earlier approval in the same tick is not
+   evidence of current read access.
+
+Failure-only controls need no successful source grant. Deferral advances no
+part index, delivered watermark or heartbeat and spends no wire bytes for an
+unsent frame. Attempted validation stays charged. The server latches source
+failures as they occur. Normal failure handling withdraws affected valid
+publications outside the publisher's iteration so revocation during a callback
+cannot disrupt it. Owner-only failure leaves authorized peers' progress intact.
+Invalidity permanently retires the seed and permits only the grey history
+described above.
+
+**Capacity for validation.** Before scans or ingress on each new tick, one
+context with a pending valid frame may reserve capacity from the probe,
+provider-work, item-work and workspace ledgers. Contexts take turns. Further
+ingress in the same tick neither resets those ledgers nor grants another turn.
+Other frames use remaining capacity. New work may wait until the next tick.
+
+The reservation grants neither read access nor extra budget. Insufficient
+memory or wire capacity or an unserviceable proof can still block progress.
+Fewer shared getters do not eliminate each participant's metadata checks or
+guarantee lower CPU, memory use or allocation rate.
 
 ## Idle source health scheduling
 
-Only a completed Preview or Tracking observation is eligible for the periodic
-source health check: a completed Tracking observation is idle between sweeps,
-and a completed Preview is idle after its single scan. A newly admitted consumer
-or late join performs its own initial check immediately; once idle, its later
-checks are due one corresponding configured period after its last completed
-check, using the Preview period for Preview and the Tracking period for
-Tracking. A completed Preview is not recaptured, restarted or repopulated by an
-idle check. Tracking keeps its established next-sweep due time independently.
+Only completed observations qualify for periodic idle checks. Each consumer
+keeps its own last-check time, evidence and validity result. A new, late or
+renewed association cannot inherit them from another consumer.
 
-An active or incomplete sweep continues to advance under the existing per-tick
-budget; idle scheduling does not gate, replace or reset its progress. If a due
-health check or sweep cannot run within the current budget, it remains due and
-is retried at the next eligible opportunity rather than moving a full period
-later. A live period change recalculates the next health-check due from the
-consumer's last completed check under the new period.
+| Consumer state | When to check |
+| --- | --- |
+| Newly admitted or joining late | Immediately, through its own binding. |
+| Preview after its single scan | One Preview period after its last completed check. Do not restart, recapture or repopulate the list. |
+| Tracking between sweeps | One Tracking period after its last completed check, independently of the next sweep. Skip Tracking with no recipients. |
+| Active or incomplete sweep | Keep advancing under the per-tick budget. Idle scheduling cannot gate, replace or reset that work. |
+| `INVALID` | Attempt recovery each eligible tick without waiting for an idle check. |
+| Expired, removed or closed | Clear the consumer's idle-health state. |
 
-Each consumer's check history is its own. A newly admitted, late-joined or
-renewed association does not inherit another consumer's last-check time,
-health-check evidence or validity result. Tracking with no recipients retains
-its existing skip. Expiry, removal or close clears the consumer's idle-health
-state.
+If a budget prevents a due check or sweep, it stays due for the next eligible
+opportunity, not a full period later. A live period change recalculates the
+next check from the last completed check using the new period.
 
-An `INVALID` consumer keeps the existing per-tick eligible recovery attempt
-rather than waiting for an idle check. The schedule does not add a hard
-wall-clock invalidation deadline: a budget-deferred check may be delayed, and no
-fixed-time or strict-freshness detection is guaranteed.
-
-Actual source reads, cache or queued-value consumption, recovery probes and
-publication handoffs still perform their current source, owner, scope and
-read-condition checks at the time they run. The idle check is an additional
-opportunity to detect invalidity, not a permission cache or a substitute for
-those checks. It reuses existing periods and tick budgets, favors low overhead
-and timely detection over strict freshness, and introduces no new configuration.
+Idle checks reuse existing periods and tick budgets without a new setting.
+They favor low overhead and timely detection but cannot guarantee a fixed
+deadline or strict freshness. Reads, use of cached or queued values, recovery
+probes and publication handoffs still check source, owner, scope and read
+conditions when they run. An idle check cannot grant permission for later work.
 
 ## Item variants and component fallback
 
-Variant identity is the item ID plus the canonical persistent encoding of the
-actual explicit `DataComponentPatch` supplied by the current resident item or
-provider. Persistent additions and explicit removals both contribute, including
-an addition equal to a prototype default or a removal with no effective value,
-as long as that entry still exists in the actual patch. Entries already removed
-by native normalization are not reconstructed. Prototype, default and derived
-components do not enter Ping identity, and root stack count is not part of the
-variant key. Nested saved items retain their native persistent patch and count
-semantics. Exactness means that encoding, including native copy or projection
-semantics, not preservation of every raw field or hidden runtime chain. The same
-item ID with different safely encodable persistent patches is an independent
-entry and consumes its own quota.
+Two stacks with the same item ID can appear as separate rows. The variant key
+combines that ID with the canonical persistent encoding of the explicit
+`DataComponentPatch` on the resident item or supplied by the provider. Each
+distinct safely encodable persistent patch consumes its own quota.
+
+- Count persistent additions and explicit removals still present in the patch,
+  even an addition equal to a prototype default or a removal with no effect.
+  Do not reconstruct entries that native normalization removed.
+- Exclude prototype, default and derived components and the root stack count.
+  Nested saved items keep their native persistent patch and count semantics.
+
+Exactness refers to this encoding, including native copy or projection
+semantics. It does not promise to preserve every raw field or hidden runtime chain.
 
 ### Component classification and encoding trust
 
-A registered component type present in the explicit patch with a native
-persistent codec contributes its complete native persistent encoding even when
-Ping does not recognize the type or its value shape. The native codec, not a
-Ping-owned type catalogue or registry namespace, defines its persistent
-semantics. A native codec of `null` marks transient state, whose additions and
-removals are excluded from variant identity. An unregistered patch type without
-a reliable component registry ID is refused before its codec is called; neither
-inventing an ID nor dropping the component can produce an exact identity.
+The native codec defines persistence, not a Ping catalogue or registry namespace.
+
+| Explicit patch entry | Effect on identity |
+| --- | --- |
+| Registered type with a persistent codec | Include its complete native persistent encoding, even if Ping does not recognize the type or value shape. |
+| Registered type with a `null` codec | Treat as transient. Exclude additions and removals. |
+| Unregistered type without a reliable component registry ID | Refuse before calling its codec. Neither inventing an ID nor dropping the component yields an exact identity. |
 
 Server capture and client display use the same patch-entry reading contract.
 Ping reads only the actual outer explicit patch and follows admitted explicit
 values, including nested items' own patches. It does not expand, inspect,
 sanitize or copy a prototype/default/derived component graph. There is no
-component-layer reader, mod-specific component-wrapper adapter or reflective
-wrapper discovery; an unsupported outer patch representation is refused rather
-than replaced with an effective-map read. Native stack construction, naming and
-rendering may inherit local defaults through Minecraft or the installed mod;
-that behavior does not make those defaults Ping-owned or Ping-certified.
+component-layer reader, mod-specific wrapper adapter or reflective wrapper
+discovery. Ping refuses an unsupported outer patch rather than reading an
+effective map. Minecraft or an installed mod may inherit local defaults when
+constructing, naming or rendering stacks. Ping neither owns nor certifies those
+defaults.
 
-The audited native fast path retains its bounded, certified processing and
-refusal rules. Registered persistent types outside that fast path use their
-native persistent codecs through an explicit external-trusted compatibility
-route, rather than requiring a component-specific integration. An unfamiliar
-registered type alone is not a reason to choose All variants. The generic route
-uses the same actual provider's native registry context, including custom
-registries needed by the codec, and resolves lookups on demand. It neither
-enumerates an arbitrary registry graph nor substitutes built-in registry context
-for the supplied provider.
+The audited native fast path has bounded, certified processing and refusal
+rules. For other registered persistent types, Ping explicitly trusts the
+external native codec without requiring a component-specific integration.
+The generic route resolves lookups on demand in the supplied provider's native
+registry context, including custom registries the codec needs. It neither
+enumerates an arbitrary registry graph nor substitutes built-in registries.
 
-Generic codec execution, its required provider lookups, getter and
-`hashCode`/`equals` callbacks reached by this route, and native `EncoderCache`
-internals are explicitly external-trusted. This includes retention by that
-native cache of component values, Ops contexts and their reachable references.
-It is not a certificate of those internals' work, allocation or retained memory,
-nor a promise to preempt their elapsed time or allocation. A small returned
-encoding does not show that producing it was internally cheap. External cache
-retention does not authorize Ping-owned snapshots, queues or catalogues to retain
-resident values or provider objects.
+External trust covers generic codec execution, required provider lookups,
+getter and `hashCode`/`equals` callbacks on this route, and native `EncoderCache`
+internals. The native cache may retain component values, Ops contexts and
+reachable references. Ping cannot certify that internal work, allocation or
+retained memory, or promise to preempt time or allocation. A small encoding
+can still be expensive to produce. Ping's snapshots, queues and catalogues
+must not retain resident values or provider objects.
 
-Admission still bounds invocation count before codec and required lookup calls.
-Ping-owned wrapper work and workspace, guarded copying of returned trees,
-canonicalization, hashing, retention, queues and wire publication remain subject
-to their existing pre-admission and finite structural and memory guards under
-[shared accounting](shared_sources.md#cost-accounting). Returned data must pass
-the guard and be copied into bounded owned form before it can supply an exact
-identity. External trust adds no configuration switch, removes no global guard,
-and does not turn a partial or failed encoding into a successful one.
+Ping bounds the number of calls before invoking a codec or required lookup.
+[Shared accounting](shared_sources.md#cost-accounting) requires advance admission
+and finite structure and memory guards for Ping's wrapper work and workspace,
+copying, canonicalization, hashing, retention, queues and wire publication.
+Only a guarded, bounded copy of a complete successful result can supply an
+exact identity. External trust adds no switch or exemption from global guards.
 
 ### Display projection
 
-Preview and marked-item tracking carry the registry item ID and one bounded
-serialized persistent display patch per variant beside the registry-id label.
-The label is the registry translation fallback; the transmitted patch is what
-the client resolves into localized ordinary, custom and variant names and into
-component-bearing item icons. Naming and sanitization precedence, including the
-custom-name forms, remain owned by
-[names and chat](../rendering/names_chat.md).
+For each variant, Preview and Tracking carry the registry item ID, the
+registry-ID label as a translation fallback and a bounded serialized display
+patch when available. The client uses that patch for localized ordinary,
+custom and variant names and for icons with components. [Names and chat](../rendering/names_chat.md)
+defines naming and sanitization precedence, including custom-name forms.
 
-The bounded display is deliberately separate from identity. Identity keeps the
-complete persistent explicit patch described above; the display is a sparse
-persistent patch over the recipient's local prototype defaults, not a second
-identity or a complete component copy. Defaults are absent because Ping does not
-read them, including mutable text, custom NBT, PROFILE and nested-item defaults.
-Explicit additions follow their native persistent JSON form; an equal-default
-entry still present in the actual patch is not omitted by a Ping comparison.
-An explicit removal is carried as a removal through the ordinary display
-ladder. Display transport leaves the exact key, count, selection reference,
-identity mode, aggregate fold and marker lifetime unchanged.
+**What the client inherits.** Identity uses the complete persistent explicit
+patch. Display uses a sparse persistent patch over local prototype defaults.
+Clients with different defaults can render the same authoritative identity
+differently. There is no default fingerprint, handshake or version synchronization.
+Display never changes the exact key, count, selection reference, identity mode,
+aggregate fold or marker lifetime.
 
-Omitting an unmodified default means local inheritance, not that the two ends
-share a default. No default fingerprint, handshake or synchronized default
-version participates in this inheritance. A recipient whose local default
-differs may therefore render its own default where another recipient would have
-received a matching value; the display still presents the same authoritative
-identity.
+| Input | Ordinary display projection |
+| --- | --- |
+| Explicit addition | Use native persistent JSON. Keep an entry still present even if it equals a default. |
+| Explicit removal | Keep the removal (a tombstone) throughout ordinary projection. It prevents local inheritance of that value. |
+| Item lore, or the contents of a shulker-box item | Always suppress with fixed tombstones, regardless of size, without reading defaults. Apply the same rule to nested items reached through explicit values. This does not hide a placed shulker box's readable inventory. |
+| Non-shulker container or bundle contents | Eligible for bounded display. Explicit nested shulker items still follow the suppression rule. |
+| Unrecognized registered persistent component | Turn an explicit addition into a tombstone for display while retaining its complete persistent value for identity. If present only in a default, neither read nor suppress it. |
 
-Ordinary display projection explicitly suppresses Lore and the contents of
-shulker-box items regardless of size, including nested items reached through an
-explicit patch value. Those fixed tombstones are generated without reading a
-default. Non-shulker container contents and bundle contents remain eligible for
-bounded display; the same projection applies to any explicit nested shulker
-item. Display stripping does not remove data from an otherwise safe exact
-identity or fold its variants, and this item-display rule does not hide the
-readable inventory of a placed shulker box.
+Ping does not read defaults, including mutable text, custom NBT, PROFILE or
+nested items. It does not sanitize inherited nested content, recursively
+authenticate it or synthesize overrides for default containers, bundles,
+charged projectiles or food conversions. Display cannot guarantee preservation
+of every unknown icon field or isolation of inherited defaults.
 
-There is no default-nested-content sanitization or synthesized override for a
-default container, bundle, charged projectile or food conversion. Such defaults
-are inherited natively, not recursively authenticated by Ping. Likewise, a
-registered persistent component unknown to Ping contributes its complete value
-to identity only when explicitly present; its explicit display addition becomes
-a component-removal tombstone. An unknown component present only in a default is
-neither read nor suppressed by Ping. Display does not promise preservation of
-every unknown icon field or isolation of inherited defaults.
+**If the display is too large.** Before queue admission, try each step in
+order until the display fits the per-item ceiling. A shortage of send bytes
+in a period cannot change the chosen display.
 
-After those strips, an oversized display degrades through the existing
-anti-abuse ladder — the remaining clean component display, then suppression of
-the custom name and item name, then explicit removal of carried component
-values. Name suppression also suppresses names that the patch does not carry,
-without reading a local default. The removal stage turns component values
-actually carried by the patch into explicit removals while preserving existing
-removals; it does not clear every local default.
+1. Use the component display after the ordinary suppressions above, even for
+   a naturally empty source patch.
+2. Suppress both custom name and item name, even when absent from the patch,
+   without reading a local default.
+3. Convert every remaining carried component value into an explicit removal.
+   Preserve existing removals without clearing every local default.
+4. Only if the removal patch still exceeds the ceiling, use the item ID with
+   an empty patch. This terminal size exception discards even the tombstones,
+   so the native default icon may inherit values they suppressed. It keeps
+   the registry-ID label and count.
 
-If that final removal patch still exceeds the per-item display ceiling, size
-exhaustion alone permits one terminal exception: the item ID with an empty
-patch, yielding the native default icon while retaining the registry-id label
-and count. It deliberately discards the previous tombstones and may inherit
-values those tombstones suppressed. The existing `displayJson` value's canonical
-form `{"id":"namespace:item"}` represents this
-terminal display; there is no new wire field, quality flag or protocol version,
-and aggregate identity is not used as a marker. The minimal ID-only form fits
-every legal display ceiling. A naturally empty source patch still follows the
-ordinary fixed-suppression rules; it is not a reason to skip the ladder.
+The canonical `displayJson` form `{"id":"namespace:item"}` represents that
+last step and fits every legal ceiling. It uses neither aggregate identity nor
+a new wire field, quality flag or protocol version.
 
-Display structure errors, display-codec failures and processing-budget refusals
-do not permit this size exception. They keep display unavailable (`null`), with an empty icon
-and the registry-id label. Both display outcomes preserve exact keys, identity
-mode, counts and selection meaning. The projection is completed against the
-per-item ceiling before queue admission; a shortage of period send bytes never
-changes the chosen display.
+Structural errors, display-codec failures and processing-budget refusals leave
+the display unavailable (`null`): an empty icon and the registry-ID label.
+They do not qualify for the size exception. A display-only decoding or explicit
+patch isolation failure also uses the empty icon and label without folding the
+identity, changing the selection or losing the authoritative count.
 
-A restored icon is assembled from the transmitted patch and the local defaults
-it inherits. Outside the terminal size exception, an explicit tombstone prevents
-the corresponding default from restoring that value. Retained display state
-keeps only its owned serialized patch and does not read resident values or
-providers, invoke a codec, or re-expand an omitted value afterward. Reprojection
-recognizes the canonical ID-only terminal form and keeps it unchanged without
-adding tombstones back; unavailable `null` likewise remains unavailable.
-Increasing a ceiling does not restore a discarded patch in retained state.
+**Retained displays.** Ping keeps only its owned serialized patch. Reprojection
+does not revisit resident values or providers, invoke a codec or expand omitted
+values. The ID-only form stays unchanged without new tombstones. `null` stays
+unavailable. Raising a ceiling cannot restore discarded data.
 
-Ping's display isolation, value checks and processing budgets cover explicit
-mutable patch values, not inherited prototype/default/derived graphs. Explicit
-outer-patch entries introduced by native construction or a working-stack hook
-remain subject to those checks before publication; the native origin does not
-exempt them. A display-only decoding or explicit-patch isolation failure falls
-back to an empty icon and the registry-id label, never an aggregate, a different
-selection identity or discarded authoritative counts. Native default inheritance
-is not a promise of default deep-copy isolation or effective-graph safety.
+Isolation, value checks and processing budgets cover explicit mutable values,
+including outer entries added by native construction or a working-stack hook
+before publication. Inherited prototype, default and derived graphs are outside
+these checks. Native inheritance guarantees neither deep copies of defaults nor
+the safety of the effective graph.
 
 ### Identity refusal and aggregate folding
 
-An unsafe or oversized complete persistent patch identity requires the grey "All
-variants" aggregate; a display cap or display-only reprojection never does.
-Real component encode errors or partial results, missing reliable registration,
-and unsafe or oversized returned identity trees retain the identity-refusal
-behavior. Dropping an unknown persistent component and labelling the remainder
-exact is forbidden. A modded registry ID or unfamiliar registered persistent
-type alone does not require fallback. Unsafe or oversized nested persistent data
-reached through the explicit patch affects the outer entry's identity and
-therefore its item-ID group; inherited defaults are not identity input. The
-aggregate still requires a trustworthy item ID and authoritative amount: a
-failed source read is unavailable, not an empty entry or an invented aggregate. The existing
-`COMPONENT_TOO_LONG` status
-identifier denotes this aggregate identity mode. Its bare-item display represents
-the group rather than any particular variant.
+If Ping cannot safely encode the complete persistent patch, it must use the
+grey "All variants" aggregate (`COMPONENT_TOO_LONG`). Its bare-item display
+represents the group. This requires a trustworthy item ID and authoritative
+amount. A failed source read is unavailable, not an empty entry or aggregate.
 
-Within one Snapshot ID, all variants of that item ID — including previously
-observed exact entries, unselected variants and variants discovered later —
-belong to one aggregate, and the fold persists until a new snapshot. Replacement
-accounts for each source entry once, retires the old exact selection references,
-and fences old exact data and queued streams. A stale exact reference is
-rejected, never reinterpreted as an aggregate selection. Selection resolves the
-retained exact or folded key under the [handoff rules](#preview), without a live
-item-presence witness. This all-ID sweep remains subject to permissions, and an
-incomplete scan must not claim an aggregate total.
-Preview folding is scoped to the current preview request: closing that request
-ends its fold, and reopening creates new request-local projection state. Physical
-reuse still follows the [observation eligibility rules](#certified-tracking-observation-pools),
-not the old request's references. A valid handoff preserves
-the selected exact or aggregate meaning under the [tracking rules](#tracking);
-it does not retarget retired references. If a fresh tracking scan folds a selected
-exact item ID, the queued exact seed is retired: its exact subtotal cannot be
-relabelled an all-variants quantity. Received history may stay grey, but only a
-complete usable all-ID scan can publish the replacement aggregate total.
+Refusal covers encoding errors, partial results, missing reliable component
+registration and unsafe or oversized identity trees. This includes nested
+persistent data reached through the explicit patch: it affects the outer
+entry's entire item-ID group. Neither inherited defaults, a modded ID, an
+unfamiliar registered type nor display-only limits or reprojection trigger a
+fold on their own. Ping cannot drop an unknown persistent component and call
+the remaining identity exact.
 
-Sharing a physical observation does not share preview folds or selection
-references between requests. A fold changes the consumer's item-ID projection,
-not the retained slot prefix or another consumer's scan cursor.
+Within one Snapshot ID, the fold covers every variant of that item ID until a
+new snapshot, including earlier exact entries, unselected variants and later
+discoveries. Count each source entry once, retire exact selection references
+and fence old exact data and queued streams. The all-ID sweep still requires
+permission. An incomplete scan cannot establish an aggregate total.
+
+- **Preview.** Closing the request ends its fold. Reopening starts a new
+  projection. [Physical reuse](#certified-tracking-observation-pools) shares
+  neither folds nor references. A fold changes only that consumer's projection,
+  not the retained slot prefix or another consumer's cursor.
+- **Selection.** The [handoff](#preview) resolves the retained exact or folded
+  key without a live presence witness. It rejects a stale exact reference
+  rather than reinterpreting it as an aggregate selection.
+- **Tracking.** A valid handoff preserves the selected meaning under the
+  [Tracking rules](#tracking). If a fresh scan folds a selected exact ID,
+  retire the queued exact seed. Its subtotal cannot represent all variants.
+  Received history may stay grey until a complete usable all-ID scan supplies
+  the replacement aggregate total.
 
 ## Native incremental reads
 
-Native indexed inventories use a resumable live sweep: ordinary containers,
-stable-indexed loader storage and handlers, and the supported Vault locals read
-their actual visible slots across ticks. Route selection uses the indexed
-capability and stable cursor, not atomic-capture certification. Preparing this
-route validates and retains bounded source/layout metadata only; it performs no
-item getter, full block-entity save or whole-inventory freeze, and does not
-discover an eager snapshot plan. Cursorless providers keep bounded one-pass
-enumeration rather than gaining a synthetic cross-tick continuation.
+Ordinary containers, loader storage and handlers with stable indexes, and
+supported Vault locals read their visible slots across ticks. An indexed
+capability and stable cursor select this route, not certification for atomic
+capture. Cursorless providers must finish in one bounded pass.
 
-Each admitted step reads the next bounded visible-slot prefix through the frozen
-face and member-local mapping. Empty slots count as visits. Required registry
-and provider metadata is acquired before the item getter; the returned resident
-item and its independent authoritative long amount are consumed and detached
-synchronously before any subsequent provider metadata callback. Post-read
-authority and topology checks still run: detachment is provisional until those
-checks succeed, and a revoked read never becomes an empty or valid observation.
+1. Prepare only bounded, validated source and layout metadata. Preparation
+   calls no item getter, saves no full block entity and neither freezes the
+   inventory nor looks for an eager snapshot plan.
+2. For each admitted step, read the next bounded sequence of visible slots
+   through the frozen face and member-local mapping. Empty slots count as visits.
+3. Before each getter, acquire the required registry and provider metadata.
+   Consume and detach the resident item and its independent authoritative
+   `long` amount synchronously before the next provider metadata callback.
+4. Accept that provisional result only after authority and topology postchecks
+   pass. A revoked read yields neither a valid nor an empty observation.
 
-This is a mixed-time observation, not an atomic snapshot. Quantity consistency
-assumes item placement stays stable between slots during the sweep. A count
-change within one slot is observed when that slot is read; an already-read slot
-keeps its earlier amount while an unread slot can supply a later amount. Moving
-or reordering items between slots during a sweep is outside the guaranteed
-quantity-consistency boundary unless a future adapter supplies stronger
-evidence. A stable cursor supports addressable traversal, and topology checks
-establish mapping continuity; neither proves unchanged contents or a stable
-source version.
+This is a **mixed-time sweep**, not an atomic snapshot. Each slot contributes
+the amount present when read. A slot already read keeps its earlier amount
+while a later slot may supply a newer amount. The cursor establishes which
+addresses can be visited and topology checks establish mapping continuity.
+Neither proves unchanged contents or a stable source version.
 
-For example, a count changed in an unread slot can contribute its new amount
-while an earlier slot retains its old amount in the same completed total. Moving
-the same items from an already-read slot into an unread slot can instead count
-them twice; completion does not certify that such movement did not occur.
+For example, moving items from a slot already read to one still to be read
+can count them twice. Completion does not rule out that movement. Quantity
+consistency assumes stable placement across slots unless an adapter supplies
+stronger evidence for movement or reordering.
 
-Preview may expose the paid prefix with updating status. A selected-preview
-bootstrap is the separate retained display policy above; tracking totals,
-absence-derived zero and completion still require the complete usable sweep
-defined above. Completion quality is owned by [status presentation](#status-presentation).
+Preview may show the paid prefix as updating. The selected Preview seed is
+display history only. Tracking totals, absence-derived zero and completion
+require a complete usable sweep. See [status presentation](#status-presentation)
+for completion quality.
 
 ## Fluid variants and quantities
 
 ### Native identity and exact amount
 
-Fluid identity is the fluid registry ID and the complete bounded native
-persistent variant encoding, excluding its amount. Fabric and NeoForge use the
-actual explicit persistent component patch, preserving persistent additions and
-removals rather than substituting an effective/default map. Forge 52.0.2 uses
-its native variant NBT. The server obtains the registry ID through the loader's
-current registered-fluid lookup for the native fluid, without native object
-hash/equality, a synthesized default key or a wider all-registry trust; a fluid
-without a current registration is unavailable rather than assigned a key, and
-that lookup carries no variant, display, amount or item-identity authority.
-Native normalization is respected; exact identity does not promise preservation
-of hidden runtime state outside that persistent form.
-Canonicalization and collision checks operate on an owned, guarded copy, not on
-a truncated tree or a provider-supplied digest.
+Fluid identity combines the registry ID and the complete, bounded native
+persistent encoding of the variant. It excludes the amount. The authoritative
+amount is a non-negative signed `long` quantity `U`, where
+`1 U = 1/81,000 bucket`.
 
-The common authoritative unit is a non-negative signed `long` quantity `U`,
-where `1 U = 1/81,000 bucket`. Fabric Transfer fluid storage uses that unit
-directly. Forge and NeoForge handler millibuckets convert with checked
-`mB × 81`; Forge's native amount is an integer millibucket value. All sums are
-checked as well. Negative amounts, a failed getter, conversion overflow or sum
-overflow cannot produce an exact published quantity, saturation, wraparound,
-zero or an All variants substitute. A complete total that cannot be represented
-remains unusable rather than becoming a completed quantity.
+| Loader | Persistent identity input | Amount in `U` |
+| --- | --- | --- |
+| Fabric Transfer | Explicit persistent component patch | Native amount directly |
+| NeoForge | Explicit persistent component patch | Checked `mB × 81` |
+| Forge 52.0.2 | Native variant NBT | Checked `mB × 81` from integer millibuckets |
 
-Only refusal of complete safe identity encoding, after a trustworthy fluid ID
-and amount are available, permits grey All variants mode. Unfamiliar registered
-persistent types alone do not require folding. Display refusal does not change
-exactness. Fluid applies the existing
-[aggregate-fold lifecycle](#identity-refusal-and-aggregate-folding) to its own
-fluid-ID group: folds, retired references and replacement totals remain
-lane-local. It never combines an item-ID group with an equal fluid ID. A
-capacity or resource refusal is not permission to claim a completed aggregate.
+The server looks up the native fluid in the loader's current registered fluids.
+No registration means unavailable. This lookup uses neither native object
+hash/equality nor a synthesized default key. It establishes only the fluid ID,
+not trust in other registries or authority over variants, display, amounts or
+item identity.
+
+Explicit patches preserve persistent additions and removals instead of reading
+an effective or default map. Exact identity respects native normalization, not
+hidden runtime state outside the persistent form. Canonicalization and collision
+checks use a guarded, owned copy, not a truncated tree or provider digest.
+
+Check every conversion and sum. A failed getter, negative amount or overflow
+in conversion or addition makes the quantity unusable, even at the end of a
+scan. Never publish it as exact, saturate it, wrap it, substitute zero or
+switch to All variants to represent it.
+
+Grey All variants mode requires a trustworthy fluid ID and amount. Only use
+it if the complete identity cannot be encoded safely. An unfamiliar registered
+persistent type alone does not require a fold. Display refusal does not change
+exactness. The [aggregate-fold rules](#identity-refusal-and-aggregate-folding)
+apply within each fluid-ID group. Folds, retired references and replacement
+totals stay in the fluid lane, even if an item has the same ID. Capacity or
+resource refusal cannot establish a completed aggregate.
 
 ### Fluid display projection
 
-The server sends a bounded display projection separate from native identity:
-`{"version":1,"id":"namespace:fluid","name":"literal name"}`, with optional
-`name`. The required integer `version` token is exactly `1`, and `id` must equal
-the containing fluid entry's registry ID. Unknown or duplicate fields, wrong
-types, unsupported versions, malformed Unicode, nested values and trailing
-input are refused. `name` is bounded nonblank plain text, without controls or
-formatting codes; a string resembling JSON stays literal and is never reparsed
-as a component. Unsupported native naming data may be omitted independently of
-identity. The whole projection and its optional name retain finite UTF-8 byte
-bounds and the negotiated per-entry display ceiling.
+The server sends a bounded display value separate from native identity:
+`{"version":1,"id":"namespace:fluid","name":"literal name"}`.
 
-Base-fluid naming uses a server-safe native description boundary, separate from
-client-only sprite lookup. It copies only a bounded plain-text leaf or an
-argument-free translation leaf with an optional bounded plain-text fallback into
-detached strings. Native styling and events are not retained; composite or
-opaque components are not traversed or flattened. Unsupported text and optional
-native-service failures leave the base name unavailable. Native callbacks and
-admission refusals follow the
-[shared admission and external-trust boundary](shared_sources.md#cost-accounting).
-The server label carries an available native translation key; a native literal
-or unavailable description instead uses the fluid registry ID. A block
-translation key is not synthesized from that ID, and a native base name is not
-the projection's custom `name`.
+| Field | Requirement |
+| --- | --- |
+| `version` | Required integer token exactly `1`. |
+| `id` | Must match the containing entry's fluid registry ID. |
+| `name` | Optional bounded, nonblank plain text without controls or formatting codes. JSON-like text stays literal and is never parsed as a component. |
 
-For a valid matching projection and a locally registered fluid, the client first
-uses its local native base description, resolving a translation only when it
-exists locally or supplies a bounded literal fallback. It then falls back to a
-locally available server-label translation, the literal registry ID, and the
-unknown-fluid name in that order. An untranslated key is not shown as a name.
-Native naming failure leaves the validated fluid eligible for an icon. Missing,
-malformed or mismatched display data, or an unknown local fluid, uses only safe
-fallback text without native naming or an icon.
+Reject unknown or duplicate fields, wrong types, unsupported versions, malformed
+Unicode, nested values and trailing input. The projection and optional name
+have finite UTF-8 byte bounds and must fit the negotiated per-entry ceiling.
+Unsupported native naming data may be omitted without affecting identity.
 
-Icons use the client-only native still-sprite route, then a usable particle
-sprite from a non-air legacy block, then text-only display. An air legacy block
-does not imply that the native still sprite is unavailable. Sprite resolution
-uses current resources without retaining sprites or failed lookups across
-resource reloads. No native component/NBT payload, rich-text document, texture
-instruction or variant tint is a display capability, and no ItemStack or
-bucket-item substitution supplies the icon. This does not promise a
-variant-specific icon. Name and texture availability leave exact identity,
-amount, aggregate mode, revisions and selection reference intact. Custom/base
-composition is owned by [names and chat](../rendering/names_chat.md#content-message-family).
+**Server label.** The server can read a native base description independently
+of client-only sprite lookup. It detaches only a bounded plain-text leaf or a
+translation leaf with no arguments and an optional bounded plain-text fallback.
+It discards styling and events without traversing or flattening composite or
+opaque components. Unsupported text or a failure of the optional native service
+leaves the base name unavailable. Native callbacks and admission refusals follow
+[shared accounting and external trust](shared_sources.md#cost-accounting).
+
+The label carries a native translation key if available. For a literal or
+unavailable description it carries the fluid registry ID. The server never
+derives a block translation key from that ID. The base name is distinct from
+the custom `name`.
+
+**Client name.** Missing, malformed or mismatched display data or an unknown
+local fluid permits only safe fallback text, without native naming or an icon.
+For a matching valid projection and locally registered fluid, try in order:
+
+1. The local native base description. Use a translation only if available
+   locally or accompanied by a bounded literal fallback.
+2. A locally available translation of the server label.
+3. The literal registry ID.
+4. The unknown-fluid name.
+
+Never show an untranslated key as a name. Failure to obtain a native name
+does not prevent a validated fluid from displaying an icon.
+
+**Client icon.** Try the native still sprite first, even for an air legacy
+block. Next try a usable particle sprite from a non-air legacy block, then
+fall back to text alone. Use current resources without keeping sprites or
+failed lookups across reloads.
+
+The display cannot carry native component or NBT payloads, rich text, texture
+instructions or variant tint. The client never substitutes an ItemStack or
+bucket item for the icon. Icons need not distinguish variants. Name and texture
+availability leave exact identity, amount, aggregate mode, revisions and
+selection reference intact. [Names and chat](../rendering/names_chat.md#content-message-family)
+defines how to combine custom and base names.
 
 ### Quantity presentation
 
-The inventory list, tracking HUD and content chat use the same fluid formatter.
+The inventory list, Tracking HUD and content chat use the same fluid formatter.
 Small amounts prefer integer `mB`: `81 U` is `1 mB`, and zero is `0 mB`.
 A positive amount below `81 U` is shown as `<1 mB`, not rounded to zero.
 For other amounts, units switch automatically between millibuckets and buckets
 for readability. A conversion, rounding or abbreviation that loses information
-is marked approximate; display precision never replaces the authoritative
+is marked approximate. Display precision never replaces the authoritative
 `long U` value or enters a selection, checksum or sum as a `double`.
 
 Larger quantities retain at least six significant digits where available and
@@ -1199,936 +1112,840 @@ sub-millibucket indicators are truncated.
 
 ## Detached snapshot capture and schema
 
-Explicit bounded inventory-only adapters may offer detached snapshots instead
-of live traversal. The native indexed route above does not use this whole-capture
-path merely because detached slot capture is supported. An adapter must not
-discover inventory by a full block-entity save trimmed afterward. A source
-without a usable snapshot route retains its allowed live capability route, not
-an automatic atomic-snapshot upgrade. Generic atomicity, version evidence and
-later consumption rules are owned by
-[shared sources](shared_sources.md#capture-results); slot charging and the
-fixed-work capture exception are owned by [budgets](#budgets-queues-and-memory).
+Only explicit, bounded inventory adapters may offer a detached snapshot instead
+of live traversal. Detaching individual slots does not turn an indexed sweep
+into a whole capture. An adapter must not discover inventory by saving a full
+block entity and trimming it afterward. Without a usable snapshot route the
+source keeps its permitted live capability and its own completion evidence.
+See [shared sources](shared_sources.md#capture-results) for atomicity, version
+evidence and later consumption, and [budgets](#budgets-queues-and-memory) for
+slot charges and the fixed-work capture exception.
 
-A Minecraft block-entity inventory observation preserves its member structure:
-detached inventory observations retain a structure envelope
-that keeps the member positions and identity, the controller or layout
-relationship, the segments, and the frozen-face slot mapping. A multi-member
-source is never flattened into a structureless tag or a single total. The
-default supported shapes are the ordinary single block and the vanilla double
-chest; additional member structure exists only through explicitly registered
-member providers, and arbitrary mod multipart discovery is not promised. Client
-presentation subjects never establish or widen the server inventory structure or permission.
-A layout descriptor alone is mapping evidence, not proof of an atomic capture.
+**Structure.** A detached block-entity snapshot keeps member positions and
+identities, controller or layout relationships, segments and the frozen-face
+slot mapping. Never flatten multiple members into a structureless tag or a
+single total. Ordinary single blocks and vanilla double chests are supported
+by default. Other multipart layouts require explicitly registered member
+providers. Client presentation subjects cannot establish or widen the server's
+structure or permissions. A layout descriptor supplies mapping evidence, not
+proof of atomicity.
 
-The existing NBT snapshot extension and custom `Counter` registration remain
-caller-trusted and lazy. A counter runs on consuming reads, not at capture,
-receives an isolated payload copy, and retains member-local slot mapping and
-authoritative long amounts. Registration or a field-path descriptor alone
-neither authorizes full-save discovery nor certifies arbitrary counter/decoder
-work or atomic item semantics. A concrete special adapter must supply its own
-bounded extraction and the capture evidence required by the shared contract.
+**Custom counts.** The NBT snapshot extension and custom `Counter` registration
+are lazy and trust the caller. A counter runs when a consumer reads the data,
+not at capture. It receives an isolated payload copy and retains member-local
+slot mapping and authoritative `long` amounts. Registration or a field-path
+descriptor alone neither authorizes full-save discovery nor certifies arbitrary
+counter or decoder work or atomic item semantics. A specialized adapter must
+supply its own bounded extraction and the evidence required by the shared contract.
 
-For supplied NBT snapshots, the recognized item shapes are a root `Items` list
-and an `Inventory.Items` list, whose wrapper may also carry `Size`; other fields
-and custom counts require an adapter port, and no arbitrary NBT recursion guess
-is performed. A 1.21.1 item entry is its ID, count and components. Present
-candidates with an ambiguous reading are never summed, and a missing candidate
-is never an empty result: the ambiguity is recorded as a diagnostic and the
-source falls back to its unsupported live route. An explicitly empty recognized
-items list is a valid explicit empty observation. An empty view proven by a
-recognized known omission — an explicitly empty frozen-face slot mapping, for
-example — is a distinct evidence-backed known-empty observation, not a
-substitute for a missing candidate. A recognized candidate that is present but
-malformed is a read failure and is never treated as empty.
+**Supplied NBT.** Recognize a root `Items` list or an `Inventory.Items` list
+whose wrapper may also carry `Size`. A 1.21.1 item entry contains ID, count
+and components. Other fields and custom counts require an adapter port rather
+than searching arbitrary nested NBT.
 
-A supported adapter snapshot capture that fails or exceeds a bound publishes no
-mixed partial data: consumers receive an explicit unavailable or incomplete state,
-never a partial snapshot presented as atomic. A source with no snapshot support
-keeps its existing live route, whose completed observations follow their own
-evidence rules. Temporary memory pressure defers an offered snapshot capture
-without switching routes, and must not be reported as a completed or empty
-snapshot. Limit and failure events keep fixed work, the structure guard and the
-finite shared memory, and are logged at low
-frequency with the reason and the source context.
+| Evidence | Interpretation |
+| --- | --- |
+| Ambiguous candidates | Never sum them. Record the ambiguity and fall back to the live route for unsupported snapshots. |
+| Missing candidate | Not an empty result. Absence alone cannot establish a known omission. |
+| Recognized, explicitly empty list | Valid explicit empty observation. |
+| Recognized omission that proves an empty view, such as an explicitly empty frozen-face mapping | Valid known-empty observation, distinct from an empty list. |
+| Recognized but malformed candidate | Read failure, never empty. |
+
+**Capture failures.** If supported capture fails or exceeds a bound, report
+unavailable or incomplete. Never mix partial data into an atomic snapshot.
+Temporary memory pressure defers the offered capture without switching routes
+or reporting completion or emptiness. Limit and failure handling uses fixed
+work, the structure guard and finite shared memory. Low-frequency diagnostics
+include the reason and source context.
 
 ## Budgets, queues and memory
 
 ### Quota scopes and size ceilings
 
-Preview and tracking keep separate period, byte, slot and quota accounting, and
-the server keeps a shared source-scan allowance plus per-recipient wire-byte
-accounting. Quota identity is preview-client for preview and target for
-tracking, and neither is multiplied per recipient. The server-authoritative
-per-client and global send-byte multipliers scale the byte allowances; they are
-server settings, not a client display scale or UI preference.
+Preview and Tracking account separately for periods, bytes, slots and quotas.
+The server shares one source-scan allowance and charges wire bytes per recipient.
+The server's per-client and global send-byte multipliers scale only their
+respective wire-byte allowances. They do not affect the physical slot scan
+budget or the client's display.
 
-Both resource lanes run inside one inventory runtime and share its global
-physical-address, provider-work, processing, memory, queue and wire ledgers.
-Opening fluid does not duplicate any global allowance. Existing slot and variant
-settings count the corresponding fluid address visits and variant categories as
-well; resource kind distinguishes categories, but does not create a second
-per-client, per-target or server quota. An empty or throwing fluid address visit
-is paid, and sharing physical work does not waive logical consumption.
+| Scope | What counts against it |
+| --- | --- |
+| Preview client | Logical consumption and variant discovery per period. |
+| Tracking target | Logical slots (`TrackingSubject`) and distinct categories of variants selected by active Pings. Repeated selections share one category claim. Variant capacity does not renew each period. |
+| Recipient and Tracking target | The `STREAM` allowance. |
+| Client | Snapshot bytes across targets. |
+| Marker and recipient | Each baseline. |
+| Inventory runtime | Both `ITEM` and `FLUID` share global ledgers for physical addresses, provider work, processing, memory, queues and wire bytes. |
 
-For tracking, target means the marker's frozen logical key. Active selected
-variant capacity, logical slot consumption (`TrackingSubject`) and each
-recipient/target `STREAM` allowance therefore span different physical member
-hits of the same supported group. This is quota grouping, not proof of read
-equivalence: separate physical rounds still spend that group allowance
-independently, whether separated by policy or incompatible source evidence.
-Within one round, consumers of the same tracking subject and
-paid prefix do not pay logical consumption twice. Preview-client and global
-ledgers, snapshot bytes per client, and baselines per marker/recipient keep
-their separate scopes. Group equality never relaxes the exact original target
-and physical read-root checks in [preview selection](#preview).
+Resource kind distinguishes variant categories without doubling any client,
+target or server quota. Slot and variant settings also cover fluid addresses
+and variants. Even empty or throwing fluid visits cost work. Logical consumption
+is not multiplied by recipients or waived by sharing physical reads.
 
-The tracking variant quota bounds the distinct active selected variant
-categories across Pings for the same target. Repeated selections of one category
-share that category's quota claim. It is a selection-set capacity, not a fresh
-variant allowance each tracking period; preview variant discovery retains its
-per-client period quota.
+For Tracking, the target is the marker's frozen logical key. Hits on different
+members of one supported group share the target allowances above. This does
+not prove equivalent views or relax the original target and physical root
+checks at [selection](#preview). Rounds separated by policy or incompatible
+source evidence spend the group allowance independently. Within one round,
+consumers with the same Tracking subject pay only once for the same prefix.
 
-Two finite server ceilings are separate from the five period send-byte
-multipliers, from the queue bounds and from pending memory: one bounds the
-serialized per-item display value, and one bounds the whole inventory S2C
-frame. The effective pair keeps the reserved metadata headroom. A persisted
-pair conflict is repaired on load with frame priority, while a conflicting
-merged remote pair is rejected atomically; the persisted form and the repair,
-merge and UI workflow are owned by
+**Display and frame ceilings.** Two finite server limits bound the serialized
+display per item and the entire inventory S2C frame. The pair reserves room for
+metadata. Both limits are independent of the five period send-byte multipliers,
+queue bounds and pending memory. On load, a conflicting persisted pair is
+repaired with frame priority. A conflicting pair after a remote merge is
+rejected atomically. For persistence, repair, merge and the UI workflow, see
 [server configuration](../../config/server.md#inventory-policy-object),
 [changing server configuration](../../architecture/config/changing-server-config.md),
-and the
-[configuration UI](../../UI/settings-screen.md#server-performance-category).
-The wire version and the offer's effective budget fields are owned by the
+and the [configuration UI](../../UI/settings-screen.md#server-performance-category).
+For the wire version and the offer's effective budget fields, see the
 [network protocol](../network/protocol.md).
 
-Changing a size ceiling never rewrites marker identity, lifetime, audience or
-source binding. Lowering a ceiling fences obsolete publication first and then
-monotonically reprojects the retained detached display through the existing
-ladder; it does not recapture the container, recompute identity, or discard
-paid scan progress. Even a complete display strip preserves exact identity,
-selection meaning, counts and the last completed tracking totals; it cannot
-initiate a per-ID fold or undo an existing aggregate.
-The offer handoff for an updated limit precedes any replacement data: a
-successful handoff publishes the new effective pair before replacement data,
-while a failed handoff leaves the previous data fenced; affected cuts receive
-fresh baseline and state fences, and compatible progress is preserved. Raising
-a ceiling may let a later fresh capture carry fuller data, but it never
-resurrects components deliberately stripped from an already retained display.
+**Changing a ceiling** preserves marker identity, lifetime, audience and source
+binding. It also preserves exact identity, selection meaning, counts and the
+last completed Tracking totals. Even removing every display detail cannot
+start or undo a fold.
 
-A client rejects a frame above its accepted size cap before mutating entry
-metadata, counts or revisions, and it discards an incompatible partial without
-losing the marker's existing count state. Whole-entry delivery remains subject
-to the existing independent rate, queue and memory budgets: raising a ceiling
-does not promise entry delivery, and it neither accumulates budget credit nor
-introduces a budget-dependent fallback. Display projection precedes queue
-admission; a frame, period, queue or memory refusal never buys a smaller display
-or an oversize send reservation. The size ceilings add no acknowledgement, byte
-fragmentation or compression scheme.
-Preview whole-entry admission uses the actual multipart index/count framing and
-current status width, not a provisional single-part size. An indivisible entry
-that cannot fit is dropped whole with explicit incompleteness rather than left
-permanently pending; other entries still obey their normal delivery budgets.
+1. When lowering a ceiling, fence obsolete publications first. Reproject the
+   detached display only toward less detail along the [display ladder](#display-projection).
+   Keep paid scan progress without recapturing the container or recomputing
+   identity. Raising a ceiling allows more detail on a later fresh capture but
+   cannot restore discarded components.
+2. Give affected cuts fresh baseline and state fences while preserving compatible
+   progress. Hand off the offer with the new effective pair before replacement
+   data. If handoff fails, previous data stays fenced.
+3. The client rejects a frame above its accepted cap before changing entry
+   metadata, counts or revisions. It discards incompatible partial data without
+   losing the marker's existing count state.
+
+**Whole-entry delivery.** Project the display before queue admission. Rate,
+queue and memory budgets still apply. Raising a ceiling neither guarantees
+delivery nor accumulates credit. A refusal due to frame size, period, queue or
+memory never permits a smaller display or an oversized send reservation. The
+ceilings add no acknowledgement, byte fragmentation or compression scheme.
+
+Preview measures the actual multipart index, part count and current status
+width, not a provisional single-part size. If an indivisible entry cannot fit,
+drop it whole and report incompleteness instead of leaving it permanently
+pending. Other entries still obey their normal delivery budgets.
 
 ### Scan, validation and admission
 
-The shared scan allowance is configurable and measured in slots. Native
-incremental reads charge actual live slot visits, including empty and throwing
-attempts, together with their admitted item-processing work; budgeting only a
-later decode after an eager full read does not satisfy this route. Compatible
-consumers reuse the same physical prefix but each quota subject pays its own
-logical consumption. For explicit adapter snapshots, consuming decode/parse
-work charges slots, while whole-capture copy and freeze use separate fixed work,
-the structure guard and finite shared memory. That exception does not exempt
-native live getters from the slot allowance.
+The configurable shared scan allowance counts slots. Each quota subject pays
+for its logical consumption even when compatible consumers share physical work.
 
-One caller-backed validation allowance is admitted before initial source
-resolution and follows the operation through the applicable nested discovery,
-validity, provider/member, mapping and read checks. Production ITEM discovery
-admits the paid root probe first, then the actual container or provider-lookup
-route, then the actual returned-layout finish, each before the callbacks it
-authorizes, instead of reserving one generic worst case up front; legacy
-non-staged entry points keep the complete profile.
-It is not reset at each helper or item. Attempted work remains paid after
-denial, a defer or an exception; unused admission is released without
-refunding work already attempted. A stage refusal or budget defer does not
-change authority or produce an empty result.
+| Route | What uses the slot allowance |
+| --- | --- |
+| Native incremental read | Charge live slot visits, including empty and throwing attempts, alongside admitted item processing. An eager full read charged only at later decode does not qualify. |
+| Explicit adapter snapshot | Charge slots when parsing or decoding on consumption. Copying and freezing the whole capture instead use separate fixed work, the structure guard and finite shared memory. This exception never covers native live getters. |
 
-First-sampling source construction does not outlive its probe iteration. One
-synchronous sampling or recovery probe may construct the current source once
-and hand the same source and resolution envelope to that consumer's prepare or
-step in the same iteration; it is not reused across consumers, requests, ticks,
-inputs or display ceilings. Current preparation, read and publication authority,
-pool admission, alias binding and recovery retirement keep their existing
-owners; a prior probe success is not a permission cache. An untransferred candidate and
-its envelope are closed; a transferred candidate becomes the round or
-binding-evidence retained metadata without a second resolution charge, and the
-receiving owner pins it until close. A failed candidate close retires only its
-own binding and alias, not another owner/face or pooled peer. Preview terminal
-refresh, Tracking refresh and invalidation cadence are unchanged.
+**Validation.** Before resolving the source, admit one allowance from the caller.
+It covers nested discovery, validity, provider, member, mapping and read checks
+without resetting per helper or item. Production `ITEM` discovery admits each
+stage before its callbacks, in order:
 
-Staged fluid-port admission follows
-[shared operation accounting](shared_sources.md#cost-accounting), rather than
-reserving one opaque worst-case provider cost for every operation. Page size is
-also limited by the source work remaining in the actual caller grant, not only
-by the physical-address allowance. Refusal preserves the paid cursor and cannot
-be repaired by creating a second runtime or resetting an inner allowance.
-Owned item processing and audited calls obey the pre-copy, encoding and hashing
-admission boundary owned by
-[shared accounting](shared_sources.md#cost-accounting). The explicit generic
-persistent-codec trust route is owned by
-[component classification and encoding trust](#component-classification-and-encoding-trust),
-and the live provider compatibility trust boundary by
-[provider safety](#provider-layer-and-safety). An
-unlimited mode is an explicit mode that removes only the configurable slot cap:
-the finite internal work and memory guard and both logical quotas survive, and
-unlimited is never implemented as a sentinel, integer overflow, unbounded array,
-or unbounded work loop.
+1. The paid root probe.
+2. The actual container or provider lookup route.
+3. Work to finish the layout actually returned.
+
+Legacy entry points without stages reserve the complete profile up front.
+Release unused admission after denial, deferral or exception, but keep attempted
+work charged. A stage refusal or budget defer neither changes authority nor
+produces an empty result.
+
+**First sample and recovery.** A synchronous probe can construct the source
+once and pass it and its resolution allowance to that consumer's preparation
+or step in the same iteration. This shortcut cannot cross consumers, requests,
+ticks, inputs or display ceilings. A successful probe cannot authorize later
+preparation, reads or publication. Pool admission, alias binding, retirement on
+recovery and the timing of terminal Preview refresh, Tracking refresh and
+invalidation still follow their own rules.
+
+- If not transferred, close the candidate and its resolution envelope. A failed
+  close retires only its own binding and alias, not another owner, face or peer.
+- If transferred, the round or binding proof retains the metadata until its
+  owner closes, without a second charge for resolution.
+
+**Fluid ports and item processing.** Admit fluid operations in stages under
+[shared accounting](shared_sources.md#cost-accounting), not at one worst-case
+provider cost per operation. Both the physical address allowance and the source
+work left in the caller's grant limit page size. Refusal preserves the paid
+cursor. Neither a second runtime nor resetting an inner allowance can bypass it.
+
+The same accounting rules require admission before copying, encoding and
+hashing for Ping's item processing and audited calls. For external trust, see
+[component codecs](#component-classification-and-encoding-trust) and
+[live providers](#provider-layer-and-safety).
+
+Unlimited scan mode removes only the configurable slot cap. Finite internal
+work and memory guards and both logical quotas still apply. This explicit mode
+uses no sentinel, integer overflow, unbounded array or unbounded loop.
 
 ### Retained memory and creation state
 
-Pending memory is one server-wide bound covering preview and tracking together,
-with a finite configurable value or explicit unlimited mode. Unlimited mode uses
-a finite internal memory guard. It is not a per-queue bound, and every finite
-derived queue enforces its own bound separately. Count caps use their
-field-specific finite guards; the server-wide tracking-slot guard is independent
-of the other count guards. Unlimited byte budgets also retain finite structure
-and memory guards.
-The retained-cost model and the wire-byte ceiling are distinct. Dirty state,
-unsent values, snapshots and recipient progress cannot escape their ledger by
-not being encoded; shared data occupies one real memory cost while byte fan-out
-is charged per send; and the source cache, client assembly, and unknown streams
-each keep an independent finite engineering bound.
+Preview and Tracking share one server-wide pending memory limit. It can be
+finite or explicitly unlimited, with a finite internal guard in unlimited mode.
+Each finite derived queue also enforces its own bound. Count caps have separate
+finite guards, including an independent server-wide Tracking slot guard. Even
+unlimited byte budgets retain finite structure and memory guards.
 
-The selected-preview seed and its bounded identity/display ownership have a
-retained charge independent of the preview. Its publication, repair, recipient
-indexes and historical client display obey the existing memory, queue and byte
-bounds; copying one selected value does not by itself pin the preview source
-round or admit its unselected catalogue into tracking.
+Memory charges differ from wire bytes. Dirty state, unsent values, snapshots
+and recipient progress count even before encoding. Charge memory once for shared
+data but bytes for each send. The source cache, client assembly and unknown
+streams each have independent finite bounds.
 
-The inventory creation snapshot similarly retains its own bounded ownership and
-uses separately admitted, bounded validation, encoding workspace, recipient
-fan-out and staging capacity. It enters neither the Preview send queue nor the
-Tracking baseline, and it carries no guarantee that every recipient receives
-the initial in the same tick. Insufficient admission may reject the create or
-leave bounded retry work; it is not an authorization denial.
+- **Tracking seed.** Charge the selected value, bounded identity and display
+  independently of Preview. Publication, repair, recipient indexes and client
+  history obey memory, queue and byte bounds. Copying one value does not pin
+  the Preview round or bring its unselected catalogue into Tracking.
+- **Creation snapshot.** Charge retention separately and admit bounded
+  validation, encoding workspace, recipient fan-out and staging. The snapshot
+  enters neither the Preview send queue nor the Tracking baseline. Recipients
+  need not receive the initial in the same tick. Insufficient capacity may
+  reject creation or leave bounded retries, not an authorization denial.
 
 ### Source capacity, catalogue growth and registration
 
-A source's total address capacity, its per-tick physical work and the explicit
-one-shot capture bound are independent. Total capacity is the maximum
-addressable source view, not a per-tick or per-request allowance. A healthy
-source may finish a bounded scan across as many ticks or periods as its actual
-progress and its memory, queue and wire budgets permit; it has no total-duration
-cutoff. Raising source capacity does not raise the tick allowance, the one-shot
-capture bound, either logical quota or any memory limit.
+Total address capacity limits the size of the source view, not work per tick
+or request. Raising it does not raise the per-tick physical allowance, one-shot
+capture bound, either logical quota or any memory limit. A healthy scan can
+span as many ticks or periods as progress and the memory, queue and wire
+budgets permit, without a total-duration cutoff.
 
-Retained source, backend and publisher structures charge a finite base plus
-bounded growth admitted for the work and backing that is actually about to
-exist, rather than a maximum-key worst case up front. A replacement capacity
-reserves the complete new backing and the full old-to-new copy while the old
-backing keeps its existing charge; the old charge is released only by the
-ordinary replacement or retirement transition. Retired references, fold
-markers, journal capacity and consumer progress remain part of the admitted
-structure. Failed or refused growth, attempted copies and retirement keep their
-attempted work paid and do not refund an existing charge.
+Source, backend and publisher structures pay a finite base plus bounded growth
+as needed, not the maximum possible key count up front. To replace storage:
+
+1. Keep the old storage charged. Reserve the entire new storage and the full
+   cost of copying from old to new.
+2. Release the old charge only at ordinary replacement or retirement.
+
+Retired references, fold markers, journal capacity and consumer progress all
+count. Failed or refused growth, attempted copies and retirement keep attempted
+work charged and do not refund an existing charge.
 
 A Tracking recipient's publisher registration charges its own bounded base plus
 the selected key and the bounded exact-to-aggregate overlap, then grows only for
 keys actually admitted. It does not reserve every key a Preview could produce,
 another consumer's lifetime keys or a whole-map maximum up front.
 
-An optional due-Preview or input-protection opportunity draws its reservation
-from the same runtime physical-work, work and memory ledgers used by the work it
-protects. It adds no unmetered budget or separate allowance and never queues or
-prioritizes a `SELECT` behind publication.
+If the runtime reserves work for a due Preview or protects input, it uses the
+same physical-work, work and memory ledgers as the protected operation. This
+adds no free allowance and never puts a `SELECT` behind publication.
 
-The finite bounds for these capacities are configured by the existing leaves; no
-new key or mode is introduced, defaults stay unchanged, and finite-only and
-unlimited-mode rules keep their existing guards. An explicit unlimited mode
-removes only that leaf's configurable cap, while the finite internal work and
-memory guards and both logical quotas remain. The exact finite values, bounds,
-defaults and leaf-specific guards are owned by code and by
-[server configuration](../../config/server.md#inventory-policy-object).
+These capacities use existing settings, modes and defaults. Finite-only fields
+keep their guards. An explicit unlimited mode removes only that setting's
+configurable cap, not finite internal work and memory guards or either logical
+quota. See [server configuration](../../config/server.md#inventory-policy-object)
+for the settings. Implementation values, bounds, defaults and field-specific
+guards stay in code.
 
 ### Source metadata and validation accounting
 
-Owned source metadata, including frozen views, member layouts and slot mappings,
-has a retained charge separate from fixed round state. Discovery admission holds
-each construction workspace until the actual finish workspace becomes the
-source-owned retained metadata charge; the round or binding-evidence owner then
-pins that source until that owner closes, with no release/re-reserve gap.
-Retained-cost and lazy reprojection-summary queries use cached metadata and
-perform no provider or world callback. Each source's bounded page-cost directory
-is retained and charged with its handle; these profiles describe metadata work
-only, not contents or a cached permission decision. Reacquired access wrappers
-remain local to the admitted operation rather than escaping its validation
-workspace. An explicit in-place provider instead keeps its admitted layout,
-member-reference and registry-key evidence inside that same handle's retained
-charge, never in a global source cache.
+Frozen views, member layouts and slot mappings cost memory separately from
+fixed round state. During discovery, keep each construction workspace reserved
+until the actual finishing workspace becomes the source's retained metadata
+charge. The round or owner of the binding proof then pins the source until
+close, with no gap in the reservation.
 
-Native resident reads and explicit whole-capture capability audits have separate
-cost profiles. A native read pays its current local classification and actual
-source, resident pre/post and held-member gates without an unrelated all-member
-capture-support audit; explicit capture retains that audit. Initial discovery
-keeps its conservative reservation even when a provider declines optional scope
-scratch. Refused admission advances no cursor and invokes no guarded operation.
+The handle pays for a bounded directory of page costs. These profiles describe
+metadata work, not contents or permission results. Queries for retained cost
+or a lazy reprojection summary use cached metadata without world or provider
+callbacks. Reacquired access wrappers stay in the operation's validation
+workspace. A provider that explicitly validates in place keeps its admitted
+layout, member references and registry keys within the handle's charge, never
+in a global source cache.
 
-The audited coordinated Vault read admits five full common-validation envelopes
-per attempted slot: four successful gates and one possible failure
-reclassification, plus one local resident-operation envelope. NeoForge fluid
-coordination admits complete common and provider validation costs and
-operation-local resident state under the same caller grant. Neither coordinated
-path caches a successful validation, probe result or content.
-Synchronous operation state, root budget and refusal bookkeeping overlap those
-checks and are admitted before callbacks.
-Attempted allocation and work accumulate across slots while workspace follows
-peak overlap. Runtime page-entry/page-exit and association checks remain
-separately paid. Ordinary fluid ordering is owned by
-[provider safety](#provider-layer-and-safety); Create-specific gates and Vault
-ordering by [Create Vault](../../integrations/create.md#vault-inventory-provider)
-and [Create fluid tank](../../integrations/create.md#fluid-tank-inventory-provider);
-generic audited-operation semantics by
-[shared sources](shared_sources.md#source-access); generic certified chests,
-legacy and external reads retain their previous path.
+Initial discovery reserves conservatively even if the provider declines optional
+scope scratch space. A refused operation calls no guarded code and advances no
+cursor. The cost depends on the operation:
+
+| Operation | What admission covers |
+| --- | --- |
+| Native resident read | Current local classification, the actual source checks, resident checks before and after the read, and checks on held members. |
+| Explicit whole capture | Includes an audit of capture support across all members. A native resident read does not pay for this unrelated audit. |
+| Coordinated Vault read | Per attempted slot, five full common validation allowances (four successful checks and one possible failure reclassification), plus one local resident operation allowance. |
+| Coordinated NeoForge fluid read | Full common and provider validation and operation-local resident state, all under the same caller grant. |
+
+Neither coordinated route caches successful validation, probe results or
+contents. Before callbacks, also admit the synchronous operation state, root
+budget and refusal bookkeeping that overlap validation. Attempted work and
+allocation accumulate across slots. Workspace follows peak overlap. The runtime
+pays separately for checks at page entry, page exit and association.
+
+See [provider safety](#provider-layer-and-safety) for ordinary fluid ordering,
+[Create Vault](../../integrations/create.md#vault-inventory-provider) and
+[Create fluid tank](../../integrations/create.md#fluid-tank-inventory-provider)
+for Create checks and ordering, and [shared sources](shared_sources.md#source-access)
+for generic audited operations. Generic certified chests, legacy reads and
+external reads keep their own paths.
 
 ### Scratch, journals and retained capacity
 
-Item processing keeps effect-copy descriptors and encoding-planner scratch local
-to one root, allocating each group only when used. Descriptor ranges preserve
-append order across identity, display and nested planning, without retaining
-effects across roots. Canonical identity and fresh-display writers start with
-small storage and grow only inside their existing logical hard caps under the
-[shared pre-allocation rule](shared_sources.md#cost-accounting). Display ladder
-reset retains storage but clears length, byte and surrogate state. Retained-input
-display reprojection keeps fixed storage under its separate existing envelope;
-it does not replay a resident codec or rehydrate discarded display.
+**Per item root.** Allocate descriptors for copying effects and scratch space
+for planning encoding only as each group is needed. Descriptor ranges keep
+append order across identity, display and nested planning. Effects do not
+survive across roots. Writers for canonical identity and fresh displays start
+small and grow within hard logical caps under the
+[shared pre-allocation rule](shared_sources.md#cost-accounting). Resetting the
+display ladder keeps storage but clears length, byte and surrogate state.
+Reprojecting retained input uses a separate allowance and fixed storage without
+running a resident codec again or restoring discarded details.
 
-Adaptive storage does not cache resident stacks, skip complete canonical encoding
-or digest-collision comparison, or change explicit-patch identity. Its cumulative
-growth cost can change acceptance of pathological inputs near a processing-budget
-threshold; universal acceptance equivalence at every threshold is not promised,
-and the phase budgets are not relaxed to force success.
+Adaptive storage still requires complete canonical encoding and comparison on
+digest collisions. It neither caches resident stacks nor changes explicit-patch
+identity. Near a processing threshold, cumulative growth costs can affect
+whether pathological inputs fit. Phase budgets are not relaxed to force success.
 
-A native physical round retains one compact, chunked slot journal: each visited
-slot records an authoritative long amount and a definition index or an observed
-empty marker. One shared catalogue owns unique canonical identity and display
-payloads; repeated slots do not retain another copy, and inventory-local typed
-steps need no intermediate encoded page. Retained accounting charges actual
-unique payloads, definitions and allocated chunk capacity, plus each consumer's
-progress and publication state. No resident item roots are retained by the
-journal. Each unique definition retains one validated immutable observation;
-replay copies its count without traversing or UTF-8-encoding the shared display
-again. Display tightening separately admits validation of a replacement
-definition before later replay uses it. Only count copies of already validated
-immutable definitions use that shortcut; newly supplied observations still pass
-normal bounds and identity-mode validation.
+**Per native incremental round.** One compact, chunked journal records an
+authoritative `long` amount and definition index or an observed empty marker
+for each visited slot. It retains no resident item roots. The round's shared
+catalogue holds each unique canonical identity and display payload once, even
+across repeated slots. Typed inventory steps need no intermediate encoded page.
+Charge the unique payloads, definitions, allocated chunk capacity and each
+consumer's progress and publication state.
 
-On each backend tick, tracking consumers are processed before preview consumers;
-each population rotates its own processing order. Equal physical keys alone do
+Each definition in this catalogue retains one validated immutable observation.
+Journal replay can copy its count without traversing or UTF-8-encoding the
+display again. This shortcut applies only to count copies. A tighter display
+limit requires separate admission to validate a replacement definition before
+replay. New observations still pass normal bounds and identity-mode checks.
+
+**Per backend tick.** Process Tracking consumers before Preview consumers.
+Each population rotates its own processing order. Equal physical keys alone do
 not grant a new request an observation: certified active admission follows the
 [pool rules](#certified-tracking-observation-pools), while other routes retain
 [generic attachment eligibility](shared_sources.md#observation-eligibility-and-sharing).
 
-Slot capacity and catalogue variant/payload capacity are independent
-finite guards: admitting a large repeated-item inventory does not promise the
-same slot count of arbitrary distinct variants. Capacity exhaustion is explicit
-incompleteness, never a completed total or an absence-derived zero.
+Slot capacity is independent of the finite limits on variants and payloads in
+the catalogue.
+An inventory filled with repeated items may fit where the same number of
+distinct variants would not. Exhaustion means explicit incompleteness, never
+a completed total or absence-derived zero.
 
 ### Wire, queue and delivery accounting
 
-Global wire accounting uses excess smoothing. With a period
-base `B`, actual sends `s_i` in a period, and excess
-`e_i = max(0, s_i - B)`, a rolling window of `n` periods satisfies
-`sum(e_i) <= n * B`, and the unused base allowance of a period is not carried
-over. The single-period peak is at most `(n + 1) * B`, the rolling window total
-is at most `2 * n * B`, and the average bound is `2 * B`. Preview and tracking
-send queues have separate finite capacities derived from their corresponding
-global byte allowances and remain subject to shared pending-memory admission.
-A fixed internal control reserve plus a ratio covers status and control
-traffic; control bytes are charged to the total and prioritized.
+Global wire accounting smooths excess sends. For base allowance `B` and actual
+sends `s_i` in a period, excess is `e_i = max(0, s_i - B)`. Unused base
+allowance does not carry over. In a rolling window of `n` periods:
 
-Snapshot bytes are bounded on two axes at once. A per-fragment cap and a
-per-client period total are both enforced. The period total spans all targets
-for that client in the period and applies across the whole period; it is not
-reset per fragment or per target, and the per-fragment cap is not a separate
-free allowance. The initial push for a new Ping is exempt only from the
-resynchronization cooldown, never from the byte budget.
+| Measure | Upper bound |
+| --- | --- |
+| Excess | `sum(e_i) <= n * B` |
+| Single-period peak | `(n + 1) * B` |
+| Window total | `2 * n * B` |
+| Average per period | `2 * B` |
 
-Budget-delay monitoring observes preview and tracking in their separate
-accounting periods, not once per ingress request, tick or fragment. Shared
-physical/decode slots are counted once for the attempted shared work; logical
-consumption is counted for its client or target quota subject, not multiplied
-by recipients. Known remaining slots come from the owned observation's coverage
-and consumed cursor, including empty slots; without known coverage the quantity
-is unknown. Publication reports its actual entry, frame or measured-byte work,
-not an inferred slot count. The event, warning, continuous-delay and notice
-semantics are owned by
-[shared sources](shared_sources.md#budget-delay-monitoring).
+Preview and Tracking have separate finite send queues sized from their global
+byte allowances. Both require shared pending memory. A fixed internal reserve
+plus a ratio covers status and control traffic. Control bytes have priority
+and count against the total.
+
+Snapshots must fit both a per-fragment cap and a per-client total for the
+whole period across all targets. A new fragment or target does not reset the
+total. The fragment cap adds no free allowance. The byte budget applies even
+to a new Ping's initial push, which skips only the resynchronization cooldown.
+
+Monitor budget delays once per respective Preview or Tracking period, not per
+request, tick or fragment. Count attempted shared physical or decode slots
+once and logical consumption per client or target, not per recipient. Derive
+remaining slots from the observation's coverage and consumed cursor, including
+empty slots. Without known coverage the remainder is unknown. Publication
+reports actual entries, frames or measured bytes, not inferred slots. See
+[shared sources](shared_sources.md#budget-delay-monitoring) for events,
+warnings, continuous delays and notices.
 
 ## Provider layer and safety
 
-The item provider layer covers the vanilla container and worldly-container contracts,
-Fabric Transfer item storage and inventory storage, the Forge item handler, and
-the NeoForge item handler. Create's Vault is a separate NeoForge-only member
-provider over the tested Vault structure; it preserves per-member segmentation,
-variant identity and a canonical controller alias rather than aggregating by
-registry ID, and its version, loaded-member, controller-alias and
-per-member-layout rules are owned by
-[Create integration](../../integrations/create.md#vault-inventory-provider).
+Reads and recovery probes must not generate loot, force-load chunks or modify
+the world. If the provider cannot meet those conditions, the source is
+unavailable. A denied or throwing getter never means empty.
 
-Fluid providers use Fabric Transfer `FluidStorage` or the Forge/NeoForge
-`IFluidHandler` capability through a common read-only boundary. Resolution is
-metadata-only: no full block-entity save, content getter, eager snapshot or
-mutation transaction discovers a fluid route. Bounded indexed routes traverse
-current native tank/view addresses incrementally; cursorless providers use a
-bounded one-pass enumeration and cannot invent cross-tick continuation. Borrowed
-native fluid data is frozen synchronously before another metadata callback,
-then source and provider postchecks must pass before it becomes usable evidence.
-The ordinary NeoForge capability route may use the audited single-use
-[coordinated read](shared_sources.md#source-access); the common pre/post
-validation, state binding and provisional-result rules are owned there. Only
-the production-guarded ordinary NeoForge fluid capability access qualifies.
-The production guarded wrapper may still run a tail authority callback after the
-common pre-validation and revoke a sibling. The coordinated path therefore keeps
-the provider's full current check and its admission immediately before the
-native getter, and omits only the standalone consume's duplicate post-getter
-check. The common pre/post validations, synchronous freeze and provisional
-result follow the linked shared single-use boundary. The standalone `valid` and
-`consume` paths remain unchanged for every route. Unknown, decorated, raw or
-custom access paths, external or Sable bindings, and Fabric or Forge routes
-remain outside this opt-in; an ordinary capability read in a world with Sable
-membership still checks that current membership, and that check does not by
-itself disable coordination. An indexed observation does not add an outer
-current-check pair for a non-empty pass; each visited address keeps its complete
-before/after validation, while a zero-tank or zero-limit pass performs one
-explicit current check. Provider-internal route, capability, count, capacity and
-held-state checks remain; only adjacent equivalent world gates with no
-intervening callback are merged.
-The native [mixed-time sweep boundary](#native-incremental-reads) applies to
-movement between fluid addresses as it does to item slots.
+| Resource | Supported routes |
+| --- | --- |
+| Items | Vanilla container and worldly-container contracts, Fabric Transfer item and inventory storage, Forge and NeoForge item handlers. |
+| Create Vault items | A separate NeoForge-only member provider for the tested structure. It preserves member segments, variant identity and a canonical controller alias instead of grouping by registry ID. |
+| Fluids | Fabric Transfer `FluidStorage` or the Forge/NeoForge `IFluidHandler` capability through a common read-only boundary. |
 
-Every fluid lookup, held-handler read and publication applies the target-level
-checks owned by
-[fluid provider trust and validation exceptions](#fluid-provider-trust-and-validation-exceptions).
-Historical identity evidence is non-owning; it does not preserve an old handler
-as a content-read route. Equal count or capacity is not a certificate of
-unchanged addressing. Generic opaque
-providers can detect only changes exposed by their public native identities,
-route, address count and capacity metadata. A matching weak witness does not
-make a hidden same-identity, same-capacity remap detectable. Generic
-compatibility remains available under that explicit limitation, with an
-accurate INFO notice deduplicated per server lifetime and provider class; it is
-not certified pooling or atomicity. Notice content and failure isolation follow
-[diagnostics and logging](../logging.md).
+[Create integration](../../integrations/create.md#vault-inventory-provider)
+defines Vault versions, loaded members, controller aliases and layouts.
+
+### Fluid reads and provider continuity
+
+Every fluid lookup, read through a held handler and publication applies the
+[target-level checks](#fluid-provider-trust-and-validation-exceptions).
+Discover routes from metadata alone, without a full block-entity save, content
+getter, eager snapshot or mutation transaction. Indexed routes traverse native
+tank or view addresses incrementally within bounds. Cursorless routes have one
+bounded pass with no cross-tick continuation. Movement between addresses has
+the same [mixed-time limits](#native-incremental-reads) as movement between slots.
+
+Each visited address requires full validation before and after the read.
+Freeze borrowed native data synchronously before another metadata callback.
+The result stays provisional until source and provider postchecks pass. A
+non-empty indexed pass adds no outer pair of checks. A zero-tank or zero-limit
+pass performs one explicit current check. Keep provider checks for route,
+capability, count, capacity and held state. Merge only adjacent equivalent world
+checks with no intervening callback.
+
+**NeoForge coordination.** Only production-guarded ordinary NeoForge fluid
+capability access qualifies for an audited single-use
+[coordinated read](shared_sources.md#source-access). The shared contract defines
+the common prechecks, postchecks, state binding, synchronous freeze and
+provisional result. After the common precheck, the guarded wrapper can still
+run a final authority callback that revokes a sibling. Immediately before the
+native getter, admit and perform the full current provider check. Omit only
+the duplicate post-getter check from standalone consumption.
+
+Standalone `valid` and `consume` keep their own checks on all routes. Unknown,
+decorated, raw or custom access, external or Sable bindings and Fabric or Forge
+routes do not qualify for coordination. An ordinary capability read in a world
+with Sable membership still checks current membership. This check alone does
+not disqualify it.
+
+**What a provider can detect.** Historical identity evidence does not retain
+an old handler for reading contents. With an opaque provider, Ping can detect
+only changes visible through public native identities, route, address count
+and capacity metadata. Equal counts or capacities cannot prove unchanged
+addressing. Even a matching weak witness cannot reveal a hidden remapping
+under the same identity and capacity. Generic
+compatibility is available with that limitation, not as certified pooling or
+atomic capture. Report the limitation accurately at INFO once per provider
+class per server lifetime. [Diagnostics and logging](../logging.md) defines
+notice content and failure isolation.
 
 Fabric may reacquire a new public wrapper for the same stable native underlying
 storage when bounded validation establishes that continuity. Reads use the
 current wrapper, not a retained old view, and this grants no new face, provider
 scope or source-read authority. A merge, detachment or changed underlying
-mapping invalidates the old observation. Create's specialized tank gates and
-controller quantity ownership are owned by
-[Create](../../integrations/create.md#fluid-tank-inventory-provider).
+mapping invalidates the old observation. [Create](../../integrations/create.md#fluid-tank-inventory-provider)
+defines the specialized tank checks and which controller owns the quantity.
+
+### Adapter and resident access
 
 Audited adapters preserve the selected face, ordered member and segment-local
 slot layout, and the provider's authoritative long amount independently of an
 item exemplar's stack count. Certification follows the concrete read graph and
-its helpers and delegates; compatible inherited or composed implementations may
-qualify, while an interface or registry namespace alone neither certifies nor
-excludes a provider. A wrapper never widens the underlying member or face scope.
+its helpers and delegates. Compatible inherited or composed implementations may
+qualify. An interface or namespace alone neither certifies nor excludes a
+provider. A wrapper never widens the underlying member or face scope.
 
 Default resident-access service discovery is lazy and fixed once per defining
 class loader. The first request uses ServiceLoader's thread-context class loader
-and first-provider order, with the Mixin port only when no provider is present;
-later context-loader changes do not hot-reload it. Discovery failures remain
+and first-provider order, with the Mixin port only when no provider is present.
+Later context-loader changes do not hot-reload it. Discovery failures remain
 visible rather than selecting an empty fallback, and failed holder initialization
 is not retried. This process-local port retains no mutable world data, and explicit
 injected ports remain independent.
 
-Optional resident-scope evidence is supplied lazily after the source's eager
-member and owner prechecks. The current-authority verdict remains the full-source
-gate at mutable-callback boundaries; evaluating it rechecks the current source and
-every admitted member, may execute provider or lock callbacks, and is not a
-callback-free metadata read. Frozen membership, audited classification and
-member-local address mapping are metadata about the admitted source/layout, not a
-token that carries a prior current-authority result. They do not waive the
-current check: the established membership and mapping boundaries still run their
-nested authority checks, and the caller still performs its explicit current check
-before and after mutable callbacks; a successful lookup does not by itself admit
-an unknown member, wrapper or delegate. The compatibility path invokes the
-supplier once and dispatches through the existing scope overload, preserving
-legacy overrides. Guarded access rechecks its current gate around delegation and
-guards the returned access, while the existing ITEM all-member prechecks and
-per-read current checks remain in force. A provider owning complete resident
-validation may decline the factory, but cannot retain it or postpone source
-authority checks; mod-specific use is owned by
-[Create](../../integrations/create.md#vault-inventory-provider).
+Supply optional resident-scope evidence lazily, after checking the source's
+members and owner. Frozen membership, audited classification and member-local
+addresses describe the admitted layout. They cannot authorize access.
 
-Existing unverified mod-provider live support remains available under explicit
-external trust in the provider's getter and lookup internals. Its admitted call
-count, guarded returned-data processing and uncertified internals follow the
-[shared accounting boundary](shared_sources.md#cost-accounting); known bridge
-conversions are not exempted as external callbacks. This live compatibility
-route does not upgrade eventual evidence to an atomic snapshot. A throwing or
-denied getter is unavailable, never an empty inventory.
+- At mutable callbacks, the caller explicitly rechecks current authority before
+  and after the callback. Each check covers the source and every admitted member
+  and may itself invoke provider or lock callbacks. Membership and mapping still
+  run their nested checks. Lookup alone cannot admit an unknown member, wrapper
+  or delegate.
+- For compatibility, invoke the supplier once and use the scope overload so
+  legacy overrides still apply. Guarded access checks current authority around
+  delegation and guards the returned access. `ITEM` still checks all members
+  up front and current authority on each read.
+- A provider that performs complete resident validation may decline the factory.
+  It cannot keep the factory or postpone source authority checks. See
+  [Create](../../integrations/create.md#vault-inventory-provider) for its use.
 
-Ordinary-block inventory source access is face-scoped. Every preview, tracking
-and recovery read uses the face frozen at press time by
-[capture](../picking/capture.md#ordinary-and-asynchronous-capture), one of the
-six block directions; an ordinary-block source with no frozen face is
-unavailable, and an unsided read or one inferred from the reader's current
-look is never substituted. The frozen face is read context only and is not part
-of target identity, the canonical target key, or the marker identity. The safe
-vanilla route is preferred: the vanilla container contract exposes
-face-invariant slots, while the worldly-container contract exposes only the
-exact slot mapping its frozen face permits; a worldly-container source that
-supplies no mapping for that face is unavailable rather than read
-face-invariantly, while an explicitly empty mapping is a valid complete empty
-view of that face rather than an unavailable source. A vanilla lock,
-loot-table or other safety denial makes the source unavailable; the read must
-not fall through to a loader capability. Only an unsupported vanilla route may
-try a loader item-storage capability, and only for that same selected face; a
-missing or denied selected-face capability is unavailable and never widens to
-a null, unsided, or different face. These failures report unavailable, not an
-empty result.
+Live access to unverified mod providers explicitly trusts their getter and
+lookup internals. [Shared accounting](shared_sources.md#cost-accounting) covers
+admitted calls, guarded handling of returned data and uncertified internals.
+Known bridge conversions do not qualify for the external callback exemption.
+Live compatibility cannot turn eventual evidence into an atomic snapshot.
 
-A provider-confirmed external candidate uses the same frozen local face, one of
-the six block directions, and never an unsided or look-inferred direction. Its
-provider binding is resolved fresh for each operation and is never retained
-across ticks; a stale or cross-tick binding never authorizes a read. Source
-movement and topology transitions follow the
-[recovery contract](#source-identity-invalidation-and-recovery). For an `ITEM`
-candidate, the loader capability route is entered only under that same frozen
-local face, and its current item membership scope is re-checked so a revoked
-member or handler is unavailable rather than read. A `FLUID` candidate uses the
-provider's positive scope endorsement for its internal storage unit under
-[fluid provider trust and validation exceptions](#fluid-provider-trust-and-validation-exceptions),
-including that section's target-level checks and root gate.
+### Face and member checks
 
-A double chest is read as the pair, never either half alone. The pair is a
-valid source only when both halves are loaded, share the same container type,
-form a reciprocal pair, and both halves pass the owner's loot-table and lock
-gates before either half is read; a missing, mismatched, non-reciprocal or
-denied half makes the source unavailable, not empty. Both halves are read
-under the same frozen face as one consistent source view, each contributing
-the slots that face permits; a pairing or mapping change is the view-topology
-invalidity owned by
-[source identity, invalidation and recovery](#source-identity-invalidation-and-recovery),
-not a completed mixed view. Any registered `ITEM` member source follows the same
-all-member precheck: every item member is gated before member content is read,
-and a failing member makes the source unavailable rather than partially empty.
-Initial and final certified checks, catalogue creation and reads gate loaded
-members and a chest's cross-chunk partner before querying their state; no
-partner query may force-load or inspect an unloaded chunk.
+Every ordinary-block Preview, Tracking or recovery read uses one of the six
+block directions frozen by [press-time capture](../picking/capture.md#ordinary-and-asynchronous-capture).
+A missing face makes the source unavailable. Never substitute an unsided read
+or infer a face from the reader's current look. The face supplies read context
+only, not target identity, the canonical target key or marker identity.
 
-Shared reads are reference-counted and a leaving consumer must not block other
-consumers. A shared value is detached and immutable; world and provider objects
-live only on the server thread and only inside the local handle. An unknown
-block entity's "empty" is not evidence; only a reliable identity plus a fresh
-local observation may serve as a temporary hint.
+Prefer the safe vanilla route for items:
 
-Source reads must not trigger loot-table generation, force-load chunks, or
-modify the world. If a read cannot satisfy those gates, the source reports
-unavailable instead of pretending that every private provider API is supported.
-The same safety rules apply to recovery probing.
+| Route or condition | Read rule |
+| --- | --- |
+| Vanilla container | Slots are face-invariant. |
+| Worldly container | Use exactly the frozen face's slot mapping. A missing mapping is unavailable. An explicitly empty mapping proves a complete empty view of that face. |
+| Vanilla lock, loot table or other safety denial | Report unavailable. Never fall through to a loader capability. |
+| Unsupported vanilla route | Try loader item storage only on the same face. Missing or denied access is unavailable, not empty. Do not retry with a null, unsided or different face. |
+
+A provider-confirmed external candidate also requires its frozen local face,
+never an unsided or look-inferred direction. Resolve its binding afresh for
+every operation. Never retain it across ticks or authorize a read with a stale
+or cross-tick binding. Movement and topology changes follow the
+[recovery contract](#source-identity-invalidation-and-recovery).
+
+- For `ITEM`, use the loader capability only on that same frozen local face.
+  Recheck current item membership. A revoked member or handler is unavailable.
+- For `FLUID`, the provider must affirm that its internal storage unit is in
+  scope. Apply the [root and target checks](#fluid-provider-trust-and-validation-exceptions).
+
+**Double chests.** Read the pair, never a half alone. Before reading either
+half, require both to be loaded, of the same container type, reciprocally
+paired and allowed by the owner's loot-table and lock checks. A missing,
+mismatched, non-reciprocal or denied half makes the source unavailable. Read
+each half's permitted slots under the same frozen face as one view. A pairing
+or mapping change [invalidates the view](#source-identity-invalidation-and-recovery)
+instead of completing a mixed layout.
+
+For every registered `ITEM` member source, check **all** members before reading
+any member's contents. One failing member makes the source unavailable, not
+partially empty. Initial and final certified checks, catalogue creation and
+reads must verify that members, including a cross-chunk chest partner, are
+loaded before querying state. Never inspect or force-load an unloaded chunk.
+
+Shared reads use reference counts. A departing consumer must not block peers.
+Shared values are detached and immutable. Keep world and provider objects on
+the server thread inside the local handle. An unknown block entity's "empty"
+is not evidence. Only reliable identity plus a fresh local observation can
+serve as a temporary hint.
 
 ### Fluid provider trust and validation exceptions
 
-The inventory domain treats a `FLUID` source as one provider-scoped access unit.
-It does not require every physical member to pass an independent Ping
-access-authorization check, and the target provider owns its internal member
-layout, storage relationships and handler view. Ping validates the target-level
-applicability conditions: the target context and expected registry match; the
-source is loaded and readable on the server thread; the frozen face applies; the
-source owner's current read conditions hold; and the provider's current route
-accepts the operation. A provider's own metadata structure rules, such as a
-controller or mode requirement, remain source applicability rules; they are not
-recipient content authorization.
+Ping treats a `FLUID` source as one access unit under its provider. Trust starts
+only after a positive root check:
 
-The root gate is unchanged. An ordinary Minecraft block root must be positively
-`OUTSIDE` any external/Sable provider scope; an external block root must be
-positively `INSIDE` the matching provider scope. `UNKNOWN` membership rejects the
-source in either case.
+| Root | Required membership |
+| --- | --- |
+| Ordinary Minecraft block | `OUTSIDE` any external/Sable provider scope. |
+| External block | `INSIDE` the matching provider scope. |
+| Either with `UNKNOWN` membership | Reject the source. |
 
-Provider trust begins after that gate resolves positively and does not require
-the root to prove every internal member address.
+Ping checks that the target context and expected registry match, the source
+is loaded and readable on the server thread, and the frozen face applies.
+The owner's current read conditions must hold and the provider's current route
+must accept the operation. Provider requirements such as a controller or mode
+determine whether the source applies, not who may receive content.
 
-Source validity, read-only behavior, the frozen face, variant identity, checked
-arithmetic and finite resource budgets remain unchanged. Existing `ITEM` rules,
-including certified double-chest and
-[Vault](../../integrations/create.md#vault-inventory-provider) all-member
-validation, are not relaxed.
+The provider owns the internal layout, storage relationships and handler view.
+The root need not prove every member address, and Ping does not authorize each
+physical member independently. Reads still require source validity, read-only
+access, the frozen face, variant identity, checked arithmetic and finite budgets.
+`ITEM` still requires all-member validation for certified double chests and
+[Vaults](../../integrations/create.md#vault-inventory-provider).
 
-The code-owned, hardcoded target set requiring specialized validation is empty;
-a future built-in or external plugin that provides a custom provider for such
-targets is a product direction whose API, matching, registration priority and
-fallback remain undecided. [D0019](../../decisions/D0019-provider-trust-and-frozen-recipient-authorization.md)
-explains the low-performance-cost priority and the timeliness/correctness
-trade-off.
+The hardcoded set of targets requiring specialized validation is empty. A
+future built-in or external plugin could supply a custom provider, but its API,
+matching, registration priority and fallback are undecided.
+[D0019](../../decisions/D0019-provider-trust-and-frozen-recipient-authorization.md)
+explains the priority given to low overhead and the trade-off between timeliness
+and correctness.
 
 ## Status presentation
 
-Inventory status is presented separately from resource data: updating, unknown,
-uncertain, incomplete, unavailable, invalid, All variants, and expired
-are distinct states with their own semantics. An inventory with no stable
-cursor that cannot finish enumerating within its admitted hard budget ends as
-incomplete, and preview and HUD present that incompleteness explicitly; a
-small container without a cursor may still complete within budget.
+The list and HUD present status separately from the data. Updating, unknown,
+uncertain, incomplete, unavailable, invalid, All variants and expired have
+distinct meanings. The English names describe semantics. Resource keys supply
+the localized labels.
 
-Tracking lifecycle labels and identity qualifiers are independent: All variants
-must not hide updating, incomplete or invalid. Bounded HUD text reserves space
-for those indicators and preserves the entire decimal quantity as one localized
-field for items; shortening descriptive names or annotation wording must not cut
-digits from the item count. Fluids follow the shared
-[quantity presentation](#quantity-presentation) contract instead of the full
-decimal item-count rule. Localized quantity and annotation grammar may place the
-quantity or resource on either side. Initial display and grey failure history follow
-the [bootstrap policy](#selected-preview-bootstrap).
-The atomic creation snapshot, not a provisional Tracking quantity, supplies the
-inventory content receipt; the separate
-[content receipt policy](../rendering/names_chat.md#content-receipt-lifecycle)
-owns the one-shot message and its uncertainty notation.
+| Evidence | How to present it |
+| --- | --- |
+| Complete, readable native sweep of stable slots with all known coverage traversed | `READY` under the mixed-time rules. `CaptureResult` remains `EVENTUAL`. The separate `inventorySweepEvidence.STABLE_SLOT_SWEEP` justifies acceptance. |
+| Complete `VERIFIED` observation, including an explicit atomic adapter snapshot | `READY`. |
+| Generic `EVENTUAL` with no inventory sweep evidence (`NONE`) | Grey `UNCERTAIN`, even for a complete empty view or an observed zero. |
+| Unknown consistency | Do not promote to ready. Unknown or missing data without a complete observation is a separate condition and never implies zero. |
+| Cursorless enumeration exceeds its admitted hard budget | Explicitly incomplete in Preview and on the HUD. A small container without a cursor can still finish within budget. |
 
-A complete readable native stable-slot sweep with known coverage fully
-traversed is a normal `READY` result under the mixed-time boundary above. Its
-generic `CaptureResult` consistency remains `EVENTUAL`; inventory-local
-`inventorySweepEvidence.STABLE_SLOT_SWEEP` carries the separate acceptance
-evidence. That evidence belongs to the observation and follows retained replay,
-repair and display reprojection; it is not a sticky property of a source key or
-a later replacement. Partial or short coverage cannot use it to claim ready.
+Sweep evidence belongs to the observation. It follows retained replay, repair
+and display reprojection, not the source key or a replacement observation.
+Partial or short coverage cannot establish readiness. These distinctions use
+existing wire statuses without a new protocol field or configuration migration.
 
-A complete `VERIFIED` observation, including an explicit atomic adapter snapshot,
-retains normal `READY` presentation. Generic `EVENTUAL` results with no inventory
-sweep evidence (`NONE`) stay grey `UNCERTAIN`, even for a completed empty view or an observed
-zero; unknown consistency is not promoted either. A completed native sweep can
-be ready while an item still has `COMPONENT_TOO_LONG` aggregate quality: sweep
-completion never erases component-fallback meaning. These rules reuse existing
-wire statuses and add no protocol field or configuration migration. Data
-that is unknown, or known to be missing without a complete observation, is not
-zero and is distinct from an unknown consistency state. The exact localized
-labels are resource keys; the English state names above define the semantics.
+**What stays visible.** A ready scan can still show `COMPONENT_TOO_LONG`.
+All variants qualifies the identity and must not hide updating, incomplete or
+invalid. Bounded HUD text reserves room for these indicators. For items, keep
+the full decimal count as one localized field. Shorten names or annotation
+text without dropping digits. Fluids use [quantity presentation](#quantity-presentation)
+instead. Localization can put the quantity or resource on either side.
 
-Absence of a preview request (never opened, closed, or purged) is not an empty
-`updating` preview; a present request with `updating` status is what keeps an
-open inventory list legitimately loading. The selector's cancellation and close
-response to a request that is no longer present is owned by
-[wheel](../picking/wheel.md#inventory-selection-stay-open); the inventory topic
-does not restate it.
+The [bootstrap policy](#selected-preview-bootstrap) governs initial display
+and grey history after failure. The [one-shot receipt](../rendering/names_chat.md#content-receipt-lifecycle)
+and its uncertainty notation use the atomic creation snapshot, not a provisional
+Tracking quantity.
+
+**When the list is loading.** An open list needs a present `updating` request
+to keep loading. If the request never opened, has closed or was purged, it
+is absent, not an empty updating Preview. The [wheel](../picking/wheel.md#inventory-selection-stay-open)
+defines cancellation and close behavior when the request disappears.
 
 ## Limit and failure diagnostics
 
-Inventory limits, deferrals, truncation, unsupported lanes and quality
-degradation use one inventory-owned stable reason vocabulary. A reason is a code
-identity, not provider text or an exception class; wire use is an explicit
-positive id, and local presentation uses its localized text. A reason carries no
-impact: the deciding operation supplies the observed consequence because the
-same cause can be a whole-Ping failure at one site and detail-only loss at
-another. The whole-Ping-unavailable impact uses the `NORMAL` minimum and retains
-its domain `WARN` severity; performance or quality degradation uses `DEEP`;
-detail-only loss uses `DEBUG`. Backend severity remains independent of the
-minimum profile and the reason. Within that one report, `DEEP` adds only short
-stage and lane handling, while `DEBUG` also adds the numeric request, commit,
-requested, used and limit associations. The summary stays short at every layer.
+Inventory uses one stable set of reason codes for limits, deferrals, truncation,
+unsupported lanes and quality loss. A reason has an explicit positive wire ID
+and localized text. It is neither provider text nor an exception class. The
+operation determines the impact: the same reason can prevent a Ping or cost
+only a detail.
 
-Each reported failure condition has one fixed owning site and reason; the same
-condition is not reattributed to a capacity site at another call point. Each
-operation and reason at that site has its own fixed frequency channel; different
-sites, operations or reasons do not suppress one another. One event produces one
-report: a stable fixed summary plus the permitted higher-disclosure detail,
-never a separate summary and detail report. The stable summary remains when
-detail generation fails. Profiles, channel admission, bypass marking, disclosure
-and output isolation are owned by [diagnostics and logging](../logging.md).
+| Observed impact | Minimum profile |
+| --- | --- |
+| Whole Ping unavailable | `NORMAL`, with domain severity `WARN` |
+| Performance or quality degrades | `DEEP`, including a client limit that leaves the Ping available with incomplete local data |
+| Only detail lost | `DEBUG` |
 
-Losing locally retained client data under a client bound is a `DEEP` quality
-degradation, not a whole-Ping-unavailable `NORMAL` event: the Ping remains
-available with an incomplete local projection. A purely malformed or internally
-conflicting fragment uses its own invalid-input site and channel; it is never
-reported as capacity or a resource-limit event merely because a numeric bound
-appears in its detail.
+Backend severity is independent of the minimum profile and reason. One event
+produces one report with a short fixed summary, even if detail generation
+fails. `DEEP` adds only short details on stage and lane handling. `DEBUG` also
+associates the numeric request, commit, requested, used and limit values.
 
-On wire and provider surfaces, a capacity diagnostic requires an actual positive
-size or count that exceeds a known maximum. The report carries a typed finite
-failure reason at its fixed bound/limit site. When decode is the sole consumer
-of that over-limit occurrence, it reports once at every `DEBUG` limit occurrence
-rather than deferring to a forwarding layer, and the event keeps the actual
-required value associated with the limiting value. Ordinary malformed,
-truncated or unknown-enum input remains the ordinary corrupt-packet channel; it
-is not promoted to `NORMAL` and never dumps its payload. Provider caps use
-independent fixed sites; a provider-actual required/limit pair is retained, a
-quality-route degradation is `DEEP`, and ordinary absence, a negative value or
-an invalid schema is not a capacity event.
+**Which site reports?** Each failure has one fixed owning site and reason.
+Do not relabel it as a capacity failure at another call site. Each combination
+of site, operation and reason has a separate fixed frequency channel.
 
-`NORMAL` and `DEEP` reports remain interval-limited. At effective `DEBUG`, a
-request that actually triggered limit handling reports every occurrence by
-bypassing its interval channel, and the report marks that bypass; the bypass
-consumes no interval admission and adds no suppressed count. A domain gate is
-never bypassed. A report without a limit trigger remains interval-limited at
-`DEBUG` as well. Limit handling does not change authority, admission, fallback,
-retry, publication or backend severity.
+- Wire and provider capacity reports require an actual positive size or count
+  **above** a known maximum. Use the typed reason for that finite bound at
+  its fixed site. Retain the actual required value alongside the limit. When
+  only the decoder sees the excess, it reports each occurrence once at `DEBUG`
+  instead of waiting for a forwarding layer.
+- Provider caps use independent fixed sites and the provider's actual required
+  value and limit. Degradation of a quality route uses `DEEP`. Absence, a
+  negative value or an invalid schema is not a capacity event.
+- Malformed or internally conflicting fragments use their own invalid-input
+  site and channel, even if the details mention a bound. Ordinary malformed,
+  truncated or unknown-enum packets stay on the corrupt-packet channel without
+  promotion to `NORMAL` or a payload dump.
+- Success, including reaching a legal maximum exactly, produces no failure,
+  limit or rejection report. Lossless cache or replay eviction is not rejection.
 
-Normal successful work is not a failure event. A lossless cache or replay
-eviction is not a rejection, and work that exactly reaches a legal maximum
-succeeds without a limit or rejection report.
+**When to report.** `NORMAL` and `DEEP` use interval limits. At effective
+`DEBUG`, report every occurrence that actually triggers limit handling. Mark
+the interval bypass without consuming an interval admission or incrementing
+the suppressed count. Other reports still observe the interval at `DEBUG`.
+Never bypass a domain gate. Diagnostics do not change authority, admission,
+fallback, retry, publication or backend severity. See
+[diagnostics and logging](../logging.md) for profiles, channel admission,
+bypass marking, disclosure and output isolation.
 
 ## Performance monitoring
 
-This section owns the Inventory performance monitor's measurement meaning, lane
-and shared attribution, non-interference and sampling lifetime. The persisted
-server collection switches and client HUD and selector keys are owned by [server
-configuration](../../config/server.md#persisted-fields) and [client
-configuration](../../config/client.md#performance-monitor); the complete
-selector grammar by [metric selector
-identifiers](../../config/client.md#metric-selector-identifiers); HUD controls by
-[settings screen](../../UI/settings-screen.md#performance-monitor-controls); HUD
-projection and presentation by [HUD projection and
-presentation](#hud-projection-and-presentation); numeric authority by [server
-configuration authority](../authority/server-config.md#remote-performance-telemetry);
-and the monitor wire routes and message family by
-[network protocol](../network/protocol.md).
-The collection-versus-viewing boundary is recorded in
-[D0020](../../decisions/D0020-monitor-collection-boundary.md).
-Performance-monitor tests are inventoried in
-[inventory verification](../../testing/verification/inventory.md#performance-monitoring-tests).
+The inventory monitor distinguishes work attributed to Preview or Tracking
+from work shared across the server. These are **collection lanes**, not the
+`ITEM` and `FLUID` resource lanes. The server decides what to collect. Clients
+choose which available readings to display.
+
+- For collection switches, see [server configuration](../../config/server.md#persisted-fields).
+  For numeric access and wire messages, see [server configuration authority](../authority/server-config.md#remote-performance-telemetry)
+  and the [network protocol](../network/protocol.md).
+- For HUD preferences and selector keys, see [client configuration](../../config/client.md#performance-monitor),
+  [metric selector grammar](../../config/client.md#metric-selector-identifiers)
+  and [settings controls](../../UI/settings-screen.md#performance-monitor-controls).
+  [HUD presentation](#hud-projection-and-presentation) explains how to read the rows.
+- [D0020](../../decisions/D0020-monitor-collection-boundary.md) explains the
+  separation between collection and viewing. [Inventory verification](../../testing/verification/inventory.md#performance-monitoring-tests)
+  lists monitor tests.
 
 ### Collection lanes and sampling lifetime
 
-Server Preview and Tracking collection lanes are independent. Either lane can be
-enabled alone, and enabling a lane collects its bounded values even with no
-viewer or subscriber. Subscription, HUD state and client metric selection
-establish transmission and display demand only; they never enable, disable, gate
-or reset collection. With both lanes off, no new numeric server sample is
-produced.
+Either server lane can collect bounded values independently, even without a
+viewer or subscriber. Subscription, HUD state and metric selection affect only
+transmission and display. They cannot gate or reset collection. With both lanes
+off the server produces no new numeric sample. With either enabled it samples
+shared values once for the whole server.
 
-One server period produces at most one immutable latest sample regardless of the
-number of subscribers. The accumulator keeps a bounded rolling window; transfers
-carry only the latest sample, with no per-subscriber sampling, retained history
-or fan-out. Shared values require at least one enabled server lane and are
-sampled once for the whole server. Reading the latest sample does not advance
-the window or trigger sampling.
+Each endpoint owns an accumulator on its own thread. Local and server
+accumulators share no clock, sample or aggregate. The server keeps a bounded
+rolling window and produces at most one immutable sample per period. Transfers
+carry only the latest sample, without per-subscriber sampling, history or
+fan-out. Reading that sample neither advances the window nor triggers sampling.
 
-The accumulator is instance-owned by its endpoint and runs on that endpoint's
-thread; local and server accumulators never share a clock, sample or aggregate.
-A server lifecycle reset advances the server and collection generations; an
-actual enable-mask change advances the collection generation. Either clears
-pending events, the rolling window and the latest sample. A client disconnect,
-server replacement or permission-generation change clears the mirrored server
-readings rather than carrying them across connections. Control status is separate
-from numeric data; its control summary is owned by the [settings
-screen](../../UI/settings-screen.md#performance-monitor-controls) and its authority
-and availability by [server configuration
-authority](../authority/server-config.md#remote-performance-telemetry), while
-HUD source-state presentation is owned by [HUD projection and
-presentation](#hud-projection-and-presentation).
+| Event | What resets |
+| --- | --- |
+| Server lifecycle reset | Advance server and collection generations. Clear pending events, the rolling window and the latest sample. |
+| Actual change to the mask of enabled lanes | Advance the collection generation. Clear pending events, the rolling window and the latest sample. |
+| Client disconnect, server replacement or permission-generation change | Clear the client's mirrored server readings. |
+
+Control status is separate from numbers. See the [settings screen](../../UI/settings-screen.md#performance-monitor-controls)
+for the control summary, [server configuration authority](../authority/server-config.md#remote-performance-telemetry)
+for availability and access, and [HUD presentation](#hud-projection-and-presentation)
+for source states.
 
 ### Elapsed phases and attribution
 
-Elapsed values are monotonic durations measured on the owning endpoint, not
-absolute timestamps. Every timing reading carries total, count and max; the mean
-is derived. Repeated synchronous nesting of the same lane and phase is one
-inclusive union, not a separate reading per nesting level. A finer same-lane
-phase remains inside its containing phase's inclusive total; parent and child
-readings are not added together.
+Timings are monotonic durations on the endpoint doing the work, not absolute
+timestamps. Each reading carries total, count and maximum. The mean is derived.
 
-Server timing phases are ingress, tick work, capture, read, detached encode,
-measure and publish, recorded at the existing packet-ingress, backend-tick,
-capture, source-read, detached-encoding, frame-measurement and publisher
-boundaries. Ingress and tick work are separate top-level intervals, each with
-its own union, and neither represents the whole Minecraft server tick or MSPT.
-A synchronous callback can nest one boundary inside the other; each interval
-keeps its own union, so the intervals can overlap and are not combined as
-disjoint costs. The remaining phases are inclusive detail within inventory work,
-not additional summary totals.
+| Scope | Phases and boundaries |
+| --- | --- |
+| Server, top level | Ingress measures packet handling. Tick work measures the inventory backend tick. Neither measures the entire Minecraft tick or MSPT. |
+| Server, detail | Capture, read, detached encode, measure and publish cover capture, source reads, detached encoding, frame measurement and publisher work respectively. These are inclusive details, not extra summary totals. |
+| Local | Apply, prepare and draw use the client clock. Never add them to server durations. |
 
-Work that synchronously enters another lane's scope is excluded from the caller
-lane's phase and boundary timing and charged to the lane that actually executes
-it. A lane disabled while its peer is enabled still fences attribution: its
-nested interval is not charged to the enabled peer, and the disabled lane
-records no sample. Cleanup of known lane state is charged to that lane even when
-a neutral session refresh triggers it; work with no known lane owner is assigned
-to neither lane. Lane timings therefore measure attributed inventory work, not
-complete backend CPU time.
+**Nesting.** Repeated synchronous calls in the same lane and phase count once
+over the union of their intervals. A parent includes finer phases in the same
+lane, so do not add parent and child. Ingress and tick work each keep their own
+union. A synchronous callback can nest one inside the other, so they too can
+overlap. If nesting exceeds capacity, discard in-flight intervals and mark the
+affected readings unavailable. The next top-level interval starts clean. A
+saturated total remains a lower bound.
 
-A `SELECTED` or `REJECT` outcome's measure and publish work belongs to the
-Tracking lane because it is Tracking's operation, even when the original
-Preview request's wire ledger owns its byte and budget charge. Those existing
-counters stay with that ledger and are not moved between lanes by timing
-attribution. A timing scope that exceeds its bounded nesting capacity makes the
-affected readings unavailable rather than a partial exact total; in-flight
-intervals are discarded and the next top-level interval starts clean. A
-saturated timing total remains a lower bound, as described below.
+**Attribution.** When work synchronously enters another lane, exclude its
+interval from the caller's phase and boundary timings. Charge the executing
+lane if enabled. A disabled lane records nothing and does not transfer its time
+to an enabled peer. Charge cleanup to the known owner even when a neutral
+session refresh triggers it. Work without a known owner belongs to neither
+lane. These timings therefore measure attributed inventory work, not all backend
+CPU time.
 
-Local timing phases are apply, prepare and draw at the existing client
-boundaries. They use the client clock and stay separate from every server timing;
-a local and a server duration are never summed.
+For example, measuring and publishing `SELECTED` or `REJECT` belongs to Tracking.
+If the Preview request's wire ledger pays the bytes and budget charge, those
+counters stay with Preview even though Tracking gets the timing.
 
 ### Work, queue and memory readings
 
-Work accounting preserves units. Per-lane logical slot consumption belongs to
-that lane's client or target quota subject for the period. Shared physical slot
-or decode work, capture reads, probes, provider work, processing charge and
-publication work are charged once for the shared operation; the charge rules
-remain owned by [shared sources](shared_sources.md#cost-accounting) and [budgets,
-queues and memory](#budgets-queues-and-memory). Logical, physical, processing,
-byte and memory units are never weighted, converted or summed into one
-utilization figure, and logical consumption is not multiplied by recipients.
+Logical slots count against the lane's client or target quota for the period,
+not once per recipient. Charge each shared operation once for physical slots
+or decode work, capture reads, probes, provider work, processing and publication.
+[Shared sources](shared_sources.md#cost-accounting) and [inventory budgets](#budgets-queues-and-memory)
+define these charges. Keep logical, physical, processing, byte and memory units
+separate. Never weight, convert or add them into a single utilization figure.
 
-The shared read-attempt counter records the attempted slot or retained-decode
-units charged by the existing source-step paths: native, legacy, certified
-pooled and `SELECT` witness reads, including a failed attempt, a typed failure
-after a validated prefix and an opaque source's conservative grant. It records
-the attempt actually charged by the source pipeline, not returned slots, READ
-timing intervals or successful journal entries, and is therefore an accounting
-attempt rather than an exact live physical-getter count. A paid journal replay
-charges logical consumption but adds neither another physical slot charge nor
-another read-attempt event. Whole-capture read work keeps its separate
-`capture_reads` budget; validation, probes and provider work are not read
-attempts. A defer advances no completion state.
+**Read attempts.** The shared counter records the slot or retained-decode units
+that the source pipeline charges for native, legacy and certified pooled reads.
+It also counts `SELECT` witness reads when charged. This accounting rule does
+not require a presence check at [handoff](#from-preview-to-tracking).
 
-The read-attempt counter is a rolling shared event total, not the
-current-period `physical_slots` budget reading. It is not filtered by which
-server lane is enabled: shared work is collected once for the whole server, not
-repeated per consumer, recipient or enabled lane. A disable-to-enable transition
-does not backfill counter events from the disabled interval; a gauge that
-establishes its baseline can still include backlog that already existed.
+- Count failed attempts, typed failures after a validated prefix and conservative
+  grants for opaque sources. The counter does not measure returned slots, READ
+  intervals, successful journal entries or the exact number of live getters.
+- Replay of a paid journal incurs logical consumption only, not another
+  physical slot charge or read attempt. Whole captures use `capture_reads`.
+  Validation, probes and provider work are not attempts. Deferral cannot
+  advance completion.
+- Count shared attempts once across the server, regardless of which lane is
+  enabled, not once per consumer, recipient or lane. This rolling event total
+  differs from the current period's `physical_slots` budget. Re-enabling
+  collection does not backfill events, although a gauge can include existing
+  backlog when it establishes its baseline.
 
-Budget readings are the authoritative ledger's current period reading for its
-limit, used, reserved, remaining and admissible remaining. The reading is taken
-before that period's ledger reset; it is not a sum of the rolling monitor
-window. Admissible remaining can be lower than remaining because another guard
-applies; it is not reconstructed as limit minus used. An unavailable budget
-remains unavailable.
+**Budgets.** Read limit, used, reserved, remaining and admissible remaining
+directly from the authoritative ledger before the period resets. Do not sum
+them over the rolling window. Another guard can reduce admissible remaining
+below remaining, so never derive it as limit minus used. An unobserved budget
+stays unavailable.
 
-Queue gauges report each lane's regular recipient-context queues.
-Pending-entry and admitted-frame values are lane totals over those contexts, not
-per-request or per-recipient values. `pending_entries` is the number of pending
-absolute entries awaiting admission into a publication batch, after entries for
-the same key are merged within their context; it is not a request, context,
-recipient, payload-size or byte count. `admitted_frames` is the immutable
-admitted cut's part count minus its business-advanced part position: frames not
-yet sent, not the successful prefix already sent. The whole cut's logical queue
-cost can remain charged until its last part completes, so the cost, pending
-entries and admitted frames are independent and none is derived from another.
-Pending entries and admitted frames can both be nonzero at once. An observed
-empty queue is zero; without an observed baseline the reading is unavailable,
-not zero. The initial atomic `CREATED` receipt's staging contributes only its
-existing logical queue cost and is outside both regular counts, as are
-standalone controls. Logical queue cost is not unacknowledged network bytes, a
-request count or a channel count; an unobserved queue or channel is unavailable,
-not zero.
+**Queues.** Each lane reports totals across its regular recipient contexts,
+not values per recipient or request.
 
-Shared memory is one unique accounted retained and reserved reading with its cap
-and remaining capacity. It is not JVM heap, allocation rate, GC state or
-transport bytes. A live cap reduction can make remaining negative while retained
-and reserved ownership remains; admissible remaining is then zero. The
-client-local buffer estimate keeps its own local scope and unit and is never
-added to shared accounting.
+| Reading | What it counts |
+| --- | --- |
+| `pending_entries` | Absolute entries still awaiting batch admission after merging by key within each context. This counts entries, not requests, contexts, recipients or bytes. |
+| `admitted_frames` | Unsent parts of immutable admitted cuts. For each cut subtract the part position advanced by the publisher from the part count. Exclude the successfully sent prefix. |
+| Logical queue cost | Accounted queue ownership. The whole cut can stay charged until the last part completes. This is not unacknowledged bytes or a count of requests or channels. |
+
+These readings are independent. Pending entries and admitted frames can both
+be nonzero. Staging the atomic `CREATED` receipt contributes only its logical
+queue cost. Neither that staging nor standalone controls enter the two regular
+counts. An observed empty queue reads zero. An unobserved queue or channel is
+unavailable.
+
+**Shared memory.** Report retained and reserved ownership once, with the cap
+and remaining capacity. This is not JVM heap, allocation rate, GC state or
+transport bytes. Lowering the cap while ownership persists can make remaining
+negative. Admissible remaining is then zero. Keep the local client buffer
+estimate in its own scope and unit, outside shared accounting.
 
 ### Sync and transport measurement
 
-Counters are event totals over the rolling window, never gauges or inferred
-backlog. Repeated acceptance of the same control or data is not a new
-publication. A saturated counter is a lower bound and not an exact rate input;
-its rate is unavailable.
+Counters total events over the rolling window. They are not gauges or estimates
+of backlog. Accepting the same control or data again is not a new publication.
 
-`publications_installed` counts each successful transition that actually
-installs a new publication in a regular recipient context. Acceptance alone is
-not installation: a duplicate or old-revision acceptance, a publication defer
-and an `INVALID` acceptance add nothing. A regular bootstrap or a new revision
-with no quantity delta still counts once for its successful installation
-transition. The event belongs to the recipient context that actually installs
-it; publisher scans and received messages are not installation counts.
+**Installation and completion.** `publications_installed` counts each new
+publication successfully installed in a regular recipient context. Count it
+there once, even for a bootstrap or a new revision with no quantity change.
+Do not count publisher scans, received messages, deferrals or acceptance of
+duplicates, old revisions or `INVALID`.
 
-`cuts_completed` counts delivered cut progress. One whole multipart cut counts
-once when its last admitted part succeeds, independent of its part count; a
-Tracking completion summary for the same cut adds no second completion. An empty
-or quantity-unchanged cut that advances a newly installed publication through a
-successful completion control also counts once. The initial fence, heartbeat,
-failure, cancellation, withdrawal and rebase are not completed cuts. A thrown
-send and its retry add no completion until the cut actually completes.
+`cuts_completed` counts a multipart cut once, when its last admitted part
+succeeds. A Tracking completion summary for the same cut adds nothing. For an
+empty or quantity-unchanged cut, count one successful completion control if
+it advances a newly installed publication. An initial fence, heartbeat,
+failure, cancellation, withdrawal or rebase does not complete a cut. A thrown
+send and retry count only when the cut actually completes.
 
-The frame and byte counters cover only regular inventory-v2 Preview frames and
-Tracking snapshot/stream frames and their bytes. They do not claim all
-inventory-related traffic or all connection traffic; the independent atomic
-`CREATED` creation receipt remains outside those counters.
-The receipt's shared work and memory stay visible through the existing shared
-work and memory ledgers, and monitoring adds no creation budget charge.
+**Frames and bytes.** Count only regular inventory-v2 Preview frames and
+Tracking snapshot and stream frames and their bytes. The independent atomic
+`CREATED` receipt is outside those counters. Its shared work and memory remain
+visible in their ledgers without another creation charge.
 
-Local frame counters are receptions, not applications: each legally decoded
-Preview, snapshot, or stream frame that enters domain handling is counted,
-including one later rejected, held, or recognized as a duplicate, while apply
-success counts only an actually applied state, domain rejection is counted
-separately, a held or unchanged result is neither success nor rejection, and
-internal buffer replay is not a new reception.
+Local frame counters measure reception separately from application:
 
-Budget-charged bytes are the existing wire-budget charge. Handoff bytes are a
-separate observation at the loader's irreversible transport boundary. A
-`HANDED_OFF` observation contributes known sent body bytes as a lower bound;
-`NOT_HANDED_OFF` contributes no sent bytes; `UNOBSERVED` or a thrown send cannot
-be classified and keeps candidate bytes explicit rather than counting them as
-sent. Handoff bytes are neither client receipt nor compressed physical traffic.
-The observed body-byte measurement reuses the existing encoded-body measurement
-and performs no extra encode for monitoring.
+- Count each legally decoded frame entering domain handling, even if later
+  rejected, held or recognized as a duplicate. Internal buffer replay does
+  not count as another reception.
+- Count success only when state is actually applied. Count domain rejection
+  separately. A held or unchanged result is neither success nor rejection.
 
-The observed send path preserves the legacy send path's business progress for
-every outcome. An exception still propagates to the existing retry behavior;
-monitoring neither retries nor falls back, and it cannot turn an unobserved
-outcome into a successful handoff.
+**Transport handoff.** Budgeted bytes reflect the wire charge. Handoff bytes
+measure the encoded body at the loader's irreversible transport boundary,
+not client receipt or compressed physical traffic. Reuse the body measurement
+without another encode.
+
+| Observation | Sent bytes |
+| --- | --- |
+| `HANDED_OFF` | Count known body bytes as a lower bound. |
+| `NOT_HANDED_OFF` | Count no sent bytes. |
+| `UNOBSERVED` or thrown send | Keep candidate bytes explicit and unclassified. Do not count them as sent. |
+
+For every outcome, the sender advances exactly as it would without monitoring.
+Exceptions still propagate to ordinary retry handling. The monitor
+neither retries nor falls back, and cannot turn an unobserved outcome into a
+successful handoff.
 
 ### Availability, summaries and non-interference
 
-A metric absent from a sample is unavailable, not zero. A zero-elapsed warm-up
-sample has unavailable rates. A saturated counter or timing total is a lower
-bound; the affected rate or mean is unavailable rather than exact. A lane absent
-because it is disabled or was not requested is unavailable; disablement is
-control state, not a measured zero. Shared readings are not divided, copied or
-attributed to either lane. A local row with no server-side counterpart,
-including a server budget the local endpoint does not own, is omitted rather
-than synthesized as zero.
+An absent metric is unavailable, not zero. A disabled or unrequested lane is
+also unavailable. Disablement is a control state. A warm-up sample with zero
+elapsed time has no rates. A saturated counter or timing total gives a lower
+bound, so the affected rate or mean is unavailable.
 
-The closed vocabulary makes summaries projections over existing raw selectors,
-not additional measurement sites. The five default summaries are:
+Never divide, copy or attribute shared readings to either lane. Omit a local
+row without a server-side counterpart rather than inventing a zero, including
+for a server budget the client does not own.
 
-- processing: server ingress and tick work plus local apply, prepare and draw;
-- requests and queue: request, admission, local acceptance, rejection and repair
-  outcomes, and queue, buffer or state readings;
-- budget: the independent logical, wire and shared work readings, each in its
-  own unit;
-- memory: the unique shared accounting value plus the separate local buffer
-  estimate;
-- sync rate: publication, frame, handoff and byte counters over the sample's
-  elapsed interval.
+The five default summaries select from a closed set of raw readings. They do
+not measure anything new.
+
+| Summary | Readings |
+| --- | --- |
+| Processing | Server ingress and tick work, local apply, prepare and draw. |
+| Requests and queue | Request, admission, local acceptance, rejection and repair outcomes, and queue, buffer or state readings. |
+| Budget | Independent logical, wire and shared work readings, each in its own unit. |
+| Memory | Unique shared accounting and the separate local buffer estimate. |
+| Sync rate | Publication, frame, handoff and byte counters over the actual sample interval. |
 
 Timing peaks and detailed raw readings are opt-in. Selecting a summary and an
 included detail never duplicates a raw field.
 
-With both server lanes off, the monitor path is a constant O(1) gate: it adds no
-clock read, allocation, inventory traversal or encoding. When enabled, sampling
-reads existing scalar ledger and gauge values and borrows existing complete loops
-for its gauge baseline; it adds no inventory-content traversal, second encode or
-new business-budget charge. A gauge with no valid observation remains unavailable
-rather than fabricated as zero. The HUD is pure paint over cached local and
-mirrored data: it performs no sampling, source access, encoding or network IO.
+With both server lanes off, the monitor performs an O(1) check without reading
+a clock, allocating, traversing inventory or encoding. When enabled it reads
+existing scalar ledger and gauge values. It establishes gauge baselines during
+existing complete loops without another content traversal, encode or business
+budget charge. A gauge without a valid observation stays unavailable. The HUD
+only draws cached local and mirrored data. It never samples, accesses a source,
+encodes or performs network IO.
 
 No observer clock, callback or allocation is inserted between final business
 authorization and transport handoff. Monitoring does not change source getters,
 budget decisions and settlements, cursor or watermark advancement, route
 selection, retry behavior or permissions, and it adds no second inventory
-runtime. Persisted keys and selector grammar remain with their linked owners;
-HUD projection and presentation are owned by
-[HUD projection and presentation](#hud-projection-and-presentation).
+runtime. See [HUD projection and presentation](#hud-projection-and-presentation)
+for display rules.
 
 ### HUD projection and presentation
 
-The HUD projects the selected local readings and the accepted server mirror into
-compact rows. It owns source/lane grouping, the HUD label vocabulary, text and
-row styling, value and unit formatting, missing-value and source-state
-presentation, layout, wrapping and render layer. Metric selection and
-preferences are owned by [client
-configuration](../../config/client.md#performance-monitor); measurement meaning
-and availability by the sections above; numeric authority by [server
-configuration authority](../authority/server-config.md#remote-performance-telemetry);
-and wire acceptance by [network protocol](../network/protocol.md). It adds no
-measurement site.
+The HUD groups selected local readings and the accepted server mirror into
+compact rows. The sections above define what the readings mean and when they
+are available. See [client configuration](../../config/client.md#performance-monitor)
+for selection and preferences, [server configuration authority](../authority/server-config.md#remote-performance-telemetry)
+for access to numbers and [network protocol](../network/protocol.md) for wire
+acceptance.
 
 #### Scope groups and compact labels
 
@@ -2146,269 +1963,221 @@ equivalent compact label rather than the full selector name. These labels are
 HUD presentation vocabulary only: the projection does not rename, abbreviate or
 replace configuration selectors, identifiers or defaults.
 
-The source/lane scope prefix is the only HUD title text and is drawn exactly in
-`#01F7F7`. Field labels and values keep the ordinary HUD text color; only the
-`OFF` token uses the red error style. No field text, value or non-`OFF` state
-token uses the title color.
+Only the source/lane prefix is a title. Draw it in exactly `#01F7F7`. Use
+ordinary HUD text color for labels and values. Only `OFF` uses the red error
+style. State tokens never use the title color.
 
-`LOCAL` readings belong only to a Client group. Server Preview and Tracking
-readings belong only to their matching Server group. `SHARED` readings belong
-only to `Server - Inv Shared`; they are server-wide shared data, not client-local
-data, and are never attached to a lane or to a Client group. Values from
-different sources or endpoint clocks are never added, averaged or presented as
-one cross-source total.
+`LOCAL` readings go only in Client groups. Server Preview and Tracking readings
+go in their matching Server group. Server-wide `SHARED` readings go only in
+`Server - Inv Shared`, never in a lane or Client group. Do not add, average
+or present values from different sources or endpoint clocks as one total.
 
-Each scope group remains one logical row. All selected summary and detail fields
-for that scope are composed into fixed semantic visual segments in the order
-time, requests/queue, budgets, memory, sync. A timing phase is one segment,
-including its selected maximum and raw detail. The non-sync request, queue,
-work-counter, state and buffer-count counters and gauges, including read
-attempts, form one segment. Each independent budget is its own segment, not one
-combined budget segment. The memory-class readings form one segment, and sync
-readings form one segment. Segment membership follows the selected metric's
-semantic identity and existing category ordering, not the current value width,
-availability or a previous frame. A selected field keeps its segment position
-when its value is unavailable; a selection change establishes a new layout
-identity under [layout identity and reserved
-height](#layout-identity-and-reserved-height).
+Each scope has one logical row. Within it, arrange selected summary and detail
+fields in this fixed order:
 
-The [layout and render layer](#layout-and-render-layer) below owns visual line
-breaks, native wrapping, alignment, clipping and vertical overflow for these
-segments. The scope label is written once at the start of the first visual line
-and is not repeated on a segment or continuation line; continuation lines add no
-indentation. A detail field stays in its segment rather than creating another
-heading or row. A summary's category name is not repeated per field.
+| Category | Visual segments |
+| --- | --- |
+| Time | One per phase, including its selected maximum and raw detail. |
+| Requests/queue | One for all non-sync requests, queues, work counters, state and buffer counts, including gauges and read attempts. |
+| Budgets | One per independent budget. |
+| Memory | One for all memory readings. |
+| Sync | One for all sync readings. |
+
+Metric identity and category order determine each field's segment, not value
+width, availability or a previous frame. Missing values keep their positions.
+Changing the selection establishes a new [layout identity](#layout-identity-and-reserved-height).
+
+Write the scope label once at the start of the first visual line. Do not indent
+continuations, add headings or rows for details, or repeat a summary category
+per field. See [layout and render layer](#layout-and-render-layer) for line
+breaks, wrapping, alignment and clipping.
 
 Within a group, each field label is reduced to the shortest text that still
-distinguishes it from the other displayed fields. Label text is localized;
-units remain English abbreviations. HUD punctuation is ASCII half-width:
+distinguishes it from the other displayed fields. Localize labels but keep
+English unit abbreviations. HUD punctuation is ASCII half-width:
 `-`, `:`, `;`, `/`, `&`, `(`, `)`, `<`, `>=`, `%` and `.` as the decimal mark.
 Chinese display text may remain Chinese where localized. A value is attached
-directly to its unit and a ratio has no space before `%`; `; ` separates fields
-with one space, and `/` joins the values of one pair or triplet without spaces.
+directly to its unit and a ratio has no space before `%`. Use `; ` between
+fields with one space and `/` within a pair or triplet without spaces.
 
 #### Summary, detail and timing values
 
-A selected summary is projected over its existing raw selectors and adds no new
-measurement. Selecting a detail does not enable its peak, and selecting a
-summary does not force a detailed field to appear. The projection follows the
-no-duplicate rule above. Omitting a duplicate from the row does not remove the
-detailed reading from the cached sample or from the client's selection.
+A summary uses existing raw selectors without forcing detailed fields to appear.
+Selecting a detail does not enable its peak. Hiding a duplicate in the row
+changes neither the cached reading nor the client's selection.
 
-For a timing phase, the main value is `total/count` over the actual sample
-interval: the actual in-scope mean of recorded intervals, not an assumed tick
-duration. A zero count leaves the mean unavailable rather than presenting a
-zero-duration measurement. A selected peak is the maximum recorded interval and
-is placed immediately beside that phase's main value in the same field. When the peak is
-the only selected timing statistic, the HUD shows only the peak. When a raw
-timing detail is selected, its total and count may remain as compact same-field
-detail; they are not added to the mean, to a parent phase, or to another source's
-clock. Parent and child phases remain inclusive, not additive.
+| Timing selection | Display within the phase's field |
+| --- | --- |
+| Main value | `total/count`, the mean of recorded intervals in the actual sample. A zero count leaves the mean unavailable. |
+| Peak | Maximum recorded interval, immediately beside the main value. If only the peak is selected, show it alone. |
+| Raw detail | May include compact total and count. Never add them to the mean, a parent phase or another source's clock. |
 
-Durations below `1000ms` use `ms`; `1000ms` and above use `s`. Count is an
-interval count, not a tick count, and is never relabelled as ticks. Timing stays
-phase-by-phase. This contract adds no whole-sample per-tick total or peak and no
-`ms/t` value. The server tick-work field is the actual in-scope interval average;
-its label and units do not imply a whole-tick total or `ms/t`, and it does not
-claim complete server tick coverage merely from a sample's first and last tick.
+Use `ms` below `1000ms` and `s` at or above `1000ms`. Count intervals, not
+ticks. Parent and child timings are inclusive, not additive. The server tick-work
+field averages just the measured intervals. The sample's first and last ticks
+do not establish full tick coverage. Keep timings phase by phase without a
+whole-sample per-tick total, peak or `ms/t` value.
 
-Request readings are the existing server open, received and admitted request
-counts and the existing local applied and rejected outcomes. The HUD does not
-invent a Pending request value, derive a rejected count as received minus
-admitted, or present queue logical cost as a request count. Queue cost, pending
-entries, admitted frames and request counts remain distinct fields.
+**Requests.** Show server open, received and admitted counts and local applied
+and rejected outcomes. Do not invent a Pending request count or infer rejection
+by subtracting admitted from received. Queue cost, pending entries, admitted
+frames and request counts are distinct fields.
 
-Each independent budget keeps its own unit and accounting period. The HUD does
-not convert, combine or total readings from different budgets or periods, and a
-shared unit never hides a different period. Byte budgets follow the byte rules
-below, and a displayed percentage belongs to that budget's own ratio. Large
-dimensionless work counts follow the full-integer rule below.
+**Budgets.** Keep each budget's unit, accounting period and percentage ratio.
+Never combine, convert or total different budgets or periods, even when units
+match. Use the byte rules below for byte budgets and full integers for large
+dimensionless work counts.
 
 #### Byte quantities
 
 All byte quantities, including memory, wire and handoff bytes, byte budgets,
 local buffer estimates and byte rates, use base-1024 quantities with the English
 unit abbreviations `B`, `KB`, `MB`, `GB`, `TB`, `PB` and `EB`. A byte rate
-appends `/s` and uses the sample's actual elapsed interval; it is never replaced
-by `/t`. Memory is not relabelled as JVM heap, and transport budget or handoff
+appends `/s` and uses the sample's actual elapsed interval, never `/t`.
+Memory is not relabelled as JVM heap, and transport budget or handoff
 bytes are not relabelled as compressed physical network traffic.
 
-The displayed unit is chosen from the unrounded original magnitude. A quantity
-upgrades to the next unit only when its strict unrounded magnitude exceeds
-`8192` of the current unit, so `8192KB` remains `8192KB` while `8193KB` becomes
-`8MB`. The unit is never chosen from the rounded display value. A pair or
-triplet of byte values uses one common unit selected by the maximum absolute
-component, so the values are not shown with different units.
+1. **Choose the unit before rounding.** Move up only when the unrounded
+   magnitude is strictly greater than `8192` of the current unit. `8192KB`
+   stays `8192KB`, while `8193KB` becomes `8MB`. A pair or triplet uses one
+   unit chosen by the largest absolute component.
+2. **Fit four digits.** Each number, including the numerator of a byte rate,
+   has at most four digits and at most two decimal places. Exclude the sign,
+   decimal point and comparison operator. More integer digits leave fewer
+   decimal places.
+3. **Round half up** for ordinary values. Recheck digit capacity after a carry:
+   `999.95KB` rounds to `1000KB`, not `999.9KB`. Trim trailing fractional
+   zeros and never pad integers with leading zeros. Examples: `1111`, `111.1`,
+   `11.11`, `1.11`, `25.2`.
 
-Each displayed byte number, including the numerator of a byte rate, has at most
-four digits, excluding sign, decimal point and comparison operator, and at most
-two decimal places. Round half up, trim trailing zeros, and do not pad integer
-digits with leading zeros. The four-digit capacity is shared with the decimal
-places: as integer digits grow, decimal places shrink, and the capacity is
-re-evaluated after a carry; `999.95KB` therefore rounds to `1000KB`, not
-`999.9KB`. Examples include `1111`, `111.1`, `11.11`, `1.11` and `25.2`. A true
-zero remains zero. A positive nonzero value below the selected unit's display
-precision is shown as `<0.01<unit>`, and a common-unit series may show
-`<0.01/128/512MB`. A negative nonzero value keeps its sign and a meaningful
-direction and is never displayed as zero.
+Keep true zero as zero. Show positive values below the unit's precision as
+`<0.01<unit>`, for example `<0.01/128/512MB` in a series. Negative nonzero
+values retain their sign and meaningful direction, never zero. Do not clamp
+negative remaining values or percentages above `100%`.
 
-Negative remaining values and percentages above `100%` are not clamped. A known
-lower bound, byte or non-byte, is marked with `>=` and rounded so that the
-displayed value does not overstate the true lower bound; ordinary half-up
-rounding is not used for that case. Aggregated sums and ratios are computed
-exactly: extreme values do not overflow or lose precision through binary
-floating point.
+**Lower bounds**, byte or non-byte, use `>=` and rounding that never overstates
+the true bound, not ordinary half-up rounding. Compute sums and ratios exactly
+even at extreme values, without overflow or binary floating-point precision loss.
 
 #### Other numeric values and memory
 
-Non-byte integers are shown in full: they have no four-digit limit and never use
-`K`, `M` or `G` abbreviation. Non-byte decimals, including duration, percentage
-and dimensionless rates, use at most two decimal places, round half up and trim
-trailing zeros; they have no four-digit limit, and an integer value is not forced
-to `.00`. Duration uses the `ms`/`s` switch above; a positive nonzero duration
-below `0.01ms` is shown as `<0.01ms`. A rate already defined per tick may retain
-its `t` denominator, and a count has no unit. The byte four-digit capacity never
-applies to a non-byte value: `999.95s` remains `999.95s`, and a non-byte lower
-bound keeps its full digits and two decimals, so `>=999.95/s` is not shortened to
-`>=999.9/s`. These are display rules only; they change no sampling, stored value
-or protocol precision.
+Non-byte values have no four-digit limit. Show integers in full without `K`,
+`M` or `G`. Round ordinary decimals (including durations, percentages and
+dimensionless rates) half up to at most two places. Trim trailing fractional
+zeros without forcing `.00` on integers. `999.95s` stays `999.95s`. A lower
+bound keeps its full digits and two decimals where present: `>=999.95/s`, not
+`>=999.9/s`.
 
-Shared memory is shown as `retained/(retained+reserved)/cap`, with
-`percent=(retained+reserved)/cap`; the percentage precedes the three byte values
-and never trails them, with locale-required spacing before it. The three values
-use one common byte unit. The compact value never silently drops reserved ownership; the complete
-tooltip carries retained, reserved, cap and remaining. When cap is zero, the
-recorded quantities remain and the undefined percentage is `N/A`, not zero or
-infinity. For example:
+Durations follow the `ms`/`s` switch above. Show a positive duration below
+`0.01ms` as `<0.01ms`. A rate already defined per tick may retain its `t`
+denominator. Counts have no unit. Formatting changes neither sampling, stored
+values nor protocol precision.
+
+For shared memory, show `percent=(retained+reserved)/cap` **before**
+`retained/(retained+reserved)/cap`, using the locale's spacing before the
+percentage. Use one common byte unit for all three values. The middle value
+includes reservations. The full tooltip gives retained, reserved, cap and
+remaining. When cap is zero, keep the quantities and show `N/A` for the
+undefined percentage, not zero or infinity. For example:
 
 `服务器 - Inv共享: 槽50% 256/512; 内存25% 96/128/512MB`
 
-The example shows a budget pair and shared memory; `Mem 25% 96/128/512MB` is the
-equivalent English-shaped field.
+The example shows a budget pair and shared memory. The equivalent English
+memory field is `Mem 25% 96/128/512MB`.
 
 #### Missing values and source states
 
-A displayed field that has no value is not shown as zero. For an active
-source/lane, every selected field represented in the compact row keeps its
-label, semantic segment and group position; a value with no reading is written
-as `N/A` in that value's own position, including each selected component of a
-pair or triplet. Known values, including a known zero, remain in their
-positions. A partially known field therefore shows its known components and
-`N/A` only for the missing ones. No
-`N/A` is shared across fields or hoisted to a scope-level summary, and a selected
-field or group is not dropped because it is unavailable.
+An active scope shows values without an `ACTIVE` token. Every selected field
+represented in the row keeps its label, segment and position. Put `N/A` only
+where a reading is missing, including individual components of a pair or triplet.
+Keep known values, including zero, in place. Never drop an unavailable field
+or group, share one `N/A` across fields or invent a derived value to fill a gap.
 
-A selected summary displays only the fields it actually represents. A
-non-displayed constituent does not create an `N/A` and is not expanded into the
-row. A maximum-only timing selection creates no mean value position. The
-projection adds no derived metric to fill an `N/A` position.
+A summary creates positions only for fields it displays. A hidden constituent
+does not expand into the row or create an `N/A`. A maximum-only selection
+creates no position for a mean.
 
-The remote source states are distinct: `OFF` (the applied lane collection switch
-is off), `WAITING` (before the first accepted sample), `UNKNOWN` (no resolved
-response), `STALE` (the last sample is beyond its expiry), `UNSUPPORTED` (the
-connection has no monitor capability), `UNAUTHORIZED` (numeric server telemetry
-is not permitted), and `Shared dependency off` when both applied server lanes
-are off. A non-active source/lane shows only its localized state and no values
-or additional `N/A`; an active source/lane shows values without an `ACTIVE`
-token. The other states and the dependency-off state use neutral styling, and
-all captions are localized in the eight bundled locales.
+An inactive remote scope shows its localized state instead of values or `N/A`:
 
-A lane known to be explicitly off remains `OFF` for a viewer without numeric
-authority; an enabled lane the viewer may not observe numerically shows
-`UNAUTHORIZED`. A timeout never becomes `OFF`. Local rows remain visible
-independently of every server state and of numeric server authority; losing
-authority removes server numeric values and shared values without turning off
-the HUD, clearing selections or removing local rows.
+| State | Meaning |
+| --- | --- |
+| `OFF` | The applied collection switch is off, even if the viewer lacks numeric access. A timeout never establishes this. |
+| `WAITING` | The first sample has not yet been accepted. |
+| `UNKNOWN` | There is no resolved response. |
+| `STALE` | The last sample is past expiry. |
+| `UNSUPPORTED` | The connection lacks monitor capability. |
+| `UNAUTHORIZED` | The lane is enabled but the viewer lacks permission for numeric server telemetry. |
+| `Shared dependency off` | Both applied server lanes are off. |
+
+All eight bundled locales provide captions. Only `OFF` uses error styling.
+All other states, including dependency off, are neutral. Local rows remain
+visible independently of server state and numeric authority. Losing authority
+removes server and shared numbers without disabling the HUD, clearing selections
+or removing local rows.
 
 #### Layout identity and reserved height
 
-An active scope's visual layout is identified by the normalized selected metric
-set that established it, the effective logical width, the Font/Language identity
-with its glyph options and line height, and the connection/session identity. A
-change to any of these starts a new identity and an empty reservation. Numeric
-values, a new sample, the current view state, availability, height, or a
-GUI-scale change that leaves the effective width, glyph metrics and line height
-unchanged are not identity inputs and do not clear the reservation.
+If a reading disappears or becomes shorter, later groups can stay on the same
+lines. While a scope is `ACTIVE` and its layout identity is unchanged, each
+selected semantic group reserves the greater of its previous reserved line
+count and the number of lines it needs after native wrapping. Track that
+maximum per group, not across the whole scope.
 
-While a scope is ACTIVE and its identity is unchanged, each selected semantic
-group reserves the greater of its previous reserved visual-line count and its
-current native-wrapped line count. The reservation is per group, not one scope
-total. A value becoming shorter or unavailable therefore keeps its group's
-existing row height, while longer text may grow the group and push later groups
-down. Rows inside the reservation that have no current text are blank and paint
-no stale value, field text or row backing. The reservation is presentation
-metadata only: it holds selected identifiers, group boundaries and line counts,
-not prior values, samples, availability or authority. Drawing always uses the
-current projected values; the reservation only supplies height.
+This keeps later groups in place while text fits the reservation. Longer text
+can grow a group and push later groups down. Tokens within a group can still
+move. The HUD does not promise fixed coordinates at arbitrary widths or values.
+Unused lines stay blank, without backing, labels or stale values. The reservation
+stores only selected identifiers, group boundaries and line counts. Drawing uses
+current values, never cached samples, availability or authority from a reservation.
 
-这可以使这部分数据的值在有 / 无时，屏幕上所有数据所在的行不变。
+| Change | Effect on reserved height |
+| --- | --- |
+| Normalized metric selection, effective logical width, Font/Language identity, glyph options, line height or connection/session identity changes | Start a new layout identity with an empty reservation, even if the HUD is hidden. |
+| Values, sample, view state, availability or height changes | Keep the reservation. A GUI-scale change also preserves it if effective width, glyph metrics and line height stay the same. |
+| HUD hidden or turned off | Keep the reservation. Showing the HUD under the same identity may restore the heights. |
+| Disconnect or genuinely new connection | Clear the reservation. A respawn on the same connection does not clear it. |
+| Scope enters a [control state](#missing-values-and-source-states) | Compact only that scope to its prefix and localized state. Omit field layout, padding, labels and stale values. Later scopes can move up. Returning to `ACTIVE` may restore the old reservation. |
 
-That stability is limited to an ACTIVE scope whose layout identity above is
-unchanged and whose current text does not exceed the existing reserved height.
-Longer text may grow its group and push later groups down, and token positions
-inside the same group may still change. The control-state compact exception
-below is outside this guarantee. The contract does not promise fixed word or
-line coordinates for arbitrary data or widths.
-
-Hiding the HUD or turning it off does not by itself clear an active reservation,
-and showing it again under the same identity may restore the existing heights.
-The identity changes above clear the reservation even while the HUD is hidden. A
-disconnect or genuinely new connection clears it; a same-connection respawn does
-not.
-
-A control state such as `OFF`, `WAITING`, `UNAUTHORIZED`, `UNKNOWN`, `STALE`,
-`UNSUPPORTED` or the shared dependency-off state compacts only that scope's
-status row. It paints the scope prefix and localized state token without the
-active field layout, reserved padding, field labels or stale values, so later
-scope rows may move up. A later return to `ACTIVE` may restore the reservation
-the scope already held, so a low-frequency control-state change can move later
-scope rows without being a layout reset. Control state neither clears the
-reservation nor authorizes stale values.
+A control-state change can move rows without resetting layout or authorizing
+stale values.
 
 #### Layout and render layer
 
-The first visual line is fixed at the top-left native GUI-scaled margin. Each
-painted visual text row draws its own black backing across that row's drawn glyph
-width, using ARGB `0x26000000` (alpha `38/255`, about 15%); this is a per-row
-backing, not one rectangle behind the HUD or a semantic group. The existing font
-shadow and inter-field gap remain. A reserved row with no current text paints
-neither backing nor glyphs. The HUD adds no anchor, position or scale preference,
-reserves no space for vanilla chat, hearts or notices, and does not move or
-shrink when those elements appear or are repositioned.
+**Position and backing.** Start at the native GUI-scaled top-left margin.
+Draw a black backing behind each painted text line across its drawn glyph width
+using ARGB `0x26000000` (alpha `38/255`, about 15%). Keep the font shadow and
+inter-field gap. Do not draw a single backing for the HUD or group. Empty
+reserved rows paint neither backing nor glyphs.
 
-Within one scope logical row, each fixed semantic segment starts a new visual
-line at the same left x as the scope label. A segment wraps at native glyph
-width, including long unspaced tokens, so the right edge does not overflow; a
-segment that fits is not merged with an adjacent segment because of value width,
-and a wrapped segment's extra lines may move later segments down. A necessary
-horizontal clip guard may protect the framebuffer, but it must preserve metric
-identity and the `OFF` styling. Every visual line that fits the width after
-wrapping is painted; vertical overflow past the bottom is accepted as natural
-framebuffer clipping. Fixed breaks may use more vertical space than one unsplit
-row, including at a wide viewport; there is no height budget, ellipsis,
-row-dropping or merge-back rule. A non-active state row is not divided into
-semantic segments and keeps ordinary native wrapping.
+**Wrapping.** Each fixed segment starts a visual line aligned with the scope
+label's left edge. Wrap at native glyph widths, including inside long unspaced
+tokens, to avoid right-edge overflow. Horizontal clipping may protect the
+framebuffer but must preserve metric identity and `OFF` styling. Inactive
+status rows use ordinary native wrapping without semantic breaks.
 
-A 2560x1440 framebuffer at GUI scale 6, giving a 427x240 GUI viewport, is a
-reference example only. It is not a hardcoded size or a forced window scale;
-every other window and GUI scale uses the native width. Fixed semantic breaks
-can put more lines below that reference bottom; the HUD does not drop or merge
-them to fit it.
+Paint every line that fits the width after wrapping. Extra lines can push later
+segments down. Accept natural framebuffer clipping below the bottom. Even at
+wide widths, never merge adjacent segments to save space. There is no height
+budget, ellipsis or row dropping. Changes to height, readings or availability
+cannot shrink reserved groups or discard wrapped lines. [Layout identity](#layout-identity-and-reserved-height)
+governs resets and cache invalidation.
 
-The HUD is the bottom layer: vanilla HUD, chat, F3, notices and
-screens/overlays draw over it. Being covered is acceptable; the HUD does not
-yield, re-anchor or raise itself. Existing F1 and player-level gating
-remain unchanged, and this contract adds no top overlay after screens. The
-cached pure-paint boundary above applies: a visible frame must restore render
-state so the original HUD remains unaffected. The layout identity above owns
-reset and cache invalidation; a height change or a numeric or availability change
-does not reduce, ellipsize or drop reserved rows or their wrapped lines.
+For example, a 2560x1440 framebuffer at GUI scale 6 gives a 427x240 GUI
+viewport. Fixed breaks may place lines below that viewport without merging
+or dropping them. This is only a reference, not a forced scale or size. Use
+the native width at every window size and GUI scale.
+
+**Layer.** The monitor sits below the vanilla HUD, chat, F3, notices, screens
+and overlays. They may cover it. The monitor reserves no room for chat, hearts
+or notices and does not move, shrink or rise when they appear or move. There
+is no anchor, position or scale preference or extra overlay after screens.
+Keep F1 and player-level gates. Each visible frame draws only cached data and
+must restore render state so the original HUD is unaffected.
 
 #### Presentation examples
 
-Layout and compact-label examples for the same field order. Line breaks mark the
-fixed semantic segments; a segment still wraps natively if it exceeds the
-viewport:
+These examples show the field order and compact labels. Line breaks mark fixed
+segments. Each segment still wraps natively if it exceeds the viewport:
 
 ```text
 Server - Inv Prev: 12.4ms Peak 98.6ms
@@ -2424,7 +2193,39 @@ Applied 8 Rejected 1
 Buf 2.5KB
 ```
 
-These examples are layout illustrations, not defaults or additional metrics.
-`QCost` is queue logical cost and is not a request count. The labels, selected
-fields and values are illustrative; the real rows contain only selected metrics
-and use the localized compact vocabulary.
+`QCost` means logical queue cost, not a request count. The labels, fields and
+values illustrate the layout, not defaults or additional metrics. Actual rows
+show only selected metrics and use localized compact labels.
+
+## Related contracts and decisions
+
+[Shared sources](shared_sources.md) defines generic source access, capture
+results, cost accounting and sync publication. The
+[network protocol](../network/protocol.md) defines wire routes and message
+families. Configuration topics own persisted keys and formats. See
+[marker lifecycle](../authority/marker_lifecycle.md) for lifetime,
+[target model](../identity/target_model.md) for identity and
+[Create integration](../../integrations/create.md) for mod-specific providers.
+
+The decisions explain the boundaries behind these rules:
+
+- [D0008](../../decisions/D0008-inventory-source-recovery.md): recovery under
+  the live Ping and original target rather than a source-instance generation.
+- [D0010](../../decisions/D0010-persistent-component-codec-trust.md),
+  [D0011](../../decisions/D0011-display-default-inheritance.md) and
+  [D0012](../../decisions/D0012-explicit-patch-identity-and-display.md): native
+  codec trust, inherited display defaults, explicit patches and the size-only
+  default icon.
+- [D0013](../../decisions/D0013-native-incremental-inventory-sweeps.md) and
+  [D0015](../../decisions/D0015-inventory-metadata-reuse-and-scratch.md): mixed-time
+  accuracy, native read costs, metadata reuse and bounded scratch storage.
+- [D0017](../../decisions/D0017-certified-tracking-observation-pools.md): sharing
+  an active observation without sharing authority.
+- [D0018](../../decisions/D0018-immediate-creation-snapshot.md) and
+  [D0019](../../decisions/D0019-provider-trust-and-frozen-recipient-authorization.md):
+  immediate receipts, frozen recipient grants, current read authority and fluid
+  provider trust.
+
+See [inventory verification](../../testing/verification/inventory.md) for
+Preview, selection and Tracking tests, including
+[fluid inventory coverage](../../testing/verification/inventory.md#fluid-inventory-coverage).

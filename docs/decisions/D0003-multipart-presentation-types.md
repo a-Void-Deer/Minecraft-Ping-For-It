@@ -4,9 +4,9 @@
 
 Confirmed product decision represented by the linked topic contracts.
 
-This decision constrains client presentation resolution. Separately authorized
-server logical container grouping is explained by
-[D0016](D0016-logical-container-targets.md); it preserves the original physical
+This decision constrains client presentation resolution. Server logical
+container grouping is a separately authorized decision explained by
+[D0016](D0016-logical-container-targets.md). It preserves the original physical
 target and does not make rendering an identity authority. Beds and doors retain
 their presentation-only expansion.
 
@@ -25,10 +25,10 @@ ordinary `block`.
 Accordingly:
 
 - vanilla beds remain `entity_block` and attempt the active entity-block source
-  set before shape fallback;
+  set before shape fallback.
 - ordinary vanilla doors remain `block` while resolving to lower and upper
-  composite subjects;
-- supported Create EntityBlock doors preserve `entity_block` on both subjects;
+  composite subjects.
+- supported Create EntityBlock doors preserve `entity_block` on both subjects.
 - a verified owner/master proxy may present the real owner under its correct
   type without changing marker identity.
 
@@ -41,10 +41,10 @@ visible parts and to follow real owner/master relationships used by the target's
 renderer.
 
 Preserving subject types is required for correct source selection. Demoting a
-bed to `block` would bypass BER, world-aware baked, and optional entity-block
-sources. Promoting an ordinary door would invoke a geometry policy it does not
-own. Explicit coverage relations handle the narrow case where one rendered
-owner source truly draws another subject.
+bed to `block` would bypass BER, world-aware baked-model, and optional
+entity-block sources. Promoting an ordinary door would invoke a geometry policy
+it does not own. Explicit coverage relations handle the narrow case where one
+rendered owner source truly draws another subject.
 
 ## Alternatives considered
 
@@ -64,7 +64,7 @@ owner source truly draws another subject.
 Presentation resolution produces an ordered subject list and optional exact
 coverage relations. Each subject carries an explicit `renderTargetTypeId`.
 Coverage requires `RENDERED` from the declared owner source and applies only for
-that frame; empty, failed, unavailable, or unrelated source results do not cover
+that frame. Empty, failed, unavailable, or unrelated source results do not cover
 another subject. Invalid pairs or proxy relationships must fail soft without
 inventing a different owner.
 

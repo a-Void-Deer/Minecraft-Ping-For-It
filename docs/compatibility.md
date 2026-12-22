@@ -2,53 +2,54 @@
 
 ## Platform and original mod
 
-The existing fork targets Minecraft **1.21.1** with the current supported loader
-structure of **Fabric, Forge and NeoForge**. The mod ID is **`pingforit`**,
-distinct from the original Minecraft-Ping-Wheel mod ID.
+The fork supports Minecraft **1.21.1** on **Fabric, Forge and NeoForge**. Its mod
+ID is **`pingforit`**, distinct from the original Minecraft-Ping-Wheel mod ID.
 
-There is no backward network/protocol compatibility with the original mod.
-Do not declare metadata incompatibility or perform runtime blocking against it;
-do not add an original-mod runtime conflict guard absent a future product
-decision. Simultaneous installation is not explicitly blocked, but
-interoperability/cross-mod behavior is not guaranteed.
+This mod has no backward network or protocol compatibility with the original
+mod. It does not declare metadata incompatibility or block that mod at runtime,
+and it has no original-mod runtime conflict guard unless a future product
+decision adds one. Simultaneous installation is not explicitly blocked, but
+interoperability and cross-mod behavior are not guaranteed.
 
 ## Optional content fails soft
 
-Optional Target Type content may be absent, partially present or wholly
-unavailable. Ignore missing registry entries while retaining present referenced
-content. A group with no valid concrete content is inactive and non-matching.
-Optional classes must be referenced lazily/indirectly enough that a missing mod
-cannot fail class loading.
+A Target Type may reference optional content that is absent, partially
+installed or wholly unavailable. Missing registry entries are ignored, while
+present referenced content is kept. A group with no valid concrete content is
+inactive and cannot match. Optional classes must be referenced lazily or
+indirectly enough that a missing mod cannot fail class loading.
 
-The same rule applies to optional block/entity registrations, integration
+The same rule applies to optional block or entity registrations, integration
 targets and rendering sources. Missing optional content must not break unrelated
-location, ordinary entity or ordinary block pings. Keep common registries free
-of hard optional-mod dependencies and respect deterministic teardown handles.
+location, ordinary entity or ordinary block pings. Common registries must not
+depend on optional mods, and registrations must keep deterministic teardown
+handles.
 
-- [Create](integrations/create.md) describes the three separate NeoForge routes
-  and their different Create/Flywheel gates.
-- [Sable](integrations/sable.md) describes the existing external-block provider.
+Optional integrations depend on a specific version and API shape. Lazy or
+reflective discovery can disable an integration when the installed
+implementation does not provide the expected contract. It does not promise
+compatibility with arbitrary future versions. The Sable adapter targets its
+established 2.0.5 API shape. Create and Flywheel support follow the versions
+documented by the Create integration contract.
+
+- [Create](integrations/create.md) describes the separate NeoForge-only Create
+  features and their different Create, Flywheel and optional-content conditions.
+- [Sable](integrations/sable.md) describes external-block targets, content
+  previews, transformed frames and their fallback behavior.
 - [Distant Horizons](integrations/distant-horizons.md) describes the optional
-  asynchronous terrain trace and its fail-soft boundary.
-
-Optional integration support is version- and API-shape-specific. Reflective or
-lazy discovery may fail soft when the detected implementation does not provide
-the expected contract; this is not a promise of compatibility with arbitrary
-future versions. In particular, the current Sable adapter targets its established
-2.0.5 API shape, while Create/Flywheel support follows the versions documented
-by its integration contract.
+  asynchronous terrain trace and its fallback.
 
 ## Fixed exclusions and preserved behavior
 
-- Target Types and Ping Types are code-defined. Do not add a config definition
-  system, datapack format, user-definition mechanism, plugin API or generalized
-  scripting layer for them in this iteration. Client display settings and the
+- Target Types and Ping Types are defined in code. In this iteration there is no
+  config definition system, datapack format, user-definition mechanism, plugin
+  API or generalized scripting layer for them. Client display settings and the
   internal optional-source registry do not relax this boundary.
-- No cross-dimension entity tracking or Immersive Portals integration.
-- Native shape-based block outlines are sufficient where the shape route
-  applies. Route eligibility and native-shape requirements are owned by
-  [VoxelShape geometry](architecture/geometry/voxel_shape.md).
+- There is no cross-dimension entity tracking or Immersive Portals integration.
+- Where the native shape route applies, shape-based block outlines are
+  sufficient. [VoxelShape geometry](architecture/geometry/voxel_shape.md) defines
+  route eligibility and the native-shape requirements.
 
-Future Create constituent-marker ideas in the
-[raycast supplement](integrations/create-contraption-raycast.md) are design
-boundaries, not an implemented provider or a new feature commitment.
+The future Create constituent-marker design in the
+[raycast supplement](integrations/create-contraption-raycast.md) is a design
+boundary. It is not an implemented provider or a commitment to add one.
