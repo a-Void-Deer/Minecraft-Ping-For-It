@@ -13,6 +13,7 @@ import nx.pingwheel.common.diagnostics.LoggingProfile;
 import nx.pingwheel.common.diagnostics.SafeDiagnosticValue;
 import nx.pingwheel.common.network.UpdateChannelC2SPacket;
 import nx.pingwheel.common.platform.IPlatformNetworkService;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 
@@ -196,6 +197,23 @@ public class ClientConfig implements IConfig {
 	/** Stores the local presentation preference; the courtesy gate is unaffected. */
 	public void setCooldownFeedback(@Nullable CooldownFeedbackMode mode) {
 		cooldownFeedback = CooldownFeedbackMode.effective(mode);
+	}
+
+	/** Gson can supply null for an unknown mode before validation runs. */
+	public @NotNull PlayerInfoMode getPlayerInfoMode() {
+		return PlayerInfoMode.effective(playerInfoMode);
+	}
+
+	public void setPlayerInfoMode(@Nullable PlayerInfoMode mode) {
+		playerInfoMode = PlayerInfoMode.effective(mode);
+	}
+
+	public @NotNull TeamColorMode getTeamColorMode() {
+		return TeamColorMode.effective(teamColorMode);
+	}
+
+	public void setTeamColorMode(@Nullable TeamColorMode mode) {
+		teamColorMode = TeamColorMode.effective(mode);
 	}
 
 	/**
@@ -415,6 +433,8 @@ public class ClientConfig implements IConfig {
 		loggingProfile = getLoggingProfile();
 		if (loggingProfile != LoggingProfile.DEBUG) monitorHudEnabled = false;
 		cooldownFeedback = getCooldownFeedback();
+		playerInfoMode = getPlayerInfoMode();
+		teamColorMode = getTeamColorMode();
 		directionIndicatorPosition = getDirectionIndicatorPosition();
 		if (monitorMetrics == null) monitorMetrics = new MonitorMetricSelections();
 		// Gson maps unknown enum names to null. Recover them locally so malformed

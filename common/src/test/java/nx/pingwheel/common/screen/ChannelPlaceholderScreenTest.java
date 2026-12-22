@@ -102,8 +102,8 @@ class ChannelPlaceholderScreenTest {
 
 			ServerSettingsModel serverSettings = serverSettings(screen);
 			assertEquals(ChannelMode.AUTO, serverSettings.authoritativeDefaultChannelMode());
-			serverSettings.cycleDefaultChannelMode();
-			assertEquals(ChannelMode.DISABLED, serverSettings.defaultChannelMode());
+			serverSettings.setDefaultChannelMode(ChannelMode.GLOBAL);
+			assertEquals(ChannelMode.GLOBAL, serverSettings.defaultChannelMode());
 			screen.tick();
 
 			assertSame(channel, channelField(screen), "the draft edit must not rebuild the open field");

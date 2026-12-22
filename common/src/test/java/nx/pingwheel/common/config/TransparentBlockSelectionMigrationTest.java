@@ -169,9 +169,9 @@ class TransparentBlockSelectionMigrationTest {
 			});
 		handler.load();
 		assertArrayEquals(original, Files.readAllBytes(path));
-		// This known nullable field is absent from the raw preservation base. The
-		// existing model serializer must keep omitting it rather than emitting null.
-		handler.getConfig().setPlayerInfoMode(null);
+		// This known nullable field is absent from the raw preservation base. Keep the
+		// raw model field null so the serializer must omit it rather than emit null.
+		handler.getConfig().playerInfoMode = null;
 		failWrite.set(false);
 		assertTrue(handler.saveSafely());
 		JsonObject persisted = read(path);

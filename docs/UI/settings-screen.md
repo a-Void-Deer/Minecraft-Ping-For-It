@@ -34,12 +34,12 @@ A pair stacks vertically, in its original order, when the viewport is too narrow
 for native half-width controls or either current translated label does not fit
 its half-width control. This also applies to presentation-editor pairs, including
 Allow/Block and selector/action rows. A lone half-width control expands to full
-width under the same conditions. The
-native full-width list maximum is retained; rows and headings fit inside the
-GUI-scaled viewport with room for the scrollbar, and footer controls stay inside
-the viewport without overlapping the scrollable content. A clipped subgroup
-heading exposes its complete localized text through a native tooltip without
-becoming interactive.
+width under the same conditions. Dropdowns reserve room for the arrow when
+measuring label fit. The native full-width list maximum is retained; rows and
+headings fit inside the GUI-scaled viewport with room for the scrollbar. Footer
+controls stay inside the viewport without overlapping the scrollable content.
+A clipped subgroup heading exposes its complete localized text through a
+native tooltip without becoming interactive.
 
 The footer is fixed. Back and Escape return to the current scope overview;
 Done and Escape at the root close the screen. Keyboard traversal uses the
@@ -50,6 +50,11 @@ category resumes where the player left. If a keyboard edit changes the row
 layout, the list scrolls only as far as needed to keep a previously visible
 focused control in view. A window resize or GUI-scale change does not discard
 the session or a draft.
+
+When a server page becomes editable or read-only, a press aimed at the
+previous view, including its drag and release, cannot activate a newly
+exposed or enabled control. The refreshed list accepts new clicks once it
+is visible.
 
 ## Category layout
 
@@ -154,6 +159,42 @@ timeout keys are absent from the screen and have no persisted meaning
 ([client configuration](../config/client.md#obsolete-keys)). There is no
 user-facing reload control.
 
+## Dropdown controls
+
+The following controls use vanilla-style dropdowns:
+
+- **Client:** Off-Screen Target Pointer Position, Player Info, Team Color,
+  Entity Block Geometry, Cooldown Feedback and Logging Detail.
+- **Server:** Default Channel Mode, Server Logging Detail and the Server Policy
+  target type.
+
+The button shows the localized current value. The menu lists localized choices
+in their declared order and marks the current value separately from the mouse
+or keyboard highlight. The closed button's tooltip and narration describe
+what the setting controls. This help stays the same when the value changes.
+In the open menu, both follow the highlight and explain the effect of that
+choice. For example, Player Info's `Hold` choice names the bound player-list
+key. Tooltips stay clear of the whole menu when space permits.
+
+The menu stays inside the list viewport. It opens below the button when it
+fits, otherwise on the side with more room. In a very short viewport it can
+show a single row. The wheel scrolls the page when the menu is closed and only
+the choices when it is open. The menu's scrollbar also supports dragging.
+
+- **Open and confirm:** Click anywhere on the button, then click a choice.
+  Enter, keypad Enter and Space open the menu or confirm the highlighted choice.
+  A held key cannot confirm or reopen the menu through auto-repeat.
+- **Browse:** Hover or use Up and Down to move the highlight. Shift has no
+  special selection behavior. Only confirming a different value applies a
+  change, once, without applying intermediate values.
+- **Cancel:** Escape closes just the menu. Tab and Shift+Tab close it and
+  continue native focus traversal. Clicking the button again or clicking
+  outside consumes the click and closes the menu.
+
+Page rebuilds, resize or GUI scale changes, loss of edit permission and leaving
+the page discard the open menu. A click aimed at a menu still visible during
+an asynchronous rebuild cannot activate a newly exposed control.
+
 ## Contextual help and localization
 
 Every exposed value control provides native hover and keyboard-focus help. Help
@@ -166,9 +207,9 @@ help. A term is not banned merely because it is technical: when a technical
 concept is the setting itself, help explains what choosing it changes. Debugging
 and performance options still state accurately what the choice shows or changes.
 
-Numeric controls give each direction's benefit, boolean controls explain Off and
-On, and enum controls explain every mode by its effect. A direction states a
-cost only when that cost does not follow from the opposite direction's benefit.
+Numeric controls give each direction's benefit. Boolean controls explain Off
+and On. Mention a cost only if the opposite direction's benefit does not
+already explain it.
 When the setting is itself a behavior, such as the Double-Click Danger window,
 both directions may describe the resulting feel instead of only a benefit. For
 example, Physical Slots per Tick help says that decreasing uses less performance
@@ -306,34 +347,28 @@ preference.
 ## Logging profile controls
 
 Logging Detail in the client scope and Server Logging Detail in the server scope
-are independent native buttons for the profile owned by
-[diagnostics and logging](../architecture/logging.md). Each shows its current
-value. On activation, the client button resolves the current client
-configuration through the handler, edits the local preference, and publishes
-the client profile immediately; the server button edits only the ordinary
-server-settings draft and does not publish the server profile by itself. The
+are independent [dropdown buttons](#dropdown-controls) for the profile owned by
+[diagnostics and logging](../architecture/logging.md). On confirmation the
+client row edits the configuration currently held by the handler and publishes
+the changed profile immediately. The server row edits only the ordinary
+server-settings draft. The
 [server-settings transaction](../architecture/config/changing-server-config.md)
 owns when an accepted server selection takes effect.
 
-Every mouse or keyboard activation reads the live Alt state, with Option serving
-as Alt on macOS. With Alt released, activation cycles between `NORMAL` and
-`DEEP`; a row already showing `DEBUG` exits to `NORMAL` on its next activation
-and cannot return to `DEBUG` without Alt. With Alt held, activation cycles
-`NORMAL` → `DEEP` → `DEBUG` → `NORMAL`. Shift has no special role, and
-mouse-wheel input remains list scrolling and never selects. Releasing Alt is not
-itself an edit: it changes neither the selected value nor the server draft, does
-not publish a profile, and leaves the caption unchanged. A row left at `DEBUG`
-therefore keeps that caption until an activation changes the value. The screen
-keeps no unlock, reveal, or per-row access state across activations, navigation,
-resize, or close.
+Each opening by mouse or keyboard checks the physical Alt key once (Option on
+macOS). The menu offers `NORMAL` and `DEEP`, followed by `DEBUG` only if Alt
+was down when the menu opened. Pressing or releasing Alt while the menu is open
+changes neither its choices nor the selected profile. The next opening checks
+Alt again. If `DEBUG` is already selected, opening without Alt keeps the
+`DEBUG` caption but omits that choice from the menu.
 
 A read-only server viewer sees the authoritative value, including `DEBUG`, but
-cannot activate the row.
+cannot open the menu.
 
-Both rows provide native hover and keyboard-focus help localized in every
-bundled locale. The help distinguishes the redacted `NORMAL` profile from
-unredacted detailed profiles and keeps `DEBUG` and the activation modifier
-undisclosed.
+Each profile's help explains whether the log hides or includes sensitive
+information. The button and the ordinary choices give no hint that `DEBUG`
+exists. Its help appears only when the choice is visible. All help keeps the
+activation gesture undisclosed.
 
 ## Performance monitor controls
 
@@ -452,7 +487,7 @@ them.
 
 The client scope has no presentation-policy category. The server scope's
 Server Presentation category contains only the Server Policy editor, with one
-target-type selection over exactly the five fixed target types. The editor has
+target-type dropdown over exactly the five fixed target types. The editor has
 no property-entry control: property selections are not configured in the GUI.
 The field list uses the connection's
 [accepted field catalogue](../architecture/presentation/presentation_snapshot.md#field-manifest-and-value-model).
@@ -465,10 +500,13 @@ policy page.
 
 The category shows the selected target type's persisted white list, black list,
 and whitelist-only rule. The connection-scoped mirror retains all five
-target-type views, but the page renders one selected type at a time. The mirror
-has no authoritative values before the first successful snapshot: until then the
-status line presents the unsupported, unknown, loading, timed-out, or errored
-state instead of a selector list, and a silent or timed-out request is never
+target-type views, but the page renders one selected type at a time. The
+target-type dropdown switches only the local view, stays available to a
+read-only viewer, preserves selector drafts, and sends no rule-view read or
+policy mutation request. The mirror has no authoritative values before the
+first successful snapshot: until then the status line presents the unsupported,
+unknown, loading, timed-out, or errored state instead of a selector list,
+and a silent or timed-out request is never
 reported as an unsupported route. Once a view is known, its field outcome labels
 and retained selectors remain visible with their state while a request is
 pending or the last response failed; only a known empty list is rendered as

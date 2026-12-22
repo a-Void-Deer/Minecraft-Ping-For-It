@@ -50,7 +50,7 @@ class ServerSettingsModelTest {
 		long requestId = model.beginExpansion();
 		assertTrue(model.applySnapshot(requestId, READ_ONLY));
 
-		model.cycleDefaultChannelMode();
+		model.setDefaultChannelMode(ChannelMode.GLOBAL);
 		model.togglePlayerTracking();
 		model.setMsToRegenerateText("2500");
 		model.setRateLimitText("99");
@@ -92,14 +92,14 @@ class ServerSettingsModelTest {
 
 		assertTrue(model.applySnapshot(requestId, EDITABLE));
 		assertTrue(model.canEdit());
-		model.cycleDefaultChannelMode();
+		model.setDefaultChannelMode(ChannelMode.TEAM_ONLY);
 		model.setMsToRegenerateText("2500");
 		model.setSyncDurationText("23");
 
 		var plan = model.updatePlan().orElseThrow();
 		assertEquals(ServerConfigUpdate.DEFAULT_CHANNEL_MODE | ServerConfigUpdate.MS_TO_REGENERATE
 			| ServerConfigUpdate.SYNC_DURATION, plan.changedFields());
-		assertEquals(ChannelMode.DISABLED, plan.defaultChannelMode());
+		assertEquals(ChannelMode.TEAM_ONLY, plan.defaultChannelMode());
 		assertEquals(2500, plan.msToRegenerate());
 		assertEquals(5, plan.rateLimit());
 		assertEquals(23, plan.syncDuration());
@@ -125,7 +125,7 @@ class ServerSettingsModelTest {
 		long requestId = model.beginExpansion();
 		assertTrue(model.applySnapshot(requestId, EDITABLE));
 
-		model.cycleDefaultChannelMode();
+		model.setDefaultChannelMode(ChannelMode.DISABLED);
 
 		assertEquals(ChannelMode.DISABLED, model.defaultChannelMode());
 		assertEquals(ChannelMode.AUTO, model.authoritativeDefaultChannelMode());
@@ -306,11 +306,9 @@ class ServerSettingsModelTest {
 		long requestId = model.beginExpansion();
 		model.applySnapshot(requestId, EDITABLE);
 
-		model.cycleDefaultChannelMode();
-		assertTrue((model.dirtyFields() & ServerConfigUpdate.DEFAULT_CHANNEL_MODE) != 0);
-		for (int i = 1; i < ChannelMode.values().length; i++) {
-			model.cycleDefaultChannelMode();
-		}
+		model.setDefaultChannelMode(ChannelMode.GLOBAL);
+		assertEquals(ServerConfigUpdate.DEFAULT_CHANNEL_MODE, model.dirtyFields());
+		model.setDefaultChannelMode(EDITABLE.defaultChannelMode());
 		assertEquals(0, model.dirtyFields());
 
 		model.togglePlayerTracking();

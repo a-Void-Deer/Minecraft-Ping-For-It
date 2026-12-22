@@ -1,5 +1,7 @@
 package nx.pingwheel.common.screen;
 
+import com.mojang.blaze3d.pipeline.RenderCall;
+import com.mojang.blaze3d.systems.RenderSystem;
 import it.unimi.dsi.fastutil.booleans.BooleanConsumer;
 import net.minecraft.ChatFormatting;
 import net.minecraft.Util;
@@ -21,6 +23,8 @@ import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.components.tabs.Tab;
 import net.minecraft.client.gui.components.tabs.TabManager;
 import net.minecraft.client.gui.components.tabs.TabNavigationBar;
+import net.minecraft.client.gui.narration.NarrationElementOutput;
+import net.minecraft.client.gui.navigation.CommonInputs;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
@@ -30,6 +34,7 @@ import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import nx.pingwheel.common.CommonClient;
+import nx.pingwheel.common.config.ChannelMode;
 import nx.pingwheel.common.config.ClientConfig;
 import nx.pingwheel.common.config.CooldownFeedbackMode;
 import nx.pingwheel.common.config.DirectionIndicatorPosition;
@@ -67,6 +72,7 @@ import nx.pingwheel.common.screen.SettingsNavigationModel.Category;
 import nx.pingwheel.common.screen.SettingsNavigationModel.Page;
 import nx.pingwheel.common.screen.SettingsNavigationModel.Scope;
 import org.apache.logging.log4j.Level;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Unmodifiable;
@@ -83,6 +89,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.BiFunction;
+import java.util.function.Function;
 import java.util.function.IntConsumer;
 import java.util.function.IntSupplier;
 import java.util.function.Supplier;
@@ -92,7 +99,11 @@ import static nx.pingwheel.common.CommonClient.Game;
 import static nx.pingwheel.common.config.ClientConfig.*;
 import static nx.pingwheel.common.config.ClientConfigBounds.*;
 import static nx.pingwheel.common.config.SpatialSelectorSettings.*;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_DOWN;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_TAB;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_UP;
+import static org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_LEFT;
 
 public class SettingsScreen extends OptionsSubScreen {
 	private static final long NO_REQUEST = -1L;
@@ -110,6 +121,15 @@ public class SettingsScreen extends OptionsSubScreen {
 
 	private final @Nullable Screen parent;
 	private @Nullable SettingsOptionsList settingsList;
+	private @Nullable SettingsDropdownMenu<?> dropdownMenu;
+	private ScreenRectangle dropdownAnchor = ScreenRectangle.empty();
+	private @Nullable ScreenRectangle invalidatedDropdownBounds;
+	private @Nullable ServerLeafAccess mountedAccess;
+	private @Nullable PermissionRefresh permissionRefresh;
+	private boolean suppressStaleHover;
+	private final Set<Integer> selectionKeysDown = new HashSet<>();
+	private final Set<Integer> dropdownKeysAwaitingRelease = new HashSet<>();
+	private final @NotNull Set<@NotNull Integer> clicksAwaitingRelease = new HashSet<>();
 	private @Nullable TabNavigationBar scopeTabBar;
 	private @Nullable Button primaryButton;
 	private @Nullable Button resetAllButton;
@@ -148,6 +168,17 @@ public class SettingsScreen extends OptionsSubScreen {
 	private final Map<String, MutableComponent> presentationQuickFeedback = new HashMap<>();
 	private @Nullable PresentationQuickAction presentationPendingQuickAction;
 	private long presentationCatalogStamp = -1L;
+
+	@NotNullByDefault
+	private record ServerLeafAccess(@NotNull Page page, boolean editable) {
+	}
+
+	@NotNullByDefault
+	private record PermissionRefresh(
+		@NotNull @Unmodifiable Map<@NotNull String, @NotNull ScreenRectangle> activeBounds,
+		@Nullable ScreenRectangle menuBounds
+	) {
+	}
 
 	/** One quick field-id rule toggle waiting for its correlated server response. */
 	@NotNullByDefault
@@ -273,6 +304,7 @@ public class SettingsScreen extends OptionsSubScreen {
 	public void tick() {
 		this.refreshClientConfig();
 		this.updatePermissionState(true);
+		this.closeInvalidDropdown();
 		// Team membership can change while the channel page is open; resolve the
 		// hint kind every tick but rebuild its text only when the kind changes.
 		this.refreshChannelPlaceholder();
@@ -293,66 +325,261 @@ public class SettingsScreen extends OptionsSubScreen {
 		}
 	}
 
+	@Nullable SettingsDropdownMenu<?> dropdownMenu() {
+		return this.dropdownMenu;
+	}
+
+	private boolean canUseDropdown(SettingsDropdownButton<?> button) {
+		return this.minecraft != null && this.minecraft.screen == this
+			&& this.config == this.clientConfigSupplier.get()
+			&& this.settingsList != null && this.canRestoreFocus(button)
+			&& this.keyedWidgets.containsValue(button)
+			&& this.settingsList.getRectangle().overlaps(button.getRectangle())
+			&& (this.navigation.scope() == Scope.CLIENT || this.navigation.current() == Page.SERVER_PRESENTATION
+				|| this.serverSettings.canEdit());
+	}
+
+	private void openDropdown(SettingsDropdownButton<?> button) {
+		if (this.dropdownMenu != null) {
+			this.cancelDropdown();
+			return;
+		}
+		if (this.settingsList == null || !this.canUseDropdown(button)) return;
+		this.dropdownMenu = button.open(this.settingsList.getY(), this.settingsList.getBottom());
+		if (this.dropdownMenu != null) {
+			this.dropdownAnchor = button.getRectangle();
+			this.invalidatedDropdownBounds = null;
+			// A mouse opening can inherit activation keys held before the menu existed.
+			this.dropdownKeysAwaitingRelease.addAll(this.selectionKeysDown);
+		}
+	}
+
+	private void closeInvalidDropdown() {
+		if (this.dropdownMenu == null) return;
+		final var owner = this.dropdownMenu.owner();
+		if (!this.canUseDropdown(owner) || !this.dropdownAnchor.equals(owner.getRectangle())) {
+			this.invalidateDropdown();
+		}
+	}
+
+	/** A replacement tree may already receive input while the previous menu is still on screen. */
+	private void invalidateDropdown() {
+		if (this.dropdownMenu == null) return;
+		final var bounds = this.dropdownMenu.bounds();
+		this.cancelDropdown();
+		this.invalidatedDropdownBounds = bounds;
+	}
+
+	private void cancelDropdown() {
+		this.invalidatedDropdownBounds = null;
+		final @Nullable var menu = this.dropdownMenu;
+		this.dropdownMenu = null;
+		if (menu != null) menu.close();
+	}
+
+	@Override
+	public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+		this.closeInvalidDropdown();
+		// Native list narration prefers the hovered row over the focused one. A
+		// stationary cursor over a keyboard-confirmed item is not a new hover.
+		final boolean hideHover = this.dropdownMenu != null || this.suppressStaleHover;
+		super.render(graphics, hideHover ? -1 : mouseX, hideHover ? -1 : mouseY, partialTick);
+		if (this.dropdownMenu != null) {
+			// Keyboard focus can still queue an underlying tooltip for renderWithTooltip.
+			this.clearTooltipForNextRenderPass();
+			this.dropdownMenu.render(graphics, mouseX, mouseY, partialTick);
+		}
+		this.finishSettingsFrame(RenderSystem::recordRenderCall);
+	}
+
+	void finishSettingsFrame(@NotNull Consumer<@NotNull RenderCall> enqueue) {
+		final @Nullable PermissionRefresh refresh = this.permissionRefresh;
+		final @Nullable ScreenRectangle bounds = this.invalidatedDropdownBounds;
+		if (refresh == null && bounds == null) return;
+		// flipFrame polls input before replaying the queue and swapping buffers.
+		// That poll can itself have installed a newer guard for the next frame.
+		enqueue.accept(() -> {
+			if (this.permissionRefresh == refresh) this.permissionRefresh = null;
+			if (this.invalidatedDropdownBounds == bounds) this.invalidatedDropdownBounds = null;
+		});
+	}
+
+	@Override
+	protected void updateNarratedWidget(NarrationElementOutput output) {
+		this.closeInvalidDropdown();
+		if (this.dropdownMenu != null) this.dropdownMenu.updateNarration(output.nest());
+		else super.updateNarratedWidget(output);
+	}
+
 	@Override
 	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-		if (keyCode == GLFW_KEY_ESCAPE && this.escapeAwaitingRelease) return true;
-		return this.dispatchInput(true, () -> this.dispatchKeyPressed(keyCode, scanCode, modifiers));
+		if (keyCode == GLFW_KEY_ESCAPE) {
+			if (this.escapeAwaitingRelease) return true;
+			this.escapeAwaitingRelease = true;
+		}
+		// Capture before dispatch: confirming can rebuild the page, and a stale
+		// menu can disappear during the initial config refresh instead.
+		final boolean repeat = this.dropdownKeysAwaitingRelease.contains(keyCode);
+		if (CommonInputs.selected(keyCode)) {
+			this.selectionKeysDown.add(keyCode);
+			if (this.dropdownMenu != null) this.dropdownKeysAwaitingRelease.add(keyCode);
+		}
+		return this.dispatchInput(true, () -> repeat || this.dispatchKeyPressed(keyCode, scanCode, modifiers));
 	}
 
 	@Override
 	public boolean keyReleased(int keyCode, int scanCode, int modifiers) {
 		if (keyCode == GLFW_KEY_ESCAPE) this.escapeAwaitingRelease = false;
-		return this.dispatchInput(true, () -> super.keyReleased(keyCode, scanCode, modifiers));
+		this.selectionKeysDown.remove(keyCode);
+		final boolean captured = this.dropdownKeysAwaitingRelease.remove(keyCode);
+		return this.dispatchInput(true, () -> captured || this.dropdownMenu != null
+			|| super.keyReleased(keyCode, scanCode, modifiers));
 	}
 
 	@Override
 	public boolean charTyped(char character, int modifiers) {
-		return this.dispatchInput(true, () -> super.charTyped(character, modifiers));
-	}
-
-	@Override
-	public boolean mouseReleased(double mouseX, double mouseY, int button) {
-		return this.dispatchInput(false, () -> super.mouseReleased(mouseX, mouseY, button));
+		return this.dispatchInput(true, () -> this.dropdownMenu != null || super.charTyped(character, modifiers));
 	}
 
 	private boolean dispatchKeyPressed(int keyCode, int scanCode, int modifiers) {
-		if (keyCode == GLFW_KEY_ESCAPE) {
-			this.escapeAwaitingRelease = true;
-			if (navigation.isLeaf()) {
-				this.navigateBack();
-				return true;
+		final @Nullable var menu = this.dropdownMenu;
+		if (menu != null) {
+			if (CommonInputs.selected(keyCode)) {
+				this.dropdownMenu = null;
+				this.suppressStaleHover = true;
+				menu.confirm();
+			} else if (keyCode == GLFW_KEY_UP || keyCode == GLFW_KEY_DOWN) {
+				menu.move(keyCode == GLFW_KEY_UP ? -1 : 1);
+			} else if (keyCode == GLFW_KEY_ESCAPE || keyCode == GLFW_KEY_TAB) {
+				this.cancelDropdown();
+				if (keyCode == GLFW_KEY_TAB) super.keyPressed(keyCode, scanCode, modifiers);
 			}
+			return true;
+		}
+		if (keyCode == GLFW_KEY_ESCAPE && navigation.isLeaf()) {
+			this.navigateBack();
+			return true;
 		}
 		if (navigation.isOverview() && this.scopeTabBar != null && this.scopeTabBar.keyPressed(keyCode)) {
 			return true;
 		}
-		return super.keyPressed(keyCode, scanCode, modifiers);
+		final boolean handled = super.keyPressed(keyCode, scanCode, modifiers);
+		if (this.dropdownMenu != null) this.cancelMouseGesture();
+		return handled;
+	}
+
+	@Override
+	public void mouseMoved(double mouseX, double mouseY) {
+		this.suppressStaleHover = false;
+		final @Nullable var menu = this.dropdownMenu;
+		if (menu == null) {
+			super.mouseMoved(mouseX, mouseY);
+			return;
+		}
+		this.dispatchInput(false, () -> {
+			menu.mouseMoved(mouseX, mouseY);
+			return true;
+		});
 	}
 
 	@Override
 	public boolean mouseClicked(double mouseX, double mouseY, int button) {
-		return this.dispatchInput(false, () -> super.mouseClicked(mouseX, mouseY, button));
+		this.suppressStaleHover = false;
+		final @Nullable var menu = this.dropdownMenu;
+		if (menu != null || this.overDismissedMenu((int) mouseX, (int) mouseY)) {
+			this.clicksAwaitingRelease.add(button);
+			this.dispatchInput(false, () -> {
+				if (menu != null && !menu.beginScroll(mouseX, mouseY, button)) {
+					this.dropdownMenu = null;
+					menu.click(mouseX, mouseY, button);
+				}
+				return true;
+			});
+			// The press also counts if the config refresh inside dispatch swallowed it.
+			this.invalidatedDropdownBounds = null;
+			return true;
+		}
+		this.clicksAwaitingRelease.remove(button);
+		return this.dispatchInput(false, () -> {
+			if (button == GLFW_MOUSE_BUTTON_LEFT && this.newlyExposedControl(mouseX, mouseY)) {
+				this.clicksAwaitingRelease.add(button);
+				return true;
+			}
+			final boolean handled = super.mouseClicked(mouseX, mouseY, button);
+			if (this.dropdownMenu != null) {
+				// Native containers install their drag flags *after* the button opens.
+				this.cancelMouseGesture();
+				this.clicksAwaitingRelease.add(button);
+			}
+			return handled;
+		});
+	}
+
+	private boolean overDismissedMenu(int x, int y) {
+		if (this.invalidatedDropdownBounds != null && this.invalidatedDropdownBounds.containsPoint(x, y)) return true;
+		final @Nullable ScreenRectangle menu = this.permissionRefresh == null ? null : this.permissionRefresh.menuBounds();
+		return menu != null && menu.containsPoint(x, y);
+	}
+
+	private boolean newlyExposedControl(double mouseX, double mouseY) {
+		final @Nullable PermissionRefresh refresh = this.permissionRefresh;
+		if (refresh == null || this.settingsList == null || !this.settingsList.isMouseOver(mouseX, mouseY)) return false;
+		for (final Map.@NotNull Entry<@NotNull String, @NotNull AbstractWidget> entry : this.keyedWidgets.entrySet()) {
+			final @NotNull AbstractWidget widget = entry.getValue();
+			if (!widget.active || !widget.visible || !widget.isMouseOver(mouseX, mouseY)) continue;
+			final @Nullable ScreenRectangle previous = refresh.activeBounds().get(entry.getKey());
+			return previous == null || !previous.containsPoint((int) mouseX, (int) mouseY);
+		}
+		return false;
+	}
+
+	@Override
+	public boolean mouseReleased(double mouseX, double mouseY, int button) {
+		final boolean captured = this.clicksAwaitingRelease.remove(button);
+		return this.dispatchInput(false, () -> {
+			if (this.dropdownMenu == null) return captured || super.mouseReleased(mouseX, mouseY, button);
+			this.dropdownMenu.endScroll(button);
+			return true;
+		});
 	}
 
 	@Override
 	public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
-		return this.dispatchInput(false, () -> super.mouseDragged(mouseX, mouseY, button, dragX, dragY));
+		this.suppressStaleHover = false;
+		return this.dispatchInput(false, () -> {
+			if (this.dropdownMenu != null) {
+				this.dropdownMenu.dragScroll(mouseY, button);
+				return true;
+			}
+			return this.clicksAwaitingRelease.contains(button)
+				|| super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+		});
 	}
 
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-		return this.dispatchInput(false, () -> super.mouseScrolled(mouseX, mouseY, scrollX, scrollY));
+		this.suppressStaleHover = false;
+		return this.dispatchInput(false, () -> {
+			if (this.dropdownMenu == null) return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+			this.dropdownMenu.scroll(scrollY);
+			return true;
+		});
 	}
 
 	/** Complete native focus/callback dispatch before changing row membership, and never move a live drag. */
 	private boolean dispatchInput(boolean keyboardInput, Supplier<Boolean> callback) {
 		final boolean outermost = !this.dispatchingInput;
+		final @Nullable var menu = this.dropdownMenu;
 		if (outermost) {
 			this.refreshClientConfig();
 		} else if (this.config != this.clientConfigSupplier.get()) {
 			// Let the outer input finish unwinding before replacing its widgets.
-			return false;
+			this.invalidateDropdown();
+			return menu != null;
 		}
+		// An event targeting an invalidated menu never belongs to the replacement tree.
+		this.closeInvalidDropdown();
+		if (menu != null && menu != this.dropdownMenu) return true;
 		this.dispatchingInput = true;
 		try {
 			final boolean handled = this.inputActions.dispatch(callback);
@@ -360,7 +587,7 @@ public class SettingsScreen extends OptionsSubScreen {
 			// geometry-only completion; neither may replace the other's action.
 			if (outermost && this.minecraft != null && this.minecraft.screen == this) {
 				this.refreshClientConfig();
-				if (!this.isDragging()) {
+				if (!this.isDragging() && this.dropdownMenu == null) {
 					this.rebuildAfterSizeSliderEdit();
 					if (this.settingsList != null) this.settingsList.reflowRowsIfNeeded(keyboardInput);
 				}
@@ -390,6 +617,7 @@ public class SettingsScreen extends OptionsSubScreen {
 
 	@Override
 	public void onClose() {
+		this.cancelDropdown();
 		this.saveCurrentViewState();
 		this.inputActions.runAfterDispatch(this::performClose);
 	}
@@ -411,12 +639,23 @@ public class SettingsScreen extends OptionsSubScreen {
 	public void removed() {
 		// A dialog receives the release that ends its opener's click. Cancel
 		// every retained gesture owner, but keep focus and draft/widget state.
-		this.setDragging(false);
-		if (this.settingsList != null) this.settingsList.cancelMouseGesture();
+		this.cancelDropdown();
+		this.mountedAccess = null;
+		this.permissionRefresh = null;
+		this.cancelMouseGesture();
+		this.suppressStaleHover = false;
+		this.selectionKeysDown.clear();
+		this.clicksAwaitingRelease.clear();
+		this.dropdownKeysAwaitingRelease.clear();
 		this.escapeAwaitingRelease = false;
 		// Our confirmations keep the session live while covering the page.
 		if (this.confirmation == null) this.stopListening();
 		// ClientConfig owns persistence, not the vanilla OptionsSubScreen.
+	}
+
+	private void cancelMouseGesture() {
+		this.setDragging(false);
+		if (this.settingsList != null) this.settingsList.cancelMouseGesture();
 	}
 
 	private void stopListening() {
@@ -428,6 +667,7 @@ public class SettingsScreen extends OptionsSubScreen {
 
 	@Override
 	public void repositionElements() {
+		this.invalidateDropdown();
 		if (this.settingsList == null || this.pageTitle == null) {
 			return;
 		}
@@ -581,16 +821,54 @@ public class SettingsScreen extends OptionsSubScreen {
 	}
 
 	private void performNavigateBack() {
+		this.cancelDropdown();
 		this.flushOptionWidgets();
 		if (navigation.back()) {
 			this.rebuildPage(false);
 		}
 	}
 
+	private @Nullable ServerLeafAccess serverLeafAccess() {
+		final @NotNull Page page = this.navigation.current();
+		if (page.scope() != Scope.SERVER || !page.isLeaf()) return null;
+		// Match the widgets: a loading page or pending policy request also disables editing.
+		return new ServerLeafAccess(page, page == Page.SERVER_PRESENTATION
+			? this.canMutateServerPresentation() : this.serverSettings.canEdit());
+	}
+
+	/** The models already hold the new permissions when their callbacks rebuild the mounted tree. */
+	private void updateMountedAccess() {
+		final @Nullable ServerLeafAccess previous = this.mountedAccess;
+		final @Nullable ServerLeafAccess next = this.serverLeafAccess();
+		this.mountedAccess = next;
+		if (previous == null || next == null || previous.page() != next.page()) {
+			this.permissionRefresh = null;
+			return;
+		}
+		if (previous.editable() == next.editable()) return;
+
+		final @NotNull Map<@NotNull String, @NotNull ScreenRectangle> active = new HashMap<>();
+		this.keyedWidgets.forEach((@NotNull String key, @NotNull AbstractWidget widget) -> {
+			if (widget.active && widget.visible) active.put(key, widget.getRectangle());
+		});
+		// Unlike ordinary one-click invalidation, the old menu can cover a still-active
+		// view action through repeated presses or another permission change before swap.
+		@Nullable ScreenRectangle menuBounds = this.invalidatedDropdownBounds;
+		if (menuBounds == null && this.permissionRefresh != null) menuBounds = this.permissionRefresh.menuBounds();
+		this.permissionRefresh = new PermissionRefresh(Map.copyOf(active), menuBounds);
+		this.invalidatedDropdownBounds = null;
+		if (this.isDragging()) {
+			this.clicksAwaitingRelease.add(GLFW_MOUSE_BUTTON_LEFT);
+			this.setDragging(false);
+		}
+	}
+
 	private void rebuildPage(boolean saveCurrentState) {
+		this.invalidateDropdown();
 		if (this.settingsList == null) {
 			return;
 		}
+		this.updateMountedAccess();
 		if (saveCurrentState) {
 			this.saveCurrentViewState();
 		}
@@ -640,6 +918,7 @@ public class SettingsScreen extends OptionsSubScreen {
 	private void refreshClientConfig() {
 		final ClientConfig currentConfig = this.clientConfigSupplier.get();
 		if (this.config == currentConfig) return;
+		this.invalidateDropdown();
 		if (this.settingsList != null && navigation.scope() == Scope.CLIENT && navigation.isLeaf()) {
 			this.rebuildPage(true);
 		} else {
@@ -866,6 +1145,11 @@ public class SettingsScreen extends OptionsSubScreen {
 				this.serverSettings::setTrackingMonitorEnabled);
 		}
 		return switch (setting) {
+			case DIRECTION_INDICATOR_POSITION -> this.dropdown(this.getDirectionIndicatorPositionOption());
+			case PLAYER_INFO_MODE -> this.dropdown(this.getPlayerInfoModeOption());
+			case TEAM_COLOR_MODE -> this.dropdown(this.getTeamColorModeOption());
+			case COOLDOWN_FEEDBACK -> this.dropdown(this.getCooldownFeedbackOption());
+			case ENTITY_BLOCK_RENDER_MODE -> this.dropdown(this.getEntityBlockRenderModeOption());
 			case DIRECTION_INDICATOR_RADIUS -> SettingsStepSlider.crosshairRadius(LanguageUtils.settings(setting.id()),
 				config::getDirectionIndicatorRadius, config::setDirectionIndicatorRadius);
 			case SAFE_ZONE_TOP -> this.createSafeZoneSlider(setting, config::getSafeZoneTop, config::setSafeZoneTop);
@@ -895,14 +1179,11 @@ public class SettingsScreen extends OptionsSubScreen {
 			case PING_DISTANCE -> this.getPingDistanceOption();
 			case MARKER_DISPLAY_DURATION -> this.getMarkerDisplayDurationOption();
 			case ITEM_ICON_VISIBLE -> this.getItemIconsVisibleOption();
-			case DIRECTION_INDICATOR_POSITION -> this.getDirectionIndicatorPositionOption();
 			case ITEM_ICON_BACKPLATE_VISIBLE -> this.getItemIconBackplateVisibleOption();
 			case MARKER_NAME_COLOR_ENABLED -> this.getMarkerNameColorEnabledOption();
 			case MARKER_CONTENT_COLOR_ENABLED -> this.getMarkerContentColorEnabledOption();
 			case PRESERVE_COLORED_TARGET_NAMES -> this.getPreserveColoredTargetNamesOption();
 			case MAX_TARGET_INFO_LINES -> this.getMaxTargetInfoLinesOption();
-			case PLAYER_INFO_MODE -> this.getPlayerInfoModeOption();
-			case TEAM_COLOR_MODE -> this.getTeamColorModeOption();
 			case MARK_TRANSPARENT_BLOCKS -> this.getMarkTransparentBlocksOption();
 			case MARK_BLACKLISTED_TARGETS -> this.getMarkBlacklistedTargetsOption();
 			case MARK_FLUIDS -> this.getMarkFluidsOption();
@@ -937,8 +1218,6 @@ public class SettingsScreen extends OptionsSubScreen {
 			case PRECISE_CAPTURE_PERIOD_TICKS -> this.getPreciseCapturePeriodTicksOption();
 			case PING_VOLUME -> this.getPingVolumeOption();
 			case CONFIGURATION_NOTICE_SIZE -> this.getConfigurationNoticeSizeOption();
-			case COOLDOWN_FEEDBACK -> this.getCooldownFeedbackOption();
-			case ENTITY_BLOCK_RENDER_MODE -> this.getEntityBlockRenderModeOption();
 			default -> throw new IllegalArgumentException("setting needs a dedicated row adapter: " + setting);
 		};
 		final AbstractWidget widget = option.createButton(Game.options, 0, 0, SettingsScreenLayout.LARGE_WIDGET_WIDTH);
@@ -1355,18 +1634,18 @@ public class SettingsScreen extends OptionsSubScreen {
 	private void addPresentationServerPanel() {
 		this.addPresentationServerStatusRows();
 		final @Nullable var state = this.presentationPolicyState;
-		final var typeButton = Button.builder(
-			LanguageUtils.settings("presentation").path("target_type", selectedPresentationTargetType).get(),
-			ignored -> {
-				int index = PresentationSettings.TARGET_TYPE_IDS.indexOf(selectedPresentationTargetType);
-				selectedPresentationTargetType = PresentationSettings.TARGET_TYPE_IDS.get(
-					(index + 1) % PresentationSettings.TARGET_TYPE_IDS.size());
-				this.rebuildPage(true);
-			})
-			.bounds(0, 0, SettingsScreenLayout.LARGE_WIDGET_WIDTH, SettingsScreenLayout.ROW_HEIGHT)
-			.build();
-		typeButton.setTooltip(Tooltip.create(LanguageUtils.settings("presentation.target_type.tooltip").get()));
-		this.addFullWidth("presentation_target_type", typeButton);
+		final var targetType = LanguageUtils.settings("presentation").path("target_type");
+		final Function<String, Component> title = id -> targetType.path(id).get();
+		final @NotNull Function<@NotNull String, @NotNull Tooltip> valueTooltip =
+			id -> Tooltip.create(targetType.path(id, "tooltip").get());
+		// Changing the view is local, even for read-only viewers and pending requests.
+		this.addFullWidth("presentation_target_type", this.dropdown(new SettingsChoice<>(
+			() -> this.selectedPresentationTargetType, () -> PresentationSettings.TARGET_TYPE_IDS,
+			title, title, Tooltip.create(targetType.path("tooltip").get()), valueTooltip,
+			id -> {
+				this.selectedPresentationTargetType = id;
+				this.inputActions.runAfterDispatch(() -> this.rebuildPage(true));
+			})));
 		this.addHeading(LanguageUtils.settings("presentation").path("fields", "title").get());
 		this.addPresentationFieldCatalog(
 			"server_" + selectedPresentationTargetType,
@@ -1931,9 +2210,17 @@ public class SettingsScreen extends OptionsSubScreen {
 		return button;
 	}
 
-	private LoggingProfileButton createLoggingProfileButton(boolean server) {
+	private <T> @NotNull SettingsDropdownButton<@NotNull T> dropdown(@NotNull SettingsChoice<@NotNull T> choice) {
+		return new SettingsDropdownButton<>(choice, this::openDropdown);
+	}
+
+	private @NotNull SettingsDropdownButton<@NotNull LoggingProfile> createLoggingProfileButton(boolean server) {
 		final Setting setting = server ? Setting.SERVER_LOGGING_PROFILE : Setting.LOGGING_PROFILE;
-		final MutableComponent label = LanguageUtils.settings(setting.id()).get();
+		final var text = LanguageUtils.settings(setting.id());
+		final Function<LoggingProfile, Component> valueText = profile ->
+			LanguageUtils.of("value", profile.name().toLowerCase(java.util.Locale.ROOT)).get();
+		final @NotNull Function<@NotNull LoggingProfile, @NotNull Tooltip> valueTooltip = profile ->
+			Tooltip.create(text.path(profile.name().toLowerCase(java.util.Locale.ROOT), "tooltip").get());
 		final ClientConfig pageConfig = this.config;
 		final Supplier<LoggingProfile> current = server ? this.serverSettings::loggingProfile : pageConfig::getLoggingProfile;
 		final Consumer<LoggingProfile> select = profile -> {
@@ -1948,30 +2235,27 @@ public class SettingsScreen extends OptionsSubScreen {
 			// native focus update finishes before its widget tree is replaced.
 			this.inputActions.runAfterDispatch(this::refreshMonitorSection);
 		};
-		final LoggingProfileButton button = new LoggingProfileButton(
-			() -> this.loggingProfileRowText(label, current.get()),
+		final @NotNull SettingsDropdownButton<@NotNull LoggingProfile> button = this.dropdown(new SettingsChoice<>(
 			current,
-			select,
-			Screen::hasAltDown);
+			() -> Screen.hasAltDown()
+				? List.of(LoggingProfile.NORMAL, LoggingProfile.DEEP, LoggingProfile.DEBUG)
+				: List.of(LoggingProfile.NORMAL, LoggingProfile.DEEP),
+			valueText,
+			profile -> LanguageUtils.settings("format.name_value").get(text.get(), valueText.apply(profile)),
+			Tooltip.create(text.path("tooltip").get()), valueTooltip, select));
 		button.active = !server || this.serverSettings.canEdit();
-		button.setTooltip(Tooltip.create(this.loggingProfileTooltip(server)));
 		return button;
 	}
 
-	private MutableComponent loggingProfileRowText(Component label, LoggingProfile profile) {
-		return LanguageUtils.settings("format.name_value").get(label,
-			LanguageUtils.of("value", profile.name().toLowerCase(java.util.Locale.ROOT)).get());
-	}
-
-	private Component loggingProfileTooltip(boolean server) {
-		return LanguageUtils.settings(server ? "server_logging_profile" : "logging_profile").path("tooltip").get();
-	}
-
-	private Button createServerChannelModeButton() {
-		final var button = this.createServerValueButton(
-			"default_channel_mode",
-			() -> LanguageUtils.of("value", this.serverSettings.defaultChannelMode().toString()).get(),
-			this.serverSettings::cycleDefaultChannelMode);
+	private @NotNull SettingsDropdownButton<@NotNull ChannelMode> createServerChannelModeButton() {
+		final var text = LanguageUtils.settings(Setting.DEFAULT_CHANNEL_MODE.id());
+		final Function<ChannelMode, Component> valueText = mode -> LanguageUtils.of("value", mode.toString()).get();
+		final @NotNull Function<@NotNull ChannelMode, @NotNull Tooltip> valueTooltip =
+			mode -> Tooltip.create(text.path(mode.toString(), "tooltip").get());
+		final @NotNull SettingsDropdownButton<@NotNull ChannelMode> button = this.dropdown(new SettingsChoice<>(
+			() -> Objects.requireNonNull(this.serverSettings.defaultChannelMode()), () -> List.of(ChannelMode.values()),
+			valueText, mode -> this.serverRowText(text.get(), valueText.apply(mode)),
+			Tooltip.create(text.path("tooltip").get()), valueTooltip, this.serverSettings::setDefaultChannelMode));
 		button.active = this.serverSettings.canEdit();
 		return button;
 	}
@@ -2425,6 +2709,7 @@ public class SettingsScreen extends OptionsSubScreen {
 			return;
 		}
 
+		this.invalidateDropdown();
 		final boolean wasDenied = this.serverSettings.accessDenied();
 		this.serverSettings.setClientPermission(permission);
 		this.serverValidationMessage = null;
@@ -2463,6 +2748,7 @@ public class SettingsScreen extends OptionsSubScreen {
 	}
 
 	public void onServerDisconnected() {
+		this.invalidateDropdown();
 		this.serverSettings.resetForDisconnect();
 		this.serverValidationMessage = null;
 		this.refreshChannelPlaceholder();
@@ -2842,12 +3128,12 @@ public class SettingsScreen extends OptionsSubScreen {
 			() -> LanguageUtils.settings("mark_fluids.tooltip").get());
 	}
 
-	OptionInstance<DirectionIndicatorPosition> getDirectionIndicatorPositionOption() {
+	@NotNull SettingsChoice<@NotNull DirectionIndicatorPosition> getDirectionIndicatorPositionOption() {
 		final var text = LanguageUtils.settings(Setting.DIRECTION_INDICATOR_POSITION.id());
 		final ClientConfig pageConfig = this.config;
 		return OptionUtils.ofEnum(text.getKey(), DirectionIndicatorPosition.class,
 			position -> LanguageUtils.of("value", Setting.DIRECTION_INDICATOR_POSITION.id(), position.toString()).get(),
-			position -> text.path("tooltip").get(),
+			position -> text.path(position.toString(), "tooltip").get(),
 			pageConfig::getDirectionIndicatorPosition,
 			position -> {
 				pageConfig.setDirectionIndicatorPosition(position);
@@ -2855,7 +3141,7 @@ public class SettingsScreen extends OptionsSubScreen {
 			});
 	}
 
-	OptionInstance<PlayerInfoMode> getPlayerInfoModeOption() {
+	@NotNull SettingsChoice<@NotNull PlayerInfoMode> getPlayerInfoModeOption() {
 		final var text = LanguageUtils.settings("player_info_mode");
 		return OptionUtils.ofEnum(
 			text.getKey(),
@@ -2874,7 +3160,7 @@ public class SettingsScreen extends OptionsSubScreen {
 			config::setPlayerInfoMode);
 	}
 
-	OptionInstance<TeamColorMode> getTeamColorModeOption() {
+	@NotNull SettingsChoice<@NotNull TeamColorMode> getTeamColorModeOption() {
 		final var text = LanguageUtils.settings("team_color_mode");
 		return OptionUtils.ofEnum(
 			text.getKey(),
@@ -3275,7 +3561,7 @@ public class SettingsScreen extends OptionsSubScreen {
 			() -> text.path("tooltip").get());
 	}
 
-	OptionInstance<EntityBlockRenderMode> getEntityBlockRenderModeOption() {
+	SettingsChoice<EntityBlockRenderMode> getEntityBlockRenderModeOption() {
 		final var text = LanguageUtils.settings("entity_block_render_mode");
 		return OptionUtils.ofEnum(text.getKey(),
 			EntityBlockRenderMode.class,
@@ -3285,12 +3571,12 @@ public class SettingsScreen extends OptionsSubScreen {
 			config::setEntityBlockRenderMode);
 	}
 
-	OptionInstance<CooldownFeedbackMode> getCooldownFeedbackOption() {
+	@NotNull SettingsChoice<@NotNull CooldownFeedbackMode> getCooldownFeedbackOption() {
 		final var text = LanguageUtils.settings("cooldown_feedback");
 		return OptionUtils.ofEnum(text.getKey(),
 			CooldownFeedbackMode.class,
 			mode -> LanguageUtils.of("value", mode.toString()).get(),
-			mode -> text.path("tooltip").get(),
+			mode -> text.path(mode.toString(), "tooltip").get(),
 			config::getCooldownFeedback,
 			config::setCooldownFeedback);
 	}
@@ -3419,7 +3705,8 @@ public class SettingsScreen extends OptionsSubScreen {
 		}
 
 		private int textWidth(AbstractWidget widget) {
-			return this.measure.applyAsInt(this.fullLabels.getOrDefault(widget, widget.getMessage()));
+			int width = this.measure.applyAsInt(this.fullLabels.getOrDefault(widget, widget.getMessage()));
+			return widget instanceof SettingsDropdownButton<?> ? width + SettingsDropdownButton.ICON_WIDTH : width;
 		}
 
 		@Override

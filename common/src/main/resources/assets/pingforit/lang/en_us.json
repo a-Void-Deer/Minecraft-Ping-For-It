@@ -100,7 +100,10 @@
 	"settings.pingforit.item_icon_backplate_visible": "Item Icon Background",
 	"settings.pingforit.item_icon_backplate_visible.tooltip": "Background behind item icons on markers.\nOff: show the item icon alone.\nOn: add a translucent background behind it for visibility.",
 	"settings.pingforit.direction_indicator_position": "Off-Screen Target Pointer Position",
-	"settings.pingforit.direction_indicator_position.tooltip": "Where off-screen target pointers appear.\nOff: hide them.\nCrosshair: show them around the crosshair, up to the set radius when space allows.\nScreen Edge: show them inward from the screen edge, inside the margins.",
+	"settings.pingforit.direction_indicator_position.tooltip": "Choose where off-screen target pointers appear.",
+	"settings.pingforit.direction_indicator_position.off.tooltip": "Hide off-screen pointers.",
+	"settings.pingforit.direction_indicator_position.crosshair.tooltip": "Show pointers around the crosshair pointing at targets, up to the set radius.",
+	"settings.pingforit.direction_indicator_position.screen_edge.tooltip": "Point at targets along the boundary formed by the four margins.",
 	"settings.pingforit.direction_indicator_radius": "Off-Screen Target Pointer Radius: %s",
 	"settings.pingforit.direction_indicator_radius.tooltip": "Distance from the crosshair to off-screen target pointers (20–500 px).\nDecrease: keep pointers closer to the crosshair.\nIncrease: place pointers farther out.\nWhen the arrow or icon nears a screen edge, that pointer moves inward along its bearing, keeping a fixed 20 GUI px clearance around the arrow and icon; the selected value stays unchanged.",
 	"settings.pingforit.safe_zone_top": "Top Margin: %s",
@@ -118,11 +121,11 @@
 	"settings.pingforit.mark_fluids": "Mark Fluids",
 	"settings.pingforit.mark_fluids.tooltip": "Whether fluids can be selected.\nOff: ignore fluids.\nOn: allow selecting fluids.",
 	"settings.pingforit.player_info_mode": "Player Info",
-	"settings.pingforit.player_info_mode.tooltip": "Information about who sent the marker.",
-	"settings.pingforit.player_info_mode.hold.tooltip": "Show the marker author's name and head while \"%s\" (%s) is held.",
-	"settings.pingforit.player_info_mode.disabled.tooltip": "Hide author details; target name and distance stay visible.",
-	"settings.pingforit.player_info_mode.always.tooltip": "Keep the author's name and head visible.\nUse a separate label below the marker.",
-	"settings.pingforit.player_info_mode.compact.tooltip": "Show the author's head beside the distance.",
+	"settings.pingforit.player_info_mode.tooltip": "Choose how the sender's name and head are shown.",
+	"settings.pingforit.player_info_mode.hold.tooltip": "Show the sender's name and head while \"%s\" (%s) is held.",
+	"settings.pingforit.player_info_mode.disabled.tooltip": "Hide the sender's name and head.",
+	"settings.pingforit.player_info_mode.always.tooltip": "Always show the sender's name and head below the marker.",
+	"settings.pingforit.player_info_mode.compact.tooltip": "Show the sender's head to the left of the distance.",
 	"settings.pingforit.team_color_mode": "Team Color",
 	"settings.pingforit.team_color_mode.tooltip": "Team formatting for the author label.",
 	"settings.pingforit.team_color_mode.full.tooltip": "Format the author label with team colors; marker colors still follow Ping Type.",
@@ -173,20 +176,30 @@
 	"settings.pingforit.open_block_shape_blacklist_config": "Save, Close & Open Block Shape Config...",
 	"settings.pingforit.open_block_shape_blacklist_config.tooltip": "Save and close Settings, then open the client config file.\nChanges take effect after restarting the client.",
 	"settings.pingforit.logging_profile": "Logging Detail",
-	"settings.pingforit.logging_profile.tooltip": "How much this client writes to the log.\nNormal: hides sensitive information.\nDetailed: includes sensitive information and more detail.",
+	"settings.pingforit.logging_profile.tooltip": "Controls how detailed this client's log is.",
+	"settings.pingforit.logging_profile.normal.tooltip": "Logs a summary and hides sensitive information.",
+	"settings.pingforit.logging_profile.deep.tooltip": "Logs detailed information without redaction, which may include sensitive information.",
+	"settings.pingforit.logging_profile.debug.tooltip": "Logs more diagnostic events, which may include sensitive information. Shows the client performance monitor's HUD settings.",
 	"settings.pingforit.server_logging_profile": "Server Logging Detail",
-	"settings.pingforit.server_logging_profile.tooltip": "How much the server writes to the log.\nNormal: hides sensitive information.\nDetailed: includes sensitive information and more detail.",
+	"settings.pingforit.server_logging_profile.tooltip": "Controls how detailed the server's log is.",
+	"settings.pingforit.server_logging_profile.normal.tooltip": "Logs a summary and hides sensitive information.",
+	"settings.pingforit.server_logging_profile.deep.tooltip": "Logs detailed information without redaction, which may include sensitive information.",
+	"settings.pingforit.server_logging_profile.debug.tooltip": "Logs more diagnostic events, which may include sensitive information. Shows the server's performance data collection settings.",
 	"settings.pingforit.group.logging": "Logging",
 	"value.pingforit.normal": "Normal",
 	"value.pingforit.deep": "Detailed",
 	"value.pingforit.debug": "Debug",
 	"settings.pingforit.entity_block_render_mode": "Entity Block Geometry",
-	"settings.pingforit.entity_block_render_mode.tooltip": "How outlines look on entity blocks.",
+	"settings.pingforit.entity_block_render_mode.tooltip": "Choose how outlines are drawn on entity blocks.",
 	"settings.pingforit.entity_block_render_mode.all.tooltip": "Try every available outline method, including support from other mods. Best chance of a detailed outline.",
 	"settings.pingforit.entity_block_render_mode.compatible.tooltip": "Use the normal outline for most blocks, including modded ones.",
 	"settings.pingforit.entity_block_render_mode.voxel_shape_only.tooltip": "Draw outlines from each block's basic shape. Most reliable, but complex blocks look simpler.",
 	"settings.pingforit.default_channel_mode": "Default Channel Mode",
-	"settings.pingforit.default_channel_mode.tooltip": "How players without a channel are grouped.\nAuto: teammates share a group; players without a team share one group.\nGlobal: all players without a channel share one group.\nTeam Only: requires a team and groups by team.\nDisabled: does not accept pings from players without a channel.",
+	"settings.pingforit.default_channel_mode.tooltip": "Decide whether players without a channel can send pings and who receives them.",
+	"settings.pingforit.default_channel_mode.auto.tooltip": "Without a channel, players share pings within their team, and players without a team share pings with each other.",
+	"settings.pingforit.default_channel_mode.disabled.tooltip": "Fill in a channel before sending pings.",
+	"settings.pingforit.default_channel_mode.global.tooltip": "All players without a channel share pings with each other.",
+	"settings.pingforit.default_channel_mode.team_only.tooltip": "Without a channel, players must be on a team and can only share pings with teammates who also have no channel.",
 	"settings.pingforit.player_tracking_enabled": "Player Tracking",
 	"settings.pingforit.player_tracking_enabled.tooltip": "Whether markers follow the player.\nOff: the marker stays where the player was.\nOn: the marker follows the player.",
 	"settings.pingforit.ms_to_regenerate": "Regeneration Time (ms)",
@@ -592,12 +605,18 @@
   ,"settings.pingforit.scope.server.tooltip": "View server settings; editing requires permission level 3."
   ,"settings.pingforit.navigation.back.tooltip": "Return to this scope's overview."
   ,"settings.pingforit.navigation.done.tooltip": "Save client settings, send server changes, and close."
+  ,"settings.pingforit.dropdown.usage": "Press Enter or Space to confirm, or Escape to cancel"
   ,"settings.pingforit.save_failed.title": "Couldn’t save client settings"
   ,"settings.pingforit.save_failed.message": "If you exit, saving won’t be retried and pending server changes won’t be sent. Client changes already in effect aren’t undone."
   ,"settings.pingforit.save_failed.continue": "Keep Editing"
   ,"settings.pingforit.save_failed.exit": "Exit Without Saving"
   ,"settings.pingforit.presentation.server.tooltip": "Field rules for the selected target type; editing requires permission level 3."
-  ,"settings.pingforit.presentation.target_type.tooltip": "Choose which target type's rules to view and edit."
+  ,"settings.pingforit.presentation.target_type.tooltip": "Choose which target type's marker information display rules to view."
+  ,"settings.pingforit.presentation.target_type.dropped_item.tooltip": "Applies to items on the ground."
+  ,"settings.pingforit.presentation.target_type.entity.tooltip": "Applies to entities such as players, mobs, and minecarts."
+  ,"settings.pingforit.presentation.target_type.entity_block.tooltip": "Applies to blocks with block entities, such as chests and furnaces."
+  ,"settings.pingforit.presentation.target_type.block.tooltip": "Applies to ordinary blocks such as stone and dirt."
+  ,"settings.pingforit.presentation.target_type.location.tooltip": "Applies to markers pointing at a location."
   ,"settings.pingforit.presentation.selector.tooltip": "Field-ID selector, such as minecraft:entity.health or create:kinetic.*.\n* matches only within one namespace or path part and never crosses :.\nUse Add to apply the selector."
   ,"settings.pingforit.presentation.add.tooltip": "Add the entered selector to the current list."
   ,"settings.pingforit.presentation.remove.tooltip": "Remove this selector from the current list."
@@ -849,7 +868,10 @@
 	"monitor.pingforit.hud.format.field_separator": "; ",
 	"monitor.pingforit.hud.format.detail_separator": " ",
 	"settings.pingforit.cooldown_feedback": "Cooldown Feedback",
-	"settings.pingforit.cooldown_feedback.tooltip": "Where to show the local notice when a ping is on cooldown.\nAction Bar: above the hotbar.\nChat: in the chat.\nHidden: do not show it.",
+	"settings.pingforit.cooldown_feedback.tooltip": "Choose how cooldown feedback is shown.",
+	"settings.pingforit.cooldown_feedback.actionbar.tooltip": "Show the notice above the hotbar.",
+	"settings.pingforit.cooldown_feedback.chat.tooltip": "Show the notice in chat.",
+	"settings.pingforit.cooldown_feedback.hidden.tooltip": "Hide the cooldown notice.",
 	"value.pingforit.actionbar": "Action Bar",
 	"value.pingforit.chat": "Chat",
 	"pingforit.chat.create_cooldown": "Ping is on cooldown..."

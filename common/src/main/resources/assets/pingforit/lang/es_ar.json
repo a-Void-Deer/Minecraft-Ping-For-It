@@ -100,7 +100,10 @@
 	"settings.pingforit.item_icon_backplate_visible": "Fondo de íconos de objetos",
 	"settings.pingforit.item_icon_backplate_visible.tooltip": "Fondo detrás de los íconos de objetos en los marcadores.\nDesactivado: mostrar solo el ícono del objeto.\nActivado: añadir un fondo semitransparente para mejorar la visibilidad.",
 	"settings.pingforit.direction_indicator_position": "Posición del puntero de objetivo fuera de pantalla",
-	"settings.pingforit.direction_indicator_position.tooltip": "Dónde aparecen los punteros de objetivo fuera de pantalla.\nDesactivado: ocultarlos.\nPunto de mira: mostrarlos alrededor del punto de mira, hasta el radio configurado cuando haya espacio.\nBorde de la pantalla: mostrarlos hacia dentro desde el borde, dentro de los márgenes.",
+	"settings.pingforit.direction_indicator_position.tooltip": "Dónde aparecen los punteros de objetivo fuera de pantalla.",
+	"settings.pingforit.direction_indicator_position.off.tooltip": "Ocultar los punteros de objetivo fuera de pantalla.",
+	"settings.pingforit.direction_indicator_position.crosshair.tooltip": "Mostrar los punteros alrededor del punto de mira, hasta el radio configurado cuando haya espacio.",
+	"settings.pingforit.direction_indicator_position.screen_edge.tooltip": "Mostrar los punteros en el límite definido por los cuatro márgenes.",
 	"settings.pingforit.direction_indicator_radius": "Radio del puntero de objetivo fuera de pantalla: %s",
 	"settings.pingforit.direction_indicator_radius.tooltip": "Distancia entre el punto de mira y los punteros de objetivo fuera de pantalla (20–500 px).\nReducir: mantener los punteros más cerca del punto de mira.\nAumentar: colocarlos más lejos.\nCuando la flecha o el ícono se acerca al borde de la pantalla, ese puntero se retrae hacia dentro en su misma dirección y deja un margen fijo de 20 px GUI alrededor de ambos; el valor elegido no cambia.",
 	"settings.pingforit.safe_zone_top": "Margen superior: %s",
@@ -118,11 +121,11 @@
 	"settings.pingforit.mark_fluids": "Marcar fluidos",
 	"settings.pingforit.mark_fluids.tooltip": "Si se pueden seleccionar fluidos.\nDesactivado: ignorar los fluidos.\nActivado: permitir seleccionar fluidos.",
 	"settings.pingforit.player_info_mode": "Información del jugador",
-	"settings.pingforit.player_info_mode.tooltip": "Información del autor del marcador.",
+	"settings.pingforit.player_info_mode.tooltip": "Cómo se muestran el nombre y la cabeza del autor del marcador.",
 	"settings.pingforit.player_info_mode.hold.tooltip": "Mostrar el nombre y la cabeza del autor del marcador mientras mantenés «%s» (%s).",
-	"settings.pingforit.player_info_mode.disabled.tooltip": "Ocultar la información del autor; el nombre del objetivo y la distancia siguen visibles.",
-	"settings.pingforit.player_info_mode.always.tooltip": "Mantener visibles el nombre y la cabeza del autor.\nUsar una etiqueta separada debajo del marcador.",
-	"settings.pingforit.player_info_mode.compact.tooltip": "Mostrar la cabeza del autor junto a la distancia.",
+	"settings.pingforit.player_info_mode.disabled.tooltip": "Ocultar el nombre y la cabeza del autor del marcador.",
+	"settings.pingforit.player_info_mode.always.tooltip": "Mostrar siempre el nombre y la cabeza del autor debajo del marcador, en una etiqueta separada.",
+	"settings.pingforit.player_info_mode.compact.tooltip": "Mostrar la cabeza del autor a la izquierda de la distancia.",
 	"settings.pingforit.team_color_mode": "Color de equipo",
 	"settings.pingforit.team_color_mode.tooltip": "Formato de equipo de la etiqueta del autor.",
 	"settings.pingforit.team_color_mode.full.tooltip": "Aplicar el formato de equipo a la etiqueta del autor; los colores de los marcadores siguen el tipo de ping.",
@@ -171,20 +174,30 @@
 	"settings.pingforit.open_block_shape_blacklist_config": "Guardar, cerrar y abrir la configuración de formas de bloques...",
 	"settings.pingforit.open_block_shape_blacklist_config.tooltip": "Guardar y cerrar los ajustes, luego abrir el archivo de configuración del cliente.\nLos cambios se aplican después de reiniciar el cliente.",
 	"settings.pingforit.logging_profile": "Detalle de registro",
-	"settings.pingforit.logging_profile.tooltip": "Cuánto escribe este cliente en el registro.\nNormal: oculta información sensible.\nDetallado: incluye información sensible y más detalles.",
+	"settings.pingforit.logging_profile.tooltip": "Cantidad de información que escribe este cliente en el registro.",
+	"settings.pingforit.logging_profile.normal.tooltip": "Escribir resúmenes con los datos sensibles ocultos.",
+	"settings.pingforit.logging_profile.deep.tooltip": "Escribir registros detallados que pueden incluir información sensible sin ocultar.",
+	"settings.pingforit.logging_profile.debug.tooltip": "Escribir eventos de diagnóstico adicionales y detalles sensibles; mostrar los controles del HUD de rendimiento local.",
 	"settings.pingforit.server_logging_profile": "Detalle de registro del servidor",
-	"settings.pingforit.server_logging_profile.tooltip": "Cuánto escribe el servidor en el registro.\nNormal: oculta información sensible.\nDetallado: incluye información sensible y más detalles.",
+	"settings.pingforit.server_logging_profile.tooltip": "Cantidad de información que escribe el servidor en el registro.",
+	"settings.pingforit.server_logging_profile.normal.tooltip": "Escribir resúmenes con los datos sensibles ocultos.",
+	"settings.pingforit.server_logging_profile.deep.tooltip": "Escribir registros detallados que pueden incluir información sensible sin ocultar.",
+	"settings.pingforit.server_logging_profile.debug.tooltip": "Escribir eventos de diagnóstico adicionales y detalles sensibles; mostrar los interruptores de recolección del servidor.",
 	"settings.pingforit.group.logging": "Registro",
 	"value.pingforit.normal": "Normal",
 	"value.pingforit.deep": "Detallado",
 	"value.pingforit.debug": "Depuración",
 	"settings.pingforit.entity_block_render_mode": "Geometría de bloques con entidad",
-	"settings.pingforit.entity_block_render_mode.tooltip": "Cómo se ven los contornos en los bloques con entidad.",
+	"settings.pingforit.entity_block_render_mode.tooltip": "Cómo se dibujan los contornos de los bloques con entidad.",
 	"settings.pingforit.entity_block_render_mode.all.tooltip": "Probar todos los métodos de contorno disponibles, incluido el soporte de otros mods. Mayor probabilidad de un contorno detallado.",
 	"settings.pingforit.entity_block_render_mode.compatible.tooltip": "Usar el contorno normal para la mayoría de los bloques, incluidos los de mods.",
 	"settings.pingforit.entity_block_render_mode.voxel_shape_only.tooltip": "Dibujar contornos a partir de la forma básica de cada bloque. Es lo más confiable, pero los bloques complejos se ven más simples.",
 	"settings.pingforit.default_channel_mode": "Modo del canal predeterminado",
-	"settings.pingforit.default_channel_mode.tooltip": "Cómo se agrupan los jugadores sin canal.\nAutomático: los compañeros de equipo comparten grupo; quienes no tienen equipo comparten uno.\nGlobal: todos los jugadores sin canal comparten un grupo.\nSolo equipo: requiere un equipo y agrupa por equipo.\nDesactivado: no acepta pings de jugadores sin canal.",
+	"settings.pingforit.default_channel_mode.tooltip": "Quién puede enviar y recibir pings cuando el canal queda vacío.",
+	"settings.pingforit.default_channel_mode.auto.tooltip": "Los jugadores sin canal comparten pings por equipo; quienes no tienen equipo forman un solo grupo.",
+	"settings.pingforit.default_channel_mode.disabled.tooltip": "Los jugadores sin canal primero deben completar un canal para enviar pings.",
+	"settings.pingforit.default_channel_mode.global.tooltip": "Todos los jugadores que dejaron el canal vacío comparten sus pings.",
+	"settings.pingforit.default_channel_mode.team_only.tooltip": "Se requiere un equipo; solo los compañeros que también dejaron el canal vacío comparten sus pings.",
 	"settings.pingforit.player_tracking_enabled": "Seguimiento de jugadores",
 	"settings.pingforit.player_tracking_enabled.tooltip": "Si los marcadores siguen al jugador.\nDesactivado: el marcador se queda donde estaba el jugador.\nActivado: el marcador sigue al jugador.",
 	"settings.pingforit.ms_to_regenerate": "Tiempo de regeneración (ms)",
@@ -397,10 +410,15 @@
   ,"settings.pingforit.presentation.field.pingforit_inventory_items.name": "Objetos del inventario"
   ,"settings.pingforit.presentation.field.pingforit_inventory_items.description": "Contenido de objetos del contenedor."
   ,"settings.pingforit.presentation.target_type.dropped_item": "Política de objetos caídos"
+  ,"settings.pingforit.presentation.target_type.dropped_item.tooltip": "Mostrar las reglas de campos del marcador para los objetos en el suelo."
   ,"settings.pingforit.presentation.target_type.entity": "Política de entidades"
+  ,"settings.pingforit.presentation.target_type.entity.tooltip": "Mostrar las reglas de campos del marcador para las entidades, como jugadores, criaturas y vagonetas."
   ,"settings.pingforit.presentation.target_type.entity_block": "Política de bloques con entidad"
+  ,"settings.pingforit.presentation.target_type.entity_block.tooltip": "Mostrar las reglas de campos del marcador para los bloques con entidad, como cofres y hornos."
   ,"settings.pingforit.presentation.target_type.block": "Política de bloques"
+  ,"settings.pingforit.presentation.target_type.block.tooltip": "Mostrar las reglas de campos del marcador para los bloques comunes, como piedra y tierra."
   ,"settings.pingforit.presentation.target_type.location": "Política de ubicaciones"
+  ,"settings.pingforit.presentation.target_type.location.tooltip": "Mostrar las reglas de campos del marcador para las ubicaciones, cuyos marcadores están ligados a las coordenadas."
   ,"presentation.pingforit.type.attention.display": "Atención"
   ,"presentation.pingforit.type.attention.phrase": "Atención: %s"
   ,"presentation.pingforit.type.danger.display": "Peligro"
@@ -591,12 +609,13 @@
   ,"settings.pingforit.scope.server.tooltip": "Ver los ajustes del servidor; editarlos requiere nivel de permiso 3."
   ,"settings.pingforit.navigation.back.tooltip": "Volver a la vista general de esta sección."
   ,"settings.pingforit.navigation.done.tooltip": "Guardar los ajustes del cliente, enviar los cambios del servidor y cerrar."
+  ,"settings.pingforit.dropdown.usage": "Presioná Enter o la barra espaciadora para confirmar, o Esc para cancelar"
   ,"settings.pingforit.save_failed.title": "No se pudieron guardar los ajustes del cliente"
   ,"settings.pingforit.save_failed.message": "Si salís, no se volverá a intentar guardar ni se enviarán los cambios pendientes al servidor. Los cambios del cliente que ya se aplicaron no se deshacen."
   ,"settings.pingforit.save_failed.continue": "Seguir editando"
   ,"settings.pingforit.save_failed.exit": "Salir sin guardar"
   ,"settings.pingforit.presentation.server.tooltip": "Reglas de campos para el tipo de objetivo seleccionado; editar requiere nivel de permiso 3."
-  ,"settings.pingforit.presentation.target_type.tooltip": "Elegir el tipo de objetivo cuyas reglas querés ver y editar."
+  ,"settings.pingforit.presentation.target_type.tooltip": "Elegir el tipo de objetivo cuyas reglas de campos del marcador se muestran."
   ,"settings.pingforit.presentation.selector.tooltip": "Selector de ID de campo, por ejemplo minecraft:entity.health o create:kinetic.*.\n* coincide solo dentro de una parte de espacio de nombres o ruta y nunca cruza ':'.\nUsá Añadir para aplicar el selector."
   ,"settings.pingforit.presentation.add.tooltip": "Añadir el selector ingresado a la lista actual."
   ,"settings.pingforit.presentation.remove.tooltip": "Quitar este selector de la lista actual."
@@ -848,7 +867,10 @@
 	"monitor.pingforit.hud.format.field_separator": "; ",
 	"monitor.pingforit.hud.format.detail_separator": " ",
 	"settings.pingforit.cooldown_feedback": "Aviso de enfriamiento",
-	"settings.pingforit.cooldown_feedback.tooltip": "Dónde mostrar el aviso local cuando un ping está en enfriamiento.\nBarra de acción: sobre la barra rápida.\nChat: en el chat.\nOculto: no mostrarlo.",
+	"settings.pingforit.cooldown_feedback.tooltip": "Cómo mostrar los avisos de enfriamiento de los pings.",
+	"settings.pingforit.cooldown_feedback.actionbar.tooltip": "Mostrar el aviso de enfriamiento sobre la barra rápida.",
+	"settings.pingforit.cooldown_feedback.chat.tooltip": "Mostrar el aviso de enfriamiento en el chat.",
+	"settings.pingforit.cooldown_feedback.hidden.tooltip": "Ocultar los avisos de enfriamiento.",
 	"value.pingforit.actionbar": "Barra de acción",
 	"value.pingforit.chat": "Chat",
 	"pingforit.chat.create_cooldown": "El ping está en enfriamiento..."
