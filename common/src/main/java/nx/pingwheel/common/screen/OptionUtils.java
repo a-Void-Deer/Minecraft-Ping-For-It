@@ -5,10 +5,13 @@ import net.minecraft.client.OptionInstance;
 import net.minecraft.client.Options;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
+import org.jetbrains.annotations.Unmodifiable;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -19,6 +22,8 @@ import java.util.function.Function;
 import java.util.function.IntFunction;
 import java.util.function.Supplier;
 import java.util.function.ToIntFunction;
+
+import static nx.pingwheel.common.CommonClient.Game;
 
 @NotNullByDefault
 public class OptionUtils {
@@ -190,17 +195,34 @@ public class OptionUtils {
 		);
 	}
 
-	public static <E extends Enum<E>> OptionInstance<E> ofEnum(String key, Class<E> enumClass, Function<E, Component> formatter, Function<E, Component> tooltipSupplier, Supplier<E> getter, Consumer<E> setter) {
-		return new OptionInstance<>(
+	/** Keep the native enum validator and change/save order without its cycling widget. */
+	static <E extends Enum<E>> @NotNull SettingsChoice<@NotNull E> ofEnum(
+		@NotNull String key, @NotNull Class<@NotNull E> enumClass,
+		@NotNull Function<@NotNull E, @NotNull Component> formatter,
+		@NotNull Function<@NotNull E, @NotNull Component> valueTooltipSupplier,
+		@NotNull Supplier<@NotNull E> getter, @NotNull Consumer<@NotNull E> setter) {
+		final @NotNull @Unmodifiable List<@NotNull E> choices = List.of(enumClass.getEnumConstants());
+		final @NotNull Function<@NotNull E, @NotNull Tooltip> valueTooltip =
+			value -> Tooltip.create(valueTooltipSupplier.apply(value));
+		final @NotNull OptionInstance<@NotNull E> option = new OptionInstance<>(
 			key,
-			(mode) -> Tooltip.create(tooltipSupplier.apply(mode)),
+			valueTooltip::apply,
 			(optionText, value) -> formatter.apply(value),
-			new OptionInstance.Enum<>(List.of(enumClass.getEnumConstants()), Codec.STRING.xmap(
+			new OptionInstance.Enum<>(choices, Codec.STRING.xmap(
 				name -> Enum.valueOf(enumClass, name),
 				Enum::name
 			)),
 			getter.get(),
 			setter
 		);
+		final @NotNull Component label = Component.translatable(key);
+		final @NotNull Tooltip settingTooltip = Tooltip.create(Component.translatable(key + ".tooltip"));
+		return new SettingsChoice<>(option::get, () -> choices, formatter,
+			value -> CommonComponents.optionNameValue(label, formatter.apply(value)),
+			settingTooltip, valueTooltip,
+			value -> {
+				option.set(value);
+				Game.options.save();
+			});
 	}
 }

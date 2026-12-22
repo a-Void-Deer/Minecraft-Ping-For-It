@@ -96,7 +96,10 @@
 	"settings.pingforit.item_icon_visible": "Ikony przedmiotów",
 	"settings.pingforit.item_icon_backplate_visible": "Tło ikon przedmiotów",
 	"settings.pingforit.direction_indicator_position": "Pozycja wskaźnika celu poza ekranem",
-	"settings.pingforit.direction_indicator_position.tooltip": "Gdzie pojawiają się wskaźniki celów poza ekranem.\nWyłączone: ukryj je.\nCelownik: pokazuj je wokół celownika, do ustawionego promienia, jeśli jest miejsce.\nKrawędź ekranu: pokazuj je do wewnątrz od krawędzi, w obrębie marginesów.",
+	"settings.pingforit.direction_indicator_position.tooltip": "Określa, gdzie pojawiają się wskaźniki celów poza ekranem.",
+	"settings.pingforit.direction_indicator_position.off.tooltip": "Ukrywa wskaźniki celów poza ekranem.",
+	"settings.pingforit.direction_indicator_position.crosshair.tooltip": "Pokazuje wskaźniki celów poza ekranem wokół celownika, do ustawionego promienia, jeśli jest miejsce.",
+	"settings.pingforit.direction_indicator_position.screen_edge.tooltip": "Pokazuje wskaźniki celów poza ekranem przy krawędzi ekranu, na granicy wyznaczonej przez cztery marginesy.",
 	"settings.pingforit.direction_indicator_radius": "Promień wskaźnika celu poza ekranem: %s",
 	"settings.pingforit.direction_indicator_radius.tooltip": "Odległość wskaźników celów poza ekranem od celownika (20–500 px).\nZmniejsz: trzymaj wskaźniki bliżej celownika.\nZwiększ: umieść je dalej.\nGdy strzałka lub ikona zbliża się do krawędzi ekranu, ten wskaźnik cofa się wzdłuż swojego kierunku do wewnątrz i zostawia stały margines 20 px GUI wokół obu; wybrana wartość pozostaje bez zmian.",
 	"settings.pingforit.safe_zone_top": "Górny margines: %s",
@@ -128,23 +131,33 @@
 	"settings.pingforit.open_block_shape_blacklist_config": "Zapisz, zamknij i otwórz konfigurację kształtów bloków...",
 	"settings.pingforit.open_block_shape_blacklist_config.tooltip": "Zapisz i zamknij ustawienia, a następnie otwórz plik konfiguracji klienta.\nZmiany działają po ponownym uruchomieniu klienta.",
 	"settings.pingforit.logging_profile": "Szczegółowość logów",
-	"settings.pingforit.logging_profile.tooltip": "Ile informacji klient zapisuje w logu.\nNormalny: ukrywa informacje wrażliwe.\nSzczegółowy: zawiera informacje wrażliwe i więcej szczegółów.",
+	"settings.pingforit.logging_profile.tooltip": "Określa, ile informacji klient zapisuje w logu.",
+	"settings.pingforit.logging_profile.normal.tooltip": "Zapisuje w logu podsumowania, ukrywając dane wrażliwe.",
+	"settings.pingforit.logging_profile.deep.tooltip": "Szczegółowe logi mogą zawierać informacje wrażliwe w pełnej postaci.",
+	"settings.pingforit.logging_profile.debug.tooltip": "Zapisuje dodatkowe zdarzenia diagnostyczne i wrażliwe szczegóły; pokazuje kontrolki lokalnego HUD wydajności.",
 	"settings.pingforit.server_logging_profile": "Szczegółowość logów serwera",
-	"settings.pingforit.server_logging_profile.tooltip": "Ile informacji serwer zapisuje w logu.\nNormalny: ukrywa informacje wrażliwe.\nSzczegółowy: zawiera informacje wrażliwe i więcej szczegółów.",
+	"settings.pingforit.server_logging_profile.tooltip": "Określa, ile informacji serwer zapisuje w logu.",
+	"settings.pingforit.server_logging_profile.normal.tooltip": "Zapisuje w logu podsumowania, ukrywając dane wrażliwe.",
+	"settings.pingforit.server_logging_profile.deep.tooltip": "Szczegółowe logi mogą zawierać informacje wrażliwe w pełnej postaci.",
+	"settings.pingforit.server_logging_profile.debug.tooltip": "Zapisuje dodatkowe zdarzenia diagnostyczne i wrażliwe szczegóły; pokazuje przełączniki zbierania danych.",
 	"settings.pingforit.group.logging": "Logi",
 	"value.pingforit.normal": "Normalny",
 	"value.pingforit.deep": "Szczegółowy",
 	"value.pingforit.debug": "Debugowanie",
 	"settings.pingforit.entity_block_render_mode": "Geometria bloków z encją",
-	"settings.pingforit.entity_block_render_mode.tooltip": "Wygląd obrysów na blokach z encją.",
+	"settings.pingforit.entity_block_render_mode.tooltip": "Określa, jak rysowane są obrysy bloków z encją.",
 	"settings.pingforit.entity_block_render_mode.all.tooltip": "Wypróbuj wszystkie dostępne metody obrysu, w tym wsparcie innych modów. Największa szansa na szczegółowy obrys.",
 	"settings.pingforit.entity_block_render_mode.compatible.tooltip": "Używaj zwykłego obrysu dla większości bloków, w tym bloków modów.",
 	"settings.pingforit.entity_block_render_mode.voxel_shape_only.tooltip": "Rysuj obrysy na podstawie podstawowego kształtu każdego bloku. Najbardziej niezawodna metoda, ale złożone bloki wyglądają prościej.",
 	"settings.pingforit.player_info_mode": "Informacje o graczu",
-	"settings.pingforit.player_info_mode.hold.tooltip": "Pokazuj nazwę i głowę autora znacznika podczas przytrzymywania „%s” (%s).",
+	"settings.pingforit.player_info_mode.hold.tooltip": "Pokazuje nazwę i głowę autora znacznika podczas przytrzymywania „%s” (%s).",
 	"settings.pingforit.team_color_mode": "Kolor drużyny",
 	"settings.pingforit.default_channel_mode": "Tryb domyślnego kanału",
-	"settings.pingforit.default_channel_mode.tooltip": "Jak grupowani są gracze bez kanału.\nAutomatyczny: gracze z tej samej drużyny są razem; gracze bez drużyny tworzą jedną grupę.\nGlobalny: wszyscy gracze bez kanału w jednej grupie.\nTylko drużyna: wymaga drużyny i grupuje według drużyny.\nWyłączony: nie przyjmuje pingów od graczy bez kanału.",
+	"settings.pingforit.default_channel_mode.tooltip": "Określa, kto może wysyłać i odbierać pingi, gdy kanał pozostaje pusty.",
+	"settings.pingforit.default_channel_mode.auto.tooltip": "Gracze bez kanału wymieniają pingi według drużyny; gracze bez drużyny tworzą jedną grupę.",
+	"settings.pingforit.default_channel_mode.disabled.tooltip": "Gracze muszą najpierw wpisać kanał, aby wysyłać pingi.",
+	"settings.pingforit.default_channel_mode.global.tooltip": "Wszyscy gracze z pustym kanałem wymieniają między sobą pingi.",
+	"settings.pingforit.default_channel_mode.team_only.tooltip": "Wymaga drużyny; pingi są wymieniane tylko z członkami drużyny, którzy również pozostawili kanał pusty.",
 	"settings.pingforit.player_tracking_enabled": "Śledzenie graczy",
 	"settings.pingforit.player_tracking_enabled.tooltip": "Czy znaczniki podążają za graczem?\nWyłączone: znacznik zostaje w miejscu, gdzie był gracz.\nWłączone: znacznik podąża za graczem.",
 	"settings.pingforit.ms_to_regenerate": "Czas regeneracji (ms)",
@@ -545,10 +558,10 @@
   ,"settings.pingforit.mark_transparent_blocks.tooltip": "Wybieraj bloki według kształtu obrysu.\nWyłączone: używaj kształtu widocznego w Minecrafcie.\nWłączone: używaj kształtu obrysu, dzięki czemu można wybierać dekoracje."
   ,"settings.pingforit.mark_blacklisted_targets.tooltip": "Czy encje z czarnej listy mogą być wybierane?\nWyłączone: pomijaj encje z czarnej listy.\nWłączone: można je wybierać."
   ,"settings.pingforit.mark_fluids.tooltip": "Czy płyny mogą być wybierane?\nWyłączone: ignoruj płyny.\nWłączone: można wybierać płyny."
-  ,"settings.pingforit.player_info_mode.tooltip": "Informacje o osobie, która wysłała znacznik."
-  ,"settings.pingforit.player_info_mode.disabled.tooltip": "Ukryj informacje o autorze; nazwa celu i odległość pozostają widoczne."
-  ,"settings.pingforit.player_info_mode.always.tooltip": "Stale pokazuj nazwę i głowę autora.\nUżyj osobnej etykiety pod znacznikiem."
-  ,"settings.pingforit.player_info_mode.compact.tooltip": "Pokazuj głowę autora obok odległości."
+  ,"settings.pingforit.player_info_mode.tooltip": "Określa, jak wyświetlane są nazwa i głowa autora znacznika."
+  ,"settings.pingforit.player_info_mode.disabled.tooltip": "Ukrywa nazwę i głowę autora."
+  ,"settings.pingforit.player_info_mode.always.tooltip": "Zawsze pokazuje nazwę i głowę autora pod znacznikiem."
+  ,"settings.pingforit.player_info_mode.compact.tooltip": "Pokazuje głowę autora po lewej stronie odległości."
   ,"settings.pingforit.team_color_mode.tooltip": "Formatowanie drużyny dla etykiety autora."
   ,"settings.pingforit.team_color_mode.full.tooltip": "Formatuj etykietę autora kolorami drużyny; kolor znaczników nadal zależy od typu pingu."
   ,"settings.pingforit.team_color_mode.disabled.tooltip": "Używaj zwykłej etykiety autora; kolor znaczników nadal zależy od typu pingu."
@@ -573,12 +586,18 @@
   ,"settings.pingforit.scope.server.tooltip": "Przeglądaj ustawienia serwera; edycja wymaga poziomu uprawnień 3."
   ,"settings.pingforit.navigation.back.tooltip": "Wróć do przeglądu tego zakresu."
   ,"settings.pingforit.navigation.done.tooltip": "Zapisz ustawienia klienta, wyślij zmiany serwera i zamknij."
+  ,"settings.pingforit.dropdown.usage": "Naciśnij Enter lub spację, aby potwierdzić, albo Esc, aby anulować"
   ,"settings.pingforit.save_failed.title": "Nie udało się zapisać ustawień klienta"
   ,"settings.pingforit.save_failed.message": "Jeśli wyjdziesz, gra nie ponowi zapisu ani nie wyśle oczekujących zmian do serwera. Zmiany już zastosowane w kliencie nie zostaną cofnięte."
   ,"settings.pingforit.save_failed.continue": "Edytuj dalej"
   ,"settings.pingforit.save_failed.exit": "Wyjdź bez zapisu"
   ,"settings.pingforit.presentation.server.tooltip": "Reguły pól wybranego typu celu; edycja wymaga poziomu uprawnień 3."
-  ,"settings.pingforit.presentation.target_type.tooltip": "Wybierz typ celu, którego reguły chcesz przeglądać i edytować."
+  ,"settings.pingforit.presentation.target_type.tooltip": "Określa, dla którego typu celu wyświetlane są reguły informacji o znacznikach."
+  ,"settings.pingforit.presentation.target_type.dropped_item.tooltip": "Pokazuje reguły dla przedmiotów leżących na ziemi."
+  ,"settings.pingforit.presentation.target_type.entity.tooltip": "Pokazuje reguły dla bytów, np. graczy, mobów lub wózków."
+  ,"settings.pingforit.presentation.target_type.entity_block.tooltip": "Pokazuje reguły dla bloków z bytami, np. skrzyń lub pieców."
+  ,"settings.pingforit.presentation.target_type.block.tooltip": "Pokazuje reguły dla zwykłych bloków, np. kamienia lub ziemi."
+  ,"settings.pingforit.presentation.target_type.location.tooltip": "Pokazuje reguły dla znaczników powiązanych ze współrzędnymi."
   ,"settings.pingforit.presentation.selector.tooltip": "Selektor identyfikatora pola, np. minecraft:entity.health lub create:kinetic.*.\n* pasuje tylko w obrębie jednej przestrzeni nazw lub części ścieżki i nigdy nie przekracza znaku :.\nUżyj przycisku Dodaj, aby zastosować selektor."
   ,"settings.pingforit.presentation.add.tooltip": "Dodaj wpisany selektor do bieżącej listy."
   ,"settings.pingforit.presentation.remove.tooltip": "Usuń ten selektor z bieżącej listy."
@@ -835,7 +854,10 @@
 	"monitor.pingforit.hud.format.field_separator": "; ",
 	"monitor.pingforit.hud.format.detail_separator": " ",
 	"settings.pingforit.cooldown_feedback": "Powiadomienie o odnowieniu",
-	"settings.pingforit.cooldown_feedback.tooltip": "Gdzie pokazywać lokalne powiadomienie, gdy ping się odnawia.\nPasek akcji: nad paskiem szybkiego wyboru.\nCzat: na czacie.\nUkryte: nie pokazuj.",
+	"settings.pingforit.cooldown_feedback.tooltip": "Określa, jak wyświetlać powiadomienia o odnowieniu pingu.",
+	"settings.pingforit.cooldown_feedback.actionbar.tooltip": "Pokazuje powiadomienie nad paskiem szybkiego wyboru.",
+	"settings.pingforit.cooldown_feedback.chat.tooltip": "Pokazuje powiadomienie na czacie.",
+	"settings.pingforit.cooldown_feedback.hidden.tooltip": "Ukrywa powiadomienia.",
 	"value.pingforit.actionbar": "Pasek akcji",
 	"value.pingforit.chat": "Czat",
 	"pingforit.chat.create_cooldown": "Ping jest w trakcie odnowienia..."

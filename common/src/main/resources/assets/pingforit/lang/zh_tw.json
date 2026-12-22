@@ -96,7 +96,10 @@
 	"settings.pingforit.item_icon_visible": "物品圖示",
 	"settings.pingforit.item_icon_backplate_visible": "物品圖示底板",
 	"settings.pingforit.direction_indicator_position": "螢幕外目標指標位置",
-	"settings.pingforit.direction_indicator_position.tooltip": "關閉：隱藏螢幕外指標。\n十字準星：以準星為圓心指向各個目標，空間允許時至多到設定半徑。\n螢幕邊緣：在四側安全區圍成的邊界上指向目標。",
+	"settings.pingforit.direction_indicator_position.tooltip": "選擇螢幕外目標指標的顯示位置。",
+	"settings.pingforit.direction_indicator_position.off.tooltip": "隱藏螢幕外指標。",
+	"settings.pingforit.direction_indicator_position.crosshair.tooltip": "圍繞準星指向目標，最遠顯示在設定半徑處。",
+	"settings.pingforit.direction_indicator_position.screen_edge.tooltip": "沿四側邊距圍成的邊界指向目標。",
 	"settings.pingforit.direction_indicator_radius": "螢幕外目標指標位置半徑：%s",
 	"settings.pingforit.direction_indicator_radius.tooltip": "螢幕外目標指標與十字準星的距離（20–500 像素）。\n減少值：指標更靠近十字準星。\n增加值：指標離十字準星更遠。\n箭頭或圖示接近螢幕邊界時，該指標會沿原方向向內縮回，為整組四邊各留出固定的 20 GUI 像素；所選值不變。",
 	"settings.pingforit.safe_zone_top": "上側安全區：%s",
@@ -128,23 +131,33 @@
 	"settings.pingforit.open_block_shape_blacklist_config": "儲存、關閉並開啟方塊形狀設定...",
 	"settings.pingforit.open_block_shape_blacklist_config.tooltip": "儲存並關閉設定，然後開啟用戶端設定檔。\n修改在重新啟動用戶端後生效。",
 	"settings.pingforit.logging_profile": "日誌詳細程度",
-	"settings.pingforit.logging_profile.tooltip": "此用戶端寫入日誌的詳細程度。\n普通：隱藏敏感資訊。\n深度：包含敏感資訊與更多細節。",
+	"settings.pingforit.logging_profile.tooltip": "控制用戶端日誌的詳細程度。",
+	"settings.pingforit.logging_profile.normal.tooltip": "記錄摘要並隱藏敏感資訊。",
+	"settings.pingforit.logging_profile.deep.tooltip": "記錄未經遮蔽的詳細資訊，可能包含敏感資訊。",
+	"settings.pingforit.logging_profile.debug.tooltip": "記錄更多診斷事件，可能包含敏感資訊。顯示用戶端效能監視器的 HUD 設定。",
 	"settings.pingforit.server_logging_profile": "伺服器日誌詳細程度",
-	"settings.pingforit.server_logging_profile.tooltip": "伺服器寫入日誌的詳細程度。\n普通：隱藏敏感資訊。\n深度：包含敏感資訊與更多細節。",
+	"settings.pingforit.server_logging_profile.tooltip": "控制伺服器日誌的詳細程度。",
+	"settings.pingforit.server_logging_profile.normal.tooltip": "記錄摘要並隱藏敏感資訊。",
+	"settings.pingforit.server_logging_profile.deep.tooltip": "記錄未經遮蔽的詳細資訊，可能包含敏感資訊。",
+	"settings.pingforit.server_logging_profile.debug.tooltip": "記錄更多診斷事件，可能包含敏感資訊。顯示伺服器效能資料收集設定。",
 	"settings.pingforit.group.logging": "日誌",
 	"value.pingforit.normal": "普通",
 	"value.pingforit.deep": "深度",
 	"value.pingforit.debug": "偵錯",
 	"settings.pingforit.entity_block_render_mode": "方塊實體幾何",
-	"settings.pingforit.entity_block_render_mode.tooltip": "實體方塊外框的顯示方式。",
+	"settings.pingforit.entity_block_render_mode.tooltip": "選擇如何繪製實體方塊的外框。",
 	"settings.pingforit.entity_block_render_mode.all.tooltip": "嘗試所有可用的外框方式，包括其他模組提供的支援。最有可能得到細緻的外框。",
 	"settings.pingforit.entity_block_render_mode.compatible.tooltip": "大多數方塊（包括模組方塊）使用一般外框。",
 	"settings.pingforit.entity_block_render_mode.voxel_shape_only.tooltip": "依方塊的基礎形狀繪製外框。最穩定，但複雜方塊看起來較簡單。",
 	"settings.pingforit.player_info_mode": "玩家資訊",
-	"settings.pingforit.player_info_mode.hold.tooltip": "按住「%s」（%s）時顯示標記作者的名字與頭像。",
+	"settings.pingforit.player_info_mode.hold.tooltip": "按住「%s」（%s）時顯示發送者的名字與頭像。",
 	"settings.pingforit.team_color_mode": "隊伍顏色",
 	"settings.pingforit.default_channel_mode": "預設頻道模式",
-	"settings.pingforit.default_channel_mode.tooltip": "沒有填寫頻道的玩家如何分組。\n自動：同隊玩家一組；沒有隊伍的玩家同在一組。\n全域：所有沒有填寫頻道的玩家互通。\n僅限隊伍：必須有隊伍，並依隊伍分組。\n已停用：不接收未填寫頻道玩家發來的標記。",
+	"settings.pingforit.default_channel_mode.tooltip": "決定未填寫頻道的玩家能否發送標記及誰能收到。",
+	"settings.pingforit.default_channel_mode.auto.tooltip": "未填寫頻道時，隊友之間共享標記，未加入隊伍的玩家彼此共享標記。",
+	"settings.pingforit.default_channel_mode.disabled.tooltip": "填寫頻道後才能發送標記。",
+	"settings.pingforit.default_channel_mode.global.tooltip": "所有未填寫頻道的玩家共享標記。",
+	"settings.pingforit.default_channel_mode.team_only.tooltip": "未填寫頻道時，需加入隊伍，且只能與同樣未填寫頻道的隊友共享標記。",
 	"settings.pingforit.player_tracking_enabled": "玩家追蹤",
 	"settings.pingforit.player_tracking_enabled.tooltip": "標記是否跟隨玩家移動。\n關閉：標記留在玩家當時的位置。\n開啟：標記跟隨玩家移動。",
 	"settings.pingforit.ms_to_regenerate": "恢復時間（毫秒）",
@@ -547,10 +560,10 @@
   ,"settings.pingforit.mark_transparent_blocks.tooltip": "依外框形狀選擇方塊。\n關閉：使用 Minecraft 中看到的形狀。\n開啟：使用外框形狀，可選中裝飾物。"
   ,"settings.pingforit.mark_blacklisted_targets.tooltip": "黑名單實體是否可被選擇。\n關閉：略過黑名單實體。\n開啟：可選擇它們。"
   ,"settings.pingforit.mark_fluids.tooltip": "流體是否可被選擇。\n關閉：忽略流體。\n開啟：可選擇流體。"
-  ,"settings.pingforit.player_info_mode.tooltip": "標記發送者的資訊。"
-  ,"settings.pingforit.player_info_mode.disabled.tooltip": "隱藏作者資訊；保留目標名稱與距離。"
-  ,"settings.pingforit.player_info_mode.always.tooltip": "持續顯示作者名字與頭像。\n使用標記下方的獨立標籤。"
-  ,"settings.pingforit.player_info_mode.compact.tooltip": "在距離旁顯示作者頭像。"
+  ,"settings.pingforit.player_info_mode.tooltip": "選擇如何顯示發送者的名字與頭像。"
+  ,"settings.pingforit.player_info_mode.disabled.tooltip": "隱藏發送者的名字與頭像。"
+  ,"settings.pingforit.player_info_mode.always.tooltip": "始終在標記下方顯示發送者的名字與頭像。"
+  ,"settings.pingforit.player_info_mode.compact.tooltip": "在距離左側顯示發送者頭像。"
   ,"settings.pingforit.team_color_mode.tooltip": "作者標籤的隊伍格式。"
   ,"settings.pingforit.team_color_mode.full.tooltip": "作者標籤使用隊伍格式；標記顏色仍依標記類型。"
   ,"settings.pingforit.team_color_mode.disabled.tooltip": "作者標籤使用一般格式；標記顏色仍依標記類型。"
@@ -575,12 +588,18 @@
   ,"settings.pingforit.scope.server.tooltip": "檢視伺服器設定；編輯需要權限等級 3。"
   ,"settings.pingforit.navigation.back.tooltip": "返回此範圍的總覽。"
   ,"settings.pingforit.navigation.done.tooltip": "儲存用戶端設定，傳送伺服器變更並關閉。"
+  ,"settings.pingforit.dropdown.usage": "按 Enter 鍵或空白鍵確認，按 Esc 鍵取消"
   ,"settings.pingforit.save_failed.title": "無法儲存用戶端設定"
   ,"settings.pingforit.save_failed.message": "離開時不會再次嘗試儲存，也不會傳送待提交的伺服器變更。已生效的用戶端變更不會復原。"
   ,"settings.pingforit.save_failed.continue": "繼續編輯"
   ,"settings.pingforit.save_failed.exit": "不儲存並離開"
   ,"settings.pingforit.presentation.server.tooltip": "所選目標類型的欄位規則；編輯需要權限等級 3。"
-  ,"settings.pingforit.presentation.target_type.tooltip": "選擇要檢視和編輯規則的目標類型。"
+  ,"settings.pingforit.presentation.target_type.tooltip": "選擇要檢視哪類目標的標記資訊呈現規則。"
+  ,"settings.pingforit.presentation.target_type.dropped_item.tooltip": "適用於地上的物品。"
+  ,"settings.pingforit.presentation.target_type.entity.tooltip": "適用於玩家、生物、礦車等實體。"
+  ,"settings.pingforit.presentation.target_type.entity_block.tooltip": "適用於箱子、熔爐等帶方塊實體的方塊。"
+  ,"settings.pingforit.presentation.target_type.block.tooltip": "適用於石頭、泥土等一般方塊。"
+  ,"settings.pingforit.presentation.target_type.location.tooltip": "適用於指向座標的標記。"
   ,"settings.pingforit.presentation.selector.tooltip": "欄位 ID 選擇器，例如 minecraft:entity.health 或 create:kinetic.*。\n* 只符合同一命名空間或路徑段內的內容，不能跨過 :。\n使用「新增」套用選擇器。"
   ,"settings.pingforit.presentation.add.tooltip": "將輸入的選擇器加入目前清單。"
   ,"settings.pingforit.presentation.remove.tooltip": "從目前清單移除此選擇器。"
@@ -837,7 +856,10 @@
 	"monitor.pingforit.hud.format.field_separator": "; ",
 	"monitor.pingforit.hud.format.detail_separator": " ",
 	"settings.pingforit.cooldown_feedback": "冷卻提示",
-	"settings.pingforit.cooldown_feedback.tooltip": "冷卻中的標記提示要顯示在哪裡。\n動作列：快捷列上方。\n聊天欄：聊天欄中。\n隱藏：不顯示。",
+	"settings.pingforit.cooldown_feedback.tooltip": "選擇標記冷卻時的提示方式。",
+	"settings.pingforit.cooldown_feedback.actionbar.tooltip": "提示顯示在快捷列上方。",
+	"settings.pingforit.cooldown_feedback.chat.tooltip": "提示顯示在聊天欄。",
+	"settings.pingforit.cooldown_feedback.hidden.tooltip": "隱藏冷卻提示。",
 	"value.pingforit.actionbar": "動作列",
 	"value.pingforit.chat": "聊天欄",
 	"pingforit.chat.create_cooldown": "標記仍在冷卻中..."

@@ -1,7 +1,9 @@
 package nx.pingwheel.common.config;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonObject;
 import nx.pingwheel.common.client.outline.BlockDisplayPolicy;
+import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -107,6 +109,55 @@ class ClientConfigValidationTest {
 		ClientConfig config = new ClientConfig();
 		config.setCooldownFeedback(null);
 		assertEquals(CooldownFeedbackMode.ACTIONBAR, config.getCooldownFeedback());
+	}
+
+	@Test
+	void malformedEnumInputsRecoverToDefaultsWithoutChangingTheOtherValidField() {
+		final @NotNull Gson gson = new Gson();
+		final @NotNull ClientConfig defaults = new ClientConfig();
+		for (@NotNull String invalidValue : List.of("null", "\"unknown\"")) {
+			final @NotNull ClientConfig playerInvalid = gson.fromJson(
+				"{\"playerInfoMode\":" + invalidValue + ",\"teamColorMode\":\"LABELS_ONLY\"}", ClientConfig.class);
+			assertEquals(defaults.getPlayerInfoMode(), playerInvalid.getPlayerInfoMode(),
+				"runtime getter must be safe before validation");
+			playerInvalid.validate((key, supplied, effective) -> {});
+			final @NotNull JsonObject playerSerialized = gson.toJsonTree(playerInvalid).getAsJsonObject();
+			assertEquals(defaults.getPlayerInfoMode().name(), playerSerialized.get("playerInfoMode").getAsString());
+			assertEquals(TeamColorMode.LABELS_ONLY.name(), playerSerialized.get("teamColorMode").getAsString());
+
+			final @NotNull ClientConfig teamInvalid = gson.fromJson(
+				"{\"playerInfoMode\":\"ALWAYS\",\"teamColorMode\":" + invalidValue + "}", ClientConfig.class);
+			assertEquals(defaults.getTeamColorMode(), teamInvalid.getTeamColorMode(),
+				"runtime getter must be safe before validation");
+			teamInvalid.validate((key, supplied, effective) -> {});
+			final @NotNull JsonObject teamSerialized = gson.toJsonTree(teamInvalid).getAsJsonObject();
+			assertEquals(PlayerInfoMode.ALWAYS.name(), teamSerialized.get("playerInfoMode").getAsString());
+			assertEquals(defaults.getTeamColorMode().name(), teamSerialized.get("teamColorMode").getAsString());
+		}
+	}
+
+	@Test
+	void enumSettersRestoreNullToDefaultsAndSerializeValidNamesWithoutChangingTheOtherField() {
+		final @NotNull Gson gson = new Gson();
+		final @NotNull ClientConfig defaults = new ClientConfig();
+		final @NotNull ClientConfig config = new ClientConfig();
+		config.setPlayerInfoMode(PlayerInfoMode.ALWAYS);
+		config.setTeamColorMode(TeamColorMode.LABELS_ONLY);
+
+		config.setPlayerInfoMode(null);
+		assertEquals(defaults.getPlayerInfoMode(), config.getPlayerInfoMode());
+		assertEquals(TeamColorMode.LABELS_ONLY, config.getTeamColorMode());
+		final @NotNull JsonObject clearedPlayer = gson.toJsonTree(config).getAsJsonObject();
+		assertEquals(defaults.getPlayerInfoMode().name(), clearedPlayer.get("playerInfoMode").getAsString());
+		assertEquals(TeamColorMode.LABELS_ONLY.name(), clearedPlayer.get("teamColorMode").getAsString());
+
+		config.setPlayerInfoMode(PlayerInfoMode.ALWAYS);
+		config.setTeamColorMode(null);
+		assertEquals(PlayerInfoMode.ALWAYS, config.getPlayerInfoMode(), "one null setter must not reset the other field");
+		assertEquals(defaults.getTeamColorMode(), config.getTeamColorMode());
+		final @NotNull JsonObject clearedTeam = gson.toJsonTree(config).getAsJsonObject();
+		assertEquals(PlayerInfoMode.ALWAYS.name(), clearedTeam.get("playerInfoMode").getAsString());
+		assertEquals(defaults.getTeamColorMode().name(), clearedTeam.get("teamColorMode").getAsString());
 	}
 
 	@Test
