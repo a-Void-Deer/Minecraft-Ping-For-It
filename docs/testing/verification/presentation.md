@@ -84,8 +84,9 @@ and `CANCELLED` removal before handoff, and policy changes after create. The
 frozen create grant owns receipt content: a later `POLICY` hint cannot revoke
 it, and expiry or cancellation before handoff cannot emit late chat.
 `ClientPingRuntimeContentReceiptTest` delivers an inventory update with extra
-rows hidden. After restoring the line limit it checks that the HUD has the
-latest quantity and the single chat message still has the creation quantity.
+rows hidden. After raising the line limit to one, it checks that the first
+projected inventory tracking row carries the latest quantity and the single
+chat message still has the creation quantity.
 `ClientInventoryLanesTest` locates the marker-scoped acceptance checks.
 
 `InventoryCreationSnapshotPacketsTest` checks the inventory receipt wire and

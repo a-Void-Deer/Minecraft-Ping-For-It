@@ -33,11 +33,10 @@ can shrink the snapshot and is owned by [marker lifecycle](marker_lifecycle.md).
 selects the outline target from the server's assignments;
 [outline rendering](../rendering/outline.md#common-entity-outlines) draws it.
 The HUD may show one primary marker per target while gathering target
-information from all visible same-target markers. Non-winning markers remain active:
-choosing a winner does not implicitly delete the others. Each loser keeps its
-own owner, audience, selected content, tracking association and removal/expiry
-boundary. A later winner removal can therefore reveal a surviving marker
-created through a different member of the group.
+information from all visible same-target markers. Non-winning markers remain
+active and each keeps its own owner, audience, selected content, tracking
+association and removal/expiry boundary. A later winner removal can therefore
+reveal a surviving marker created through a different member of the group.
 
 On cancellation, expiry, authoritative invalidation, or owner disconnect, the
 server recomputes each affected recipient's winner among the remaining active
@@ -51,7 +50,6 @@ manufacture a new arrival or winner event; see
 [target identity](../identity/target_model.md) and
 [Sable](../../integrations/sable.md).
 
-Multiplayer winner and equal-arrival tie scenarios remain pending verification
-work; the coverage inventory and gaps are owned by
-[testing and verification](../../testing/verification/identity-authority.md). Rationale is in
-[D0004](../../decisions/D0004-server-authority.md).
+Coverage and remaining verification gaps are inventoried in
+[testing and verification](../../testing/verification/identity-authority.md).
+Rationale is in [D0004](../../decisions/D0004-server-authority.md).

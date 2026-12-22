@@ -167,13 +167,11 @@ record and content remain eligible. Updates and removals apply independently,
 subject to the sibling cleanup rules above.
 
 Only one primary marker supplies the icon and position, so repeated pings do
-not accumulate opacity. The exposed winner takes precedence even if another
-source arrived later. If the assignment is missing, unknown, mismatched or
-past its visual deadline, the newest renderable record becomes primary.
-Without a renderable record the target contributes nothing.
+not accumulate opacity. The HUD uses the exposed winner as the primary marker
+for each group, falling back to the newest renderable record.
 
 This read-only projection leaves records, visual deadlines, synchronization,
-the winner slot and outline history intact. Each marker keeps its own receipt.
+the winner slot and outline history intact.
 
 ## Outline target and retained last winner
 

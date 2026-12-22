@@ -719,26 +719,24 @@ item's `minecraft:item.id`, and `minecraft:target.name` for entity-block, block,
 and location targets. The default reference controls the marker's ordinary
 display, may be formatted without a Ping Type, and selects which
 frozen-authorized property the HUD presents first, except for the dedicated
-dropped-item line below. It is not a selection and never produces a content
-receipt, does not limit which fields remain available or received, and is not a
-legacy marker-shape fallback. For entity-block, block, and location targets,
-the `minecraft:target.name` default is consumed by the authoritative marker name
-line rather than added as a second property line. The marker name is sent
-whenever the server's frozen authorization includes it and the server knows it,
-independently of the default reference and of any non-null property annotation;
-the name is not exempt from the creation-time field policy.
+dropped-item line below. Only explicit selections can produce content receipts.
+For entity-block, block, and location targets, the `minecraft:target.name`
+default is consumed by the authoritative marker name line rather than added as
+a second property line. The marker name is sent whenever the server knows it and
+the marker's creation-frozen authorization includes it, independently of the
+default reference and of any non-null property annotation.
 
-For `dropped_item`, two Basic root fields contribute directly to the
-[name line](../rendering/hud_marker.md#dropped-item-hud-line). Neither adds an
-annotation prefix or occupies a property slot. Each uses its newest displayable
-selection across visible markers for the same target. Losing one selection
-can reveal an older one for that field without affecting the other field.
+For `dropped_item`, `minecraft:item.id` and `minecraft:item.count` contribute
+directly to the [name line](../rendering/hud_marker.md#dropped-item-hud-line)
+without annotation prefixes or property slots. Each field independently uses
+its newest displayable selection across visible markers for the same target;
+removing a selection can reveal an older one for that field without affecting
+the other.
 
-- `minecraft:item.id` highlights the primary marker's existing name, including
-  its unknown-name fallback. The ID supplies no name text.
-- `minecraft:item.count` supplies the count from the selected marker's
-  authorized projection. Without a selection, only the primary marker can
-  supply it. A count requires no item ID. An absent count has no default.
+- **Item ID** highlights the primary marker's existing name, including its
+  unknown-name fallback.
+- **Count** uses the selected marker's authorized count, falling back to the
+  primary marker's authorized count when no displayable count selection exists.
 
 Every ordinary property row takes its value, formatting dependencies and
 annotation from one marker's frozen-authorized projection. Unannotated fields
@@ -789,10 +787,9 @@ creation.
 Presentation attribute names, default labels, property Ping Type text, and
 formatted values use presentation-owned resource keys, not the whole-marker Ping
 Type phrase or display keys owned by [catalogs](../identity/catalogs.md) and
-[names and chat](../rendering/names_chat.md). Whole-marker names and labels keep
-their established meaning. A default or explicitly annotated property is
-eligible for display to each viewer authorized at creation, without requiring
-a local selection control. Only an admitted explicit property Ping
+[names and chat](../rendering/names_chat.md). A default or explicitly annotated
+property is eligible for display to each viewer authorized at creation, without
+requiring a local selection control. Only an admitted explicit property Ping
 selection or an active committed inventory selection produces the content
 message family, whose template, wait and fence rules are owned by
 [names and chat](../rendering/names_chat.md#content-message-family).

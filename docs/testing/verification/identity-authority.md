@@ -37,8 +37,9 @@ different authors, equal arrival ticks, opposite halves of a double chest and
 distinct dimensions. They check that the immutable groups follow visual
 deadlines, stale retention and removal without changing the winner slot.
 `MarkerOverlayStateForgetTest` checks atomic batch removal of views and rows.
-Removing just a sibling's property invalidates the inventory layout even when
-the primary and inventory data stay the same.
+Forgetting a sibling marker that supplied the last property row invalidates the
+previous inventory row allocation even when the primary view and inventory
+data stay unchanged; a fresh allocation gives the inventory row the freed slot.
 
 `ClientPingRuntimeTest` drives the real runtime and presentation session through
 readiness, create dispatch and same-ID external-locator updates with headless

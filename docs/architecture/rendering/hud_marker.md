@@ -66,21 +66,28 @@ above the last property or directly above the name. Separate tracking
 selections keep their own rows even when their labels match. A failed
 measurement leaves its allocated slot empty.
 
-The HUD checks for active content **before** applying the limit. A neutral
-default row takes one place, keeps its original color
-and allows name coloring. Hiding rows leaves the color decision intact.
+The HUD determines active content before applying the row limit, so hiding rows
+leaves the color decision intact. Active content is any displayable property
+row other than a neutral default, any selected dropped-item part, or any
+nonempty inventory tracking contribution for the target, including grey
+tracking rows. A neutral default row takes one place, keeps its original color
+and allows name coloring; an unselected dropped-item count also allows name
+coloring.
 
-- With active displayable content, the name keeps its original appearance
-  unless the [item ID itself is marked](#dropped-item-hud-line). With
-  content coloring enabled, each active content row uses the whole-marker color
-  of the marker that supplied it, not its annotation Ping Type's color. With
-  coloring off, rows use the default text color. Grey inventory states take
-  precedence in both cases.
-- Without active displayable content, [the composed name](names_chat.md#route-independent-target-names)
-  keeps its appearance unless name coloring is enabled. If preservation is also
-  enabled, a single explicitly colored character in the localized name
-  preserves the entire name. Otherwise, when name coloring applies, the marker
-  color replaces every character's RGB, retaining other styles.
+- **Target name.** Active content suppresses name coloring, so the name keeps
+  its original appearance unless the [item ID itself is
+  marked](#dropped-item-hud-line). Without active content, [the composed
+  name](names_chat.md#route-independent-target-names) keeps its appearance when
+  name coloring is disabled; when enabled, name coloring replaces every
+  character's RGB with the marker color while retaining other styles. With
+  preservation also enabled, a single explicitly colored character in the
+  localized name preserves the entire name.
+- **Content rows.** With content coloring enabled, each active property or
+  inventory row uses the whole-marker color of the marker that supplied it, not
+  its annotation Ping Type's color. With content coloring disabled, rows keep
+  their original styling.
+- **Grey inventory states.** A grey inventory state overrides content coloring
+  for its row and keeps its grey color.
 
 These rules apply only to the target name and its information rows. The
 distance and the marker author's own label have independent colors.
@@ -88,13 +95,13 @@ distance and the marker author's own label have independent colors.
 ## Dropped-item HUD line
 
 For `dropped_item`, append the count to the name as ` x n` (ASCII `x`),
-including ` x 1` for a single item. Omit the suffix when the count is
-unavailable. The two parts use independent scales, align along the bottom
-and share one centered background. The taller part sets the line height.
-Both parts remain visible at a row limit of `0`.
+including ` x 1` for a single item, whenever a count is available. The two
+parts use independent scales, align along the bottom and share one centered
+background. The taller part sets the line height. Both parts remain visible at
+a row limit of `0`.
 
-Each selected part counts as active content. With content coloring enabled,
-each takes the color of its own source marker:
+With content coloring enabled, each selected part takes the color of its own
+source marker:
 
 - **Count:** the suffix is white unless the count is selected and content
   coloring is on. Selecting only the count leaves the name in its original
