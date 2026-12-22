@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="900" height="438" viewBox="0 0 900 438" role="img" aria-labelledby="title desc"
+     font-family="Arial, sans-serif" font-size="18" fill="#182d42">
+  <title id="title">SCREEN_EDGE bearing and arrow placement with unequal insets</title>
+  <desc id="desc">Larger right and bottom insets shift the safe area center up and left
+    of the camera projection center. For a target in front, aim from the safe area
+    center toward its off-screen projection. For a target behind, take the bearing
+    from the camera projection center and follow a parallel ray from the safe area
+    center. In each panel the placement arrow ends on the safe area boundary.
+    The dashed arrow shows direction only.</desc>
+
+  <defs>
+    <!-- The examples use an identical viewport, safe area and final bearing. -->
+    <g id="placement">
+      <rect x="35" y="101" width="380" height="230" fill="#f1f5f9" stroke="#50677d" stroke-width="2.5"/>
+      <text x="55" y="310" font-weight="bold">Viewport</text>
+      <rect x="55" y="121" width="260" height="126" fill="#e7f6f3" stroke="#087572" stroke-width="2.5" stroke-dasharray="8 6"/>
+      <text x="71" y="149" font-weight="bold" fill="#075f5e">Safe area</text>
+      <!-- The ray from (185,184) meets the top edge at (269,121). -->
+      <path d="M185 184 L257 130" stroke="#165ba8" stroke-width="5"/>
+      <path d="M269 121 L255.8 143.4 L243.8 127.4 Z" fill="#165ba8"/>
+    </g>
+    <g id="centers">
+      <circle cx="185" cy="184" r="8" fill="#087572" stroke="#fff" stroke-width="2"/>
+      <rect x="218" y="209" width="14" height="14" fill="#fff" stroke="#182d42" stroke-width="3"/>
+    </g>
+  </defs>
+
+  <rect width="900" height="438" fill="#fff"/>
+  <path d="M450 22 V363" stroke="#cbd7e1" stroke-width="2"/>
+  <g>
+    <text x="225" y="40" text-anchor="middle" font-size="23" font-weight="bold">In front, outside the viewport</text>
+    <use xlink:href="#placement"/>
+    <use xlink:href="#centers"/>
+    <path d="M275 116.5 L333 73" stroke="#165ba8" stroke-width="2.5" stroke-dasharray="4 5"/>
+    <path d="M325 65 L341 81 M341 65 L325 81" stroke="#182d42" stroke-width="4"/>
+    <text x="310" y="79" text-anchor="end">Projected target</text>
+    <text x="225" y="364" text-anchor="middle">Bearing from the safe area center</text>
+  </g>
+
+  <g transform="translate(450 0)">
+    <text x="225" y="40" text-anchor="middle" font-size="23" font-weight="bold">Behind the camera</text>
+    <use xlink:href="#placement"/>
+    <!-- A direction, not a projected target. Both rays have slope -3/4. -->
+    <path d="M225 216 L293 165" stroke="#b44c0a" stroke-width="4" stroke-dasharray="9 5"/>
+    <path d="M275 168.5 L293 165 L284.6 181.3" fill="none" stroke="#b44c0a" stroke-width="4"/>
+    <use xlink:href="#centers"/>
+    <path d="M269 113 V73 H284" fill="none" stroke="#50677d" stroke-width="2"/>
+    <text x="294" y="79">Arrow tip</text>
+    <text x="225" y="364" text-anchor="middle">Bearing from the camera projection center</text>
+  </g>
+
+  <rect y="384" width="900" height="54" fill="#f1f5f9"/>
+  <g transform="translate(0 411)">
+    <circle cx="38" r="8" fill="#087572"/>
+    <text x="57" y="6">Safe area center</text>
+    <rect x="228" y="-7" width="14" height="14" fill="#fff" stroke="#182d42" stroke-width="3"/>
+    <text x="255" y="6">Camera projection center</text>
+    <path d="M495 0 H534" stroke="#b44c0a" stroke-width="4" stroke-dasharray="9 5"/>
+    <path d="M519 -8 L534 0 L519 8" fill="none" stroke="#b44c0a" stroke-width="4"/>
+    <text x="548" y="6">Bearing only</text>
+    <path d="M686 0 H715" stroke="#165ba8" stroke-width="4"/>
+    <path d="M725 0 L710 -8 V8 Z" fill="#165ba8"/>
+    <text x="735" y="6">Arrow placement</text>
+  </g>
+</svg>

@@ -25,26 +25,45 @@ Client-to-server intents are `HELLO`, `CREATE`, and `REMOVE`.
 Server-to-client messages are `OFFER`, `RESET`, `CREATED`, `SECTION`,
 `REMOVED`, `WINNER`, and `REJECT`.
 
-A connection reaches presentation readiness in stages:
+The client must accept the first valid `RESET` before it can send a marker
+intent. This example shows a successful `CREATE` and a later view change in
+the same session.
 
-1. The client sends `HELLO` with the manifest schemas it supports before any
-   marker intent is valid. Retries are bounded and stop once an offer arrives.
-   An unready client sends no create or remove.
-2. The server creates the session on the first `HELLO` and answers with an
-   `OFFER` carrying a random session epoch, the compatible manifest, and
-   matching schemas. A repeated `HELLO` before readiness resends the stored
-   offer. The client accepts only the first valid offer for the connection, and
-   only after its own `HELLO`. If an adapter's schema does not match, the
-   client excludes that adapter from the compatible manifest. Without a
-   compatible Basic adapter, the client rejects the offer and opens no session.
-   Accepting the offer establishes the epoch and initializes its store.
-3. The server follows its offer with a `RESET` carrying the epoch, a view,
-   the current field mask, and the complete per-target-type child deny map.
-   The field mask and child deny map must both pass
-   [RESET wire validation](../network/protocol.md#presentation-snapshot-route-presentation-v2)
-   before the client installs them together. The first valid `RESET` must
-   match the accepted offer's epoch and carry a positive view. It starts that
-   view, makes the client ready, and enables marker intents.
+```mermaid
+sequenceDiagram
+    accTitle: When the client can send marker intents
+    accDescr: After HELLO and OFFER, the first valid RESET enables marker intents. A later RESET advances the view. Ordinary updates must match the current view.
+    participant C as Client
+    participant S as Server
+    C->>S: HELLO
+    S->>C: OFFER
+    Note over C: Epoch set, not ready
+    S->>C: First valid RESET (view 1)
+    Note over C: May send CREATE or REMOVE
+    C->>S: CREATE
+    S->>C: CREATED (view 1)
+    S->>C: RESET (view 2)
+    S->>C: WINNER (view 2)
+```
+
+The client's `HELLO` lists the manifest schemas it supports. Retries are
+bounded and stop once an offer arrives. The server creates the session on the
+first `HELLO`. Its `OFFER` carries a random session epoch, the compatible
+manifest, and matching schemas. If the server receives another `HELLO` before
+readiness, it resends the stored offer.
+
+The client accepts only the first valid offer for the connection, and only
+after its own `HELLO`. It excludes adapters whose schemas do not match.
+Without a compatible Basic adapter, the client rejects the offer and opens no
+session. Accepting the offer establishes the epoch and initializes the store.
+
+The server follows its offer with a `RESET` carrying the epoch, a view, the
+current field mask, and the complete per-target-type child deny map. The mask
+and map must both pass
+[RESET wire validation](../network/protocol.md#presentation-snapshot-route-presentation-v2)
+before the client installs them together. The first valid `RESET` must match
+the accepted offer's epoch and carry a positive view. It starts that view and
+makes the client ready.
 
 Once ready, the client accepts another `RESET` only for the same epoch and a
 strictly higher view. Repeating the current view cannot replace the policy,
@@ -70,9 +89,9 @@ hide a retained value. Adding a field to the preview does not add it to an
 older marker. There is no client subscription, field acknowledgement, or
 subscription generation.
 
-Once ready, the client may send `CREATE` and `REMOVE` intents. They carry the
-negotiated epoch and are ignored unless the session is ready for that epoch. A
-create carries no client field list.
+`CREATE` and `REMOVE` carry the negotiated epoch. The server ignores both
+intents unless the session is ready for that epoch. A create carries no client
+field list.
 
 Unlike `RESET`, ordinary server-to-client mutations cannot advance the view.
 The client drops a mutation unless it is ready and the message matches both

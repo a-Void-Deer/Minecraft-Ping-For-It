@@ -46,6 +46,11 @@ and the [batch cleanup rules](hud_batching.md#private-ordered-queue).
 | Default HUD diamond | Marker color | RGB-inverse marker color |
 | Direction arrow | Marker color | RGB-inverse marker color |
 
+In this example, each item keeps its own colors. The distance appears above
+the icon.
+
+![Three item markers in game, with white distance labels of 2.1m, 2.5m and 4.0m above their icons.](../../../.github/item-icon-showcase.png)
+
 RGB-inverse means each red, green, and blue channel is complemented
 (`255 - channel`) and the marker color's alpha is retained. When enabled, the
 backplate is centered behind native item models only.

@@ -540,12 +540,34 @@ the atomic `CREATED` initial or the receipt. Marker lifetime stays unchanged.
 
 ## Creation snapshot receipt
 
-An authorized recipient gets one bounded creation snapshot in the same atomic
-`CREATED` initial as the marker and Basic section. After the
-[selection checks](#from-preview-to-tracking), the server freezes the selected
-row it retains: resource identity, label, optional bounded display, authoritative
-`long` amount, aggregate mode and admitted annotation. Neither a client upload
-nor a recipient cache can supply a missing row. Creation would fail instead.
+On first receiving the marker, the client can report the creation quantity in
+chat without waiting for Tracking. In the iron ingot example, a recipient
+authorized at creation receives both the marker and later Tracking updates
+without opening Preview.
+
+```mermaid
+sequenceDiagram
+    accTitle: Why the chat receipt and HUD can show different counts
+    accDescr: The server freezes a partial Preview count of 12 iron ingots at creation. Tracking can later update the HUD to 20 without changing the chat receipt.
+    participant P as Player
+    participant S as Server
+    participant R as Authorized recipient
+    S->>P: Partial Preview with iron ingots
+    P->>S: SELECT by row reference
+    Note over S: 12 retained at acceptance
+    S->>R: CREATED with snapshot of 12
+    Note over R: Chat can show 12 as uncertain
+    S->>R: Later Tracking seed (12, updating)
+    S->>R: Complete Tracking total (20)
+    Note over R: HUD can show 20, chat unchanged
+```
+
+After the [selection checks](#from-preview-to-tracking), the server freezes
+the selected row it retains: resource identity, label, optional bounded display,
+authoritative `long` amount, aggregate mode and admitted annotation. Neither a
+client upload nor a recipient cache can supply a missing row. Creation would
+fail instead. For an authorized recipient, the atomic `CREATED` initial carries
+one bounded creation snapshot together with the marker and Basic section.
 
 `previewComplete` records whether the server handed off the **current complete
 cumulative Preview cut**. Finishing the physical sweep, emptying the publisher

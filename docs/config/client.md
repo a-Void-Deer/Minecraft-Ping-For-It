@@ -417,12 +417,18 @@ In `CROSSHAIR` and `SCREEN_EDGE`, a target in front of the camera is indicated
 only while its projected position lies outside the complete viewport. A target
 behind the camera is indicated as well.
 
-In `SCREEN_EDGE` mode, a target behind the camera uses the camera's projection
-center for its bearing and the safe-area boundary for its placement. An
-off-screen target in front of the camera uses the center of the safe area for
-its bearing instead. The four insets are used only in `SCREEN_EDGE` mode. Each
-is an independent inset measured inward from its named screen edge. At render
-time, each side is clamped to a limit for its corresponding GUI width or height.
+In `SCREEN_EDGE` mode, unequal insets can shift the safe area center away
+from the camera's projection center. For a target in front, the bearing runs
+from the safe area center toward the off-screen projection. For a target
+behind, the bearing starts at the camera's projection center instead. In
+both cases, the HUD places the arrow tip where a ray from the safe area
+center along that bearing meets the boundary.
+
+![For a target in front, one ray from the safe area center gives both bearing and placement. For a target behind the camera, the placement ray from the safe area center runs parallel to the bearing ray from the camera's projection center.](../assets/diagrams/screen-edge-bearings.svg)
+
+The four independent insets apply only in `SCREEN_EDGE` mode. Each is
+measured inward from its named screen edge. At render time, each side is
+clamped to a limit for its corresponding GUI width or height.
 Shrinking the window does not rewrite the persisted inset.
 
 | Key | JSON form | Local meaning |

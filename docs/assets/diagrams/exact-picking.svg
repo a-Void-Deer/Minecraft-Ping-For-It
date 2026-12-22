@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="900" height="456" viewBox="0 0 900 456" role="img" aria-labelledby="title desc"
+     font-family="Arial, sans-serif" font-size="18" fill="#182d42">
+  <title id="title">Exact picking through hollow contraption bounds</title>
+  <desc id="desc">Schematic cross-section, not a rendering. Both panels show the
+    same hollow contraption inside dashed coarse bounds and a world block behind
+    it. Left: a blue aim crosses the dashed bounds through an empty hole and
+    misses every local surface, then contacts the block behind. The dashed bounds
+    supply no contact point. Right: an orange aim hits the solid lower surface of
+    the contraption. The contact point is on one local shape, but the target is
+    the whole contraption.</desc>
+
+  <defs>
+    <!-- Both aims use the same contraption cross-section and block behind. -->
+    <g id="section">
+      <rect x="110" y="98" width="196" height="204" fill="none" stroke="#50677d"
+            stroke-width="2.5" stroke-dasharray="8 6"/>
+      <path d="M136 120 H280 V154 H248 V172 H212 V154 H136 Z" fill="#d7f0ea"
+            stroke="#087572" stroke-width="3" stroke-linejoin="round"/>
+      <rect x="136" y="240" width="144" height="38" fill="#d7f0ea"
+            stroke="#087572" stroke-width="3"/>
+      <rect x="352" y="173" width="54" height="54" fill="#e5ecf3"
+            stroke="#50677d" stroke-width="2.5"/>
+      <text x="208" y="86" text-anchor="middle" font-weight="bold" fill="#50677d">Coarse bounds</text>
+      <text x="208" y="230" text-anchor="middle" fill="#075f5e">Hole</text>
+      <text x="208" y="265" text-anchor="middle" font-weight="bold" fill="#075f5e">Contraption</text>
+      <text x="379" y="159" text-anchor="middle">Block behind</text>
+    </g>
+  </defs>
+
+  <rect width="900" height="456" fill="#fff"/>
+  <path d="M450 22 V386" stroke="#cbd7e1" stroke-width="2"/>
+
+  <g>
+    <text x="225" y="40" text-anchor="middle" font-size="23" font-weight="bold">Aim through the hole</text>
+    <use xlink:href="#section"/>
+    <path d="M36 200 H352" fill="none" stroke="#165ba8" stroke-width="5"/>
+    <path d="M276 192 L296 200 L276 208 Z" fill="#165ba8"/>
+    <circle cx="352" cy="200" r="8" fill="#165ba8" stroke="#fff" stroke-width="2.5"/>
+    <text x="225" y="338" text-anchor="middle">No local surface is hit.</text>
+    <text x="225" y="370" text-anchor="middle" font-weight="bold" fill="#165ba8">Target: block behind</text>
+  </g>
+
+  <g transform="translate(450 0)">
+    <text x="225" y="40" text-anchor="middle" font-size="23" font-weight="bold">Aim at a solid surface</text>
+    <use xlink:href="#section"/>
+    <path d="M36 260 H136" fill="none" stroke="#b44c0a" stroke-width="5"/>
+    <path d="M98 252 L118 260 L98 268 Z" fill="#b44c0a"/>
+    <circle cx="136" cy="260" r="8" fill="#b44c0a" stroke="#fff" stroke-width="2.5"/>
+    <text x="225" y="338" text-anchor="middle">One local surface is hit.</text>
+    <text x="225" y="370" text-anchor="middle" font-weight="bold" fill="#b44c0a">Target: whole contraption</text>
+  </g>
+
+  <rect y="400" width="900" height="56" fill="#f1f5f9"/>
+  <g transform="translate(0 427)">
+    <rect x="32" y="-9" width="30" height="18" fill="none" stroke="#50677d"
+          stroke-width="2.5" stroke-dasharray="8 6"/>
+    <text x="74" y="6">Coarse bounds</text>
+    <rect x="226" y="-11" width="24" height="22" fill="#d7f0ea" stroke="#087572" stroke-width="2.5"/>
+    <text x="262" y="6">Solid local shape</text>
+    <path d="M448 0 H481" stroke="#165ba8" stroke-width="4"/>
+    <circle cx="481" cy="0" r="7" fill="#165ba8" stroke="#fff" stroke-width="2"/>
+    <text x="500" y="6">Aim and contact point</text>
+    <rect x="716" y="-11" width="24" height="22" fill="#e5ecf3" stroke="#50677d" stroke-width="2.5"/>
+    <text x="752" y="6">World block</text>
+  </g>
+</svg>

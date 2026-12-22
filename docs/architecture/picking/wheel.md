@@ -410,6 +410,16 @@ The center deadzone includes its boundary. If it coincides with the stroke,
 the pointer must move **past** that shared boundary for emphasis or branch
 entry. Disabled and reserved entries never open.
 
+These examples show an enabled branch on the right for ease of comparison.
+The [root wheel](#root-choices) reserves that direction. Both gestures meet
+the timing and travel requirements below.
+
+Here the entry stroke lies outside the deadzone. Between the circles, you
+can release on an ordinary enabled leaf to use it, but pausing on a branch
+there cannot open its submenu.
+
+![A dwell opens the submenu at a pause beyond the entry stroke. A qualifying turn opens it at the corner beyond the stroke, even when the pointer ends inside the stroke circle.](../../assets/diagrams/wheel-entry.svg)
+
 **Dwell.** Focus a branch and keep the pointer still for the dwell interval.
 The pointer must reach the entry stroke measured from the menu origin. The
 menu must also have accumulated the minimum effective travel. Meeting one

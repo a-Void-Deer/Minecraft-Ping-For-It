@@ -113,6 +113,27 @@ owns parent-frame resolution and provider failure boundaries.
 
 ## Client record and visual-state transitions
 
+**What if no removal arrives?** This example follows one record with a custom
+local duration and no same-target siblings. The arrows to the end symbol show
+when fallback housekeeping deletes the record. The visual deadline can hide it
+earlier.
+
+```mermaid
+stateDiagram-v2
+    accTitle: Local loss recovery for a single marker
+    accDescr: With no removal or sibling, fallback keeps a visually active record as STALE. A same-ID snapshot can restore synchronization without extending display.
+    direction LR
+    SYNCHRONIZED --> STALE: Fallback due, visual active
+    STALE --> SYNCHRONIZED: Same-ID snapshot
+    SYNCHRONIZED --> [*]: Both deadlines reached
+    STALE --> [*]: Visual deadline reached
+```
+
+The return arrow applies only while the client still holds a record that
+became `STALE` through local fallback and has no removal tombstone. Restoring
+synchronization does not move its visual deadline. An authoritative removal
+always tombstones the ID, even when `EXPIRED` leaves a stale visual.
+
 | From | Event or condition | Record result | Visual result |
 | --- | --- | --- | --- |
 | No record | A created-marker snapshot for an ID not tombstoned by an authoritative removal | Insert `SYNCHRONIZED`. Derive the fallback expiry and fix the visual deadline. | It participates in the renderable-record projection until its visual deadline. |
@@ -132,13 +153,10 @@ owns parent-frame resolution and provider failure boundaries.
 | No record | An authoritative removal arrives before its created-marker snapshot | Tombstone the ID and clear any winner slot or retained outline history that named it. | A later delayed create is ignored, so it never becomes visible. |
 | Any stored record | Client-store clear | Delete all records, winner slots, retained outline history and removal tombstones. | No records remain visible. The clear is not a permanent cross-clear history. |
 
-A record that became `STALE` only through local fallback has no
-authoritative-removal tombstone. It can recover to `SYNCHRONIZED` if a later
-same-ID snapshot arrives. While the record remains stored, that recovery still
-does not change its existing visual deadline. When local housekeeping finally
-deletes a record after its visual deadline, the client also evicts that marker's
-retained presentation values and leaves a session-scoped eviction tombstone. A
-delayed same-ID create therefore cannot resurrect the marker in that session.
+When local housekeeping deletes a record after its visual deadline, the client
+also evicts that marker's retained presentation values and leaves a
+session-scoped eviction tombstone. A delayed same-ID create therefore cannot
+resurrect the marker in that session.
 [Presentation snapshot](../presentation/presentation_snapshot.md#client-retention-and-display)
 owns the eviction-tombstone retention rule. Automated coverage of the complete
 production orchestration remains a gap tracked in

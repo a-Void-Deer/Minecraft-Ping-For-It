@@ -1,8 +1,14 @@
 # Exact entity-local geometry picking
 
-Aim through a hole in a hollow contraption and the ray can still hit a target
-behind it. When a geometry provider claims an entity, the ray must hit an
-actual surface. A hit on a local block or fluid still selects the whole entity.
+Aim through a gap in a contraption and the ray can still reach a block behind
+it. The dashed box in these two cross-sections encloses the same contraption.
+The contraption can be the target only if the ray hits one of its surfaces.
+
+![The left ray passes through the gap and hits the block behind the contraption. The right ray hits the lower part of the contraption and targets the whole entity.](../../assets/diagrams/exact-picking.svg)
+
+When a geometry provider handles an entity, a hit on one of its blocks or
+fluids identifies the whole entity. The server still validates the ping
+before creating a marker.
 
 ## Immutable ownership and candidate admission
 

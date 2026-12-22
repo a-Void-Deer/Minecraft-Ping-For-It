@@ -134,21 +134,31 @@ when all of the following are true:
 - Capture is ready.
 - The viewport is valid.
 
-Release depends on whether the wheel opened, not on how long the key was down
-or how far the pointer moved.
+Even a long hold can end before the wheel opens. Follow the branches below
+for an ordinary release while this interaction still owns its token.
 
-| State at release | Outcome |
-| --- | --- |
-| Wheel never opened, capture ready | Request one ping on the captured target with its Target Type's default Ping Type. |
-| Wheel never opened, capture pending | Remember the release. Once capture completes for this interaction, request the same default ping. |
-| Wheel opened | Apply the [wheel release rules](wheel.md#radial-release-result). |
+```mermaid
+flowchart TD
+    accTitle: Baseline release and actual wheel opening
+    accDescr: An open wheel handles the release. Otherwise the client requests the default ping once capture is ready. Aborting or replacing the interaction discards a pending release.
 
-The first two rows apply both before and after eligibility. A qualifying
+    open{"Wheel open at release?"} -->|"Yes"| wheel["Use wheel release rules"]
+    open -->|"No"| ready{"Capture ready?"}
+    ready -->|"Yes"| ping["Request the default ping"]
+    ready -->|"No"| wait["Remember this release"]
+    wait -->|"This capture completes"| ping
+    wait -->|"Aborted or replaced first"| discard["Discard the release"]
+```
+
+Before the wheel opens, an ordinary release requests one ping using the
+captured Target Type's default Ping Type. A qualifying
 [double-click Danger](../input/double-click-danger.md) tap requests `danger`
-instead of the default. Capture that finishes after release or abort cannot
-open a wheel retroactively. Neither opening path replaces the ordinary ray,
-target or Target Type, and release never samples the camera again. See
-[Wheel](wheel.md) for the input handoff, selection and cancellation.
+instead. A late capture cannot open the wheel after release or abort.
+
+Once the wheel opens, the [wheel release rules](wheel.md#radial-release-result)
+apply. Both opening paths preserve the ordinary ray, target and Target Type.
+Releasing never samples the camera again. See [Wheel](wheel.md) for the input
+handoff, selection and cancellation.
 
 ## Interaction lifecycle aborts
 

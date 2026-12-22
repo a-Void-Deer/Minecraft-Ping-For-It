@@ -8,15 +8,30 @@ ownership, network identity, or lifecycle.
 
 ## Pipeline overview
 
-```text
-winning marker and canonical target
-    -> resolve one block presentation
-    -> produce presentation subjects
-    -> select permitted geometry sources for each subject
-    -> run every permitted source under the common outcome contract
-    -> select native VoxelShape fallback for uncovered subjects
-    -> submit normal outlines and late native-edge outlines
+For a block outline, the client starts with the winning marker's target and
+works out which parts to draw. Each part is a **presentation subject**.
+The client considers the subjects in order. A geometry source for an earlier
+subject may also cover a later one.
+
+```mermaid
+flowchart TD
+    accTitle: Route for one presentation subject
+    accDescr: Skip a covered subject. Otherwise try every permitted normal source. If none is permitted or none commits geometry, try the native shape edges.
+
+    covered{"Already covered?"} -->|"Yes"| skip["Skip this duplicate"]
+    covered -->|"No"| allowed{"Normal sources allowed?"}
+    allowed -->|"No"| edges["Use native edges"]
+    allowed -->|"Yes"| attempt["Try all allowed sources"]
+    attempt --> committed{"Geometry committed?"}
+    committed -->|"Yes"| normal["Use normal geometry"]
+    committed -->|"No"| edges
 ```
+
+A subject counts as covered only if the specific source named in the
+coverage rule reports `RENDERED` for its owner. One `EMPTY` or `FAILED`
+attempt cannot decide the outcome while other sources remain.
+`VOXEL_SHAPE_ONLY` skips normal sources entirely. The client submits all
+normal outlines before drawing the remaining native edges.
 
 ## Following one marker
 

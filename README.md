@@ -4,9 +4,11 @@ Ping For It is a fork of Ping Wheel with target-aware pings. Point at a block
 or entity and press the ping key to show friends what you mean. Hold the key
 when you need to choose a ping type.
 
-See the [documentation guide](docs/README.md) for detailed behavior, rules and
-design notes. [Testing and verification](docs/testing/verification/README.md)
-lists test coverage, known gaps and manual scenarios.
+The [visual guides](docs/README.md#visual-guides) show how a ping goes from
+aiming at a target to a marker on another player's screen. See the
+[documentation guide](docs/README.md) for detailed rules and design notes, or
+[testing and verification](docs/testing/verification/README.md) for test
+coverage, known gaps and manual scenarios.
 
 ![Pinging blocks](.github/in-game-pinging-blocks.png)
 

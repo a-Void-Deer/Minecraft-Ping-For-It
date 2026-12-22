@@ -74,12 +74,27 @@ No later reason is inferred.
 [Rate policy](../config/rate-limit.md) owns rate accounting and the client-side
 courtesy token bucket.
 
-For example, a structurally valid request with an empty stored channel while the
-mode is `DISABLED` receives `CHANNEL_DISABLED` even if its requested target has
-disappeared, because target validation is not reached. A valid, rate-permitted
-request that passes the channel gate and then finds a dead or unavailable target
-receives `TARGET_GONE`. Only the latter is eligible for the narrowly gated local
-feedback rule. [Ping feedback](../../UI/ping-feedback.md) owns that rule.
+**Which rejection comes first?** Suppose a player pings an entity that dies
+before the server receives the request. The request is well formed and the
+server's default channel mode is `DISABLED`. In this mode, the
+[channel check](#audience-snapshot-at-create) rejects an empty stored channel.
+
+```mermaid
+flowchart TD
+    accTitle: Which rejection applies if the entity dies before the request arrives?
+    accDescr: With the default channel mode set to DISABLED, the server checks the rate limit first and the stored channel second. It checks the entity only if both checks pass.
+
+    rate{"Rate limit exceeded?"} -->|"Yes"| rateLimited["RATE_LIMITED"]
+    rate -->|"No"| channel{"Stored channel empty?"}
+    channel -->|"Yes"| channelDisabled["CHANNEL_DISABLED"]
+    channel -->|"No"| snapshot["Build recipient snapshot"]
+    snapshot --> target["Check the entity"]
+    target --> targetGone["TARGET_GONE"]
+```
+
+The server reports only the first failure. Of these three responses, only
+`TARGET_GONE` can trigger the client's
+[invalid-target notice](../../UI/ping-feedback.md).
 
 ## Creation-time validation and outcomes
 

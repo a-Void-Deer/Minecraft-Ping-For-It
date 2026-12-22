@@ -133,6 +133,35 @@ permission lifecycle are owned by
 [configuration UI](../../UI/settings-screen.md). The correlation and
 stale-response rules above continue to govern when a response is accepted.
 
+In this example, a player with edit permission changes an ordinary server
+setting. Switching categories keeps the draft open. When the player
+[closes the settings screen](../../UI/settings-screen.md#client-configuration-loading-edits-and-close),
+the local save succeeds and the client sends the valid update on the same
+connection.
+
+```mermaid
+sequenceDiagram
+    accTitle: Server settings snapshot and update
+    accDescr: The server replies to a snapshot request. After saving locally, the client sends a masked update. The server applies the change and tries to save it without sending confirmation.
+    participant Client
+    participant Server
+    participant File as Server file
+    Client->>Server: REQUEST (requestId)
+    Server-->>Client: SNAPSHOT (same requestId, canEdit, values)
+    Client->>Client: Edit draft locally
+    Client->>Client: After local save, mark draft clean
+    Client->>Server: UPDATE (field mask, all remote values)
+    Server->>Server: Recheck edit permission
+    Server->>Server: Merge and apply selected fields
+    Server->>File: Attempt write
+```
+
+The server [does not acknowledge `UPDATE`](#no-update-result), so closing
+the screen cannot confirm that the server saved the change. A failed write
+leaves the applied settings in memory. Edits to the
+[presentation policy](#separate-policy-selector-route) use a separate route
+that returns a response.
+
 ## Merge semantics
 
 The server merges a valid update into the current authoritative snapshot. Fields
