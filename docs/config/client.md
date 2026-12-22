@@ -131,9 +131,12 @@ preferences. An absent or `null` object is initialized by the config model, and
 a missing member keeps its model-initialized value. Explicit members follow
 validation and the preference relationships below.
 
-When the player presses the Ping key, the client takes an immutable snapshot of
-the validated settings for that hold. Edits to `spatialSelector` take effect on
-the next hold. Enabling long-press compatibility can still
+When the client starts capture for a hold, it takes an immutable snapshot of
+the validated `spatialSelector` settings. Later edits apply to the next capture.
+
+If [long-press compatibility defers a press](../architecture/input/long-press-compatibility.md#pending-first-capture-deferred-fresh-press),
+the client saves the aiming ray and Cancel Marker choice at key down. Edits
+made during the delay still apply to that hold. Enabling compatibility can still
 [cancel a pending gesture shortcut](../architecture/picking/wheel.md#opening-and-selection).
 
 | Key | JSON form | Local meaning |

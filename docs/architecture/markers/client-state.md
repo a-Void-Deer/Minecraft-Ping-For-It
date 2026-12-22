@@ -8,14 +8,11 @@ chooses the same-target winner for each recipient. The client uses that winner
 as the HUD primary when it is available, chooses what content to show, and keeps
 outline target selection separate from the HUD.
 
-The server record lifetime is defined by
-[marker lifecycle](../authority/marker_lifecycle.md), and recipient-scoped
-authoritative winner selection by [ping winner](../authority/ping_winner.md).
-[Network protocol](../network/protocol.md) owns state-message acceptance.
-[Presentation snapshot](../presentation/presentation_snapshot.md) owns the
-marker-scoped authorization, retention and pruning rules for the presentation
-values delivered with a record. [Names and chat](../rendering/names_chat.md)
-owns new-marker receipt notifications.
+- [Marker lifecycle](../authority/marker_lifecycle.md) explains how long the server keeps a marker.
+- [Ping winner](../authority/ping_winner.md) explains how the server chooses a winner for each recipient.
+- [Network protocol](../network/protocol.md) describes which messages the client accepts.
+- [Presentation snapshot](../presentation/presentation_snapshot.md) explains which values the client may receive and when it keeps or discards them.
+- [Names and chat](../rendering/names_chat.md) describes how the client announces a new marker.
 
 ## Record states and lifetimes
 
@@ -61,37 +58,31 @@ only with later received vanilla world `gameTime` increments. The sample
 interval containing receipt is not charged, so server-to-client delay does not
 shorten the span. The client does not substitute wall-clock time or an assumed
 20 TPS. A mid-session server tick-rate change and a genuinely paused world
-therefore affect the remaining display. A same-ID retransmission does not move
-the already fixed visual deadline.
+therefore affect the remaining display.
 
 A custom local duration is measured in local client ticks. Its configured value
 is a local-duration preference, not a promise of the same real elapsed time
 under a non-20 TPS timeline.
 
-Every non-tombstoned upsert for the same ID refreshes the stored payload and the
-synchronization fallback. It preserves the already recorded visual deadline.
-Changing the local setting therefore affects later insertions, not stored
-records. A same-ID retransmission or external-target refresh cannot extend that
-deadline.
+Changing the local setting affects only newly inserted records. When the
+client accepts a refresh for the same ID, it updates the stored data and
+restarts the synchronization fallback. The original visual deadline stays
+fixed, even if the server retransmits the marker or refreshes an external target.
 
 ## Synchronization fallback time base
 
-The synchronization fallback is independent of the fixed visual deadline. In
-follow-server mode it starts at the most recent valid same-ID upsert. It consumes
-the record's frozen server tick span using received vanilla world `gameTime`
-increments from the next observed sample. The sample interval containing that
-upsert is not charged. Once received progress reaches the end of the span, the
-existing local grace allowance applies. A retransmission therefore refreshes the
-fallback relative to the latest upsert without moving the visual deadline.
+In follow-server mode, the fallback clock starts when the client inserts the
+record or accepts a refresh for the same ID. Starting with the next observed
+sample, the client counts advances in vanilla world `gameTime` against the
+record's frozen server tick span. It skips the interval containing the update.
+Once the span elapses, the local grace period applies.
 
 A custom-duration record derives the fallback in local ticks. The follow-server
 game-progress rule does not apply to it.
 
-In follow-server mode, the sample span consumed from first receipt or the latest
-upsert is a computed visual or recovery budget. It is not a guarantee that the
-record remains displayable after a valid authoritative `EXPIRED` arrives. A valid
-`EXPIRED` is applied when received. The transition table below owns its
-mode-specific result.
+The client applies a valid `EXPIRED` as soon as it arrives, even if time
+remains on either clock. The transition table below shows the result for
+each display mode.
 
 ## Live entity display position
 
@@ -113,34 +104,35 @@ owns parent-frame resolution and provider failure boundaries.
 
 ## Client record and visual-state transitions
 
-**What if no removal arrives?** This example follows one record with a custom
-local duration and no same-target siblings. The arrows to the end symbol show
-when fallback housekeeping deletes the record. The visual deadline can hide it
-earlier.
+**What if the removal message never arrives?** Consider a single marker with
+a custom local duration and no other markers for the same target. When the
+fallback deadline arrives, the client keeps the record as `STALE` if it has
+display time left. Otherwise it deletes the record.
 
 ```mermaid
 stateDiagram-v2
     accTitle: Local loss recovery for a single marker
-    accDescr: With no removal or sibling, fallback keeps a visually active record as STALE. A same-ID snapshot can restore synchronization without extending display.
-    direction LR
-    SYNCHRONIZED --> STALE: Fallback due, visual active
-    STALE --> SYNCHRONIZED: Same-ID snapshot
-    SYNCHRONIZED --> [*]: Both deadlines reached
+    accDescr: When fallback is due, the client deletes a record whose display time has elapsed. Otherwise it keeps the record as STALE. An accepted refresh for the same ID restores synchronization without extending display time.
+    direction TB
+    SYNCHRONIZED --> STALE: Fallback due, display active
+    STALE --> SYNCHRONIZED: Accepted same-ID refresh
+    SYNCHRONIZED --> [*]: Fallback due, display ended
     STALE --> [*]: Visual deadline reached
 ```
 
-The return arrow applies only while the client still holds a record that
-became `STALE` through local fallback and has no removal tombstone. Restoring
-synchronization does not move its visual deadline. An authoritative removal
-always tombstones the ID, even when `EXPIRED` leaves a stale visual.
+Only a record that became `STALE` through local fallback can return to
+`SYNCHRONIZED`. The client must accept a newer snapshot for the same ID while
+it still holds the record. An authoritative removal blocks that recovery by
+leaving a tombstone, even when `EXPIRED` lets the marker stay visible.
 
 | From | Event or condition | Record result | Visual result |
 | --- | --- | --- | --- |
-| No record | A created-marker snapshot for an ID not tombstoned by an authoritative removal | Insert `SYNCHRONIZED`. Derive the fallback expiry and fix the visual deadline. | It participates in the renderable-record projection until its visual deadline. |
-| `SYNCHRONIZED` or locally fallback-`STALE` | A later snapshot for the same non-tombstoned ID | Upsert the newest payload and refresh the synchronization fallback. The state becomes `SYNCHRONIZED`, but the existing visual deadline is retained. | A deadline that has already elapsed is not extended by this upsert. |
-| `SYNCHRONIZED` | The local visual deadline is reached before its synchronization fallback is due | The synchronized stored record remains available for late authoritative packets. | It stops appearing in the renderable-record projection and cannot be exposed by the HUD winner slot or the outline target. |
+| No record | The client accepts a creation snapshot for an ID with no removal or eviction tombstone. | Insert `SYNCHRONIZED`. Derive the fallback expiry and fix the visual deadline. | The marker is eligible for display until its visual deadline. |
+| `SYNCHRONIZED` or `STALE` after local fallback | The client accepts a newer snapshot for the same ID. | Update the stored data, restart the synchronization fallback and set the state to `SYNCHRONIZED`. | Keep the original visual deadline. If it has passed, the marker stays hidden. |
+| Any stored record | The client rejects a same-ID snapshot, for example because its Basic revision is equal to or older than the stored revision. | Keep the record, its state and its fallback deadline unchanged. | Visibility and the visual deadline stay unchanged. |
+| `SYNCHRONIZED` | The local visual deadline is reached before its synchronization fallback is due | The synchronized record remains stored for later accepted updates and fallback processing. | It stops appearing in the renderable-record projection and cannot be exposed by the HUD winner slot or the outline target. |
 | `SYNCHRONIZED` or `STALE` | Reason-aware authoritative removal `EXPIRED` in follow-server display mode | Tombstone and delete the record immediately. | No stale visual is retained after the client accepts `EXPIRED`. |
-| `SYNCHRONIZED` or `STALE` | Reason-aware authoritative removal `EXPIRED` in custom local display mode, while the visual is active and no synchronized same-target sibling exists | Tombstone the ID and retain or change the record as `STALE`. | Keep the stale visual until its independent visual deadline. Here the server expires first, while a longer local display duration remains. |
+| `SYNCHRONIZED` or `STALE` | Reason-aware authoritative removal `EXPIRED` in custom local display mode, while the visual is active and no synchronized same-target sibling exists | Tombstone the ID and retain or change the record as `STALE`. The tombstone blocks same-ID restoration. | Keep the stale visual until its independent visual deadline. Here the server expires first, while a longer local display duration remains. |
 | `SYNCHRONIZED` or `STALE` | Authoritative `EXPIRED` when the visual has already elapsed, or when a synchronized same-target sibling supersedes it | Tombstone and delete the record. | No stale visual is retained. |
 | `SYNCHRONIZED` or `STALE` | Authoritative `CANCELLED`, `TARGET_INVALID` or `OWNER_DISCONNECTED` removal | Tombstone and hard-delete immediately. | The visual deadline does not defer these reasons. |
 | `SYNCHRONIZED` | Its fallback deadline is due. Fallback housekeeping first removes stale same-target siblings, then finds either an elapsed visual deadline or another synchronized same-target record | Delete the synchronized record. | It is not renderable. |

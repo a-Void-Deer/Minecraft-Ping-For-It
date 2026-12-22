@@ -70,18 +70,19 @@ diagnostic with `sent=false`. Reporting admission and disclosure are owned by
 
 ## Inventory tracking creation failure
 
-An inventory selection that cannot create its tracking target shows one
-dedicated local chat line. The line uses the literal `[pingforit] ` marker from
-its own language template, followed by the localized create-failure text and
-the localized cause. It uses the same `#FF5555` color as the other local
-failure feedback. It does not use the ordinary `[ping for it] ` prefix.
+The client shows one chat line if it refuses an inventory selection before
+sending it, if the local rate limit blocks it, or if the send fails. A server
+rejection triggers the same notice only when it matches a pending selection.
+If the server [silently ignores `SELECT`](../architecture/network/protocol.md#selecting-an-entry-and-receiving-the-outcome),
+there is no rejection to display.
 
-Exactly one line is shown for an attempted selection or creation, including a
-typed server rejection and a local pre-dispatch, courtesy or transport refusal.
-A duplicate or replayed outcome does not repeat the line, and no attempt is
-automatically resent. The creation outcome, cause vocabulary and no-retry
-boundary are owned by [inventory](../architecture/presentation/inventory.md#selection-outcome-and-tracking-creation-failure).
-This section owns its local presentation.
+The line uses the literal `[pingforit] ` prefix from its own language template,
+followed by the localized failure message and cause. It uses the same `#FF5555`
+color as other local errors. The ordinary prefix is `[ping for it] `.
+
+Duplicate or replayed outcomes do not repeat the line. The client never
+automatically resends the selection. See [inventory](../architecture/presentation/inventory.md#selection-outcome-and-tracking-creation-failure)
+for the possible outcomes and causes.
 
 A creation that stored its marker but later failed to publish is a committed
 creation, not a creation failure, and does not show this line. The presentation

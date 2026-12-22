@@ -46,16 +46,17 @@ sequenceDiagram
     S->>C: WINNER (view 2)
 ```
 
-The client's `HELLO` lists the manifest schemas it supports. Retries are
-bounded and stop once an offer arrives. The server creates the session on the
-first `HELLO`. Its `OFFER` carries a random session epoch, the compatible
-manifest, and matching schemas. If the server receives another `HELLO` before
-readiness, it resends the stored offer.
+The client's `HELLO` lists the manifest schemas it supports. The client
+retries `HELLO` until it accepts an `OFFER` or reaches the retry limit.
 
-The client accepts only the first valid offer for the connection, and only
-after its own `HELLO`. It excludes adapters whose schemas do not match.
-Without a compatible Basic adapter, the client rejects the offer and opens no
-session. Accepting the offer establishes the epoch and initializes the store.
+The server creates the session on the first `HELLO`. Its `OFFER` carries a
+random session epoch, the compatible manifest, and matching schemas. If the
+server receives another `HELLO` before readiness, it resends the stored offer.
+
+The client accepts only the first valid offer after sending its own `HELLO`
+on that connection. It excludes adapters whose schemas do not match. Without
+a compatible Basic adapter, the client rejects the offer and opens no session.
+Accepting the offer establishes the epoch and initializes the store.
 
 The server follows its offer with a `RESET` carrying the epoch, a view, the
 current field mask, and the complete per-target-type child deny map. The mask
@@ -90,8 +91,9 @@ older marker. There is no client subscription, field acknowledgement, or
 subscription generation.
 
 `CREATE` and `REMOVE` carry the negotiated epoch. The server ignores both
-intents unless the session is ready for that epoch. A create carries no client
-field list.
+intents unless the session is ready for that epoch. `CREATE` may include
+[property selections](#property-ping). The server decides which fields each
+recipient may receive.
 
 Unlike `RESET`, ordinary server-to-client mutations cannot advance the view.
 The client drops a mutation unless it is ready and the message matches both

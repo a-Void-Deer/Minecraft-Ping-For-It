@@ -285,7 +285,7 @@ version two in every frame. `inventory-v1` is not registered.
 | --- | --- | --- |
 | Player's session | `HELLO` | `OFFER`, `POLICY` |
 | Preview request | `OPEN`, `CLOSE` | `OPENED` or `OPEN_REJECTED` for the request, `PREVIEW_STATE` and `PREVIEW` for individual lanes |
-| Selection within a request | `SELECT` | `SELECTED` or `REJECT` |
+| Selection within a request | `SELECT` | `SELECTED` or `REJECT` for an admitted selection |
 | Tracked marker | `RESYNC` for repair | `SNAPSHOT`, `STREAM`, `STATUS`, `HEARTBEAT` |
 
 ### Establishing the inventory session
@@ -419,15 +419,22 @@ the source scan is complete.
    stateRevision, entryKey, pingType)`. The opaque key refers to one entry the
    server retained. Inventory requests carry no player identity, item count or
    authoritative target supplied by the client.
-2. The server checks the commit, baseline and state revision and resolves the
-   target and count from its own entry. A reference for the wrong lane never
-   falls back to the item lane.
-3. A successful selection creates a Ping. The server resolves that marker's
+2. A new commit ID must exceed the last one recorded in the session. If the
+   Preview request exists but the specified lane is not open, the server
+   silently ignores `SELECT` without consuming the new ID. For example,
+   selecting `FLUID` in an `ITEM`-only Preview leaves that ID available for `ITEM`.
+3. On admission, the server consumes the commit ID even if it rejects an
+   unknown request ID or an invalid key in an open lane. It checks the
+   baseline and state revision and resolves the target and count only from
+   its own entry in the specified lane.
+4. A successful selection creates a Ping. The server resolves that marker's
    own [frozen recipient content authorization](../presentation/presentation_snapshot.md#frozen-recipient-content-authorization)
    rather than inheriting the Preview's authorization or an older marker's
    grant. See [when inventory authorization freezes](../presentation/inventory.md#receiver-authorization-freeze-points).
-4. The server answers `SELECTED` or `REJECT`. The client accepts the outcome
-   only for a pending commit with the same request ID, commit ID and lane.
+5. For each `SELECT` admitted for processing, the server records `SELECTED`
+   or `REJECT`. The client accepts the outcome only if both epochs and the
+   presentation view are current and the request ID, commit ID and lane match
+   a pending commit. A view rebuild clears the client's pending commits.
 
 The server keeps a bounded history of commit IDs and outcomes for the entire
 inventory session, shared across requests and lanes. A repeated `SELECT` must

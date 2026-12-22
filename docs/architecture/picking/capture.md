@@ -125,8 +125,11 @@ invalidate a pending Location if it has not yet been replaced.
 
 ## Baseline release and actual wheel opening
 
-The baseline press freezes the effective long-press threshold and the spatial
-selector settings for this hold. A [long press or optional gesture](../input/long-press.md)
+When capture starts, the client fixes the effective long-press threshold and
+the [spatial selector settings](../../config/client.md#spatial-selector-interaction)
+for this hold. It measures the hold from the original key press, even if
+[compatibility mode](../input/long-press-compatibility.md#pending-first-capture-deferred-fresh-press)
+delayed capture. A [long press or optional gesture](../input/long-press.md)
 makes the wheel **eligible** to open. It **opens** only on a render frame
 when all of the following are true:
 

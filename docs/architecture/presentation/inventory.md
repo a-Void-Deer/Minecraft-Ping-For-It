@@ -520,15 +520,17 @@ second chat metadata cache nor a later Tracking revision.
 
 ### Selection outcome and tracking creation failure
 
-Each selection has one terminal outcome. The client matches it by request and
-commit, so a newer selection cannot hide a delayed result for an older commit.
+Each `SELECT` admitted for processing has one terminal outcome.
+The client matches it to a pending commit by request ID, commit ID and lane
+in the current session and view. A newer selection cannot hide a delayed
+result for an older pending commit.
 Repeating a `SELECT` cannot create another marker or incur another rate charge.
 The [network protocol](../network/protocol.md#selecting-an-entry-and-receiving-the-outcome)
-defines when the server can replay the outcome.
+defines which requests the server ignores and when it can replay an outcome.
 
-If creation fails, [ping feedback](../../UI/ping-feedback.md#inventory-tracking-creation-failure)
-shows exactly one dedicated localized line. This covers typed server rejections,
-local refusals before dispatch and transport failures.
+[Ping feedback](../../UI/ping-feedback.md#inventory-tracking-creation-failure)
+shows exactly one dedicated localized line for a matching typed server
+rejection, a local refusal before dispatch or a transport failure.
 The localized inventory failure reason follows the literal `[pingforit]` marker.
 Duplicates and replays do not repeat the line. The client never automatically
 resends the selection. Shared causes keep their generic marker rejection.
@@ -549,17 +551,19 @@ without opening Preview.
 ```mermaid
 sequenceDiagram
     accTitle: Why the chat receipt and HUD can show different counts
-    accDescr: The server freezes a partial Preview count of 12 iron ingots at creation. Tracking can later update the HUD to 20 without changing the chat receipt.
+    accDescr: The server freezes a partial Preview count of 12 iron ingots at creation. The HUD may show 12 while Tracking scans or go straight to the complete total of 20. The chat receipt stays unchanged.
     participant P as Player
     participant S as Server
     participant R as Authorized recipient
-    S->>P: Partial Preview with iron ingots
-    P->>S: SELECT by row reference
+    S->>P: Partial Preview
+    P->>S: SELECT<br/>by row reference
     Note over S: 12 retained at acceptance
-    S->>R: CREATED with snapshot of 12
-    Note over R: Chat can show 12 as uncertain
-    S->>R: Later Tracking seed (12, updating)
-    S->>R: Complete Tracking total (20)
+    S->>R: CREATED snapshot: 12
+    Note right of R: Chat can show 12 as uncertain
+    opt Seed sent before the Tracking scan finishes
+        S->>R: Seed (12, updating)
+    end
+    S->>R: Full Tracking total: 20
     Note over R: HUD can show 20, chat unchanged
 ```
 
@@ -589,8 +593,8 @@ queue or receiving a client acknowledgement does not establish that handoff.
 | `false` | Always uncertain. This does not block creation. |
 | `true` | Uncertain only if the quantity state is independently uncertain. Waiting for Tracking alone does not make it uncertain. |
 
-Later Tracking revisions never rewrite this snapshot. Tracking uses a separate
-[display seed](#selected-preview-bootstrap) until a fresh complete result closes.
+Later Tracking revisions never rewrite this snapshot. Tracking may send a
+separate [display seed](#selected-preview-bootstrap) before its first full result.
 The receipt supplies no Tracking baseline, checksum input, absence-derived zero
 or evidence of source completion.
 
@@ -610,16 +614,21 @@ in either mode.
 
 ### Selected-preview bootstrap
 
-The first Tracking publication shows the selected Preview quantity as
-`UPDATING` with `completeScan=false`, even after a complete Preview. Updating
-alone does not turn an exact seed grey. An aggregate keeps its grey All
-variants qualifier. The seed retains only the selected identity, bounded
+Tracking can publish the selected Preview quantity as a provisional seed.
+If the first usable scan completes before the server hands off the seed,
+the server withdraws any queued seed and publishes the complete result
+instead. That total can be the first Tracking quantity the recipient sees.
+
+An initial seed is `UPDATING` with `completeScan=false`, even after a complete
+Preview. Updating alone does not turn an exact seed grey. An aggregate keeps
+its grey All variants qualifier. The seed retains only the selected identity, bounded
 display and authoritative `long` quantity. Preview can release its catalogue,
 journal and unselected values on close without losing the seed.
 
-**When the seed can arrive.** Marker storage, installation of the Tracking
-sidecar, Basic notification and the correlated selection outcome are synchronous.
-The seed waits until the next eligible normal publication tick after Basic.
+**When the seed can arrive.** On success, the server synchronously stores the
+marker, installs the Tracking sidecar, initiates Basic notification and records
+the outcome for that commit. The earliest it can send the seed is the next
+eligible normal publication tick after Basic.
 Byte, queue and memory limits may delay it further. The recipient needs no
 Preview of their own, but must have the creation-time grant and pass current
 session, known-marker and expiry checks. After creation callbacks and before
@@ -644,12 +653,12 @@ separate from the one-shot [creation receipt](#creation-snapshot-receipt).
 | Event | Recipient display and publication rules |
 | --- | --- |
 | Seed baseline installed, first scan partial | Show the last closed seed, not a partial accumulator. Even delivery of every seed part does not establish source completion. |
-| Early `READY` or `UNCERTAIN`, matching heartbeat or checksum | Keep the seed updating or preserve an existing incomplete or invalid state. Controls cannot fill missing parts or change the displayed quantity's quality. |
+| Early `READY` or `UNCERTAIN`, matching heartbeat or checksum | Keep an installed seed updating or preserve an existing incomplete or invalid state. Controls cannot fill missing parts or change the displayed quantity's quality. |
 | First complete, usable scan | Publish a newer resource revision even for an equal quantity or equal aggregate. Absence yields zero without removing the marker or changing its lifetime. |
-| First readable scan ends `INCOMPLETE` | Keep the received seed as grey history. Withdraw obsolete queued updating cuts before admitting a retry. Repair may replay the retained seed only as incomplete, never as updating or complete. |
+| First readable scan ends `INCOMPLETE` | Keep any received seed as grey history. Withdraw obsolete queued updating cuts before admitting a retry. Repair may replay the retained seed only as incomplete, never as updating or complete. |
 | `INVALID` | Permanently withdraw the seed from publication under [source recovery](#source-identity-invalidation-and-recovery). |
 
-Replace the seed only when all parts of the complete-scan cut have arrived.
+The client replaces a seed only when all parts of the complete-scan cut arrive.
 Late provisional data cannot downgrade an accepted complete cut. Wait for the
 corresponding data before comparing a future completion checksum under the
 [waiting and repair rules](#completed-scans-and-repair).
