@@ -81,6 +81,12 @@ public final class ClientConfigBounds {
 	public static final int MAX_CONFIGURATION_NOTICE_SIZE = 1000;
 	public static final int CONFIGURATION_NOTICE_SIZE_STEP = 10;
 
+	/** Target info rows per marker; zero hides the rows. */
+	public static final int DEFAULT_MAX_TARGET_INFO_LINES = ConfigDefaults.Client.MAX_TARGET_INFO_LINES;
+	public static final int MIN_TARGET_INFO_LINES = 0;
+	public static final int MAX_TARGET_INFO_LINES = 10;
+	public static final int TARGET_INFO_LINES_STEP = 1;
+
 	/** Shared exact marker-presentation multiplier bounds; persistence is never quantized to stops. */
 	public static final BigDecimal MIN_MARKER_SCALE = MarkerScale.valueAt(0);
 	public static final BigDecimal MAX_MARKER_SCALE = MarkerScale.valueAt(MarkerScale.LAST_INDEX);
@@ -221,6 +227,11 @@ public final class ClientConfigBounds {
 			value,
 			FOLLOW_SERVER_MARKER_DISPLAY_DURATION,
 			MAX_MARKER_DISPLAY_DURATION);
+	}
+
+	/** Clamps target info rows to the supported range, retaining zero as the hidden choice. */
+	public static int clampMaxTargetInfoLines(int value) {
+		return Math.clamp(value, MIN_TARGET_INFO_LINES, MAX_TARGET_INFO_LINES);
 	}
 
 	/**

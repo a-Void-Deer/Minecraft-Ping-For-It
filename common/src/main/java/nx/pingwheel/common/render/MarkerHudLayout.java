@@ -9,13 +9,12 @@ import static nx.pingwheel.common.render.DrawContext.PingIcon;
 /** Per-pass sizes and text origins relative to the icon slot, before distance attenuation. */
 @NotNullByDefault
 final class MarkerHudLayout {
-	static final int PRESENTATION_ROWS = 3;
 	private static final float DIAMOND_PROJECTION = (float)PingIcon.DEFAULT.projectedHalfWidth(0f, 1f);
 
 	final Font font;
 	final float iconScale, distanceTextScale, targetTextScale, extraTextScale, authorLabelScale;
-	final float distanceY, targetY, authorY;
-	private final float firstExtraY, extraStep;
+	final float distanceY, targetBottom, targetY, authorY;
+	private final float firstExtraY, extraStep, itemCountLift;
 	private final boolean drawItemIcon, drawItemBackplate;
 
 	MarkerHudLayout(ClientConfig config, Font font) {
@@ -33,14 +32,17 @@ final class MarkerHudLayout {
 		float height = font.lineHeight;
 		float padding = Math.max(DrawContext.LABEL_TOP_PADDING, height * 0.25f);
 		distanceY = -height * distanceTextScale;
-		targetY = distanceY - padding * distanceTextScale - height * targetTextScale;
+		targetBottom = distanceY - padding * distanceTextScale;
+		targetY = targetBottom - height * targetTextScale;
 		firstExtraY = targetY - padding * targetTextScale - height * extraTextScale;
 		extraStep = (height + padding) * extraTextScale;
+		// Only rows above a taller count move; the name line keeps its bottom edge.
+		itemCountLift = (height + padding) * Math.max(0f, extraTextScale - targetTextScale);
 		authorY = padding * authorLabelScale;
 	}
 
-	float extraY(int row) {
-		return firstExtraY - row * extraStep;
+	float extraY(int row, boolean hasItemCount) {
+		return firstExtraY - (hasItemCount ? itemCountLift : 0f) - row * extraStep;
 	}
 
 	PingIcon icon(boolean hasItemIcon) {

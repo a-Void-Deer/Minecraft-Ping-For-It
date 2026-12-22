@@ -7,12 +7,17 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.Style;
+import net.minecraft.network.chat.TextColor;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FastColor;
 import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.util.FormattedCharSink;
 import net.minecraft.world.item.ItemStack;
 import nx.pingwheel.common.config.ClientConfig;
 import nx.pingwheel.common.math.MathUtils;
+import nx.pingwheel.common.render.RenderColorPolicy.LabelColor;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 
@@ -28,6 +33,7 @@ public class DrawContext {
 	static final int ARROW_ICON_SIZE = 10;
 	static final int MARKER_STROKE_WIDTH = 1;
 	static final int LABEL_TOP_PADDING = 2;
+	private static final int LABEL_LEFT_PADDING = 2, LABEL_RIGHT_PADDING = 1;
 	static final int ARROW_BODY_HALF_SIDE = ARROW_ICON_SIZE / 2;
 	static final int ARROW_PAINT_HALF_SIDE = ARROW_BODY_HALF_SIDE + MARKER_STROKE_WIDTH;
 	static final double LOCAL_STROKE_ONLY = Double.POSITIVE_INFINITY;
@@ -67,39 +73,23 @@ public class DrawContext {
 	}
 
 	void renderLabel(Font font, Component text, float y, float scale, @Nullable PlayerInfo player, int color) {
-		renderLabel(font, text, y, scale, player, color, null);
+		renderLabel(font, text, y, scale, player, RenderColorPolicy.originalText(color), null);
 	}
 
 	/** Returns whether a label was drawn; a measurement or preparation failure omits only this row. */
-	boolean renderLabel(Font font, Component text, float y, float scale, @Nullable PlayerInfo player, int color,
-		@Nullable Consumer<Throwable> onMeasureFailure) {
+	boolean renderLabel(@NotNull Font font, @NotNull Component text, float y, float scale, @Nullable PlayerInfo player,
+		@NotNull LabelColor color, @Nullable Consumer<@NotNull Throwable> onMeasureFailure) {
+		final @Nullable LabelPart label = prepareLabel(font, text, y, color, onMeasureFailure);
+		if (label == null) return false;
 		int extraWidth = player != null ? 10 : 0;
-		final int width;
-		final @Nullable FormattedCharSequence ordered;
-		try {
-			width = font.width(text) + extraWidth;
-			ordered = hudBatch == null ? null : text.getVisualOrderText();
-		} catch (RuntimeException | LinkageError | AssertionError failure) {
-			if (onMeasureFailure != null) {
-				onMeasureFailure.accept(failure);
-				return false;
-			}
-			if (!(markerItemPainter instanceof MarkerHudDraw draw) || draw.view == null) throw failure;
-			MarkerHudDraw.Preparation.LABEL.failed(failure, () -> draw.view.diagnosticContext() + " rowY=" + y);
-			return false;
-		}
+		int width = label.width() + extraWidth;
 
 		matrices.pushPose();
 		try {
 			matrices.translate(-0.5f * width * scale, y, 0);
 			matrices.scale(scale, scale, 1f);
-			if (hudBatch == null) {
-				guiGraphics.fill(-2, -LABEL_TOP_PADDING, width + 1, font.lineHeight, SHADOW_BLACK);
-				guiGraphics.drawString(font, text, extraWidth, 0, color, false);
-			} else {
-				hudBatch.fill(matrices.last().pose(), -2f, -LABEL_TOP_PADDING, width + 1f, font.lineHeight, SHADOW_BLACK);
-				hudBatch.text(matrices.last().pose(), font, Objects.requireNonNull(ordered), extraWidth, color);
-			}
+			fill(hudBatch, -LABEL_LEFT_PADDING, -LABEL_TOP_PADDING, width + LABEL_RIGHT_PADDING, font.lineHeight, SHADOW_BLACK);
+			drawText(font, label, extraWidth);
 
 			if (player != null) {
 				matrices.translate(-0.5, -0.5, 0);
@@ -109,6 +99,106 @@ public class DrawContext {
 			matrices.popPose();
 		}
 		return true;
+	}
+
+	/** Both parts must be ready before emitting the shared backing or either text run. */
+	void renderLabelWithSuffix(@NotNull Font font, float bottom,
+		@NotNull Component name, float nameScale, @NotNull LabelColor nameColor,
+		@NotNull Component suffix, float suffixScale, @NotNull LabelColor suffixColor) {
+		float nameY = bottom - font.lineHeight * nameScale;
+		float suffixY = bottom - font.lineHeight * suffixScale;
+		final @Nullable LabelPart first = prepareLabel(font, name, nameY, nameColor, null);
+		if (first == null) return;
+		final @Nullable LabelPart second = prepareLabel(font, suffix, suffixY, suffixColor, null);
+		if (second == null) return;
+
+		float nameWidth = first.width() * nameScale;
+		float halfWidth = (nameWidth + second.width() * suffixScale) * 0.5f;
+		float lineScale = Math.max(nameScale, suffixScale);
+		float halfBacking = halfWidth + (LABEL_LEFT_PADDING + LABEL_RIGHT_PADDING) * 0.5f * lineScale;
+		fill(hudBatch, -halfBacking, Math.min(nameY, suffixY) - LABEL_TOP_PADDING * lineScale, halfBacking, bottom, SHADOW_BLACK);
+		drawScaledText(font, first, -halfWidth, nameY, nameScale);
+		drawScaledText(font, second, nameWidth - halfWidth, suffixY, suffixScale);
+	}
+
+	@NotNullByDefault
+	private record LabelPart(int width, @NotNull FormattedCharSequence text, int color) {}
+
+	private @Nullable LabelPart prepareLabel(@NotNull Font font, @NotNull Component text, float y,
+		@NotNull LabelColor color, @Nullable Consumer<@NotNull Throwable> onMeasureFailure) {
+		try {
+			int width = font.width(text);
+			final @NotNull FormattedCharSequence visual = text.getVisualOrderText();
+			int textColor = color.mode() == RenderColorPolicy.Mode.PRESERVE_COLORED && hasExplicitColor(visual)
+				? RenderColorPolicy.targetTextColor() : color.argb();
+			final @NotNull FormattedCharSequence ordered = color.mode() == RenderColorPolicy.Mode.OVERRIDE
+				? (@NotNull FormattedCharSink sink) -> visual.accept(new UniformColorSink(sink)) : visual;
+			return new LabelPart(width, ordered, textColor);
+		} catch (@NotNull RuntimeException | LinkageError | AssertionError failure) {
+			if (onMeasureFailure != null) {
+				onMeasureFailure.accept(failure);
+				return null;
+			}
+			if (!(markerItemPainter instanceof MarkerHudDraw draw) || draw.view == null) throw failure;
+			MarkerHudDraw.Preparation.LABEL.failed(failure, () -> draw.view.diagnosticContext() + " rowY=" + y);
+			return null;
+		}
+	}
+
+	private void drawScaledText(@NotNull Font font, @NotNull LabelPart label, float x, float y, float scale) {
+		matrices.pushPose();
+		try {
+			matrices.translate(x, y, 0);
+			matrices.scale(scale, scale, 1f);
+			drawText(font, label, 0);
+		} finally {
+			matrices.popPose();
+		}
+	}
+
+	private void drawText(@NotNull Font font, @NotNull LabelPart label, int x) {
+		if (hudBatch == null) guiGraphics.drawString(font, label.text(), x, 0, label.color(), false);
+		else hudBatch.text(matrices.last().pose(), font, label.text(), x, label.color());
+	}
+
+	/** Vanilla's default Language and forward sequences disagree on the return value for early exit. */
+	private static boolean hasExplicitColor(FormattedCharSequence text) {
+		final var probe = new ExplicitColorProbe();
+		text.accept(probe);
+		return probe.found;
+	}
+
+	@NotNullByDefault
+	private static final class ExplicitColorProbe implements FormattedCharSink {
+		private boolean found;
+
+		@Override
+		public boolean accept(int index, Style style, int codePoint) {
+			if (style.getColor() != null) found = true;
+			return !found;
+		}
+	}
+
+	/** Let the font use the draw color, removing only explicit RGB from each run of the cached text. */
+	@NotNullByDefault
+	private static final class UniformColorSink implements FormattedCharSink {
+		private final FormattedCharSink sink;
+		private Style lastStyle = Style.EMPTY;
+		private Style mappedStyle = Style.EMPTY;
+
+		UniformColorSink(FormattedCharSink sink) {
+			this.sink = sink;
+		}
+
+		@Override
+		public boolean accept(int index, Style style, int codePoint) {
+			if (style.getColor() == null) return sink.accept(index, style, codePoint);
+			if (style != lastStyle) {
+				lastStyle = style;
+				mappedStyle = style.withColor((@Nullable TextColor) null);
+			}
+			return sink.accept(index, mappedStyle, codePoint);
+		}
 	}
 
 	public void renderPlayerHead(PlayerInfo player) {

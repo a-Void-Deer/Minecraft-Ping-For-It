@@ -556,16 +556,17 @@ section's annotations outside the marker's frozen set are dropped before
 storage. A current schema or session validity check can make a retained value
 undisplayable; it does not re-authorize or delete the marker's frozen set.
 
-There is no client receive or display policy. A UI consumer asks for a marker's
+Local display preferences do not filter received fields. A UI consumer asks for a marker's
 view and receives an immutable projection of the retained,
 frozen-authorized fields per adapter; an empty projection carries no sections,
 and a property lookup for a reference child-denied by that marker's frozen set
 yields nothing even while the parent field's value stays visible. UI consumers
-never receive the retained store itself, and registered UI providers
-are manifest-only: a provider supplies at most three short HUD lines (longer
-lines are truncated and blank lines dropped), can narrow the supplied view but
-cannot acquire a store, sender, or capture callback, and switching or failing a
-provider performs no network or source work.
+never receive the retained store itself. Registered UI providers are
+manifest-only: each can narrow the supplied view but cannot acquire a store,
+sender or capture callback. Switching or failing a provider performs no network
+or source work. The HUD accepts a bounded list of candidate property rows
+independently of the viewer's line limit. Long lines are truncated and blank
+results consume no space in the list.
 
 ## Target content preview
 
@@ -686,7 +687,7 @@ Ping Type ID, one Ping Type per property. A null Ping Type means the property is
 not specially pinged: it adds no additional ping emphasis and does not by itself
 add a HUD line, and it is not a claim that the field is unreceived, unknown, or
 absent from the frozen-authorized projection. A non-null Ping Type is a code-defined
-property Ping Type and drives that property's additional display line. One
+property Ping Type and marks the property for HUD emphasis. One
 intent may co-annotate several properties. On the wire, every top-level field
 value and every addressable record entry carries a presence flag and, only when
 that flag is true, a Ping Type ID; a false flag decodes to null and means no
@@ -713,28 +714,47 @@ The atomic initial message carries a default display reference chosen by the
 server per target type even when the client uploaded no selection: entity health
 (`minecraft:entity.health`, exactly; there is no health alias), presented under
 the existing health-line rule that requires both current health and maximum
-health values to be present in the frozen-authorized and captured projection, a
-dropped item's `minecraft:item.id`
-formatted with its count, and `minecraft:target.name` for entity-block, block,
+health values in the frozen-authorized and captured projection, a dropped
+item's `minecraft:item.id`, and `minecraft:target.name` for entity-block, block,
 and location targets. The default reference controls the marker's ordinary
-  display, may be formatted without a Ping Type, and selects which
-  frozen-authorized
-  property the HUD presents first; it is not a selection and never produces a
-  content receipt; it does not limit which fields remain available or received,
-  and it is not a legacy marker-shape fallback. For entity-block,
-  block, and location targets, the `minecraft:target.name` default is consumed by
-  the authoritative marker name line rather than added as a second property line.
-  The marker name is sent whenever the server's frozen authorization includes
-  it and the server knows it, independently of the default reference and of any
-  non-null property annotation; the name is not exempt from the creation-time
-  field policy. The HUD presents the default
-  non-name reference and the properties carrying an explicit non-null Ping Type
-  annotation in a deterministic, de-duplicated order within the existing
-  per-provider line cap. A field whose annotation is null is still retained and
-  server-projected but is not displayed unless the default reference selects it,
-  and presenting count context still requires its parent field to be
-  frozen-authorized.
-  An annotation on `minecraft:target.name` does not add another name line.
+display, may be formatted without a Ping Type, and selects which
+frozen-authorized property the HUD presents first, except for the dedicated
+dropped-item line below. Only explicit selections can produce content receipts.
+For entity-block, block, and location targets, the `minecraft:target.name`
+default is consumed by the authoritative marker name line rather than added as
+a second property line. The marker name is sent whenever the server knows it and
+the marker's creation-frozen authorization includes it, independently of the
+default reference and of any non-null property annotation.
+
+For `dropped_item`, `minecraft:item.id` and `minecraft:item.count` contribute
+directly to the [name line](../rendering/hud_marker.md#dropped-item-hud-line)
+without annotation prefixes or property slots. Each field independently uses
+its newest displayable selection across visible markers for the same target;
+removing a selection can reveal an older one for that field without affecting
+the other.
+
+- **Item ID** highlights the primary marker's existing name, including its
+  unknown-name fallback.
+- **Count** uses the selected marker's authorized count, falling back to the
+  primary marker's authorized count when no displayable count selection exists.
+
+Every ordinary property row takes its value, formatting dependencies and
+annotation from one marker's frozen-authorized projection. Unannotated fields
+remain available as context but only the primary marker can supply a neutral
+default row. Even an explicit `minecraft:target.name` annotation leaves the
+name on its own line.
+
+The default row gives priority to the newest displayable selection of health.
+An explicit selection emphasizes the row once. Without a displayable selection
+the primary's neutral row can appear.
+
+Other ordinary property rows require a non-null annotation. Within each source
+they follow complete reference order (adapter, field, literal record path).
+Across sources, each reference uses its newest displayable annotation. Removing
+it can reveal an older selection with its own updated value. Identical text
+alone never combines references.
+[Marker HUD drawing](../rendering/hud_marker.md#target-information-rows-and-colors)
+owns allocation and coloring.
 
 Property Ping Types are code-defined and independent of the whole-marker Ping
 Type list owned by [catalogs](../identity/catalogs.md). The default allowed set
@@ -767,10 +787,9 @@ creation.
 Presentation attribute names, default labels, property Ping Type text, and
 formatted values use presentation-owned resource keys, not the whole-marker Ping
 Type phrase or display keys owned by [catalogs](../identity/catalogs.md) and
-[names and chat](../rendering/names_chat.md). Whole-marker names and labels keep
-their established meaning, and a property the default reference or a non-null
-annotation selects for display is presented to every frozen-authorized viewer
-without requiring a local selection control. Only an admitted explicit property Ping
+[names and chat](../rendering/names_chat.md). A default or explicitly annotated
+property is eligible for display to each viewer authorized at creation, without
+requiring a local selection control. Only an admitted explicit property Ping
 selection or an active committed inventory selection produces the content
 message family, whose template, wait and fence rules are owned by
 [names and chat](../rendering/names_chat.md#content-message-family).

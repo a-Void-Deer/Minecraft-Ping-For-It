@@ -34,6 +34,12 @@ public final class ConfigDefaults {
 		public static final boolean ITEM_ICON_VISIBLE = true;
 		/** Translucent item background used as a visibility aid; retained while item icons are hidden. */
 		public static final boolean ITEM_ICON_BACKPLATE_VISIBLE = true;
+		/** Marker text coloring defaults; existing colored target names stay unchanged by default. */
+		public static final boolean MARKER_NAME_COLOR_ENABLED = true;
+		public static final boolean MARKER_CONTENT_COLOR_ENABLED = true;
+		public static final boolean PRESERVE_COLORED_TARGET_NAMES = true;
+		/** Zero hides target info lines; positive values cap the displayed rows. */
+		public static final int MAX_TARGET_INFO_LINES = 3;
 		/** Default direction-indicator placement; the indicator stays visible. */
 		public static final DirectionIndicatorPosition DIRECTION_INDICATOR_POSITION =
 			DirectionIndicatorPosition.SCREEN_EDGE;

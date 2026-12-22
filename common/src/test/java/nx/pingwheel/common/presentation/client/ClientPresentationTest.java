@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import nx.pingwheel.common.config.ClientConfigBounds;
 import nx.pingwheel.common.domain.MarkerId;
 import nx.pingwheel.common.network.IPacket;
 import nx.pingwheel.common.network.PresentationC2SPacket;
@@ -18,6 +19,9 @@ import nx.pingwheel.common.marker.MarkerAnchor;
 import nx.pingwheel.common.marker.MarkerSnapshot;
 import nx.pingwheel.common.domain.Target;
 import java.util.UUID;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+import org.jetbrains.annotations.Unmodifiable;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -189,6 +193,47 @@ class ClientPresentationTest {
 		assertTrue(client.section(PresentationS2CPacket.section(81, 1, 2, ID, section)));
 		assertEquals(Set.of(allowed), client.view(ID).sections().get(BASIC).annotations().keySet());
 		assertEquals(section.fields().get(state), client.view(ID).field(BASIC, state));
+	}
+
+	@Test void providerPathSkipsBlankEntriesBeforeBudgetAndBoundsEachLine() {
+		List<@Nullable String> supplied = new ArrayList<>();
+		supplied.add(null);
+		supplied.add("");
+		supplied.add(" \t ");
+		supplied.add(" ".repeat(65) + "dropped");
+		supplied.add("§r");
+		supplied.add("§a \t§r");
+		supplied.add("§a".repeat(32) + "dropped");
+		supplied.add("§aVisible§r");
+		supplied.add("A".repeat(70));
+		for (int i = 1; i <= ClientConfigBounds.MAX_TARGET_INFO_LINES + 1; i++) {
+			supplied.add(i % 2 == 0 ? null : "   ");
+			supplied.add("line " + i);
+		}
+		client.registerProvider("dirty", view -> supplied);
+		assertTrue(client.selectProvider("dirty"));
+		List<String> expected = new ArrayList<>();
+		expected.add("§aVisible§r");
+		expected.add("A".repeat(64));
+		for (int i = 1; i <= ClientConfigBounds.MAX_TARGET_INFO_LINES - 2; i++) expected.add("line " + i);
+		assertEquals(expected, client.labels(PresentationView.empty()));
+		@NotNull @Unmodifiable List<@NotNull HudProperty> rows = client.hudProperties(PresentationView.empty());
+		assertEquals(expected, rows.stream().map(HudProperty::text).toList());
+		assertThrows(UnsupportedOperationException.class, rows::clear);
+	}
+
+	@Test void plainProviderTextCannotClaimASelectionAndFailureDoesNotLeakPreviousRows() {
+		@NotNull String phrase = "Attention: Health: 5 / 20";
+		client.registerProvider("plain", view -> List.of(phrase));
+		client.registerProvider("broken", view -> { throw new IllegalStateException("unavailable"); });
+		assertTrue(client.selectProvider("plain"));
+		assertEquals(List.of(new HudProperty(null, phrase, false, false)), client.hudProperties(PresentationView.empty()));
+		assertEquals(List.of(phrase), client.labels(PresentationView.empty()));
+		assertTrue(client.selectProvider("broken"));
+		assertTrue(client.hudProperties(PresentationView.empty()).isEmpty());
+		assertTrue(client.selectProvider("default"));
+		assertTrue(client.hudProperties(PresentationView.empty()).isEmpty());
+		assertTrue(sent.isEmpty());
 	}
 
 	@Test void resetZeroCannotPublishAuthorityAndTombstonesHaveNoProjection() {

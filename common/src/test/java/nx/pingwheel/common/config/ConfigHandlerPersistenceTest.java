@@ -7,6 +7,7 @@ import org.jetbrains.annotations.Unmodifiable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
@@ -205,6 +206,75 @@ class ConfigHandlerPersistenceTest {
 				"the stored choice must survive a reload");
 			assertTrue(handler.getConfig().isItemIconVisible());
 		}
+	}
+
+	@Test
+	void clientMarkerTextPreferencesDefaultWhenAbsentAndRoundTripIndependently(@TempDir Path directory)
+		throws IOException {
+		Path path = directory.resolve("client-marker-text.json");
+		byte @Unmodifiable [] original = """
+			{"pingforit-version":"%s","itemIconVisible":true}
+			""".formatted(VERSION).getBytes(StandardCharsets.UTF_8);
+		Files.write(path, original);
+		var handler = new ConfigHandler<>(ClientConfig.class, path, VERSION);
+		handler.load();
+
+		ClientConfig loaded = handler.getConfig();
+		assertTrue(loaded.isMarkerNameColorEnabled(),
+			"a legacy document without the additive keys uses the enabled defaults");
+		assertTrue(loaded.isMarkerContentColorEnabled());
+		assertTrue(loaded.isPreserveColoredTargetNames());
+		assertEquals(ClientConfigBounds.DEFAULT_MAX_TARGET_INFO_LINES, loaded.getMaxTargetInfoLines());
+		assertArrayEquals(original, Files.readAllBytes(path),
+			"a same-version load must not rewrite solely for absent additive fields");
+		assertTrue(handler.saveSafely());
+		assertArrayEquals(original, Files.readAllBytes(path),
+			"an untouched save must not rewrite solely to add the fields");
+
+		loaded.setMarkerNameColorEnabled(false);
+		loaded.setMarkerContentColorEnabled(false);
+		loaded.setPreserveColoredTargetNames(false);
+		loaded.setMaxTargetInfoLines(7);
+		assertTrue(handler.saveSafely());
+		var persisted = JsonParser.parseString(Files.readString(path, StandardCharsets.UTF_8))
+			.getAsJsonObject();
+		assertFalse(persisted.get("markerNameColorEnabled").getAsBoolean());
+		assertFalse(persisted.get("markerContentColorEnabled").getAsBoolean());
+		assertFalse(persisted.get("preserveColoredTargetNames").getAsBoolean());
+		assertEquals(7, persisted.get("maxTargetInfoLines").getAsInt());
+		assertTrue(persisted.get("itemIconVisible").getAsBoolean(), "unrelated preferences stay unchanged");
+
+		handler.load();
+		ClientConfig reloaded = handler.getConfig();
+		assertFalse(reloaded.isMarkerNameColorEnabled());
+		assertFalse(reloaded.isMarkerContentColorEnabled());
+		assertFalse(reloaded.isPreserveColoredTargetNames());
+		assertEquals(7, reloaded.getMaxTargetInfoLines());
+
+		reloaded.setMarkerNameColorEnabled(true);
+		reloaded.setMaxTargetInfoLines(100);
+		assertTrue(handler.saveSafely());
+		var clamped = JsonParser.parseString(Files.readString(path, StandardCharsets.UTF_8))
+			.getAsJsonObject();
+		assertEquals(ClientConfigBounds.MAX_TARGET_INFO_LINES, clamped.get("maxTargetInfoLines").getAsInt());
+		assertFalse(clamped.get("markerContentColorEnabled").getAsBoolean());
+	}
+
+	@ParameterizedTest
+	@CsvSource({"42,10", "-2,0"})
+	void clientMaxTargetInfoLinesFromFileClampsWithoutRewritingUntouchedSource(int stored, int expected, @TempDir Path directory)
+		throws IOException {
+		Path path = directory.resolve("client-marker-text-clamped.json");
+		byte @Unmodifiable [] original = """
+			{"pingforit-version":"%s","maxTargetInfoLines":%d,"markerNameColorEnabled":false}
+			""".formatted(VERSION, stored).getBytes(StandardCharsets.UTF_8);
+		Files.write(path, original);
+		var handler = new ConfigHandler<>(ClientConfig.class, path, VERSION);
+		handler.load();
+
+		assertEquals(expected, handler.getConfig().getMaxTargetInfoLines());
+		assertFalse(handler.getConfig().isMarkerNameColorEnabled());
+		assertArrayEquals(original, Files.readAllBytes(path), "same-version clamping must not rewrite the source");
 	}
 
 	@Test

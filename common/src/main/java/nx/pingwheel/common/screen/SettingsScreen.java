@@ -1036,6 +1036,10 @@ public class SettingsScreen extends OptionsSubScreen {
 			// Hiding the backplate switch keeps its stored choice for a later re-enable.
 			return this.config.isItemIconVisible();
 		}
+		if (setting == Setting.PRESERVE_COLORED_TARGET_NAMES) {
+			// Hiding the preservation switch keeps its stored choice for a later re-enable.
+			return this.config.isMarkerNameColorEnabled();
+		}
 		if (setting == Setting.SPATIAL_BACK_GESTURE_AWARENESS_DISABLED) {
 			// Hiding the return switch keeps its stored choice for a later re-enable.
 			return this.config.getSpatialSelector().isGestureAwarenessEnabled();
@@ -1176,6 +1180,10 @@ public class SettingsScreen extends OptionsSubScreen {
 			case MARKER_DISPLAY_DURATION -> this.getMarkerDisplayDurationOption();
 			case ITEM_ICON_VISIBLE -> this.getItemIconsVisibleOption();
 			case ITEM_ICON_BACKPLATE_VISIBLE -> this.getItemIconBackplateVisibleOption();
+			case MARKER_NAME_COLOR_ENABLED -> this.getMarkerNameColorEnabledOption();
+			case MARKER_CONTENT_COLOR_ENABLED -> this.getMarkerContentColorEnabledOption();
+			case PRESERVE_COLORED_TARGET_NAMES -> this.getPreserveColoredTargetNamesOption();
+			case MAX_TARGET_INFO_LINES -> this.getMaxTargetInfoLinesOption();
 			case MARK_TRANSPARENT_BLOCKS -> this.getMarkTransparentBlocksOption();
 			case MARK_BLACKLISTED_TARGETS -> this.getMarkBlacklistedTargetsOption();
 			case MARK_FLUIDS -> this.getMarkFluidsOption();
@@ -3060,6 +3068,46 @@ public class SettingsScreen extends OptionsSubScreen {
 		return OptionUtils.ofBool(text.getKey(),
 			config::isItemIconBackplateVisible, config::setItemIconBackplateVisible,
 			() -> text.path("tooltip").get());
+	}
+
+	private OptionInstance<Boolean> getMarkerNameColorEnabledOption() {
+		final var text = LanguageUtils.settings("marker_name_color_enabled");
+		final ClientConfig pageConfig = this.config;
+		return OptionUtils.ofBool(text.getKey(),
+			pageConfig::isMarkerNameColorEnabled,
+			enabled -> {
+				pageConfig.setMarkerNameColorEnabled(enabled);
+				this.inputActions.runAfterDispatch(() -> this.rebuildPage(true));
+			},
+			() -> text.path("tooltip").get());
+	}
+
+	private OptionInstance<Boolean> getMarkerContentColorEnabledOption() {
+		final var text = LanguageUtils.settings("marker_content_color_enabled");
+		return OptionUtils.ofBool(text.getKey(),
+			config::isMarkerContentColorEnabled, config::setMarkerContentColorEnabled,
+			() -> text.path("tooltip").get());
+	}
+
+	private OptionInstance<Boolean> getPreserveColoredTargetNamesOption() {
+		final var text = LanguageUtils.settings("preserve_colored_target_names");
+		return OptionUtils.ofBool(text.getKey(),
+			config::isPreserveColoredTargetNames, config::setPreserveColoredTargetNames,
+			() -> text.path("tooltip").get());
+	}
+
+	private OptionInstance<Integer> getMaxTargetInfoLinesOption() {
+		final var text = LanguageUtils.settings("max_target_info_lines");
+		return OptionUtils.ofInt(text.getKey(),
+			MIN_TARGET_INFO_LINES,
+			MAX_TARGET_INFO_LINES,
+			TARGET_INFO_LINES_STEP,
+			value -> text.get(value == 0
+				? LanguageUtils.VALUE_HIDDEN
+				: Component.literal(Integer.toString(value))),
+			() -> text.path("tooltip").get(),
+			config::getMaxTargetInfoLines,
+			config::setMaxTargetInfoLines);
 	}
 
 	private OptionInstance<Boolean> getMarkTransparentBlocksOption() {

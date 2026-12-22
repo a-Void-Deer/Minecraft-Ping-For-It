@@ -2,6 +2,7 @@ package nx.pingwheel.common.render;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -11,18 +12,44 @@ import net.minecraft.network.chat.FormattedText;
 import net.minecraft.util.FormattedCharSequence;
 
 import org.junit.jupiter.api.Test;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.NotNullByDefault;
+import org.jetbrains.annotations.Unmodifiable;
 
+import nx.pingwheel.common.client.marker.HudSource;
 import nx.pingwheel.common.domain.MarkerId;
+import nx.pingwheel.common.domain.Target;
 import nx.pingwheel.common.network.InventoryS2CPacket.Status;
+import nx.pingwheel.common.presentation.inventory.InventoryResourceKind;
 import nx.pingwheel.common.presentation.inventory.client.ClientInventory;
 import nx.pingwheel.common.presentation.inventory.client.ClientItemDisplay;
+import nx.pingwheel.common.render.InventoryTrackingRenderer.Line;
+import nx.pingwheel.common.render.InventoryTrackingRenderer.MarkerLines;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 @NotNullByDefault
 class InventoryTrackingRendererTest {
+	@Test void groupedCandidatesAreDetachedAndKeepEveryNonemptySourceInOrder() {
+		@NotNull Line first = new Line("Stone", 4L, null, null, null, false);
+		@NotNull Line next = new Line("Dirt", 1L, null, null, null, false);
+		@NotNull List<@NotNull Line> rows = new ArrayList<>(List.of(first, next));
+		@NotNull List<@NotNull HudSource<@NotNull Line>> sources = new ArrayList<>();
+		sources.add(new HudSource<>(new MarkerId(3), 0xFFFF0000, rows));
+		sources.add(new HudSource<>(new MarkerId(2), 0xFF00FF00, List.of()));
+		sources.add(new HudSource<>(new MarkerId(1), 0xFF0000FF, List.of(first)));
+		@NotNull MarkerLines marker = new MarkerLines(new MarkerId(2), new Target.LocationTarget("minecraft:overworld", 0, 0, 0),
+			10, 20, 1f, false, sources);
+		rows.clear();
+		sources.clear();
+		assertEquals(List.of(new MarkerId(3), new MarkerId(1)), marker.sources().stream().map(HudSource::sourceId).toList());
+		assertEquals(List.of(first, next), marker.sources().getFirst().rows());
+		assertEquals(List.of(first), marker.sources().getLast().rows());
+		assertThrows(UnsupportedOperationException.class, () -> marker.sources().clear());
+		assertThrows(UnsupportedOperationException.class, () -> marker.sources().getFirst().rows().clear());
+	}
+
 	private static ClientInventory.EntryView entry(String label, long count, boolean fallback, @Nullable Status quality) {
 		return new ClientInventory.EntryView("opaque:" + label, "minecraft:stone", label, null, count, fallback, quality, "request");
 	}
@@ -32,8 +59,26 @@ class InventoryTrackingRendererTest {
 			List.of(entry(" ", 10, false, null), entry("A".repeat(100), -1, false, null), entry("B", 0, false, null),
 				entry("C", 3, false, null), entry("D", 4, false, null)));
 		var lines = InventoryTrackingRenderer.lines(projection);
-		assertEquals(3, lines.size()); assertEquals(64, lines.getFirst().label().length()); assertNull(lines.getFirst().count());
+		assertEquals(4, lines.size()); assertEquals(64, lines.getFirst().label().length()); assertNull(lines.getFirst().count());
 		assertEquals(0L, lines.get(1).count()); assertEquals("request", lines.getFirst().pingType()); assertFalse(lines.getFirst().grey());
+	}
+	@Test void itemAndFluidCandidatesShareOneBoundAfterInvalidNamesAreDropped() {
+		net.minecraft.SharedConstants.tryDetectVersion();
+		net.minecraft.server.Bootstrap.bootStrap();
+		var entries = new ArrayList<ClientInventory.EntryView>();
+		entries.add(entry("\u0001", 12, false, null));
+		for (int i = 1; i <= 11; i++) {
+			entries.add(i == 10 ? new ClientInventory.EntryView(InventoryResourceKind.FLUID, "fluid", "missing:fluid",
+				"Water", null, Long.MAX_VALUE, false, Status.UNCERTAIN, "danger") : entry("item-" + i, i, false, null));
+		}
+		var tracking = new ClientInventory.Tracking(new MarkerId(1), Status.READY, false, true, 1, 1, 1, entries);
+		@Unmodifiable List<InventoryTrackingRenderer.Line> lines = InventoryTrackingRenderer.lines(tracking);
+		assertEquals(List.of("item-1", "item-2", "item-3", "item-4", "item-5", "item-6", "item-7", "item-8", "item-9", "missing:fluid"),
+			lines.stream().map(InventoryTrackingRenderer.Line::label).toList());
+		assertEquals(InventoryResourceKind.FLUID, lines.getLast().resourceKind());
+		assertEquals(Long.MAX_VALUE, lines.getLast().count());
+		assertTrue(lines.getLast().grey());
+		assertEquals(12, tracking.entries().size(), "HUD projection never trims the received state");
 	}
 	@Test void incompleteInvalidAndComponentFallbackKeepCountsAndExplicitGreyStatus() {
 		for (Status status : List.of(Status.INCOMPLETE, Status.INVALID, Status.UNCERTAIN)) {

@@ -10,12 +10,14 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.OutlineBufferSource;
 import net.minecraft.world.entity.Entity;
 
+import java.util.List;
 import java.util.Map;
 
 import nx.pingwheel.common.client.ClientPingRuntime;
 import nx.pingwheel.common.client.MinecraftLocalErrorSink;
 import nx.pingwheel.common.client.SelectionToggleNoticeState;
 import nx.pingwheel.common.client.rate.ClientRateLimitPolicy;
+import nx.pingwheel.common.client.marker.ClientMarkerStore.HudGroup;
 import nx.pingwheel.common.client.marker.MarkerOverlayState;
 import nx.pingwheel.common.client.outline.BlockModelOutlineState;
 import nx.pingwheel.common.client.outline.BlockOutlineDiagnostics;
@@ -66,13 +68,16 @@ import nx.pingwheel.common.platform.IPlatformContextService;
 import nx.pingwheel.common.platform.IPlatformNetworkService;
 import nx.pingwheel.common.interaction.state.InteractionTimeSource;
 import nx.pingwheel.common.interaction.state.PingInteractionPhase;
+import nx.pingwheel.common.render.MarkerHudFrame;
 import nx.pingwheel.common.render.OverlayRenderer;
 import nx.pingwheel.common.render.SelectionToggleNoticeRenderer;
 import nx.pingwheel.common.render.SpatialOverlayRenderer;
 import nx.pingwheel.common.render.WorldRenderContext;
 import nx.pingwheel.common.screen.SettingsScreen;
 import nx.pingwheel.common.util.InputUtils;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import org.jetbrains.annotations.Unmodifiable;
 
 import static nx.pingwheel.common.util.InputUtils.KEY_BINDING_PING;
 import static nx.pingwheel.common.util.InputUtils.KEY_BINDING_SETTINGS;
@@ -329,15 +334,16 @@ public class CommonClient {
 		}
 	}
 
-	public void onRenderWorld(WorldRenderContext ctx) {
+	public void onRenderWorld(@NotNull WorldRenderContext ctx) {
 		GameContext.beginRenderEntityLookupFrame();
-		MarkerOverlayState.INSTANCE.prepare(
+		@Nullable ClientPingRuntime runtime = pingRuntime;
+		@NotNull @Unmodifiable List<@NotNull HudGroup> groups = MarkerOverlayState.INSTANCE.prepare(
 			ctx,
-			pingRuntime == null ? null : pingRuntime.store(),
-			pingRuntime == null ? null : pingRuntime.nameStore(),
-			pingRuntime == null ? null : pingRuntime.presentation(),
-			() -> { if (pingRuntime != null) pingRuntime.refreshPresentationDisplay(); });
-		if (pingRuntime != null) pingRuntime.prepareInventoryTracking(ctx);
+			runtime == null ? null : runtime.store(),
+			runtime == null ? null : runtime.nameStore(),
+			runtime == null ? null : runtime.presentation(),
+			() -> { if (runtime != null) runtime.refreshPresentationDisplay(); });
+		if (runtime != null && runtime == pingRuntime) runtime.prepareInventoryTracking(ctx, groups);
 		prepareEntityOutlines();
 		prepareBlockOutlines();
 
@@ -625,9 +631,10 @@ public class CommonClient {
 	}
 
 	public void onRenderGUI(GuiGraphics guiGraphics, float tickDelta) {
-		OverlayRenderer.draw(guiGraphics, tickDelta);
+		var hud = MarkerHudFrame.capture(pingRuntime == null ? List.of() : pingRuntime.inventoryTracking());
+		OverlayRenderer.draw(guiGraphics, hud);
 		if (pingRuntime != null) {
-			pingRuntime.drawInventoryTracking(guiGraphics);
+			pingRuntime.drawInventoryTracking(guiGraphics, hud);
 			pingRuntime.drawSelector(guiGraphics, SpatialOverlayRenderer.FrameEntry.UNMANAGED_HUD_HEAD);
 		}
 	}

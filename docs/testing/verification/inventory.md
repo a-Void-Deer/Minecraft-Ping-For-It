@@ -120,7 +120,11 @@ This is CPU text evidence; see [rendering verification](rendering.md).
 
 `InventoryTrackingPreparationDiagnosticsTest` checks that a failed marker
 does not suppress its neighbors and a failed frame does not reuse previous
-annotations. It also covers recovery and diagnostic disclosure.
+annotations. It checks diagnostic disclosure and distinguishes recovery of
+the primary marker's position from recovery of a source's rows. With only
+a sibling supplying rows, the fixture fails distance sampling twice. The
+first successful retry logs one recovery for the primary at `DEEP`.
+
 `InventoryTrackingRendererDiagnosticsTest` checks that a failed width
 measurement leaves the affected row blank without moving the next row. When
 every measurement fails after a layout error, it checks that recovery waits

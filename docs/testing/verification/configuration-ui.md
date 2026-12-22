@@ -30,6 +30,11 @@ backplate key, saving it untouched without a rewrite and persisting the choice
 independently of item icon visibility. `ConfigHandlerResetTest` covers resetting
 the choice.
 
+For marker text, `ConfigHandlerPersistenceTest` covers missing keys, independent
+edits and out-of-range line counts in a same-version file. `ClientConfigValidationTest`
+checks direct edits and clamp warnings. `ConfigHandlerResetTest` includes the
+hidden name-color preference in a full reset.
+
 `ClientConfigValidationTest` checks Player Info and Team Color with explicit
 nulls and unknown names before validation, and checks the serialized values
 after validation or a null setter call. Each case retains the other mode.
@@ -371,8 +376,11 @@ not write.
 
 The Item Icon Background case checks that toggling Item Icons hides and restores
 the row after input dispatch, retaining focus, scroll and the draft across all
-pointer modes. It checks that Back alone does not write and that Done saves a
-hidden edit for the next session.
+pointer modes. The marker text case checks independent color controls, a
+keyboard edit to Preserve Target Name Colors that survives hiding the row,
+and clicks at both ends of the line slider, including the Hidden caption.
+Both cases check that Back alone
+leaves the file untouched and Done saves a hidden edit for the next session.
 
 Live mode switching, tooltip presentation and keyboard-focus visibility for the
 off-screen pointer controls still need client validation; see the

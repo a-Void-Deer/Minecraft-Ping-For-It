@@ -223,6 +223,36 @@ class ClientConfigValidationTest {
 	}
 
 	@Test
+	void maxTargetInfoLinesSetterAndValidationClampToSupportedRange() {
+		ClientConfig config = new ClientConfig();
+		config.setMaxTargetInfoLines(-1);
+		assertEquals(ClientConfigBounds.MIN_TARGET_INFO_LINES, config.getMaxTargetInfoLines());
+		config.setMaxTargetInfoLines(7);
+		assertEquals(7, config.getMaxTargetInfoLines());
+		config.setMaxTargetInfoLines(ClientConfigBounds.MAX_TARGET_INFO_LINES + 1);
+		assertEquals(ClientConfigBounds.MAX_TARGET_INFO_LINES, config.getMaxTargetInfoLines());
+
+		ClientConfig configFromJson = new Gson().fromJson(
+			"{\"maxTargetInfoLines\":" + Integer.MAX_VALUE + "}", ClientConfig.class);
+		List<ClampWarning> warnings = new ArrayList<>();
+		configFromJson.validate((key, suppliedValue, effectiveValue) ->
+			warnings.add(new ClampWarning(key, suppliedValue, effectiveValue)));
+
+		assertEquals(ClientConfigBounds.MAX_TARGET_INFO_LINES, configFromJson.getMaxTargetInfoLines());
+		assertEquals(List.of(new ClampWarning("maxTargetInfoLines", Integer.MAX_VALUE,
+			ClientConfigBounds.MAX_TARGET_INFO_LINES)), warnings);
+
+		configFromJson.maxTargetInfoLines = Integer.MIN_VALUE;
+		warnings.clear();
+		configFromJson.validate((key, suppliedValue, effectiveValue) ->
+			warnings.add(new ClampWarning(key, suppliedValue, effectiveValue)));
+
+		assertEquals(ClientConfigBounds.MIN_TARGET_INFO_LINES, configFromJson.getMaxTargetInfoLines());
+		assertEquals(List.of(new ClampWarning("maxTargetInfoLines", Integer.MIN_VALUE,
+			ClientConfigBounds.MIN_TARGET_INFO_LINES)), warnings);
+	}
+
+	@Test
 	void nullBlankAndMalformedConfiguredListsAreInvalid() {
 		for (String json : List.of(
 			"{\"blockDisplayWhitelist\":null}",

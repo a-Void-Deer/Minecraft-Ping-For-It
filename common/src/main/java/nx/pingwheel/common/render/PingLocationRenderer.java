@@ -1,5 +1,7 @@
 package nx.pingwheel.common.render;
 
+import java.util.List;
+
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.network.chat.Component;
@@ -10,9 +12,13 @@ import nx.pingwheel.common.config.ClientConfig;
 import nx.pingwheel.common.config.PlayerInfoMode;
 import nx.pingwheel.common.config.TeamColorMode;
 import nx.pingwheel.common.math.ScreenPos;
+import nx.pingwheel.common.render.MarkerHudFrame.PropertyRow;
+import nx.pingwheel.common.render.RenderColorPolicy.LabelColor;
 import nx.pingwheel.common.resource.LanguageUtils;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
+import org.jetbrains.annotations.Unmodifiable;
 
 import static nx.pingwheel.common.CommonClient.Game;
 
@@ -22,7 +28,8 @@ public class PingLocationRenderer {
 
 	private static final int WHITE = 0xFFFFFFFF;
 
-	static void draw(DrawContext ctx, MarkerView ping, ClientConfig config, MarkerHudLayout layout) {
+	static void draw(@NotNull DrawContext ctx, @NotNull MarkerView ping, @NotNull ClientConfig config,
+		@NotNull MarkerHudLayout layout, @NotNull MarkerHudFrame hud) {
 		final @Nullable ScreenPos screenPos = ping.getScreenPos();
 
 		if (screenPos == null) {
@@ -45,19 +52,29 @@ public class PingLocationRenderer {
 			final @Nullable Component distanceText = distanceLabel(ping);
 			if (distanceText != null) ctx.renderLabel(layout.font, distanceText, layout.distanceY - above,
 				layout.distanceTextScale, compactPlayerInfo, RenderColorPolicy.distanceTextColor());
+			final int markerArgb = RenderColorPolicy.markerColor(ping.getPingColor());
 			m.pushPose();
 			try {
 				m.scale(layout.iconScale, layout.iconScale, 1f);
-				ctx.renderPing(stack, icon, RenderColorPolicy.markerColor(ping.getPingColor()));
+				ctx.renderPing(stack, icon, markerArgb);
 			} finally { m.popPose(); }
 
-			ctx.renderLabel(layout.font, ping.getTargetName(), layout.targetY - above, layout.targetTextScale,
-				null, RenderColorPolicy.targetTextColor());
-			int line = 0;
-			for (String label : ping.getPresentationLabels()) {
-				if (line >= MarkerHudLayout.PRESENTATION_ROWS) break;
-				ctx.renderLabel(layout.font, Component.literal(label), layout.extraY(line++) - above,
-					layout.extraTextScale, null, RenderColorPolicy.targetTextColor());
+			final @Nullable PropertyRow count = hud.itemCount(ping);
+			final @NotNull LabelColor nameColor = hud.targetText(ping, markerArgb);
+			if (count == null) {
+				ctx.renderLabel(layout.font, ping.getTargetName(), layout.targetY - above, layout.targetTextScale,
+					null, nameColor, null);
+			} else {
+				ctx.renderLabelWithSuffix(layout.font, layout.targetBottom - above,
+					ping.getTargetName(), layout.targetTextScale, nameColor,
+					Component.literal(count.property().text()), layout.extraTextScale, hud.propertyText(count));
+			}
+			@NotNull @Unmodifiable List<@NotNull PropertyRow> properties = hud.properties(ping);
+			int rows = hud.propertyRows(properties.size());
+			for (int row = 0; row < rows; row++) {
+				@NotNull PropertyRow property = properties.get(row);
+				ctx.renderLabel(layout.font, Component.literal(property.property().text()), layout.extraY(row, count != null) - above,
+					layout.extraTextScale, null, hud.propertyText(property), null);
 			}
 
 			final @Nullable Component displayName = author == null ? null : authorLabel(ping, config, author);

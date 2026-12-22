@@ -21,7 +21,8 @@ composition rules below remain the name contract.
   item name. An entity-level custom name must not replace this stack rule.
 - A `ServerPlayer` target uses the plain, unstyled
   `GameProfile.getName()` profile name. It does not substitute a display/custom
-  name or inherit team or Ping-Type color.
+  name or inherit team color. The [HUD color rules](hud_marker.md#target-information-rows-and-colors)
+  apply when drawing this name on a marker.
 - An ordinary entity uses its localized entity-type name, and an ordinary block
   uses its localized block name. Do not hard-code English target names.
 

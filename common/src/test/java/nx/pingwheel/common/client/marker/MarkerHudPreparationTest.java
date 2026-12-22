@@ -1,8 +1,11 @@
 package nx.pingwheel.common.client.marker;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiConsumer;
 
@@ -17,22 +20,28 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.Vec3;
 import nx.pingwheel.common.CommonClient;
 import nx.pingwheel.common.client.duration.ClientMarkerDisplayDuration;
+import nx.pingwheel.common.client.marker.ClientMarkerStore.HudGroup;
 import nx.pingwheel.common.core.GameContext;
 import nx.pingwheel.common.diagnostics.LoggingProfile;
 import nx.pingwheel.common.domain.EntityLocator;
 import nx.pingwheel.common.domain.MarkerId;
+import nx.pingwheel.common.domain.PingTypeCatalog;
 import nx.pingwheel.common.domain.Target;
 import nx.pingwheel.common.interaction.cancel.WorldVector;
 import nx.pingwheel.common.marker.MarkerAnchor;
+import nx.pingwheel.common.marker.MarkerRemovalReason;
 import nx.pingwheel.common.marker.MarkerSnapshot;
 import nx.pingwheel.common.math.ScreenPos;
 import nx.pingwheel.common.name.ClientTargetNameStore;
+import nx.pingwheel.common.presentation.PresentationPropertyRef;
 import nx.pingwheel.common.presentation.PresentationSection;
 import nx.pingwheel.common.presentation.PresentationValue;
+import nx.pingwheel.common.presentation.client.HudProperty;
 import nx.pingwheel.common.presentation.client.PresentationView;
 import nx.pingwheel.common.testing.DiagnosticLogCapture;
 import nx.pingwheel.common.topology.DoubleChestFixture;
 import org.apache.logging.log4j.Level;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
@@ -52,6 +61,161 @@ class MarkerHudPreparationTest {
 		Bootstrap.bootStrap();
 	}
 
+	@Test void oneBodyKeepsItsOwnRowsWhileCurrentDimensionSourcesRetainOrderColorAndFullCandidates() {
+		@NotNull MarkerOverlayState overlay = MarkerOverlayState.INSTANCE;
+		@NotNull ClientMarkerStore store = ClientMarkerFixtures.localStore(1, 100);
+		@NotNull ClientTargetNameStore names = new ClientTargetNameStore();
+		@NotNull MarkerSnapshot primary = snapshot(12, 1, "attention");
+		@NotNull MarkerSnapshot newer = new MarkerSnapshot(new MarkerId(11), new UUID(0, 27), primary.target(),
+			"entity", "danger", primary.anchor(), 1, 101);
+		@NotNull String nether = "minecraft:the_nether";
+		@NotNull MarkerSnapshot remote = new MarkerSnapshot(new MarkerId(14), primary.owner(),
+			new Target.EntityTarget(nether, new UUID(0, 1)), "entity", "loot", primary.anchor(), 0, 100);
+		store.onCreated(newer, 0);
+		store.onCreated(primary, 0);
+		store.onCreated(snapshot(13, 1, "take"), 0);
+		store.onCreated(remote, 0);
+		store.onWinnerChanged(primary.targetKey(), Optional.of(primary.id()));
+		@NotNull PresentationPropertyRef health = PresentationPropertyRef.root("minecraft:basic", "minecraft:entity.health");
+		@NotNull HudProperty ordinary = new HudProperty(health, "18 / 20", false, true);
+		@NotNull HudProperty selected = new HudProperty(health, "16 / 20", true, true);
+		@NotNull HudProperty text = new HudProperty(null, "custom", false, false);
+		@NotNull PingTypeCatalog catalog = PingTypeCatalog.builtIn();
+		int newerColor = 0xFF000000 | catalog.findById(newer.pingTypeId()).orElseThrow().outlineColor();
+		int primaryColor = 0xFF000000 | catalog.findById(primary.pingTypeId()).orElseThrow().outlineColor();
+		overlay.clear();
+		try {
+			@NotNull @Unmodifiable List<@NotNull HudGroup> groups = overlay.prepareViews(store, names, RegistryAccess.EMPTY, WORLD,
+				(@NotNull MarkerId id, @NotNull MarkerView view) -> {
+					if (id.equals(primary.id())) view.replacePresentationLabels(List.of(ordinary));
+					if (id.equals(newer.id())) view.replacePresentationLabels(List.of(selected, text));
+					view.completeUpdate(ANCHOR, new ScreenPos(10, 30, -1), id.value());
+				});
+			assertEquals(List.of(primary.id(), remote.id()), groups.stream().map(group -> group.primary().id()).toList());
+			assertEquals(3, groups.getFirst().sources().size(), "inventory still needs markers with no properties");
+			assertEquals(List.of(primary.id(), remote.id()), overlay.renderViews().stream().map(MarkerView::getId).toList());
+			@NotNull MarkerView body = overlay.renderViews().getFirst();
+			assertEquals(List.of(ordinary), body.getPresentationLabels());
+			@NotNull @Unmodifiable Map<@NotNull MarkerId, @NotNull @Unmodifiable List<@NotNull HudSource<@NotNull HudProperty>>> first =
+				overlay.propertySources();
+			@NotNull @Unmodifiable List<@NotNull HudSource<@NotNull HudProperty>> expected = List.of(
+				new HudSource<>(newer.id(), newerColor, List.of(selected, text)),
+				new HudSource<>(primary.id(), primaryColor, List.of(ordinary)));
+			assertEquals(Map.of(primary.id(), expected), first, "do not deduplicate or drop off-screen candidates here");
+			assertThrows(UnsupportedOperationException.class, first::clear);
+			assertThrows(UnsupportedOperationException.class, () -> Objects.requireNonNull(first.get(primary.id())).clear());
+
+			overlay.prepareViews(store, names, RegistryAccess.EMPTY, WORLD, (@NotNull MarkerId id, @NotNull MarkerView view) -> {
+				if (id.equals(primary.id())) view.replacePresentationLabels(List.of(text));
+				view.completeUpdate(ANCHOR, new ScreenPos(10, 30, 1), id.value());
+			});
+			assertSame(body, overlay.renderViews().getFirst());
+			assertNotSame(first, overlay.propertySources());
+			assertEquals(Map.of(primary.id(), List.of(new HudSource<>(primary.id(), primaryColor, List.of(text)))), overlay.propertySources());
+			assertEquals(Map.of(primary.id(), expected), first, "previous candidates are detached from cached views");
+
+			overlay.prepareViews(store, names, RegistryAccess.EMPTY, nether, (@NotNull MarkerId id, @NotNull MarkerView view) -> {
+				view.replacePresentationLabels(List.of(text));
+				view.completeUpdate(ANCHOR, new ScreenPos(10, 30, 1), id.value());
+			});
+			assertEquals(Set.of(remote.id()), overlay.propertySources().keySet());
+			assertTrue(body.getPresentationLabels().isEmpty());
+			assertTrue(overlay.lookupPresentation(primary.id(), primary.target(), WORLD).isEmpty());
+			assertTrue(overlay.prepare(null, store, names, null, () -> {}).isEmpty());
+			assertTrue(overlay.renderViews().isEmpty());
+			assertTrue(overlay.propertySources().isEmpty());
+			assertTrue(overlay.lookupPresentationPosition(remote.id(), remote.target(), nether).isEmpty());
+		} finally {
+			overlay.clear();
+		}
+	}
+
+	@Test void hudSourceDetachesItsRowsFromMutablePreparationBuffers() {
+		@NotNull List<@NotNull String> buffer = new ArrayList<>(List.of("first"));
+		@NotNull HudSource<@NotNull String> source = new HudSource<>(new MarkerId(1), 0xFFFFFFFF, buffer);
+		buffer.clear();
+		assertEquals(List.of("first"), source.rows());
+		assertThrows(UnsupportedOperationException.class, source.rows()::clear);
+	}
+
+	@Test void earlyRemovalDuringUpdateSkipsRetiredSiblingAndKeepsOtherTargets() {
+		@NotNull MarkerOverlayState overlay = MarkerOverlayState.INSTANCE;
+		@NotNull ClientMarkerStore store = ClientMarkerFixtures.localStore(1, 100);
+		@NotNull MarkerSnapshot first = snapshot(1, 1, "danger");
+		@NotNull MarkerSnapshot cancelled = snapshot(2, 1, "loot");
+		@NotNull MarkerSnapshot primary = snapshot(3, 1, "attention");
+		@NotNull MarkerSnapshot other = snapshot(4, 2, "take");
+		for (@NotNull MarkerSnapshot marker : List.of(first, cancelled, primary, other)) store.onCreated(marker, 0);
+		@NotNull List<@NotNull MarkerId> updated = new ArrayList<>();
+		overlay.clear();
+		try {
+			@NotNull @Unmodifiable List<@NotNull HudGroup> groups = overlay.prepareViews(store, new ClientTargetNameStore(),
+				RegistryAccess.EMPTY, WORLD, (@NotNull MarkerId id, @NotNull MarkerView view) -> {
+					updated.add(id);
+					if (id.equals(first.id())) {
+						store.onRemoved(cancelled.id(), MarkerRemovalReason.CANCELLED, 1);
+						overlay.forgetMarker(cancelled.id());
+					}
+					prepareCandidate(id, view);
+				});
+			assertEquals(first.id(), updated.getFirst());
+			assertFalse(updated.contains(cancelled.id()), "a view retired before its turn must not be updated");
+			assertEquals(List.of(other.id(), primary.id()), overlay.renderViews().stream().map(MarkerView::getId).toList());
+			assertEquals(List.of(primary.id(), other.id()), groups.stream().map(HudGroup::primary).map(ClientMarker::id).toList());
+			assertEquals(List.of(primary.id(), first.id()), groups.getFirst().sources().stream().map(ClientMarker::id).toList());
+			assertEquals(List.of(primary.id(), first.id()), Objects.requireNonNull(overlay.propertySources().get(primary.id()))
+				.stream().map(HudSource::sourceId).toList());
+			assertTrue(overlay.lookupPresentationPosition(cancelled.id(), cancelled.target(), WORLD).isEmpty());
+		} finally {
+			overlay.clear();
+		}
+	}
+
+	@Test void lastUpdateDropsPreparedSiblingAndPrimaryWithoutPromotingSurvivor() {
+		@NotNull MarkerOverlayState overlay = MarkerOverlayState.INSTANCE;
+		@NotNull ClientMarkerStore store = ClientMarkerFixtures.localStore(1, 100);
+		@NotNull MarkerSnapshot cancelled = snapshot(1, 1, "loot");
+		@NotNull MarkerSnapshot primary = snapshot(2, 1, "attention");
+		@NotNull MarkerSnapshot survivor = snapshot(3, 2, "danger");
+		@NotNull MarkerSnapshot retiredPrimary = snapshot(4, 2, "attention");
+		@NotNull MarkerSnapshot other = snapshot(5, 3, "take");
+		for (@NotNull MarkerSnapshot marker : List.of(cancelled, primary, survivor, retiredPrimary, other)) store.onCreated(marker, 0);
+		@NotNull List<@NotNull MarkerId> updated = new ArrayList<>();
+		overlay.clear();
+		try {
+			@NotNull @Unmodifiable List<@NotNull HudGroup> groups = overlay.prepareViews(store, new ClientTargetNameStore(),
+				RegistryAccess.EMPTY, WORLD, (@NotNull MarkerId id, @NotNull MarkerView view) -> {
+					prepareCandidate(id, view);
+					updated.add(id);
+					if (id.equals(other.id())) {
+						store.onRemoved(cancelled.id(), MarkerRemovalReason.CANCELLED, 1);
+						store.onRemoved(retiredPrimary.id(), MarkerRemovalReason.CANCELLED, 1);
+						overlay.forgetMarkers(List.of(cancelled.id(), retiredPrimary.id()));
+					}
+				});
+			assertEquals(other.id(), updated.getLast());
+			assertTrue(updated.containsAll(List.of(cancelled.id(), retiredPrimary.id())), "both removed views were already prepared");
+			assertEquals(List.of(other.id(), primary.id()), overlay.renderViews().stream().map(MarkerView::getId).toList());
+			assertEquals(Set.of(primary.id(), other.id()), overlay.propertySources().keySet());
+			assertEquals(List.of(primary.id()), Objects.requireNonNull(overlay.propertySources().get(primary.id()))
+				.stream().map(HudSource::sourceId).toList());
+			assertEquals(List.of(primary.id(), other.id()), groups.stream().map(HudGroup::primary).map(ClientMarker::id).toList());
+			assertEquals(List.of(primary.id(), other.id()), groups.stream().flatMap((@NotNull HudGroup group) -> group.sources().stream())
+				.map(ClientMarker::id).toList(), "inventory must not reintroduce a cancelled source or promote a sibling");
+			assertTrue(overlay.lookupPresentationPosition(cancelled.id(), cancelled.target(), WORLD).isEmpty());
+			assertTrue(overlay.lookupPresentationPosition(retiredPrimary.id(), retiredPrimary.target(), WORLD).isEmpty());
+			assertEquals(new WorldVector(8, 9, 10), overlay.lookupPresentationPosition(survivor.id(), survivor.target(), WORLD)
+				.orElseThrow(), "losing a primary does not evict a surviving sibling's trusted point");
+		} finally {
+			overlay.clear();
+		}
+	}
+
+	private static void prepareCandidate(@NotNull MarkerId id, @NotNull MarkerView view) {
+		view.replacePresentationLabels(List.of(new HudProperty(null, "custom", false, false)));
+		view.completeUpdate(view.entityPosition(ANCHOR, LIVE), new ScreenPos(20, 40, 1), id.value());
+	}
+
 	@Test void failedWinnerAndFailedRefreshHideOnlyUnusableSamplesAndPreserveEntityContinuity() {
 		var overlay = MarkerOverlayState.INSTANCE;
 		var store = new ClientMarkerStore(1, new ObservedServerClock(), snapshot -> ClientMarkerDisplayDuration.customTicks(100));
@@ -60,23 +224,30 @@ class MarkerHudPreparationTest {
 		store.onCreated(snapshot(91, 1, "attention"), 0);
 		store.onCreated(winner, 0);
 		store.onCreated(snapshot(93, 2, "danger"), 0);
-		@Unmodifiable List<ClientMarker> original = store.allMarkers();
+		@NotNull @Unmodifiable List<@NotNull ClientMarker> original = store.allMarkers();
+		@NotNull HudProperty text = new HudProperty(null, "custom", false, false);
 		overlay.clear();
 		try (var logs = new DiagnosticLogCapture(LoggingProfile.DEEP)) {
-			overlay.prepareViews(store, names, RegistryAccess.EMPTY, WORLD, (id, view) ->
-				view.completeUpdate(view.entityPosition(ANCHOR, LIVE), new ScreenPos(50, 60, 1), id.value()));
+			overlay.prepareViews(store, names, RegistryAccess.EMPTY, WORLD, (@NotNull MarkerId id, @NotNull MarkerView view) -> {
+				view.replacePresentationLabels(List.of(text));
+				view.completeUpdate(view.entityPosition(ANCHOR, LIVE), new ScreenPos(50, 60, 1), id.value());
+			});
 			assertEquals(2, overlay.renderViews().size());
+			assertEquals(2, Objects.requireNonNull(overlay.propertySources().get(winner.id())).size());
 			var other = overlay.renderViews().getFirst();
 			var failed = overlay.renderViews().getLast();
 			var trusted = new WorldVector(8, 9, 10);
 			assertEquals(trusted, overlay.lookupPresentation(winner.id(), winner.target(), WORLD).orElseThrow().position());
-			BiConsumer<MarkerId, MarkerView> retry = (id, view) -> {
+			@NotNull BiConsumer<@NotNull MarkerId, @NotNull MarkerView> retry = (@NotNull MarkerId id, @NotNull MarkerView view) -> {
+				view.replacePresentationLabels(List.of(text));
 				if (id.equals(winner.id())) throw new IllegalStateException("private-projection-failure");
 				view.completeUpdate(ANCHOR, new ScreenPos(10, 30, 1), id.value());
 			};
 			for (int i = 0; i < 2; i++) {
-				overlay.prepareViews(store, names, RegistryAccess.EMPTY, WORLD, retry);
+				assertEquals(2, overlay.prepareViews(store, names, RegistryAccess.EMPTY, WORLD, retry).size());
 				assertEquals(List.of(other), overlay.renderViews(), "no stale winner or substitute sibling");
+				assertEquals(Set.of(other.getId()), overlay.propertySources().keySet());
+				assertTrue(failed.getPresentationLabels().isEmpty());
 				assertNull(failed.getScreenPos());
 				assertTrue(overlay.lookupPresentation(winner.id(), winner.target(), WORLD).isEmpty());
 				assertEquals(trusted, overlay.lookupPresentationPosition(winner.id(), winner.target(), WORLD).orElseThrow());
@@ -87,14 +258,24 @@ class MarkerHudPreparationTest {
 			assertTrue(event.getMessage().getFormattedMessage().contains("marker=92"));
 			assertTrue(event.getMessage().getFormattedMessage().contains("private-projection-failure"));
 
-			overlay.prepare(null, store, names, null, () -> { throw new NoClassDefFoundError("refresh-sentinel"); });
+			assertTrue(overlay.prepare(null, store, names, null, () -> {
+				assertTrue(overlay.renderViews().isEmpty());
+				assertTrue(overlay.propertySources().isEmpty());
+				throw new NoClassDefFoundError("refresh-sentinel");
+			}).isEmpty());
 			assertTrue(overlay.renderViews().isEmpty());
+			assertTrue(overlay.propertySources().isEmpty());
 			assertTrue(overlay.lookupPresentation(new MarkerId(93), original.getLast().target(), WORLD).isEmpty());
 			assertEquals(trusted, overlay.lookupPresentationPosition(winner.id(), winner.target(), WORLD).orElseThrow());
 			assertEquals(1, logs.operation("refresh-sentinel").size());
-			overlay.prepareViews(store, names, RegistryAccess.EMPTY, WORLD, (id, view) ->
-				view.completeUpdate(view.entityPosition(ANCHOR, null), new ScreenPos(20, 40, 1), id.value()));
+			overlay.prepareViews(store, names, RegistryAccess.EMPTY, WORLD, (@NotNull MarkerId id, @NotNull MarkerView view) -> {
+				view.replacePresentationLabels(List.of(text));
+				if (id.equals(original.getFirst().id())) throw new IllegalStateException("failed-sibling");
+				view.completeUpdate(view.entityPosition(ANCHOR, null), new ScreenPos(20, 40, 1), id.value());
+			});
 			assertEquals(List.of(other, failed), overlay.renderViews());
+			assertEquals(List.of(winner.id()), Objects.requireNonNull(overlay.propertySources().get(winner.id())).stream()
+				.map(HudSource::sourceId).toList());
 			assertEquals(trusted, overlay.lookupPresentation(winner.id(), winner.target(), WORLD).orElseThrow().position());
 			assertEquals(original, store.allMarkers());
 			failed.replacePayload(ClientMarker.withLocalDuration(snapshot(92, 3, "attention"), 0, 1, 100));

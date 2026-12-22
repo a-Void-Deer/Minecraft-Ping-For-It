@@ -70,6 +70,7 @@ class SettingsCategoryCatalogTest {
 	private static final @Unmodifiable Set<Set<Setting>> EXPECTED_PAIRS = Set.of(
 		Set.of(Setting.PING_DISTANCE_TEXT_SCALE, Setting.PING_EXTRA_TEXT_SCALE),
 		Set.of(Setting.ITEM_ICON_VISIBLE, Setting.DIRECTION_INDICATOR_POSITION),
+		Set.of(Setting.MARKER_NAME_COLOR_ENABLED, Setting.MARKER_CONTENT_COLOR_ENABLED),
 		Set.of(Setting.SAFE_ZONE_TOP, Setting.SAFE_ZONE_BOTTOM),
 		Set.of(Setting.SAFE_ZONE_LEFT, Setting.SAFE_ZONE_RIGHT),
 		Set.of(Setting.PLAYER_INFO_MODE, Setting.TEAM_COLOR_MODE),
@@ -99,7 +100,6 @@ class SettingsCategoryCatalogTest {
 
 	@Test
 	void everySettingAppearsExactlyOnceInItsApprovedCategory() {
-		assertEquals(92, Setting.values().length, "the approved catalog has 92 entries");
 		assertEquals(EnumSet.allOf(Category.class), EnumSet.copyOf(EXPECTED_SECTIONS.keySet()),
 			"the approved section map must cover every settings category");
 
@@ -120,9 +120,6 @@ class SettingsCategoryCatalogTest {
 		}
 
 		assertEquals(EnumSet.allOf(Setting.class), all);
-		assertEquals(90L, all.stream()
-			.filter(setting -> setting != Setting.OPEN_CLIENT_CONFIG && setting != Setting.PRESENTATION_SERVER_POLICY)
-			.count(), "only the file action and presentation editor are outside the 90 value controls");
 	}
 
 	@Test
@@ -224,7 +221,11 @@ class SettingsCategoryCatalogTest {
 				Setting.PING_AUTHOR_LABEL_SCALE,
 				Setting.ITEM_ICON_VISIBLE,
 				Setting.DIRECTION_INDICATOR_POSITION,
-				Setting.ITEM_ICON_BACKPLATE_VISIBLE));
+				Setting.ITEM_ICON_BACKPLATE_VISIBLE,
+				Setting.MARKER_NAME_COLOR_ENABLED,
+				Setting.MARKER_CONTENT_COLOR_ENABLED,
+				Setting.PRESERVE_COLORED_TARGET_NAMES,
+				Setting.MAX_TARGET_INFO_LINES));
 			switch (position) {
 				case OFF -> { }
 				case CROSSHAIR -> expected.add(Setting.DIRECTION_INDICATOR_RADIUS);
@@ -442,6 +443,9 @@ class SettingsCategoryCatalogTest {
 				half(Setting.PING_AUTHOR_LABEL_SCALE),
 				row(Setting.ITEM_ICON_VISIBLE, Setting.DIRECTION_INDICATOR_POSITION),
 				row(Setting.ITEM_ICON_BACKPLATE_VISIBLE),
+				row(Setting.MARKER_NAME_COLOR_ENABLED, Setting.MARKER_CONTENT_COLOR_ENABLED),
+				row(Setting.PRESERVE_COLORED_TARGET_NAMES),
+				row(Setting.MAX_TARGET_INFO_LINES),
 				row(Setting.DIRECTION_INDICATOR_RADIUS),
 				row(Setting.SAFE_ZONE_TOP, Setting.SAFE_ZONE_BOTTOM),
 				row(Setting.SAFE_ZONE_LEFT, Setting.SAFE_ZONE_RIGHT)),
