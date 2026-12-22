@@ -326,9 +326,11 @@ class SpatialOverlayRendererBranchCueTest {
 		var otherVisit = new BackThaw(new BackFreeze("child", "child:back", 1_000), 1_500);
 		assertEquals(otherVisit, departed.backThaw(), "equal ids and clock values are not proof of the same freeze");
 		var offscreen = new Viewport(VIEW.width(), VIEW.height(), VIEW.viewX(), VIEW.height());
-		var plain = capture(settledSession(withoutIce(frozen, null), VIEW), withoutIce(departed, null), 1_500, false, false);
-		assertEquals(plain, capture(settledSession(frozen, offscreen), departed, 1_500, false, false),
+		// Match the new follower's visibility history so only the ice differs.
+		assertEquals(capture(settledSession(withoutIce(frozen, null), offscreen), withoutIce(departed, null), 1_500, false, false),
+			capture(settledSession(frozen, offscreen), departed, 1_500, false, false),
 			"fully offscreen paint cannot seed a burst");
+		var plain = capture(settledSession(withoutIce(frozen, null), VIEW), withoutIce(departed, null), 1_500, false, false);
 		assertEquals(plain, capture(settledSession(frozen, VIEW), withoutIce(departed, otherVisit), 1_500, false, false),
 			"a thaw from another visit cannot release this title's ice");
 		var session = settledSession(frozen, VIEW);
@@ -399,11 +401,10 @@ class SpatialOverlayRendererBranchCueTest {
 		assertTrue(clipped.top() < VIEW.height() && clipped.bottom() > VIEW.height(), "the follower straddles the bottom edge");
 		assertTrue(session.paintedChoiceIds().contains("entry"), "a partially visible front still acknowledges the choice");
 
-		// Remove focus and pan up at the same cut. The departing follower is still
-		// visible in its old logical position; the incoming resting title starts elsewhere.
-		Scene exiting = capture(session, snapshot(List.of(menu(MENU, null, List.of(branch))), pointer, false, null),
+		// Remove the choice and pan up to reveal its detached title.
+		Scene exiting = capture(session, snapshot(List.of(menu(MENU, null, List.of())), pointer, false, null),
 			null, 1_301, false, false, revealed);
-		Scene plainExit = capture(control, snapshot(List.of(menu(MENU, null, List.of(leaf))), pointer, false, null),
+		Scene plainExit = capture(control, snapshot(List.of(menu(MENU, null, List.of())), pointer, false, null),
 			null, 1_301, false, false, revealed);
 		Rect front = title(plainExit, pointer, revealed);
 		assertEquals(clipped.bottom() - VIEW.viewY() + revealed.viewY(), front.bottom(), EPS,

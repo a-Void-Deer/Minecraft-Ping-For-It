@@ -21,6 +21,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FormattedText;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.item.ItemStack;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 
@@ -805,8 +806,8 @@ public final class SpatialOverlayRenderer {
 		private Set<String> paintedChoiceIds = Set.of();
 		/** Current active nodes whose visible paint completed successfully, never detached exit nodes. */
 		public Set<String> paintedChoiceIds() { return paintedChoiceIds; }
-		private final SpatialOverlayTransitions<VisualKey, Paint> transitions =
-			new SpatialOverlayTransitions<>(TRANSITION_NANOS, TRANSITION_CAPACITY, APPEARANCE_SCALE);
+		private final @NotNull SpatialOverlayTransitions<@NotNull VisualKey, @NotNull Paint> transitions =
+			new SpatialOverlayTransitions<>(TRANSITION_NANOS, TRANSITION_CAPACITY, APPEARANCE_SCALE, true);
 		private final SpatialViewOffset viewOffset = new SpatialViewOffset(TRANSITION_NANOS);
 		private final SpatialVisualTrail<VisualKey> trail = new SpatialVisualTrail<>(TRANSITION_NANOS);
 		private final SpatialLabelAvoidance labelAvoidance = new SpatialLabelAvoidance();
@@ -1000,7 +1001,7 @@ public final class SpatialOverlayRenderer {
 			avoidLabels(targets, radial, inventory, centerX, centerY, style, painter);
 			if (owner != generation) return RowLayout.NONE; // do not repopulate cleared animation history
 			attempt.plan(Stage.FRAME);
-			VisualKey desiredOwner = targets.stream().filter(target -> target.data() instanceof NodePaint node && node.follower() != null)
+			@Nullable VisualKey desiredOwner = targets.stream().filter(target -> target.data() instanceof NodePaint node && node.follower() != null)
 				.map(SpatialOverlayTransitions.Target::key).findFirst().orElse(null);
 			List<SpatialOverlayTransitions.State<VisualKey, Paint>> states = new ArrayList<>(
 				// Radius/font payloads and logical guides/rays already use this frame's
@@ -1037,12 +1038,13 @@ public final class SpatialOverlayRenderer {
 			}
 			RowLayout selected = RowLayout.NONE;
 			Set<String> painted = new HashSet<>();
+			@NotNull List<@NotNull VisualKey> visibleTitles = new ArrayList<>();
 			boolean hidePointer = false;
 			@Nullable String retainedRowKey = inventory == null ? null : inventory.retainedRowKey();
 			@Nullable String selectedRowKey = listActive && inventory.selectedIndex() >= 0
 				&& inventory.selectedIndex() < inventory.rows().size()
 				? inventory.rows().get(inventory.selectedIndex()).key() : null;
-			SpatialController.Point followerPoint = null;
+			SpatialController.@Nullable Point followerPoint = null;
 			Map<InventoryGeometry, SpatialInventoryLayout> inventoryLayouts = new java.util.IdentityHashMap<>();
 			@Nullable Map<VisualKey, NodePaint> branchCommits = null;
 			boolean underlayBatch = false;
@@ -1150,6 +1152,11 @@ public final class SpatialOverlayRenderer {
 				// a title on its own for the pointer, trail or release acknowledgement.
 				boolean frontVisible = layout != null && titleFrameIntersectsViewport(displayed, layout, guiWidth, guiHeight);
 				boolean foregroundVisible = (withAlpha(BORDER_COLOR, targetAlpha(state.alpha(), style)) >>> 24) != 0;
+				// An ancestor or exit can supply a visible pose for re-entry without
+				// authorizing a choice, the trail or pointer feedback.
+				if (frontVisible && (foregroundVisible || backgroundChannel(state.backgroundAlpha(), style.targetOpacityPercent()) != 0)) {
+					visibleTitles.add(state.key());
+				}
 				if (state.present() && foregroundVisible) {
 					if (frontVisible && layout != null && displayed.data() instanceof NodePaint node && node.ice() != null) {
 						paintedIce = new FrozenTitle(node.ice().freeze(), layout, displayed.x(), displayed.y(),
@@ -1167,7 +1174,7 @@ public final class SpatialOverlayRenderer {
 						branchProgress.painted(progressId, back.progressCoverage());
 					}
 				}
-				if (frontVisible && foregroundVisible
+				if (frontVisible && foregroundVisible && state.data() instanceof NodePaint node && node.follower() != null
 					&& (origin == null ? !state.present() && state.key().equals(trail.owner())
 						: state.present() && state.key().equals(desiredOwner))) {
 					// The displayed pose is already rigidly projected: undo exactly the projection
@@ -1193,6 +1200,7 @@ public final class SpatialOverlayRenderer {
 			attempt.plan(Stage.COMMIT);
 			// Commit only completed frames. Missing keys already carry their frozen
 			// payload through the ordinary detached transitions.
+			visibleTitles.forEach(transitions::markPainted);
 			if (paintedIce != null) frozenTitle = paintedIce;
 			branchLengths.clear();
 			if (branchCommits != null) {
@@ -1496,7 +1504,8 @@ public final class SpatialOverlayRenderer {
 				boolean breadcrumb = !active && !choice.back() && choice.id().equals(childEntry);
 				double homeX = breadcrumb ? menuX : menuX + Math.sin(bearing) * radius;
 				double homeY = breadcrumb ? menuY : menuY - Math.cos(bearing) * radius;
-				var key = new VisualKey(follows ? "follow" : "node", menu.menuId(), choice.id());
+				// Resting, following and breadcrumb are poses of one title, not separate exit layers.
+				@NotNull VisualKey key = new VisualKey("node", menu.menuId(), choice.id());
 				@Nullable WheelBranchTitle stack = choice.canEnter()
 					? WheelBranchTitle.awayFrom(follows ? centerX + pointer.x() : homeX, follows ? centerY + pointer.y() : homeY,
 						menuX, menuY) : null;

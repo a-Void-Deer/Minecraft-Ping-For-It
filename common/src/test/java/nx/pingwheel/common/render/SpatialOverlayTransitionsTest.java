@@ -2,6 +2,7 @@ package nx.pingwheel.common.render;
 
 import java.util.List;
 
+import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -239,7 +240,7 @@ class SpatialOverlayTransitionsTest {
 	}
 
 	@Test
-	void radialAnimationSharesFiniteTimingWhileDirectionAlwaysUsesTheCurrentRay() {
+	void firstAppearanceFollowsTheCurrentRayButAnExitingTitleResumesFromItsDisplayedPosition() {
 		var sparse = model(8); var dense = model(8);
 		var target = rayTarget(100, 1, 0);
 		sparse.update(List.of(target), 0, false); dense.update(List.of(target), 0, false);
@@ -253,8 +254,86 @@ class SpatialOverlayTransitionsTest {
 		assertEquals(10, settled.x()); assertEquals(-80, settled.y()); assertEquals(0.8, settled.alpha());
 		var exiting = only(dense.update(List.of(), 1001, false));
 		assertFalse(exiting.present()); assertEquals(settled.x(), exiting.x()); assertEquals(settled.y(), exiting.y());
-		var resumed = only(dense.update(List.of(rayTarget(100, -1, 0)), 1001, false));
-		assertEquals(-90, resumed.x()); assertEquals(20, resumed.y()); assertTrue(resumed.present());
+		@NotNull var left = rayTarget(100, -1, 0);
+		@NotNull var resumed = only(dense.update(List.of(left), 1001, false));
+		assertTrue(resumed.present());
+		assertEquals(exiting.x(), resumed.x()); assertEquals(exiting.y(), resumed.y());
+		@NotNull var half = only(dense.update(List.of(left), 1501, false));
+		assertEquals(-40, half.x(), 1e-12); assertEquals(-30, half.y(), 1e-12);
+		@NotNull var arrived = only(dense.update(List.of(left), 2001, false));
+		assertEquals(-90, arrived.x()); assertEquals(20, arrived.y());
 		assertEquals(1, dense.retainedSize());
+	}
+
+	@Test
+	void retainedTitleEasesToTheLivePointerOnOneClockThenResumesRadialFollowing() {
+		@NotNull var model = model(1);
+		long start = 123_000L;
+		@NotNull var home = new SpatialOverlayTransitions.Target<>("follow", 90, 220, 2, 0.8, 10, 20, "follow");
+		model.update(List.of(home), start - 1, true);
+		@NotNull var fixed = rayTarget(40, 0, 1); // (10,60)
+		@NotNull var first = only(model.update(List.of(fixed), start, false));
+		assertEquals(90, first.x()); assertEquals(220, first.y());
+		@NotNull var early = only(model.update(List.of(fixed), start + 250, false));
+		assertTrue(early.y() > 180 && early.y() < 220, "ease in more gently than linear travel");
+		assertEquals(2 * (early.x() - 90), early.y() - 220, 1e-9, "stay on the straight segment");
+		@NotNull var half = only(model.update(List.of(fixed), start + 500, false));
+		assertEquals(50, half.x(), 1e-12); assertEquals(140, half.y(), 1e-12);
+		assertEquals(half, only(model.update(List.of(fixed), start + 300, false)));
+
+		@NotNull var step = only(model.update(List.of(rayTarget(116, 0, 1)), start + 550, false));
+		assertTrue(step.y() > 136 && step.y() < 140, "move toward (10,136), not back toward the original Y of 220");
+		assertEquals(10 * (step.y() - 140), step.x() - 50, 1e-9, "turn from the last displayed point");
+		@NotNull var right = rayTarget(140, 1, 0);
+		assertEquals(step, only(model.update(List.of(right), start + 550, false)), "no time, no jump");
+		@NotNull var next = only(model.update(List.of(right), start + 750, false));
+		assertTrue(next.x() > step.x() && next.x() < 150 && next.y() < step.y() && next.y() > 20);
+		assertEquals((next.x() - step.x()) * (20 - step.y()), (next.y() - step.y()) * (150 - step.x()), 1e-9);
+		@NotNull var arrived = only(model.update(List.of(right), start + 1000, false));
+		assertEquals(150, arrived.x()); assertEquals(20, arrived.y(), "retargets keep the original deadline");
+
+		@NotNull var up = rayTarget(200, 0, -1);
+		@NotNull var turned = only(model.update(List.of(up), start + 1100, false));
+		assertEquals(10, turned.x(), "once acquired, direction follows immediately");
+		assertTrue(turned.y() < -120 && turned.y() > -180, "only the radius eases from 140 to 200");
+		assertEquals(-180, only(model.update(List.of(up), start + 2100, false)).y(), 1e-12);
+	}
+
+	@Test
+	void pureCenterRebaseDoesNotFinishOrRestartTheReturnHome() {
+		@NotNull var model = model(1);
+		model.update(List.of(rayTarget(100, 1, 0)), 0, true); // (110,20) returning to (20,40)
+		model.update(List.of(target("follow")), 100, false);
+		@NotNull var half = only(model.update(List.of(target("follow")), 600, false));
+		assertEquals(65, half.x(), 1e-12); assertEquals(30, half.y(), 1e-12);
+		model.translateGeometry(30, -20);
+		@NotNull var home = new SpatialOverlayTransitions.Target<>("follow", 50, 20, 2, 0.8, 30, -10, "follow");
+		@NotNull var shifted = only(model.update(List.of(home), 600, false, true));
+		assertEquals(half.x() + 30, shifted.x(), 1e-12); assertEquals(half.y() - 20, shifted.y(), 1e-12);
+		@NotNull var end = only(model.update(List.of(home), 1100, false));
+		assertEquals(50, end.x(), 1e-12); assertEquals(20, end.y(), 1e-12);
+	}
+
+	@Test
+	void interruptedTakeoverReturnsFromTheDisplayedPoseAndRefocusSurvivesACenterRebase() {
+		@NotNull var model = model(1);
+		@NotNull var home = target("follow");
+		@NotNull var right = rayTarget(100, 1, 0);
+		model.update(List.of(home), 0, true);
+		model.update(List.of(right), 100, false);
+		@NotNull var displayed = only(model.update(List.of(right), 600, false));
+		assertEquals(65, displayed.x(), 1e-12); assertEquals(30, displayed.y(), 1e-12);
+		@NotNull var lost = only(model.update(List.of(home), 600, false));
+		assertEquals(displayed.x(), lost.x()); assertEquals(displayed.y(), lost.y());
+		@NotNull var refocused = only(model.update(List.of(rayTarget(100, 0, -1)), 1100, false));
+		assertEquals(42.5, refocused.x(), 1e-12, "halfway back to (20,40), not home yet");
+		assertEquals(35, refocused.y(), 1e-12);
+
+		model.translateGeometry(30, -20);
+		@NotNull var shifted = new SpatialOverlayTransitions.Target<>("follow", 40, -100, 2, 0.8,
+			40, -30, "follow", new SpatialOverlayTransitions.Ray(40, 0, 0, -1));
+		@NotNull var half = only(model.update(List.of(shifted), 1600, false, true));
+		assertEquals(56.25, half.x(), 1e-12, "both ends translate without restarting the interval");
+		assertEquals(-42.5, half.y(), 1e-12);
 	}
 }
