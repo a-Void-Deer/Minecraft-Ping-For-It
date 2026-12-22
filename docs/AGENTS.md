@@ -71,6 +71,37 @@ Respect the requested scope. Keep the author's wording where it already
 conveys their intent. In external drafts, give recipients the context
 they need to act.
 
+### Information density and repetition
+
+Review the paragraph and section as a whole after rewriting
+individual sentences. Splitting a long sentence can leave the
+same repetition and unnecessary detail in place.
+
+State a shared rule once before or after a table. Describe
+exceptions in the relevant rows.
+
+Give each table row one lookup purpose. Split a row when its
+contents answer several independent questions.
+
+When a rule has several independent conditions or outcomes,
+consider a list or a decision table. Keep each condition close
+to its consequence.
+
+Use examples to explain difficult behavior. Remove surrounding
+explanations that the example already makes clear.
+
+### Semantic review
+
+After simplifying a behavioral contract, compare the result
+with the original requirements and relevant implementation.
+
+Check whether the rewrite changed any condition, exception,
+ordering requirement or guarantee.
+
+Pay particular attention to words such as "always", "only",
+"every", "never", "first" and "immediately". Verify that each
+applies to all cases covered by the statement.
+
 ## Visual explanations and formatting
 
 Choose the format that makes the subject easiest to understand.
