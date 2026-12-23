@@ -14,6 +14,7 @@ import net.minecraft.client.StringSplitter;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FormattedText;
 import net.minecraft.network.chat.contents.TranslatableContents;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 import org.junit.jupiter.api.Test;
@@ -26,6 +27,7 @@ import nx.pingwheel.common.client.spatial.NativeSelectorInput;
 import nx.pingwheel.common.client.spatial.SelectorIntent;
 import nx.pingwheel.common.client.spatial.SpatialController;
 import nx.pingwheel.common.client.spatial.SpatialSelectorSession;
+import nx.pingwheel.common.config.InventoryInteractionMode;
 import nx.pingwheel.common.config.SpatialSelectorSettings;
 import nx.pingwheel.common.domain.BlockFace;
 import nx.pingwheel.common.domain.PingTypeCatalog;
@@ -140,6 +142,7 @@ class SpatialInventoryNavigationIntegrationTest {
 		Fixture(int width, int height, boolean reduced, int propertyCount, int deadzone, boolean hover,
 			boolean contentIntent, double maxWidthFraction, double maxHeightFraction,
 			Consumer<SpatialSelectorSettings> radialPreferences) {
+			preferences.setInventoryInteractionMode(InventoryInteractionMode.FULL_MAPPING);
 			radialPreferences.accept(preferences); // Supply the stroke before setting the dependent deadzone.
 			preferences.setReduceMotion(reduced);
 			preferences.setDeadzone(deadzone);
@@ -274,6 +277,10 @@ class SpatialInventoryNavigationIntegrationTest {
 		}
 		void openList(boolean edge) { openList(edge, false); }
 		void openList(boolean edge, boolean leftEntry) {
+			enterList(edge, leftEntry);
+			assertEquals(List.of("k0"), painter.selectedRows);
+		}
+		void enterList(boolean edge, boolean leftEntry) {
 			enter("content", edge ? nativeFrame.guiWidth() : settings.stroke() * 2);
 			settle();
 			String list = menu().choices().stream().filter(value -> value.id().endsWith(":inventory")).findFirst().orElseThrow().id();
@@ -287,7 +294,6 @@ class SpatialInventoryNavigationIntegrationTest {
 			assertTrue(snapshot().inventory().open());
 			assertTrue(menu().choices().isEmpty(), "inventory external surface is active");
 			assertFalse(painter.pointerHidden, "the real frame path paints the moving list crosshair");
-			assertEquals(List.of("k0"), painter.selectedRows);
 		}
 		void scroll(double rows) {
 			prepareGeometry();
@@ -516,6 +522,47 @@ class SpatialInventoryNavigationIntegrationTest {
 		assertNull(breadcrumb.follower(), "the entered inventory choice becomes the ordinary ancestor breadcrumb");
 		assertEquals(inventory.startDegrees(), breadcrumb.choice().startDegrees());
 		assertEquals(inventory.spanDegrees(), breadcrumb.choice().spanDegrees());
+	}
+
+	@ParameterizedTest
+	@CsvSource({"false, false", "true, false", "false, true", "true, true"})
+	void freeNativeHitWheelAndImmediateRetargetUseThePaintedSlotsEvenDuringMotion(boolean reduced, boolean leftEntry) {
+		@NotNull Fixture f = new Fixture(640, 400, reduced, 0, 20, false, true, 0.5, 0.4, settings -> {
+			settings.setInventoryInteractionMode(InventoryInteractionMode.FREE);
+			settings.setStroke(60);
+			settings.setVirtualPointerSensitivity(BigDecimal.ONE);
+			settings.setGestureAwarenessEnabled(false);
+		});
+		f.enterList(false, leftEntry);
+		assertEquals(List.of("k0", "k1", "k2", "k3", "k4"), paintedWindow(f.painter));
+		assertEquals(List.of("k2"), f.painter.selectedRows);
+		double middle = paintedRowY(f.painter, "k2"), bottom = paintedRowY(f.painter, "k4");
+		SpatialSelectorSession.@NotNull Snapshot entry = f.snapshot();
+		double screenY = entry.radial().pointer().y() + entry.viewport().centerY() + entry.viewport().viewY();
+		assertEquals(entry.viewport().centerY(), screenY, 1e-8, "the entry pan carried the pointer with the panel");
+		f.preferences.setInventoryInteractionMode(InventoryInteractionMode.FULL_MAPPING);
+		f.move(0, bottom - screenY, f.now + 1);
+		f.assertSelected(4);
+		assertEquals(0, f.snapshot().inventory().windowFirst());
+		assertEquals(bottom, paintedRowY(f.painter, "k4"), 1e-8);
+
+		f.scroll(1);
+		f.assertSelected(5);
+		assertEquals(1, f.snapshot().inventory().windowFirst());
+		assertEquals(bottom, paintedRowY(f.painter, "k5"), 1e-8, "one native notch exposes one new bottom row");
+		f.move(0, -14, f.now + 1); // Pay the wheel lock, then target the former middle slot during the slide.
+		f.move(0, middle - bottom, f.now + 1);
+		f.frame(f.now + 1);
+		assertEquals(List.of("k3"), f.painter.selectedRows);
+		assertEquals(middle, paintedRowY(f.painter, "k3"), 1e-8);
+		assertEquals(List.of("k3"), f.painter.rows.stream().filter(row -> row.outlineColor() != null).map(RowFrame::key).toList());
+		assertEquals("opaque:k3", assertInstanceOf(SelectorIntent.SelectInventory.class, f.session.releaseIntent(f.now + 1)).reference());
+	}
+
+	private static double paintedRowY(@NotNull Painter painter, @NotNull String key) {
+		return painter.draws.stream().map(Draw::state).filter(state -> state.present()
+			&& state.data() instanceof SpatialOverlayRenderer.RowPaint row && key.equals(row.row().key()))
+			.findFirst().orElseThrow().y();
 	}
 
 	@ParameterizedTest

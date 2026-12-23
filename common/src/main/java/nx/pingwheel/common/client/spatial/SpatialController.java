@@ -4,6 +4,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 
@@ -316,7 +318,9 @@ public final class SpatialController {
 	private final List<Point> trail = new ArrayList<>();
 	private final List<MenuState> stack = new ArrayList<>();
 	private @Nullable Viewport viewport;
-	private @Nullable Point pendingReturn;
+	@NotNullByDefault
+	private record PendingReturn(@NotNull Point target, boolean idleUntilPlaced) {}
+	private @Nullable PendingReturn pendingReturn;
 	private long trailSequence;
 	private long trailEpoch;
 	private long trailAlignment;
@@ -373,11 +377,17 @@ public final class SpatialController {
 	}
 
 	/** Reprojects without input travel, trail, navigation or timer advancement. */
-	public boolean constrainPointer(Viewport viewport, long nowMillis) {
+	public boolean constrainPointer(@NotNull Viewport viewport, long nowMillis) {
+		return constrainPointer(viewport, nowMillis, false);
+	}
+
+	/** Free-list Back is qualified by earned side progress, not by the corrected pointer coordinates. */
+	boolean constrainPointer(@NotNull Viewport viewport, long nowMillis, boolean retainListDwell) {
 		this.viewport = Objects.requireNonNull(viewport);
-		if (pendingReturn != null && confined(pendingReturn).equals(pendingReturn)) {
-			applyReturn(pendingReturn, nowMillis);
+		if (pendingReturn != null && confined(pendingReturn.target()).equals(pendingReturn.target())) {
+			@NotNull Point target = pendingReturn.target();
 			pendingReturn = null;
+			applyReturn(target, nowMillis);
 			return true;
 		}
 		Point next = confined(pointer);
@@ -393,7 +403,7 @@ public final class SpatialController {
 			menu.traveled = 0.0;
 			menu.enteredAt = nowMillis;
 			menu.lastMovement = nowMillis;
-			backHover.resetDwell();
+			if (!menu.surface || !retainListDwell) backHover.resetDwell();
 			setFocus(nowMillis);
 		}
 		return true;
@@ -618,16 +628,22 @@ public final class SpatialController {
 	 * progress or a fresh stroke, and a fresh effective physical movement
 	 * cancels a pending target instead of chasing it.
 	 */
-	public void placeReturn(Point desired, long nowMillis) {
+	public void placeReturn(@NotNull Point desired, long nowMillis) {
+		placeReturn(desired, nowMillis, false);
+	}
+
+	/** A revoked Free list leaves no actionable parent focus under its old, still-confined pointer. */
+	void placeReturn(@NotNull Point desired, long nowMillis, boolean idleUntilPlaced) {
 		if (!active) {
 			return;
 		}
-		Point point = inclusiveDeadzonePoint(activeMenu().origin, desired);
+		@NotNull Point point = inclusiveDeadzonePoint(activeMenu().origin, desired);
 		if (viewport == null || confined(point).equals(point)) {
-			applyReturn(point, nowMillis);
 			pendingReturn = null;
+			applyReturn(point, nowMillis);
 		} else {
-			pendingReturn = point;
+			pendingReturn = new PendingReturn(point, idleUntilPlaced);
+			if (idleUntilPlaced) setFocus(nowMillis);
 		}
 	}
 
@@ -898,8 +914,8 @@ public final class SpatialController {
 		menu.focus = next;
 	}
 
-	private @Nullable Resolved focusAt(MenuState menu) {
-		if (menu.surface) return null;
+	private @Nullable Resolved focusAt(@NotNull MenuState menu) {
+		if (menu.surface || pendingReturn != null && pendingReturn.idleUntilPlaced()) return null;
 		double dx = pointer.x() - menu.origin.x();
 		double dy = pointer.y() - menu.origin.y();
 
