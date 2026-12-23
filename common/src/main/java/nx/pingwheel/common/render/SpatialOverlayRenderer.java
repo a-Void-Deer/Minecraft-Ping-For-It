@@ -829,8 +829,10 @@ public final class SpatialOverlayRenderer {
 		/** One prior geometry sample, not a second animation/history or an input baseline. */
 		private @Nullable FrameGeometry frameGeometry;
 
+		private record FreeListAnchor(@NotNull String owner, double forwardX, double baseY) {}
+
 		private record FrameGeometry(double width, double height, @Nullable String itemMenu, SpatialController.@Nullable Point itemOrigin,
-			SpatialInventoryLayout.Metrics inventoryMetrics) {
+			SpatialInventoryLayout.@NotNull Metrics inventoryMetrics, @Nullable FreeListAnchor freeList) {
 			boolean relayoutFrom(@Nullable FrameGeometry previous) {
 				return previous != null && (width != previous.width || height != previous.height
 					|| !inventoryMetrics.equals(previous.inventoryMetrics)
@@ -961,11 +963,15 @@ public final class SpatialOverlayRenderer {
 			double centerX = guiWidth / 2.0;
 			double centerY = guiHeight / 2.0;
 			SpatialController.@Nullable Point origin = activeOrigin(radial);
-			var geometry = new FrameGeometry(guiWidth, guiHeight,
-				origin != null && inventory != null && inventory.open() && inventory.retainedRowKey() != null
-					? radial.menus().getLast().menuId() : null, origin,
-				SpatialInventoryLayout.measure(inventory, guiWidth, guiHeight, painter.lineHeight(), style.inventoryTextScale(),
-					style.inventoryMaxWidthFraction(), style.inventoryMaxHeightFraction(), inventoryWidths(inventory, painter::width), attempt));
+			@Nullable String activeMenu = origin == null ? null : radial.menus().getLast().menuId();
+			SpatialInventoryLayout.@NotNull Metrics metrics = SpatialInventoryLayout.measure(inventory, guiWidth, guiHeight,
+				painter.lineHeight(), style.inventoryTextScale(), style.inventoryMaxWidthFraction(), style.inventoryMaxHeightFraction(),
+				inventoryWidths(inventory, painter::width), attempt);
+			@Nullable FreeListAnchor freeList = inventory != null && inventory.open() && inventory.free()
+				? new FreeListAnchor(inventory.listKey(), inventory.axisX() + (inventory.backLeft() ? 0.5 : -0.5) * metrics.width(),
+					inventory.glideBaseY()) : null;
+			@NotNull FrameGeometry geometry = new FrameGeometry(guiWidth, guiHeight,
+				inventory != null && inventory.open() && inventory.retainedRowKey() != null ? activeMenu : null, origin, metrics, freeList);
 			if (owner != generation) return RowLayout.NONE;
 			attempt.plan(Stage.FRAME);
 			boolean relayout = geometry.relayoutFrom(frameGeometry);
@@ -980,13 +986,23 @@ public final class SpatialOverlayRenderer {
 				geometryShiftX += dx;
 				geometryShiftY += dy;
 			}
+			if (listActive && freeList != null && frameGeometry != null && frameGeometry.itemMenu() != null
+				&& !frameGeometry.itemMenu().equals(activeMenu)) {
+				// Free restores the panel immediately. Carry only its departing row menu
+				// with the forward edge, leaving the shared pan and exit fade untouched.
+				@Nullable FreeListAnchor previous = frameGeometry.freeList();
+				@NotNull String departing = frameGeometry.itemMenu();
+				if (previous != null && previous.owner().equals(freeList.owner()) && !previous.equals(freeList)) {
+					transitions.translateGeometry(freeList.forwardX() - previous.forwardX(), freeList.baseY() - previous.baseY(),
+						(@NotNull VisualKey key) -> departing.equals(key.owner()));
+				}
+			}
 			frameGeometry = origin == null && (inventory == null || !inventory.open()) ? null : geometry;
 			if (viewport == null) sampleViewOffset(viewOffset, origin, nowNanos, style.reduceMotion());
 			double viewX = viewport == null ? viewOffset.x() : viewport.viewX();
 			double viewY = viewport == null ? viewOffset.y() : viewport.viewY();
 			double ownerOffsetX = geometryShiftX + viewX;
 			double ownerOffsetY = geometryShiftY + viewY;
-			@Nullable String activeMenu = origin == null ? null : radial.menus().getLast().menuId();
 			@Nullable String listOwner = listActive && inventory.retainedRowKey() == null ? inventory.listKey() : null;
 			@Nullable String listBackId = listOwner == null ? null : activeMenu + ":back";
 			@Nullable String dwellFocus = listActive ? (inventory.backAffordance().focused() ? listBackId : null)
@@ -1061,7 +1077,11 @@ public final class SpatialOverlayRenderer {
 			for (var candidate : states.stream().sorted(Comparator.comparingInt(value -> paintRank(value, activeMenu))).toList()) {
 				attempt.plan(Stage.FRAME);
 				if (!candidate.present() && inventory != null && inventory.open() && inventory.free()
-					&& (candidate.data() instanceof InventoryBackPaint || candidate.data() instanceof InventoryBackSectorPaint)) continue;
+					&& (candidate.data() instanceof InventoryBackPaint || candidate.data() instanceof InventoryBackSectorPaint)) {
+					// A hidden list Back must not reappear on close or resume from the old edge.
+					transitions.discardExit(candidate.key());
+					continue;
+				}
 				SpatialOverlayTransitions.@Nullable State<VisualKey, Paint> state =
 					remeasureInventory(candidate, guiWidth, guiHeight, painter, style, inventoryLayouts, attempt);
 				if (state == null) continue;

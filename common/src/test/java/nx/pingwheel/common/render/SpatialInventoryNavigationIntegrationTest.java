@@ -1,16 +1,21 @@
 package nx.pingwheel.common.render;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.stream.IntStream;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.StringSplitter;
+import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FormattedText;
 import net.minecraft.network.chat.contents.TranslatableContents;
@@ -30,10 +35,12 @@ import nx.pingwheel.common.client.spatial.SpatialSelectorSession;
 import nx.pingwheel.common.config.InventoryInteractionMode;
 import nx.pingwheel.common.config.SpatialSelectorSettings;
 import nx.pingwheel.common.domain.BlockFace;
+import nx.pingwheel.common.domain.PingType;
 import nx.pingwheel.common.domain.PingTypeCatalog;
 import nx.pingwheel.common.domain.ResolvedTarget;
 import nx.pingwheel.common.domain.Target;
 import nx.pingwheel.common.domain.TargetTypeCatalog;
+import nx.pingwheel.common.presentation.InventoryItemPingTypes;
 import nx.pingwheel.common.presentation.PresentationPropertyRef;
 import nx.pingwheel.common.presentation.PresentationValue;
 import nx.pingwheel.common.presentation.inventory.InventoryResourceKind;
@@ -61,18 +68,23 @@ class SpatialInventoryNavigationIntegrationTest {
 		final List<SpatialOverlayRenderer.NodePaint> nodes = new ArrayList<>();
 		final List<SpatialOverlayRenderer.SectorPaint> sectors = new ArrayList<>();
 		final List<Draw> draws = new ArrayList<>();
+		final @NotNull Map<@NotNull String, @NotNull String> translations = new HashMap<>();
 		@Nullable Component itemBackLabel;
 		boolean localizedInventoryLabels;
 		boolean pointerHidden;
 		public int lineHeight() { return 9; }
-		public int width(FormattedText text) {
-			if (localizedInventoryLabels && text instanceof Component component
-				&& component.getContents() instanceof TranslatableContents translation
-				&& translation.getKey().equals("pingforit.spatial.inventory.forward")) text = Component.literal("Forward");
+		public int width(@NotNull FormattedText text) {
+			if (text instanceof @NotNull Component component && component.getContents() instanceof @NotNull TranslatableContents translation) {
+				@Nullable String label = translations.get(translation.getKey());
+				if (label != null) text = Component.literal(label);
+				else if (localizedInventoryLabels && translation.getKey().equals("pingforit.spatial.inventory.forward"))
+					text = Component.literal("Forward");
+			}
 			return (int) Math.ceil(FONT.stringWidth(text));
 		}
-		Component label(SpatialController.ChoiceView choice) {
+		@NotNull Component label(SpatialController.@NotNull ChoiceView choice) {
 			if (itemBackLabel != null && choice.back() && choice.id().contains(":item:")) return itemBackLabel;
+			if (!translations.isEmpty()) return Component.translatable(choice.label());
 			return Component.literal(localizedInventoryLabels && choice.back() ? "Back" : choice.label());
 		}
 		public StringSplitter splitter() { return FONT; }
@@ -563,6 +575,98 @@ class SpatialInventoryNavigationIntegrationTest {
 		return painter.draws.stream().map(Draw::state).filter(state -> state.present()
 			&& state.data() instanceof SpatialOverlayRenderer.RowPaint row && key.equals(row.row().key()))
 			.findFirst().orElseThrow().y();
+	}
+
+	private static @NotNull Fixture settledFreeChest(int backDwell) throws IOException {
+		@NotNull Fixture f = new Fixture(640, 480, false, 0, 18, true, true, 0.3, 0.7, (@NotNull SpatialSelectorSettings settings) -> {
+			settings.setInventoryInteractionMode(InventoryInteractionMode.FREE);
+			settings.setStroke(64);
+			settings.setSubmenuRadiusScale(new BigDecimal("1.5"));
+			settings.setVirtualPointerSensitivity(BigDecimal.ONE);
+			settings.setHoverMillis(backDwell);
+		});
+		try (@Nullable InputStream input = SpatialInventoryNavigationIntegrationTest.class.getResourceAsStream("/assets/pingforit/lang/en_us.json")) {
+			assertNotNull(input);
+			Language.loadFromJson(input, f.painter.translations::put);
+		}
+		f.painter.itemBackLabel = Component.translatable("pingforit.spatial.back");
+		@NotNull @Unmodifiable List<@NotNull PingType> types = InventoryItemPingTypes.builtIn().effective("minecraft:chest", Set.of("c:chests"))
+			.stream().map((@NotNull String id) -> PingTypeCatalog.builtIn().findById(id).orElseThrow()).toList();
+		f.pending = new SpatialSelectorSession.ContentProjection<>(f.fence, f.revision++, false, Status.READY, f.properties,
+			new SpatialSelectorSession.InventoryPreview<>("pingforit.inventory.group.contents", Status.READY,
+				IntStream.range(0, 30).mapToObj(i -> f.row("k" + i, 100L - i)).toList(), types, types.getFirst()));
+		f.frame(f.now + 1);
+		f.enterList(false, false);
+		assertActiveListBackOutsidePanel(f);
+		inventoryLayer(f.painter, SpatialOverlayRenderer.InventoryBackSectorPaint.class);
+		return f;
+	}
+
+	private static void enterFreeRowMenu(@NotNull Fixture f, int openMillis) {
+		f.side(1, f.settings.stroke() + 1);
+		f.frame(f.now + 1);
+		f.frame(f.now + openMillis);
+		assertNotNull(f.snapshot().inventoryView().retainedRowKey());
+		assertTrue(listBackDraws(f.painter).isEmpty(), "the row menu hides both exterior Back layers");
+	}
+
+	@ParameterizedTest
+	@CsvSource({"160, 300", "40, 50"}) // Settled item, then a return before the hidden list Back's exit could finish.
+	void freeRowBackReturnKeepsDepartingRadialPaintClearAndExteriorBackAtThePanelEdge(int openMillis, int dwell) throws IOException {
+		@NotNull Fixture f = settledFreeChest(dwell);
+		@NotNull @Unmodifiable List<@NotNull String> window = paintedWindow(f.painter);
+		double panelX = inventoryLayer(f.painter, SpatialOverlayRenderer.PanelPaint.class).x();
+		double titleOffset = inventoryLayer(f.painter, SpatialOverlayRenderer.InventoryBackPaint.class).x() - panelX;
+		double sectorOffset = inventoryLayer(f.painter, SpatialOverlayRenderer.InventoryBackSectorPaint.class).x() - panelX;
+		enterFreeRowMenu(f, openMillis);
+		@NotNull String item = f.menu().menuId();
+		f.move(-50, -90, f.now + 1);
+		long returned = f.now + f.settings.effectiveBackDwellMillis();
+		f.frame(f.now + 1);
+		f.frame(returned - 1);
+		assertTrue(f.painter.nodes.stream().anyMatch((SpatialOverlayRenderer.@NotNull NodePaint node) -> node.choice().back() && node.selected()));
+		assertItemClearOfEveryPaintedPanel(f, item, "before Back returns");
+
+		for (int elapsed : List.of(0, 16, 80, 120, 200)) {
+			f.frame(returned + elapsed);
+			assertNull(f.snapshot().inventoryView().retainedRowKey());
+			SpatialOverlayTransitions.@NotNull State<SpatialOverlayRenderer.@NotNull VisualKey, SpatialOverlayRenderer.@NotNull Paint> panel =
+				inventoryLayer(f.painter, SpatialOverlayRenderer.PanelPaint.class);
+			double right = panel.x() + ((SpatialOverlayRenderer.PanelPaint) panel.data()).width() * panel.scale() / 2;
+			// A departing menu may retire. Any remaining Back frame and sectors must clear the restored panel.
+			for (@NotNull Draw draw : f.painter.draws) {
+				if (!item.equals(draw.state().key().owner())) continue;
+				if (draw.state().data() instanceof SpatialOverlayRenderer.@NotNull NodePaint node && node.choice().back())
+					assertTrue(draw.state().x() + draw.layout().left() * draw.state().scale() >= right,
+						"departing radial Back overlaps the restored list at +" + elapsed + " ms");
+				if (draw.state().data() instanceof SpatialOverlayRenderer.@NotNull SectorPaint sector)
+					assertTrue(draw.state().x() - sector.radius() * draw.state().scale() >= right,
+						"departing radial sector overlaps the restored list at +" + elapsed + " ms");
+			}
+			for (@NotNull Draw back : listBackDraws(f.painter)) {
+				double offset = back.state().data() instanceof SpatialOverlayRenderer.InventoryBackPaint ? titleOffset : sectorOffset;
+				assertEquals(offset, back.state().x() - panel.x(), 1e-8, "Back must not drift in from the old panel edge");
+				assertEquals(panel.y(), back.state().y(), 1e-8, "Back stays at the side midpoint");
+			}
+		}
+		assertEquals(window, paintedWindow(f.painter));
+		assertActiveListBackOutsidePanel(f);
+		inventoryLayer(f.painter, SpatialOverlayRenderer.InventoryBackSectorPaint.class);
+	}
+
+	@Test
+	void closingFreeRowMenuMidTransitionDoesNotReviveTheHiddenListBack() throws IOException {
+		@NotNull Fixture f = settledFreeChest(300);
+		enterFreeRowMenu(f, 40);
+		assertInstanceOf(SelectorIntent.None.class, f.session.releaseIntent(f.now + 1));
+		f.frame(f.now + 8);
+		assertTrue(f.painter.draws.stream().anyMatch((@NotNull Draw draw) -> !draw.state().present()
+			&& draw.state().data() instanceof SpatialOverlayRenderer.PanelPaint));
+		assertTrue(listBackDraws(f.painter).isEmpty(), "the first detached frame must not resurrect either list Back layer");
+		f.frame(f.now + 40);
+		assertTrue(f.painter.draws.stream().anyMatch((@NotNull Draw draw) -> draw.state().data() instanceof SpatialOverlayRenderer.PanelPaint
+			&& !draw.state().present() && draw.state().alpha() > 0 && draw.state().alpha() < 1), "the ordinary panel still fades");
+		assertTrue(listBackDraws(f.painter).isEmpty());
 	}
 
 	@ParameterizedTest
