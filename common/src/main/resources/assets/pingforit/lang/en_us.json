@@ -224,6 +224,8 @@
 	"value.pingforit.all": "All",
 	"value.pingforit.compatible": "Compatible",
 	"value.pingforit.voxel_shape_only": "VoxelShape Only",
+	"value.pingforit.full_mapping": "Full Mapping",
+	"value.pingforit.free": "Free",
 	"value.pingforit.hidden": "Hidden",
 	"value.pingforit.infinite": "∞",
 	"unit.pingforit.meters": "%sm",
@@ -477,6 +479,10 @@
   ,"settings.pingforit.spatial_selector.high_contrast_enabled.tooltip": "Draw sector dividers, the center deadzone circle, and the concentric ring at the Entry Stroke Length radius with a light core and dark outer edge.\nOff: keep the standard center-guide colors.\nOn: use high-contrast center guides."
   ,"settings.pingforit.spatial_selector.content_intent_enabled": "Enable Intent Selection for Content"
   ,"settings.pingforit.spatial_selector.content_intent_enabled.tooltip": "Choose the Ping Type for an item or property.\nOff: send Attention directly.\nOn: choose the Ping Type before sending."
+  ,"settings.pingforit.spatial_selector.inventory_interaction_mode": "Inventory Page Interaction"
+  ,"settings.pingforit.spatial_selector.inventory_interaction_mode.tooltip": "Choose how rows are selected on the inventory page."
+  ,"settings.pingforit.spatial_selector.inventory_interaction_mode.full_mapping.tooltip": "Use the original full-screen vertical mapping, starting at the first row. Wheel selection and the usual Ping release work as before."
+  ,"settings.pingforit.spatial_selector.inventory_interaction_mode.free.tooltip": "Pick from visible rows, starting at the center of the first-screen panel; push past an edge to scroll. Wheel selection and the usual Ping release work as before."
   ,"pingforit.spatial.inventory.updating": "Updating…"
   ,"pingforit.spatial.inventory.unknown": "Unknown"
   ,"pingforit.spatial.inventory.uncertain": "Uncertain"
@@ -489,6 +495,9 @@
   ,"pingforit.spatial.back": "Back"
   ,"pingforit.spatial.inventory.back": "Back"
   ,"pingforit.spatial.inventory.forward": "Forward"
+  ,"pingforit.spatial.inventory.scroll_hint": "Wheel ↕ select rows"
+  ,"pingforit.spatial.inventory.reselect": "Select a row again"
+  ,"pingforit.spatial.inventory.discovered": "Found %s"
   ,"pingforit.spatial.reserved": "Reserved"
   ,"pingforit.spatial.content": "Details"
   ,"pingforit.spatial.cancel": "Unping"

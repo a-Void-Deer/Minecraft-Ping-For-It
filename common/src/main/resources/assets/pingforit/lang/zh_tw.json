@@ -179,6 +179,8 @@
 	"value.pingforit.all": "全部",
 	"value.pingforit.compatible": "相容",
 	"value.pingforit.voxel_shape_only": "僅 VoxelShape",
+	"value.pingforit.full_mapping": "全映射",
+	"value.pingforit.free": "自由",
 	"value.pingforit.hidden": "隱藏",
 	"value.pingforit.infinite": "∞",
 	"unit.pingforit.meters": "%s 公尺",
@@ -429,6 +431,10 @@
   ,"settings.pingforit.spatial_selector.high_contrast_enabled.tooltip": "以亮色內芯和深色外緣繪製扇區分隔線、中心死區圓，以及標示進入手勢長度的同心圓。\n關閉：使用一般中心參考線顏色。\n開啟：使用高對比度中心參考線。"
   ,"settings.pingforit.spatial_selector.content_intent_enabled": "啟用內容意圖選擇"
   ,"settings.pingforit.spatial_selector.content_intent_enabled.tooltip": "為物品或屬性選擇標記類型。\n關閉：直接發送注意標記。\n開啟：發送前選擇標記類型。"
+  ,"settings.pingforit.spatial_selector.inventory_interaction_mode": "庫存頁互動方式"
+  ,"settings.pingforit.spatial_selector.inventory_interaction_mode.tooltip": "選擇在庫存頁中如何選取項目。"
+  ,"settings.pingforit.spatial_selector.inventory_interaction_mode.full_mapping.tooltip": "使用原本的全螢幕縱向映射，從第一列開始。滾輪選列與現有 Ping 放開操作保持不變。"
+  ,"settings.pingforit.spatial_selector.inventory_interaction_mode.free.tooltip": "依可見列選取，從首屏面板中心開始；推過邊緣即可捲動。滾輪選列與現有 Ping 放開操作保持不變。"
   ,"pingforit.spatial.inventory.updating": "更新中…"
   ,"pingforit.spatial.inventory.unknown": "未知"
   ,"pingforit.spatial.inventory.uncertain": "不確定"
@@ -441,6 +447,9 @@
   ,"pingforit.spatial.back": "返回"
   ,"pingforit.spatial.inventory.back": "返回"
   ,"pingforit.spatial.inventory.forward": "前進"
+  ,"pingforit.spatial.inventory.scroll_hint": "滾輪 ↕ 選列"
+  ,"pingforit.spatial.inventory.reselect": "請重新選列"
+  ,"pingforit.spatial.inventory.discovered": "已發現 %s"
   ,"pingforit.spatial.reserved": "保留"
   ,"pingforit.spatial.content": "詳細資訊"
   ,"pingforit.spatial.cancel": "移除標記"

@@ -307,10 +307,19 @@ class ClientConfigLocalizationTest {
 			"settings.pingforit.spatial_selector.high_contrast_enabled",
 			"settings.pingforit.spatial_selector.content_intent_enabled",
 			"settings.pingforit.spatial_selector.inventory_selection_stay_open_enabled");
+		@Unmodifiable List<String> enumLabels = List.of(
+			"settings.pingforit.spatial_selector.inventory_interaction_mode");
 		Set<String> expectedKeys = new java.util.HashSet<>();
 		for (String key : java.util.stream.Stream.concat(formattedLabels.stream(), booleanLabels.stream()).toList()) {
 			expectedKeys.add(key);
 			expectedKeys.add(key + ".tooltip");
+		}
+		for (String key : enumLabels) {
+			expectedKeys.add(key);
+			expectedKeys.add(key + ".tooltip");
+			for (String choice : List.of("full_mapping", "free")) {
+				expectedKeys.add(key + "." + choice + ".tooltip");
+			}
 		}
 
 		for (String locale : BUNDLED_LOCALES) {
@@ -329,6 +338,16 @@ class ClientConfigLocalizationTest {
 				assertFalse(label.replace("%s", "").replace("%%", "").contains("%"), locale + ":" + key);
 			}
 			for (String key : booleanLabels) {
+				assertFalse(ARGUMENT_PLACEHOLDER.matcher(nonBlankTranslation(json, locale, key).replace("%%", "")).find(), locale + ":" + key);
+			}
+			for (String key : enumLabels) {
+				assertFalse(ARGUMENT_PLACEHOLDER.matcher(nonBlankTranslation(json, locale, key).replace("%%", "")).find(), locale + ":" + key);
+				for (String choice : List.of("full_mapping", "free")) {
+					assertFalse(ARGUMENT_PLACEHOLDER.matcher(nonBlankTranslation(json, locale,
+						key + "." + choice + ".tooltip").replace("%%", "")).find(), locale + ":" + key + "." + choice);
+				}
+			}
+			for (String key : List.of("value.pingforit.full_mapping", "value.pingforit.free")) {
 				assertFalse(ARGUMENT_PLACEHOLDER.matcher(nonBlankTranslation(json, locale, key).replace("%%", "")).find(), locale + ":" + key);
 			}
 			for (String key : List.of("trail_length", "trail_opacity", "show_trail",

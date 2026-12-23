@@ -220,6 +220,8 @@
 	"value.pingforit.all": "Alle",
 	"value.pingforit.compatible": "Kompatibel",
 	"value.pingforit.voxel_shape_only": "Nur VoxelShape",
+	"value.pingforit.full_mapping": "Vollzuordnung",
+	"value.pingforit.free": "Frei",
 	"value.pingforit.hidden": "Versteckt",
 	"value.pingforit.infinite": "∞",
 	"unit.pingforit.meters": "%sm",
@@ -476,6 +478,10 @@
   ,"settings.pingforit.spatial_selector.high_contrast_enabled.tooltip": "Sektortrenner und den Mittelkreis der toten Zone sowie den konzentrischen Ring, der die Länge der Eintrittsgeste markiert, mit hellem Kern und dunklem Rand zeichnen.\nAus: die üblichen Farben der Mittelführungen verwenden.\nAn: kontrastreiche Mittelführungen verwenden."
   ,"settings.pingforit.spatial_selector.content_intent_enabled": "Absichtsauswahl für Inhalte aktivieren"
   ,"settings.pingforit.spatial_selector.content_intent_enabled.tooltip": "Den Ping-Typ für einen Gegenstand oder eine Eigenschaft wählen.\nAus: direkt Achtung senden.\nAn: den Ping-Typ vor dem Senden wählen."
+  ,"settings.pingforit.spatial_selector.inventory_interaction_mode": "Interaktion der Inventarseite"
+  ,"settings.pingforit.spatial_selector.inventory_interaction_mode.tooltip": "Legt fest, wie auf der Inventarseite Zeilen ausgewählt werden."
+  ,"settings.pingforit.spatial_selector.inventory_interaction_mode.full_mapping.tooltip": "Nutzt die bisherige bildschirmweite vertikale Zuordnung und beginnt bei der ersten Zeile. Mausradauswahl und das gewohnte Loslassen von Ping bleiben unverändert."
+  ,"settings.pingforit.spatial_selector.inventory_interaction_mode.free.tooltip": "Wählt aus sichtbaren Zeilen und beginnt in der Mitte des ersten Bildschirmbereichs; über den oberen oder unteren Rand hinaus scrollen. Mausradauswahl und das gewohnte Loslassen von Ping bleiben unverändert."
   ,"pingforit.spatial.inventory.updating": "Aktualisierung…"
   ,"pingforit.spatial.inventory.unknown": "Unbekannt"
   ,"pingforit.spatial.inventory.uncertain": "Unsicher"
@@ -488,6 +494,9 @@
   ,"pingforit.spatial.back": "Zurück"
   ,"pingforit.spatial.inventory.back": "Zurück"
   ,"pingforit.spatial.inventory.forward": "Vorwärts"
+  ,"pingforit.spatial.inventory.scroll_hint": "Mausrad ↕ Zeile wählen"
+  ,"pingforit.spatial.inventory.reselect": "Zeile erneut auswählen"
+  ,"pingforit.spatial.inventory.discovered": "Gefunden: %s"
   ,"pingforit.spatial.reserved": "Reserviert"
   ,"pingforit.spatial.content": "Details"
   ,"pingforit.spatial.cancel": "Markierung entfernen"

@@ -179,6 +179,8 @@
 	"value.pingforit.all": "Tümü",
 	"value.pingforit.compatible": "Uyumlu",
 	"value.pingforit.voxel_shape_only": "Yalnızca VoxelShape",
+	"value.pingforit.full_mapping": "Tam Eşleme",
+	"value.pingforit.free": "Serbest",
 	"value.pingforit.hidden": "Gizli",
 	"value.pingforit.infinite": "∞",
 	"unit.pingforit.meters": "%sm",
@@ -427,6 +429,10 @@
   ,"settings.pingforit.spatial_selector.high_contrast_enabled.tooltip": "Sektör ayırıcılarını, merkez ölü bölge dairesini ve giriş hareketi uzunluğunu gösteren eş merkezli halkayı açık renkli çekirdek ve koyu kenarla çizer.\nKapalı: standart merkez kılavuzu renklerini kullanır.\nAçık: yüksek kontrastlı merkez kılavuzlarını kullanır."
   ,"settings.pingforit.spatial_selector.content_intent_enabled": "İçerik için niyet seçimini etkinleştir"
   ,"settings.pingforit.spatial_selector.content_intent_enabled.tooltip": "Bir eşya veya özellik için Ping Türünü seçin.\nKapalı: doğrudan Dikkat gönderir.\nAçık: göndermeden önce Ping Türünü seçersiniz."
+  ,"settings.pingforit.spatial_selector.inventory_interaction_mode": "Envanter Sayfası Etkileşimi"
+  ,"settings.pingforit.spatial_selector.inventory_interaction_mode.tooltip": "Envanter sayfasında satırların nasıl seçileceğini belirler."
+  ,"settings.pingforit.spatial_selector.inventory_interaction_mode.full_mapping.tooltip": "Özgün tam ekran dikey eşlemesini kullanır ve ilk satırdan başlar. Tekerlek seçimi ve normal Ping bırakma davranışı değişmez."
+  ,"settings.pingforit.spatial_selector.inventory_interaction_mode.free.tooltip": "Görünen satırlardan seçer ve ilk ekran panelinin ortasından başlar; kenarın ötesine iterek kaydırın. Tekerlek seçimi ve normal Ping bırakma davranışı değişmez."
   ,"pingforit.spatial.inventory.updating": "Güncelleniyor…"
   ,"pingforit.spatial.inventory.unknown": "Bilinmiyor"
   ,"pingforit.spatial.inventory.uncertain": "Belirsiz"
@@ -439,6 +445,9 @@
   ,"pingforit.spatial.back": "Geri"
   ,"pingforit.spatial.inventory.back": "Geri"
   ,"pingforit.spatial.inventory.forward": "İleri"
+  ,"pingforit.spatial.inventory.scroll_hint": "Tekerlek ↕ satır seç"
+  ,"pingforit.spatial.inventory.reselect": "Lütfen satırı yeniden seçin"
+  ,"pingforit.spatial.inventory.discovered": "Bulunan: %s"
   ,"pingforit.spatial.reserved": "Ayrılmış"
   ,"pingforit.spatial.content": "Ayrıntılar"
   ,"pingforit.spatial.cancel": "İşaretçiyi kaldır"

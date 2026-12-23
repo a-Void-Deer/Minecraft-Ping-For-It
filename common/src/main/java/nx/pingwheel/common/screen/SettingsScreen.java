@@ -40,6 +40,7 @@ import nx.pingwheel.common.config.CooldownFeedbackMode;
 import nx.pingwheel.common.config.DirectionIndicatorPosition;
 import nx.pingwheel.common.config.EntityBlockRenderMode;
 import nx.pingwheel.common.config.EntryDwellScale;
+import nx.pingwheel.common.config.InventoryInteractionMode;
 import nx.pingwheel.common.config.PlayerInfoMode;
 import nx.pingwheel.common.config.ServerConfigSnapshot;
 import nx.pingwheel.common.config.InventoryConfigValues.Field;
@@ -1150,6 +1151,7 @@ public class SettingsScreen extends OptionsSubScreen {
 			case TEAM_COLOR_MODE -> this.dropdown(this.getTeamColorModeOption());
 			case COOLDOWN_FEEDBACK -> this.dropdown(this.getCooldownFeedbackOption());
 			case ENTITY_BLOCK_RENDER_MODE -> this.dropdown(this.getEntityBlockRenderModeOption());
+			case SPATIAL_INVENTORY_INTERACTION_MODE -> this.dropdown(this.getInventoryInteractionModeOption());
 			case DIRECTION_INDICATOR_RADIUS -> SettingsStepSlider.crosshairRadius(LanguageUtils.settings(setting.id()),
 				config::getDirectionIndicatorRadius, config::setDirectionIndicatorRadius);
 			case SAFE_ZONE_TOP -> this.createSafeZoneSlider(setting, config::getSafeZoneTop, config::setSafeZoneTop);
@@ -3569,6 +3571,17 @@ public class SettingsScreen extends OptionsSubScreen {
 			mode -> text.path(mode.toString(), "tooltip").get(),
 			config::getEntityBlockRenderMode,
 			config::setEntityBlockRenderMode);
+	}
+
+	@NotNull SettingsChoice<@NotNull InventoryInteractionMode> getInventoryInteractionModeOption() {
+		final var text = LanguageUtils.settings("spatial_selector").path("inventory_interaction_mode");
+		final @NotNull SpatialSelectorSettings selector = Objects.requireNonNull(config.getSpatialSelector());
+		return OptionUtils.ofEnum(text.getKey(),
+			InventoryInteractionMode.class,
+			mode -> LanguageUtils.of("value", mode.toString()).get(),
+			mode -> text.path(mode.toString(), "tooltip").get(),
+			selector::getInventoryInteractionMode,
+			selector::setInventoryInteractionMode);
 	}
 
 	@NotNull SettingsChoice<@NotNull CooldownFeedbackMode> getCooldownFeedbackOption() {

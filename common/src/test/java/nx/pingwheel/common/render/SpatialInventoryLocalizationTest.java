@@ -2,6 +2,8 @@ package nx.pingwheel.common.render;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import org.jetbrains.annotations.Unmodifiable;
+
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -12,9 +14,10 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Pins the inventory localization contract of the native spatial overlay: the
- * keys {@link SpatialOverlayRenderer} resolves directly, and the inventory
- * status vocabulary the native projection publishes, stay present, literal and
- * aligned across every bundled locale. Exact wording is not asserted.
+ * keys {@link SpatialOverlayRenderer} resolves directly, the runtime scrolling
+ * and reselection hints, and the inventory status vocabulary stay present,
+ * literal and aligned across every bundled locale. Exact wording is not
+ * asserted.
  */
 class SpatialInventoryLocalizationTest {
 	private static final List<String> LOCALES = List.of(
@@ -35,6 +38,11 @@ class SpatialInventoryLocalizationTest {
 		"pingforit.spatial.inventory.invalid",
 		"pingforit.spatial.inventory.component_too_long",
 		"pingforit.spatial.inventory.expired");
+	/** Literal runtime hints for the inventory scrolling and reselection flow. */
+	private static final @Unmodifiable List<String> RUNTIME_LITERAL_KEYS = List.of(
+		"pingforit.spatial.inventory.scroll_hint",
+		"pingforit.spatial.inventory.reselect");
+	private static final String DISCOVERED_KEY = "pingforit.spatial.inventory.discovered";
 
 	@Test void everyLocaleOwnsTheRendererReferencedInventoryKeys() throws IOException {
 		for (String locale : LOCALES) {
@@ -54,6 +62,20 @@ class SpatialInventoryLocalizationTest {
 		}
 	}
 
+	@Test void everyLocaleOwnsTheInventoryScrollAndReselectionRuntimeKeys() throws IOException {
+		for (String locale : LOCALES) {
+			JsonObject json = read(locale);
+			for (String key : RUNTIME_LITERAL_KEYS) {
+				requireLiteral(json, locale, key);
+			}
+			String discovered = requirePresent(json, locale, DISCOVERED_KEY);
+			assertEquals(1, discovered.split("%s", -1).length - 1,
+				() -> "discovered count must have exactly one string slot: " + locale);
+			assertFalse(discovered.replace("%s", "").contains("%"),
+				() -> "discovered count must use only the string slot: " + locale);
+		}
+	}
+
 	@Test void spatialInventoryKeySetsStayAlignedAcrossLocales() throws IOException {
 		Set<String> parity = spatialKeys(read("en_us"));
 		for (String locale : LOCALES) {
@@ -62,10 +84,15 @@ class SpatialInventoryLocalizationTest {
 	}
 
 	private static String requireLiteral(JsonObject json, String locale, String key) {
+		String value = requirePresent(json, locale, key);
+		assertFalse(value.contains("%s"), () -> "literal inventory label must not be formatted: " + locale + ":" + key);
+		return value;
+	}
+
+	private static String requirePresent(JsonObject json, String locale, String key) {
 		assertTrue(json.has(key), () -> "missing translation: " + locale + ":" + key);
 		String value = json.get(key).getAsString();
 		assertFalse(value.isBlank(), () -> "blank translation: " + locale + ":" + key);
-		assertFalse(value.contains("%s"), () -> "literal inventory label must not be formatted: " + locale + ":" + key);
 		return value;
 	}
 

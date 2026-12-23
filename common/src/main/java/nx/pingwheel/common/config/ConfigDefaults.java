@@ -2,6 +2,7 @@ package nx.pingwheel.common.config;
 
 import nx.pingwheel.common.diagnostics.LoggingProfile;
 import nx.pingwheel.common.presentation.PresentationPropertyRef;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Unmodifiable;
 
@@ -106,6 +107,9 @@ public final class ConfigDefaults {
 			public static final boolean HIGH_CONTRAST_ENABLED = false;
 			public static final int PRECISE_CAPTURE_PERIOD_TICKS = 1;
 			public static final boolean CONTENT_INTENT_ENABLED = false;
+			/** Fresh and recovered clients use the visible-row free interaction. */
+			public static final @NotNull InventoryInteractionMode INVENTORY_INTERACTION_MODE =
+				InventoryInteractionMode.FREE;
 			public static final boolean INVENTORY_SELECTION_STAY_OPEN_ENABLED = false;
 			public static final boolean GESTURE_SKIP_HOLD_ENABLED = false;
 			public static final int GESTURE_SKIP_HOLD_MILLIS = 75;

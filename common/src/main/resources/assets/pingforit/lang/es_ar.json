@@ -220,6 +220,8 @@
 	"value.pingforit.all": "Todas",
 	"value.pingforit.compatible": "Compatible",
 	"value.pingforit.voxel_shape_only": "Solo VoxelShape",
+	"value.pingforit.full_mapping": "Mapeo completo",
+	"value.pingforit.free": "Libre",
 	"value.pingforit.hidden": "Oculto",
 	"value.pingforit.infinite": "∞",
 	"unit.pingforit.meters": "%sm",
@@ -481,6 +483,10 @@
   ,"settings.pingforit.spatial_selector.high_contrast_enabled.tooltip": "Dibujar los separadores de sectores, el círculo central de zona muerta y el anillo concéntrico que marca la longitud del trazo de entrada, todos con núcleo claro y borde oscuro.\nDesactivado: usar los colores habituales de las guías centrales.\nActivado: usar guías centrales de alto contraste."
   ,"settings.pingforit.spatial_selector.content_intent_enabled": "Habilitar la selección de intención para el contenido"
   ,"settings.pingforit.spatial_selector.content_intent_enabled.tooltip": "Elegir el tipo de ping para un objeto o una propiedad.\nDesactivado: enviar Atención directamente.\nActivado: elegir el tipo de ping antes de enviar."
+  ,"settings.pingforit.spatial_selector.inventory_interaction_mode": "Interacción de la página de inventario"
+  ,"settings.pingforit.spatial_selector.inventory_interaction_mode.tooltip": "Elegí cómo se seleccionan las filas en la página de inventario."
+  ,"settings.pingforit.spatial_selector.inventory_interaction_mode.full_mapping.tooltip": "Usa el mapeo vertical original de toda la pantalla y empieza por la primera fila. La rueda y el soltar habitual de Ping siguen igual."
+  ,"settings.pingforit.spatial_selector.inventory_interaction_mode.free.tooltip": "Selecciona filas visibles y empieza en el centro del panel de la primera pantalla; empujá más allá del borde para desplazarte. La rueda y el soltar habitual de Ping siguen igual."
   ,"pingforit.spatial.inventory.updating": "Actualizando…"
   ,"pingforit.spatial.inventory.unknown": "Desconocido"
   ,"pingforit.spatial.inventory.uncertain": "Incierto"
@@ -493,6 +499,9 @@
   ,"pingforit.spatial.back": "Atrás"
   ,"pingforit.spatial.inventory.back": "Atrás"
   ,"pingforit.spatial.inventory.forward": "Adelante"
+  ,"pingforit.spatial.inventory.scroll_hint": "Rueda ↕ elegir fila"
+  ,"pingforit.spatial.inventory.reselect": "Elegí una fila de nuevo"
+  ,"pingforit.spatial.inventory.discovered": "Encontrados: %s"
   ,"pingforit.spatial.reserved": "Reservado"
   ,"pingforit.spatial.content": "Detalles"
   ,"pingforit.spatial.cancel": "Quitar marcador"

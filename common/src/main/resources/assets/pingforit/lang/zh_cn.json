@@ -224,6 +224,8 @@
 	"value.pingforit.all": "全部",
 	"value.pingforit.compatible": "兼容",
 	"value.pingforit.voxel_shape_only": "仅 VoxelShape",
+	"value.pingforit.full_mapping": "全映射",
+	"value.pingforit.free": "自由",
 	"value.pingforit.hidden": "隐藏",
 	"value.pingforit.infinite": "∞",
 	"unit.pingforit.meters": "%sm",
@@ -475,6 +477,10 @@
   ,"settings.pingforit.spatial_selector.high_contrast_enabled.tooltip": "以亮色内芯和深色外缘绘制扇区分割线、中心死区圆，以及以进入笔画长度为半径的同心圆。\n关闭：使用常规中心参考线颜色。\n开启：使用高对比度中心参考线。"
   ,"settings.pingforit.spatial_selector.content_intent_enabled": "为内容启用意图目标指示"
   ,"settings.pingforit.spatial_selector.content_intent_enabled.tooltip": "为物品或属性选择标记类型。\n关闭：直接发送注意标记。\n开启：发送前选择标记类型。"
+  ,"settings.pingforit.spatial_selector.inventory_interaction_mode": "库存页交互方式"
+  ,"settings.pingforit.spatial_selector.inventory_interaction_mode.tooltip": "选择在库存页中如何选中条目。"
+  ,"settings.pingforit.spatial_selector.inventory_interaction_mode.full_mapping.tooltip": "使用原本的全屏纵向映射，从首行开始。滚轮选行和现有 Ping 释放操作保持不变。"
+  ,"settings.pingforit.spatial_selector.inventory_interaction_mode.free.tooltip": "按可见行选中，从首屏面板中心开始；推过边缘即可滚动。滚轮选行和现有 Ping 释放操作保持不变。"
   ,"pingforit.spatial.inventory.updating": "更新中…"
   ,"pingforit.spatial.inventory.unknown": "未知"
   ,"pingforit.spatial.inventory.uncertain": "不确定"
@@ -487,6 +493,9 @@
   ,"pingforit.spatial.back": "返回"
   ,"pingforit.spatial.inventory.back": "返回"
   ,"pingforit.spatial.inventory.forward": "前进"
+  ,"pingforit.spatial.inventory.scroll_hint": "滚轮 ↕ 选行"
+  ,"pingforit.spatial.inventory.reselect": "请重新选行"
+  ,"pingforit.spatial.inventory.discovered": "已发现 %s"
   ,"pingforit.spatial.reserved": "预留"
   ,"pingforit.spatial.content": "详情"
   ,"pingforit.spatial.cancel": "移除标记"

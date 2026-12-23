@@ -6,6 +6,7 @@ import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.ToString;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.math.BigDecimal;
@@ -79,6 +80,10 @@ public final class SpatialSelectorSettings {
 	/** Content property/item intent menus are opt-in and disabled by default. */
 	public static final boolean DEFAULT_CONTENT_INTENT_ENABLED = ConfigDefaults.Client.SpatialSelector.CONTENT_INTENT_ENABLED;
 
+	/** Visible-row interaction is the default; unknown or missing values recover to it. */
+	public static final @NotNull InventoryInteractionMode DEFAULT_INVENTORY_INTERACTION_MODE =
+		ConfigDefaults.Client.SpatialSelector.INVENTORY_INTERACTION_MODE;
+
 	/** Inventory selection remains closed after the first release unless opted in. */
 	public static final boolean DEFAULT_INVENTORY_SELECTION_STAY_OPEN_ENABLED = ConfigDefaults.Client.SpatialSelector.INVENTORY_SELECTION_STAY_OPEN_ENABLED;
 
@@ -131,6 +136,8 @@ public final class SpatialSelectorSettings {
 	private boolean highContrastEnabled = ConfigDefaults.Client.SpatialSelector.HIGH_CONTRAST_ENABLED;
 	private int preciseCapturePeriodTicks = ConfigDefaults.Client.SpatialSelector.PRECISE_CAPTURE_PERIOD_TICKS;
 	private boolean contentIntentEnabled = ConfigDefaults.Client.SpatialSelector.CONTENT_INTENT_ENABLED;
+	private @Nullable InventoryInteractionMode inventoryInteractionMode =
+		ConfigDefaults.Client.SpatialSelector.INVENTORY_INTERACTION_MODE;
 	private boolean inventorySelectionStayOpenEnabled = ConfigDefaults.Client.SpatialSelector.INVENTORY_SELECTION_STAY_OPEN_ENABLED;
 	private boolean gestureSkipHoldEnabled = ConfigDefaults.Client.SpatialSelector.GESTURE_SKIP_HOLD_ENABLED;
 	private int gestureSkipHoldMillis = ConfigDefaults.Client.SpatialSelector.GESTURE_SKIP_HOLD_MILLIS;
@@ -157,6 +164,7 @@ public final class SpatialSelectorSettings {
 		trailOpacity = clampTrailOpacity(trailOpacity);
 		gestureSkipHoldMillis = clampGestureSkipHoldMillis(gestureSkipHoldMillis);
 		virtualPointerSensitivity = clampVirtualPointerSensitivity(virtualPointerSensitivity);
+		inventoryInteractionMode = getInventoryInteractionMode();
 	}
 
 	public void setDeadzone(int value) { deadzone = clampDeadzone(value, stroke); }
@@ -196,6 +204,15 @@ public final class SpatialSelectorSettings {
 	/** Always non-null, canonical and inside the supported range, even before validation. */
 	public BigDecimal getVirtualPointerSensitivity() {
 		return clampVirtualPointerSensitivity(virtualPointerSensitivity);
+	}
+
+	/** Always non-null; missing, null or unknown persisted values recover to {@link InventoryInteractionMode#FREE}. */
+	public @NotNull InventoryInteractionMode getInventoryInteractionMode() {
+		return InventoryInteractionMode.effective(inventoryInteractionMode);
+	}
+
+	public void setInventoryInteractionMode(@Nullable InventoryInteractionMode mode) {
+		inventoryInteractionMode = InventoryInteractionMode.effective(mode);
 	}
 
 	public static int clampGestureSkipHoldMillis(int value) {
@@ -307,7 +324,7 @@ public final class SpatialSelectorSettings {
 			clampInventoryMaxHeightFraction(inventoryMaxHeightFraction),
 			inventorySelectionStayOpenEnabled,
 			clampVirtualPointerSensitivity(virtualPointerSensitivity), highContrastEnabled,
-			gestureAwarenessEnabled);
+			gestureAwarenessEnabled, getInventoryInteractionMode());
 	}
 
 	public record Snapshot(int deadzone, int stroke, int dwellMillis, int rootDistance,
@@ -317,11 +334,32 @@ public final class SpatialSelectorSettings {
 		boolean contentIntentEnabled, boolean gestureSkipHoldEnabled, int gestureSkipHoldMillis,
 		BigDecimal inventoryMaxWidthFraction, BigDecimal inventoryMaxHeightFraction,
 		boolean inventorySelectionStayOpenEnabled, BigDecimal virtualPointerSensitivity,
-		boolean highContrastEnabled, boolean gestureAwarenessEnabled) {
+		boolean highContrastEnabled, boolean gestureAwarenessEnabled,
+		@NotNull InventoryInteractionMode inventoryInteractionMode) {
 
 		/** Resolves the raw Back Dwell preference against the Entry Dwell frozen in this snapshot. */
 		public int effectiveBackDwellMillis() {
 			return hoverMillis == FOLLOW_ENTRY_DWELL_MILLIS ? dwellMillis : hoverMillis;
+		}
+
+		/**
+		 * Previous full snapshot form; the confirmed default inventory
+		 * interaction mode is free selection.
+		 */
+		public Snapshot(int deadzone, int stroke, int dwellMillis, int rootDistance,
+			boolean backGestureAwarenessDisabled, int hoverMillis,
+			boolean showTrail, boolean reduceMotion, int preciseCapturePeriodTicks,
+			@NotNull BigDecimal submenuRadiusScale, int trailLength, int trailOpacity,
+			boolean contentIntentEnabled, boolean gestureSkipHoldEnabled, int gestureSkipHoldMillis,
+			@NotNull BigDecimal inventoryMaxWidthFraction, @NotNull BigDecimal inventoryMaxHeightFraction,
+			boolean inventorySelectionStayOpenEnabled, @NotNull BigDecimal virtualPointerSensitivity,
+			boolean highContrastEnabled, boolean gestureAwarenessEnabled) {
+			this(deadzone, stroke, dwellMillis, rootDistance, backGestureAwarenessDisabled,
+				hoverMillis, showTrail, reduceMotion, preciseCapturePeriodTicks, submenuRadiusScale,
+				trailLength, trailOpacity, contentIntentEnabled, gestureSkipHoldEnabled, gestureSkipHoldMillis,
+				inventoryMaxWidthFraction, inventoryMaxHeightFraction, inventorySelectionStayOpenEnabled,
+				virtualPointerSensitivity, highContrastEnabled, gestureAwarenessEnabled,
+				ConfigDefaults.Client.SpatialSelector.INVENTORY_INTERACTION_MODE);
 		}
 
 		/** Previous snapshot forms default Gesture Awareness off. */

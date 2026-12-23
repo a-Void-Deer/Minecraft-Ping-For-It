@@ -179,6 +179,8 @@
 	"value.pingforit.all": "Wszystkie",
 	"value.pingforit.compatible": "Zgodny",
 	"value.pingforit.voxel_shape_only": "Tylko VoxelShape",
+	"value.pingforit.full_mapping": "Pełne mapowanie",
+	"value.pingforit.free": "Swobodny",
 	"value.pingforit.hidden": "Ukryty",
 	"value.pingforit.infinite": "∞",
 	"unit.pingforit.meters": "%sm",
@@ -427,6 +429,10 @@
   ,"settings.pingforit.spatial_selector.high_contrast_enabled.tooltip": "Rysuj separatory sektorów, środkowy okrąg martwej strefy oraz współśrodkowy pierścień oznaczający długość gestu wejścia, wszystkie z jasnym rdzeniem i ciemną krawędzią.\nWyłączone: używaj standardowych kolorów przewodników środkowych.\nWłączone: używaj kontrastowych przewodników środkowych."
   ,"settings.pingforit.spatial_selector.content_intent_enabled": "Włącz wybór intencji dla zawartości"
   ,"settings.pingforit.spatial_selector.content_intent_enabled.tooltip": "Wybierz typ pingu dla przedmiotu lub właściwości.\nWyłączone: wyślij od razu Uwagę.\nWłączone: wybierz typ pingu przed wysłaniem."
+  ,"settings.pingforit.spatial_selector.inventory_interaction_mode": "Interakcja strony ekwipunku"
+  ,"settings.pingforit.spatial_selector.inventory_interaction_mode.tooltip": "Określa, jak wybierać wiersze na stronie ekwipunku."
+  ,"settings.pingforit.spatial_selector.inventory_interaction_mode.full_mapping.tooltip": "Używa pierwotnego mapowania pionowego całego ekranu i zaczyna od pierwszego wiersza. Kółko i zwykłe zwolnienie Ping działają bez zmian."
+  ,"settings.pingforit.spatial_selector.inventory_interaction_mode.free.tooltip": "Wybiera widoczne wiersze i zaczyna na środku panelu pierwszego ekranu; przesuń poza krawędź, aby przewinąć. Kółko i zwykłe zwolnienie Ping działają bez zmian."
   ,"pingforit.spatial.inventory.updating": "Aktualizowanie…"
   ,"pingforit.spatial.inventory.unknown": "Nieznany"
   ,"pingforit.spatial.inventory.uncertain": "Niepewny"
@@ -439,6 +445,9 @@
   ,"pingforit.spatial.back": "Wstecz"
   ,"pingforit.spatial.inventory.back": "Wstecz"
   ,"pingforit.spatial.inventory.forward": "Dalej"
+  ,"pingforit.spatial.inventory.scroll_hint": "Kółko ↕ wybór wiersza"
+  ,"pingforit.spatial.inventory.reselect": "Wybierz wiersz ponownie"
+  ,"pingforit.spatial.inventory.discovered": "Znaleziono: %s"
   ,"pingforit.spatial.reserved": "Zarezerwowane"
   ,"pingforit.spatial.content": "Szczegóły"
   ,"pingforit.spatial.cancel": "Usuń znacznik"
