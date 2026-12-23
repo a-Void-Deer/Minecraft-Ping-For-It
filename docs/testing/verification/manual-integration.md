@@ -601,7 +601,25 @@ transitions. Compare pixels separately from native draw counts.
    `RenderType.draw` and `glDrawElements` calls across the three inputs.
 3. Drive the controller with synthetic movement and time. Check the sector
    hint below the entry stroke, the follower, connector and crosshair at the
-   stroke, and the return to rest.
+   stroke, and the return to rest. Repeat the first two steps below for
+   Intent and for Danger when enabled:
+   1. Start with the title at rest. Move the pointer off the sector
+      centerline, cross the stroke and stop. Check that one complete visible
+      title follows a straight path with no second readable copy at the
+      original slot. Move back inside the stroke and check that the title
+      returns smoothly from its current position.
+   2. In another run, move the pointer as the title starts following it and
+      keep moving after the transition ends. Check that the title changes
+      course from its displayed position and then stays on the current
+      pointer ray. Repeat with rapid movement across the stroke and back.
+   3. Open Intent and return. Check that its title appears only once
+      throughout the transition, including as a breadcrumb, and retains its
+      rear frame.
+   4. Include an entry that first appears already following and check that
+      its transition stays on the current ray. Check that an entry removed
+      from the menu still exits.
+   5. Repeat the key transitions with reduced motion enabled. Check that they
+      snap without duplicate titles or selection changes.
 4. Focus Back below the stroke and again at or beyond it. Check the crosshair
    and both ends of the lower-edge progress line in each range. Back should
    have no rear frame.

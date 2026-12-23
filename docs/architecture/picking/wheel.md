@@ -203,9 +203,10 @@ inventory rows and the item menu's Back frame keep their own positioning rules.
 Draw the [frame that follows the pointer](#following-the-pointer) above other
 titles, inventory content, ancestors and detached exit frames. Its background,
 border, text and attached feedback move as a group. A previously focused
-frame loses this priority during its exit. Keep menu links below text and
-the follower connector clear of painted title frames. Draw the final pointer
-feedback only after successfully painting the node.
+frame loses this priority when it stops following or during its exit. Keep
+menu links below text and the follower connector clear of painted title
+frames. Draw the final pointer feedback only after successfully painting the
+node.
 
 When space is tight or content is dense, titles may still overlap. Prefer
 stable placement and a readable focused title over wrapping, shrinking or
@@ -213,9 +214,11 @@ spreading titles without a bound.
 
 Position, opacity and scale interpolate smoothly for retained entries, on
 appearance and disappearance, and when switching between radial and list
-modes. A removed entry keeps only detached paint data for one exit interval
-and cannot receive input. Reduced motion skips interpolation without changing
-selection. Sector backgrounds and text frame backgrounds interpolate
+modes. The same choice keeps one visible title while resting, following the
+pointer, becoming an ancestor breadcrumb or being restored. A choice actually
+removed from the menu exits and keeps only detached paint data for one exit
+interval. It cannot receive input. Reduced motion skips interpolation without
+changing selection. Sector backgrounds and text frame backgrounds interpolate
 independently. They follow the same appearance, exit, rewind, retention,
 detached-exit and reduced-motion rules as the rest of the transition.
 
@@ -263,9 +266,17 @@ for the font sizes used to draw text.
 ### Following the pointer
 
 At or beyond the entry stroke, a focused enabled action or branch follows the
-pointer. The node stays on the ray from the active menu's origin through the
-pointer. If there is a gap, a straight connector runs from the deadzone circle
-to the near edge of the scaled title frame.
+logical pointer. A visible title that starts following moves smoothly from
+its current position and may leave the ray from the active menu's origin
+through that pointer. If the pointer stays still, the title moves toward it in
+a straight line. If the pointer moves, the title heads toward the pointer's
+new position. Once the transition ends, the title stays on the current ray.
+When following ends without exiting or becoming an ancestor breadcrumb, the
+title returns from its currently displayed position to its resting position,
+including when the pointer withdraws inside the entry stroke. A title that
+first appears already following the pointer stays on that ray throughout the
+transition. If there is a gap, a straight connector runs from the deadzone
+circle to the near edge of the actually painted, scaled title frame.
 
 The following node hides the crosshair once the renderer successfully paints
 at least part of its scaled title frame inside the viewport. Only a node
@@ -276,9 +287,10 @@ the crosshair does not hide or reconfigure the trail.
 
 While the node follows the pointer, the renderer scales it up and its siblings
 down. This changes only the painted scale. Back, disabled or reserved focus,
-focus short of the stroke and inventory rows keep their resting scales. Both
-radial distance and scale ease into position and back to rest, or snap with
-reduced motion.
+focus short of the stroke and inventory rows keep their resting scales. The
+title's position and scale ease into place and back to rest. After the
+transition ends, radial distance still eases on the ray. With reduced motion,
+these changes happen immediately.
 
 ### Trail ownership
 

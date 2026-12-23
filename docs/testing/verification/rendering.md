@@ -370,6 +370,30 @@ shared trail history and paint/commit order. The
 [wheel owner](../../architecture/picking/wheel.md#inventory-list) owns the
 list/radial presentation handoff.
 
+`SpatialOverlayTransitionsTest` checks that an off-ray title moves straight
+toward a stationary pointer. When the pointer moves, the title changes course
+from its displayed position without backtracking or extending the transition.
+It also checks that interrupted transitions resume from the displayed position
+and that a shift in the GUI center preserves the progress of a returning title.
+
+`SpatialOverlayRendererAncestorBreadcrumbTest` counts all recorded draws for
+one branch title. Each sampled frame contains one title as it follows the
+pointer, becomes a breadcrumb and returns. The breadcrumb keeps its rear frame
+and full progress line but cannot acknowledge a choice. Midway through the
+return, the line is at rest and refocusing starts from the displayed position.
+
+`SpatialOverlayRendererFollowerTest` checks that a transparent opening frame
+leaves no visible position to inherit. The first visible follower moves along
+the pointer ray. The test checks the connector against the scaled title frame
+and verifies that a detached title with the same ID cannot hide the crosshair,
+acknowledge a choice or authorize a Precise release.
+
+`SpatialOverlayRendererFocusScaleTest`, `SpatialOverlayRendererBackgroundTest`
+and `SpatialOverlayRendererTrailTest` check that scale, alpha and background
+coverage ease from the visible title's resting values. They record when the
+crosshair disappears and how the trail moves from its last committed sample
+toward the painted follower. A returning title contributes no follower sample.
+
 `SpatialOverlayRendererBorderTest`, `SpatialInventoryBorderTest` and
 `SpatialSelectorSessionTest` cover border and selection-color projection.
 
