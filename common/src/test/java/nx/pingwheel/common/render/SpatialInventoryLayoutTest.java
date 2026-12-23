@@ -14,6 +14,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import nx.pingwheel.common.client.spatial.InventoryListModel;
+import nx.pingwheel.common.config.InventoryInteractionMode;
 import nx.pingwheel.common.render.SpatialInventoryView.Row;
 import nx.pingwheel.common.render.SpatialInventoryView.Status;
 
@@ -28,6 +29,64 @@ class SpatialInventoryLayoutTest {
 
 	private static List<Row> rows(int count) {
 		return IntStream.range(0, count).mapToObj(i -> new Row("r" + i, "row" + i, (long) i, null, Status.READY)).toList();
+	}
+
+	@Test
+	void hitTestingUsesOnlyTheHalfOpenDataStripAndSaturatesInsideThePublishedWindow() {
+		var view = new SpatialInventoryView("list", true, rows(30), 9, 7, 5, true, Status.READY, 0, 0);
+		var layout = SpatialInventoryLayout.of(view, 0, 0, 140, 26, 22, 15);
+		// Independent fixture: a 151-unit panel centered on zero, with asymmetric chrome.
+		assertEquals(-49.5, layout.rowsTop());
+		assertEquals(60.5, layout.rowsBottom());
+		assertFalse(layout.containsRowY(Math.nextDown(-49.5)));
+		assertTrue(layout.containsRowY(-49.5));
+		assertTrue(layout.containsRowY(Math.nextDown(60.5)));
+		assertFalse(layout.containsRowY(60.5));
+		assertEquals(7, layout.rowAt(-Double.MAX_VALUE));
+		assertEquals(11, layout.rowAt(Double.MAX_VALUE));
+		assertEquals(8, layout.rowAt(Math.nextDown(-5.5)), "subtracting T can lose this subpixel difference");
+		assertEquals(9, layout.rowAt(-5.5), "the seam belongs to the following row");
+		assertEquals(9, layout.rowAt(0));
+		for (int i = 7; i <= 11; i++) assertEquals(i, layout.rowAt(layout.rowCenterY(i)));
+		assertEquals(-1, layout.rowAt(Double.NaN));
+		assertEquals(-1, layout.rowAt(Double.POSITIVE_INFINITY));
+		var empty = SpatialInventoryLayout.of(new SpatialInventoryView("list", true, List.of(), -1, 0, 5,
+			true, Status.UPDATING, 0, 0), 0, 0, 140, 26, 22, 15);
+		assertEquals(empty.rowsTop(), empty.rowsBottom());
+		assertFalse(empty.containsRowY(empty.rowsTop()));
+		assertEquals(-1, empty.rowAt(0));
+	}
+
+	@Test
+	void detachedFreeResizeKeepsTheOriginalSlotAndPendingProtectionInsteadOfRecentering() {
+		var original = new SpatialInventoryView("list", true, rows(30), 13, 10, 7, true, Status.READY, 0, 0);
+		var metrics = new SpatialInventoryLayout.Metrics(3, 140, 26, 22, 15);
+		assertEquals(12, metrics.window(original).windowFirst(), "the compatibility projection still centers");
+		var free = original.withInteraction(InventoryInteractionMode.FREE, true).withSelectedRowCenterY(42)
+			.withBackAffordance(true).withNavigation(null, false, false).withResourceGroups(List.of()).withStatusMessage(null);
+		var resized = metrics.window(free);
+		assertEquals(11, resized.windowFirst(), "old slot 3 moves only as far as the final available slot 2");
+		assertEquals(InventoryInteractionMode.FREE, resized.interactionMode());
+		assertTrue(resized.needsConfirmation());
+		var layout = metrics.layout(free, 0, 0);
+		assertEquals(42, layout.rowCenterY(13));
+		assertEquals(13, layout.rowAt(Double.MAX_VALUE));
+		assertEquals(10, new SpatialInventoryLayout.Metrics(5, 140, 26, 22, 15).window(free).windowFirst(),
+			"the old slot fits and must not move");
+		assertFalse(original.needsConfirmation());
+	}
+
+	@Test
+	void revealingTheFirstHiddenRowCannotWidenThePanelOrMoveTheSideEdges() {
+		var shortList = new SpatialInventoryView("list", true, rows(3), 2, 0, 3, true, Status.READY, 0, 0);
+		var longer = new SpatialInventoryView("list", true, rows(4), 2, 0, 3, true, Status.READY, 0, 0);
+		var free = shortList.withInteraction(InventoryInteractionMode.FREE, false);
+		// All labels have the same advance. Only a conditional gutter or hint could move the edge.
+		var measured = SpatialInventoryLayout.measure(free, 800, 400, 9, 1, 0.5, 0.5, text -> 10);
+		assertEquals(measured, SpatialInventoryLayout.measure(longer.withInteraction(InventoryInteractionMode.FREE, false),
+			800, 400, 9, 1, 0.5, 0.5, text -> 10));
+		assertTrue(measured.width() > SpatialInventoryLayout.measure(shortList, 800, 400, 9, 1, 0.5, 0.5, text -> 10).width(),
+			"only free mode protects the existing readable content floor from the gutter");
 	}
 
 	@Test

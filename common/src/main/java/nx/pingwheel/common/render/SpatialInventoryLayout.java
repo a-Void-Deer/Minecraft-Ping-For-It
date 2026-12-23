@@ -6,7 +6,9 @@ import java.util.function.ToIntFunction;
 
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FormattedText;
+import nx.pingwheel.common.client.spatial.InventoryListModel;
 import nx.pingwheel.common.config.SpatialSelectorSettings;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 /** Pure GUI-space geometry. No independently chosen viewport or row ordering. */
@@ -14,6 +16,10 @@ public record SpatialInventoryLayout(int first, int count, double centerX, doubl
 	double width, double height, double headerHeight, double rowHeight, double footerHeight) {
 
 	public static final int ITEM_ICON_SIZE = 16;
+	static final int SCROLL_GUTTER = 6;
+	static final @NotNull String SCROLL_HINT = "pingforit.spatial.inventory.scroll_hint";
+	static final @NotNull String RESELECT = "pingforit.spatial.inventory.reselect";
+	static final @NotNull String FORWARD = "pingforit.spatial.inventory.forward";
 
 	/** Shared unanimated metrics for input, row capacity and paint, in scaled GUI pixels. */
 	public record Metrics(int visibleRows, double width, double headerHeight, double rowHeight, double footerHeight) {
@@ -22,12 +28,14 @@ public record SpatialInventoryLayout(int first, int count, double centerX, doubl
 		}
 
 		/** Rewindow detached/independent views too: a retained old capacity cannot bypass a resize. */
-		public SpatialInventoryView window(SpatialInventoryView view) {
+		public @NotNull SpatialInventoryView window(@NotNull SpatialInventoryView view) {
 			int capacity = Math.min(view.visibleRows(), visibleRows);
 			int first = view.windowFirst();
 			if (capacity != view.visibleRows()) {
-				first = Math.max(0, Math.min(Math.max(0, view.selectedIndex()) - capacity / 2,
-					Math.max(0, view.rows().size() - capacity)));
+				first = view.free()
+					? InventoryListModel.restoredFirst(view.selectedIndex(), view.selectedIndex() - first, view.rows().size(), capacity)
+					: Math.max(0, Math.min(Math.max(0, view.selectedIndex()) - capacity / 2,
+						Math.max(0, view.rows().size() - capacity)));
 			}
 			return view.withWindow(first, capacity);
 		}
@@ -86,23 +94,37 @@ public record SpatialInventoryLayout(int first, int count, double centerX, doubl
 		}
 	}
 
-	static Metrics measure(@Nullable SpatialInventoryView view, double guiWidth, double guiHeight,
+	static @NotNull Metrics measure(@Nullable SpatialInventoryView view, double guiWidth, double guiHeight,
 		int fontLineHeight, double textScale, double maxWidthFraction, double maxHeightFraction,
-		ToIntFunction<FormattedText> widths, @Nullable WheelRenderAttempt attempt) {
+		@NotNull ToIntFunction<@NotNull FormattedText> widths, @Nullable WheelRenderAttempt attempt) {
 		if (attempt != null) attempt.plan(WheelRenderAttempt.Stage.INVENTORY_LAYOUT);
 		double naturalWidth = 0.0;
+		int gutter = view != null && view.free() ? SCROLL_GUTTER : 0;
 		if (view != null) {
 			if (!view.resourceGroups().isEmpty()) naturalWidth = widths.applyAsInt(view.groupSummary()) * textScale + 80;
 			int total = view.rows().size();
-			if (view.status().translationKey() != null)
-				naturalWidth = Math.max(naturalWidth, 8.0 + widths.applyAsInt(Component.translatable(view.status().translationKey())) * textScale);
-			if (view.forwardAvailable() || view.retainedRowKey() != null)
-				naturalWidth = Math.max(naturalWidth, 16.0 + 2.0 * widths.applyAsInt(Component.translatable("pingforit.spatial.inventory.forward")) * textScale);
+			boolean discovering = view.discovering();
+			@Nullable String statusKey = view.status().translationKey();
+			if (view.free() && view.resourceGroups().isEmpty() && view.statusMessage() != null)
+				naturalWidth = Math.max(naturalWidth, 8.0 + widths.applyAsInt(view.statusMessage()) * textScale);
+			else if (statusKey != null)
+				naturalWidth = Math.max(naturalWidth, 8.0 + widths.applyAsInt(Component.translatable(statusKey)) * textScale);
+			if (view.free()) {
+				// Reserve both sides even before a second row arrives. Neither a newly
+				// visible hint nor confirmation may move a side boundary under the pointer.
+				int action = Math.max(widths.applyAsInt(Component.translatable(FORWARD)), widths.applyAsInt(Component.translatable(RESELECT)));
+				int hint = widths.applyAsInt(Component.translatable(SCROLL_HINT));
+				naturalWidth = Math.max(naturalWidth, 12.0 + (action + (double) hint) * textScale);
+				if (total == 0 && discovering)
+					naturalWidth = Math.max(naturalWidth, 8.0 + widths.applyAsInt(position(-1, total, true)) * textScale);
+			} else if (view.forwardAvailable() || view.retainedRowKey() != null) {
+				naturalWidth = Math.max(naturalWidth, 16.0 + 2.0 * widths.applyAsInt(Component.translatable(FORWARD)) * textScale);
+			}
 			for (int index = 0; index < total; index++) {
 				var row = view.rows().get(index);
 				if (attempt != null) attempt.row = row;
 				naturalWidth = Math.max(naturalWidth,
-					8.0 + widths.applyAsInt(Component.literal((index + 1) + " / " + total)) * textScale);
+					8.0 + widths.applyAsInt(position(index, total, discovering)) * textScale);
 				SpatialInventoryView.@Nullable RowDisplay display = row.display();
 				Component name = display == null ? Component.translatable(row.label()) : display.name();
 				double icon = display != null && display.hasIcon() ? ITEM_ICON_SIZE + 3.0 : 0.0;
@@ -113,13 +135,20 @@ public record SpatialInventoryLayout(int first, int count, double centerX, doubl
 				double content = Math.max(nameWidth + 4.0 + quantity, quantity * 2.0);
 				if (row.quality().translationKey() != null)
 					content = Math.max(content, widths.applyAsInt(Component.translatable(row.quality().translationKey())) * textScale);
-				naturalWidth = Math.max(naturalWidth, 9.0 + icon + content);
+				naturalWidth = Math.max(naturalWidth, 9.0 + icon + content + gutter);
 			}
 			if (attempt != null) attempt.row = null;
 		}
 		int groupLines = view == null || view.resourceGroups().isEmpty() ? 2 : 1 + view.resourceGroups().size();
 		return measure(guiWidth, guiHeight, fontLineHeight, textScale, maxWidthFraction, maxHeightFraction, naturalWidth,
-			Math.max(2, groupLines));
+			Math.max(2, groupLines), gutter);
+	}
+
+	static @NotNull Component position(int index, int total, boolean discovering) {
+		boolean selected = index >= 0 && index < total;
+		if (!discovering) return Component.literal(selected ? (index + 1) + " / " + total : "");
+		@NotNull Component discovered = Component.translatable("pingforit.spatial.inventory.discovered", total);
+		return selected ? Component.literal((index + 1) + " / ").append(discovered) : discovered;
 	}
 
 	public static Component quantity(Long count) {
@@ -129,12 +158,12 @@ public record SpatialInventoryLayout(int first, int count, double centerX, doubl
 		return nx.pingwheel.common.presentation.inventory.client.InventoryQuantityFormat.quantity(row.resourceKind(), row.count());
 	}
 
-	private static Metrics measure(double guiWidth, double guiHeight, int fontLineHeight, double textScale,
+	private static @NotNull Metrics measure(double guiWidth, double guiHeight, int fontLineHeight, double textScale,
 		double maxWidthFraction, double maxHeightFraction, double contentWidth) {
-		return measure(guiWidth, guiHeight, fontLineHeight, textScale, maxWidthFraction, maxHeightFraction, contentWidth, 2);
+		return measure(guiWidth, guiHeight, fontLineHeight, textScale, maxWidthFraction, maxHeightFraction, contentWidth, 2, 0);
 	}
-	private static Metrics measure(double guiWidth, double guiHeight, int fontLineHeight, double textScale,
-		double maxWidthFraction, double maxHeightFraction, double contentWidth, int headerLines) {
+	private static @NotNull Metrics measure(double guiWidth, double guiHeight, int fontLineHeight, double textScale,
+		double maxWidthFraction, double maxHeightFraction, double contentWidth, int headerLines, int gutter) {
 		if (!Double.isFinite(guiWidth) || guiWidth < 0 || !Double.isFinite(guiHeight) || guiHeight < 0
 			|| fontLineHeight <= 0 || !Double.isFinite(textScale) || textScale <= 0
 			|| !Double.isFinite(maxWidthFraction) || maxWidthFraction <= 0
@@ -146,7 +175,7 @@ public record SpatialInventoryLayout(int first, int count, double centerX, doubl
 		double rowHeight = Math.ceil(Math.max(12.0, Math.max(ITEM_ICON_SIZE + 2.0, textHeight * 2.0 + 4.0)));
 		double headerHeight = Math.ceil(textHeight * headerLines + 8.0);
 		double footerHeight = Math.ceil(textHeight + 6.0);
-		double readableWidth = Math.ceil(5.0 + ITEM_ICON_SIZE + 3.0 + 8.0 + textHeight * 2.0);
+		double readableWidth = Math.ceil(5.0 + ITEM_ICON_SIZE + 3.0 + 8.0 + textHeight * 2.0 + gutter);
 		double naturalWidth = Math.max(Math.ceil(contentWidth), readableWidth);
 		double width = guiWidth == 0 ? naturalWidth
 			: Math.max(readableWidth, Math.min(naturalWidth, wholePixelBudget(guiWidth, maxWidthFraction)));
@@ -184,9 +213,26 @@ public record SpatialInventoryLayout(int first, int count, double centerX, doubl
 			width, height, headerHeight, rowHeight, footerHeight);
 	}
 
+	/** Unanimated data area in the layout's own coordinates, excluding header and footer. */
+	public double rowsTop() { return centerY - height / 2.0 + headerHeight; }
+	public double rowsBottom() { return rowsTop() + count * rowHeight; }
+	public boolean containsRowY(double y) { return y >= rowsTop() && y < rowsBottom(); }
+
+	/** Saturate to the visible window. Compare actual edges to avoid rounding a point just below a seam up. */
+	public int rowAt(double y) {
+		if (count == 0 || !Double.isFinite(y)) return -1;
+		int low = 0, high = count;
+		while (low + 1 < high) {
+			int middle = low + (high - low) / 2;
+			if (y < rowsTop() + middle * rowHeight) high = middle;
+			else low = middle;
+		}
+		return first + low;
+	}
+
 	/** Absolute GUI Y; subtract GUI height / 2 exactly once before controller use. */
 	public double rowCenterY(int index) {
 		return index < first || index >= first + count ? Double.NaN
-			: centerY - height / 2.0 + headerHeight + (index - first + 0.5) * rowHeight;
+			: rowsTop() + (index - first + 0.5) * rowHeight;
 	}
 }

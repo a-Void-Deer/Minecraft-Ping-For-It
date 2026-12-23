@@ -1,14 +1,25 @@
 package nx.pingwheel.common.client.spatial;
 
 import java.util.List;
+import java.util.Set;
 import java.util.stream.IntStream;
 
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Unmodifiable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import nx.pingwheel.common.client.spatial.SpatialController.Point;
+import nx.pingwheel.common.client.spatial.SpatialController.Viewport;
+import nx.pingwheel.common.config.InventoryInteractionMode;
+import nx.pingwheel.common.render.SpatialInventoryLayout;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 /** Independent GUI endpoints, panel boundaries and raw-sample oracles; no native cursor or renderer. */
+@NotNullByDefault
 class InventoryGestureTest {
 	private static final double EPS = 1e-9;
 	// Default fixture viewport 401x101, view offset (-30, 17): controller-space pixel centres.
@@ -107,6 +118,104 @@ class InventoryGestureTest {
 		assertEquals(batch.pointer(), split.pointer());
 		assertEquals(batch.list.selectedKey(), split.list.selectedKey());
 		assertEquals(45, split.screenY(), EPS);
+	}
+
+	private static @NotNull InventoryListModel freeList(int count) {
+		@NotNull InventoryListModel list = new InventoryListModel(5, InventoryInteractionMode.FREE);
+		list.open(IntStream.range(0, count).mapToObj(i -> new InventoryListModel.Entry("k" + i, "Item", count - i, "ready"))
+			.toList(), 0, 0, 180);
+		return list;
+	}
+
+	@ParameterizedTest @ValueSource(ints = {0, 1, 4, 5, 6, 300})
+	void freeHitsUseTheVisibleCentersRegardlessOfTotalLengthOrScreenProjection(int count) {
+		@NotNull InventoryListModel list = freeList(count);
+		@NotNull InventoryGesture gesture = new InventoryGesture(list, 24, 50, false);
+		gesture.begin(list.direction());
+		@NotNull Viewport viewport = new Viewport(601, 501, 40, -35);
+		int visible = Math.min(count, 5);
+		// Asymmetric chrome, first data row starts at y=0. Centers are 11, 33, 55, ...
+		@NotNull SpatialInventoryLayout panel = new SpatialInventoryLayout(0, visible, 0, 11 * visible - 5.5,
+			100, 41 + 22 * visible, 26, 22, 15);
+		@NotNull Point before = new Point(0, -11);
+		for (int i = 0; i < visible; i++) {
+			@NotNull Point after = new Point(0, before.y() + 22);
+			gesture.moveFree(before, after, 0, 1, panel, viewport, i);
+			assertEquals(i, list.selectedIndex());
+			assertEquals(0, list.windowFirst(), "the row under the pointer cannot move the window");
+			before = after;
+		}
+		gesture.moveFree(new Point(0, -100), new Point(0, 200), 0, 1, panel, viewport, 10);
+		assertEquals(visible - 1, list.selectedIndex(), "a fling cannot skip unseen rows");
+		assertEquals(0, list.windowFirst());
+		if (count == 0) assertNull(list.selectedKey());
+	}
+
+	@Test void freeHitUsesTheCurrentWindowAndOnlyRealInRowMotionConfirmsAFallback() {
+		@NotNull InventoryListModel list = freeList(9);
+		@NotNull InventoryGesture gesture = new InventoryGesture(list, 24, 50, true);
+		gesture.begin(list.direction());
+		list.glide(6);
+		list.applyProjection(List.of(), Set.of("k0", "k1", "k2", "k3", "k4", "k5", "k7", "k8"), Set.of());
+		assertTrue(list.needsConfirmation());
+		assertEquals(2, list.windowFirst());
+		@NotNull Viewport viewport = new Viewport(401, 401, -0.5, -0.5);
+		@NotNull SpatialInventoryLayout panel = new SpatialInventoryLayout(2, 5, 0, 0, 100, 151, 26, 22, 15);
+		gesture.moveFree(new Point(0, 0), new Point(0, 60.5), 0, 1, panel, viewport, 1);
+		assertEquals("k7", list.selectedKey());
+		assertTrue(list.needsConfirmation(), "the bottom boundary belongs to the footer");
+		gesture.moveFree(new Point(0, 60.5), new Point(0, -55), 0, 1, panel, viewport, 2);
+		assertEquals("k2", list.selectedKey());
+		assertTrue(list.needsConfirmation(), "a saturated header hit only positions the selection");
+		gesture.cancelEdge(); // The caller realigns to an in-row point, then moves horizontally.
+		gesture.moveFree(new Point(0, 0), new Point(60, 0), 60, 1, panel, viewport, 3);
+		assertEquals("k2", list.selectedKey());
+		assertTrue(list.needsConfirmation());
+		gesture.moveFree(new Point(60, 0), new Point(60, 16.5), 0, 1, panel, viewport, 4);
+		assertEquals("k5", list.selectedKey(), "the seam belongs to the lower row even inside the side deadzone");
+		assertEquals(2, list.windowFirst());
+		assertFalse(list.needsConfirmation());
+	}
+
+	@Test void onlyAWholeAcceptedWheelStepConfirmsEvenASingleRemainingRow() {
+		@NotNull InventoryListModel list = freeList(2);
+		@NotNull InventoryGesture gesture = new InventoryGesture(list, 24, 50, false);
+		gesture.begin(list.direction());
+		list.applyProjection(List.of(), Set.of("k1"), Set.of());
+		assertTrue(list.needsConfirmation());
+		assertFalse(gesture.wheelRows(0.6));
+		gesture.cancelEdge();
+		gesture.moveHorizontal(-75, 0, -75, -50, 50, null);
+		assertTrue(gesture.isBackSideFocused());
+		assertFalse(gesture.wheelRows(-0.6));
+		assertFalse(gesture.wheelRows(1));
+		assertTrue(list.needsConfirmation());
+		gesture.moveHorizontal(75, -75, 0, -50, 50, null);
+		assertTrue(gesture.wheelRows(0.4), "ignored wheel input cannot change the retained fraction");
+		assertEquals("k1", list.selectedKey());
+		assertFalse(list.needsConfirmation());
+		assertEquals(0, gesture.verticalDelta(10));
+		assertEquals(0, gesture.verticalDelta(-4));
+		gesture.cancelEdge();
+		assertEquals(0, gesture.verticalDelta(7));
+		assertEquals(2, gesture.verticalDelta(3), "a projection correction does not reset the wheel lock or net travel");
+	}
+
+	@Test void extremeFiniteWheelStepsDiscardOvershootAndReverseImmediately() {
+		@NotNull InventoryListModel list = freeList(8);
+		@NotNull InventoryGesture gesture = new InventoryGesture(list, 24, 50, false);
+		gesture.begin(list.direction());
+		assertTrue(gesture.wheelRows(Double.MAX_VALUE));
+		assertEquals(7, list.selectedIndex());
+		assertTrue(gesture.wheelRows(-1));
+		assertEquals(6, list.selectedIndex());
+		assertTrue(gesture.wheelRows(-Double.MAX_VALUE));
+		assertEquals(0, list.selectedIndex());
+		assertTrue(gesture.wheelRows(1));
+		assertEquals(1, list.selectedIndex());
+		assertEquals(0, gesture.verticalDelta(13));
+		assertTrue(Double.isFinite(gesture.verticalDelta(Double.MAX_VALUE)));
+		assertEquals(-1, gesture.verticalDelta(-1));
 	}
 
 	@Test void emptySingleAndSinglePixelViewportNeverDivideByZeroOrInventSelection() {
