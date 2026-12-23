@@ -47,13 +47,14 @@ final class InventoryEdgeScroll {
 	}
 
 	void move(double y, double dy, double sensitivity, @NotNull SpatialInventoryLayout layout,
-		@NotNull Viewport viewport, long nowMillis) {
+		@NotNull Viewport viewport, long nowMillis, boolean staying) {
 		int sign = dy < 0 ? -1 : 1;
 		if (!hasHiddenRows(sign, layout)) {
 			cancel();
 			return;
 		}
-		if (direction != sign || nowMillis < sampledAt || armed && elapsed(nowMillis, tickedAt) > STALL_MILLIS) cancel();
+		// A push can arrive after the idle deadline but before the next frame observes it.
+		if (direction != sign || expired(nowMillis, staying)) cancel();
 		direction = sign;
 		sample(Math.abs(dy) / sensitivity / layout.rowHeight(), nowMillis);
 		if (depth(y, layout, viewport) <= 0) {
@@ -67,6 +68,11 @@ final class InventoryEdgeScroll {
 		double distance = 0;
 		for (double rows : rawRows) distance += rows;
 		boost = smooth((distance / SAMPLE_SECONDS - BOOST_START) / (BOOST_FULL - BOOST_START));
+	}
+
+	private boolean expired(long nowMillis, boolean staying) {
+		return nowMillis < sampledAt || armed && (elapsed(nowMillis, tickedAt) > STALL_MILLIS
+			|| staying && elapsed(nowMillis, sampledAt) >= STAY_LIMIT_MILLIS);
 	}
 
 	private void sample(double rows, long nowMillis) {
@@ -86,14 +92,13 @@ final class InventoryEdgeScroll {
 	boolean tick(double y, @NotNull SpatialInventoryLayout layout, @NotNull Viewport viewport,
 		long nowMillis, boolean staying) {
 		if (!armed) return false;
-		long frame = elapsed(nowMillis, tickedAt);
-		long idle = elapsed(nowMillis, sampledAt);
 		double depth = depth(y, layout, viewport);
-		if (frame > STALL_MILLIS || nowMillis < sampledAt || staying && idle >= STAY_LIMIT_MILLIS
-			|| depth <= 0 || !hasHiddenRows(direction, layout)) {
+		if (expired(nowMillis, staying) || depth <= 0 || !hasHiddenRows(direction, layout)) {
 			cancel();
 			return false;
 		}
+		long frame = elapsed(nowMillis, tickedAt);
+		long idle = elapsed(nowMillis, sampledAt);
 		tickedAt = nowMillis;
 		long dt = Math.min(Math.min(frame, FRAME_CAP_MILLIS), elapsed(nowMillis, enteredAt) - DELAY_MILLIS);
 		if (dt <= 0) return false;

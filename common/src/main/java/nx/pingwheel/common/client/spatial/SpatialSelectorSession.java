@@ -302,6 +302,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 	private boolean listAlignmentPending;
 	private boolean freeSelectionInitialized;
 	private @Nullable SpatialInventoryLayout freePanel;
+	private double freeYRoundoff;
 	private boolean pendingInitialX;
 	/** A placement goal, not another pointer. Never chase an unreachable row along the screen edge. */
 	private double pendingListY = Double.NaN;
@@ -364,7 +365,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		if (corrected) gesture.resetBackEvidence();
 		if (freeList) {
 			if (corrected || previous == null || previous.width() != viewport.width() || previous.height() != viewport.height())
-				gesture.cancelEdge();
+				resetPointerInput();
 			// Pure panning moves the list and the pointer together. Only a real clip
 			// can displace a point that was inside the selected row.
 			double confinedY = corrected ? viewport.confine(pointer).y() : pointer.y();
@@ -424,7 +425,10 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		double x = pendingInitialX ? listLayout().centerX() : pointer.x();
 		double y = Double.isFinite(pendingListY) ? pendingListY : pointer.y();
 		@NotNull Point confined = viewport.confine(new Point(x, y));
-		if (confined.x() == x) pendingInitialX = false;
+		if (pendingInitialX && confined.x() == x) {
+			pendingInitialX = false;
+			gesture.resetSideProgress();
+		}
 		if (confined.y() == y) pendingListY = Double.NaN;
 		alignListPoint(pointer, new Point(pendingInitialX ? pointer.x() : x, Double.isFinite(pendingListY) ? pointer.y() : y), nowMillis);
 	}
@@ -435,9 +439,17 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 	}
 
 	private void alignListPoint(@NotNull Point pointer, @NotNull Point aligned, long nowMillis) {
+		freeYRoundoff = 0;
 		if (aligned.equals(pointer)) return;
 		radial.alignExternalPointer(aligned.x(), aligned.y(), nowMillis);
 		gesture.resetBackEvidence();
+		gesture.cancelEdge();
+	}
+
+	/** A new native baseline discards motion samples, not the player's selection or gestures. */
+	@Override
+	public void resetPointerInput() {
+		freeYRoundoff = 0;
 		gesture.cancelEdge();
 	}
 
@@ -459,18 +471,13 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 			@Nullable Viewport currentViewport = viewport;
 			InventoryGesture.@NotNull Action navigation = gesture.moveHorizontal(rawDx, requestedDx, before.x(), after.x(), left, right,
 				currentViewport, pointerSensitivity);
-			if (currentViewport != null) {
-				double admittedRawDy = gesture.verticalDelta(deltaY);
-				@NotNull Point vertical = radial.moveExternalPointerWithoutTrail(0, scalePointerDelta(admittedRawDy), nowMillis);
-				if (vertical.y() != 0) after = Objects.requireNonNull(radial.snapshot().pointer());
-				if (!freeList && vertical.y() != 0) gesture.selectAt(after.y(), currentViewport);
-			}
+			if (currentViewport != null) after = moveListY(after, currentViewport, deltaY, nowMillis);
 			if (freeList) {
 				if (effective.x() != 0 || before.y() != after.y()) {
 					pendingInitialX = false;
 					pendingListY = Double.NaN;
 				}
-				gesture.moveFree(before, after, rawDx, pointerSensitivity, panel, currentViewport, nowMillis);
+				gesture.moveFree(before, after, rawDx, pointerSensitivity, panel, currentViewport, nowMillis, staying);
 			}
 			SpatialController.@NotNull MenuView menu = state.menus().getLast();
 			double parentDistance = Math.hypot(menu.parentOrigin().x() - menu.origin().x(), menu.parentOrigin().y() - menu.origin().y());
@@ -486,6 +493,22 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		synchronizeNavigation(nowMillis);
 	}
 
+	private @NotNull Point moveListY(@NotNull Point pointer, @NotNull Viewport viewport, double rawDy, long nowMillis) {
+		double dy = scalePointerDelta(gesture.verticalDelta(rawDy));
+		if (dy == 0) return pointer;
+		double requested = freeList ? dy + freeYRoundoff : dy;
+		double moved = radial.moveExternalPointerWithoutTrail(0, requested, nowMillis).y();
+		@NotNull Point after = moved == 0 ? pointer : Objects.requireNonNull(radial.snapshot().pointer());
+		if (freeList) {
+			// Compensate only the controller's addition error across split samples.
+			// At either screen edge discard the entire difference, including clipped travel.
+			double top = -viewport.centerY() - viewport.viewY();
+			double bottom = viewport.height() - 1.0 - viewport.centerY() - viewport.viewY();
+			freeYRoundoff = after.y() > top && after.y() < bottom ? requested - moved : 0;
+		} else if (moved != 0) gesture.selectAt(after.y(), viewport);
+		return after;
+	}
+
 	private double scalePointerDelta(double rawDelta) {
 		// Do not turn a valid huge sample into non-finite input the controller rejects.
 		return Math.clamp(rawDelta * pointerSensitivity, -Double.MAX_VALUE, Double.MAX_VALUE);
@@ -495,6 +518,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 	public void scrollRows(double rowDelta, long nowMillis) {
 		if (!active || !isListActive() || !Double.isFinite(rowDelta)) return;
 		if (gesture.wheelRows(rowDelta)) {
+			freeYRoundoff = 0;
 			listAlignmentPending = true;
 			alignListPointer(nowMillis);
 		}
@@ -511,7 +535,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 
 	/** Both edges of the physical Ping hold park autonomous motion, including a repeated notification. */
 	public void inventoryHoldChanged(boolean staying) {
-		gesture.cancelEdge();
+		resetPointerInput();
 		this.staying = staying;
 	}
 
@@ -694,6 +718,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 
 	private void finish() {
 		gesture.rebase();
+		freeYRoundoff = 0;
 		staying = false;
 		freePanel = null;
 		pendingInitialX = false;
@@ -893,7 +918,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		double sign = list.direction().forward() == InventoryListModel.Side.RIGHT ? 1 : -1;
 		@NotNull Point anchor = new Point(layout.centerX(), y);
 		@NotNull Point origin = itemOrigin(anchor.x(), y, sign);
-		gesture.cancelEdge();
+		resetPointerInput();
 		pendingInitialX = false;
 		pendingListY = Double.NaN;
 		itemKey = key;
@@ -1079,6 +1104,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 			boolean listExited = listWasActive || Double.isFinite(inventoryEntryBearing);
 			if (listExited) gesture.rebase();
 			freePanel = null;
+			freeYRoundoff = 0;
 			freeSelectionInitialized = false;
 			pendingInitialX = false;
 			pendingListY = Double.NaN;

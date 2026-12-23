@@ -61,16 +61,21 @@ public final class InventoryGesture {
 
 	/** A surface handoff is not physical movement and never releases held Back. */
 	public void rebase() {
+		resetSideProgress();
+		wheelRemainder = 0;
+		wheelUnlockTravel = 0;
+		wheelLocked = false;
+		cancelEdge();
+	}
+
+	/** Initial panel centering ends an exterior approach without changing wheel ownership. */
+	void resetSideProgress() {
 		horizontalProgress = 0;
 		beyondSharedThreshold = false;
 		lastPointerX = Double.NaN;
 		visibleBackEdge = Double.NaN;
 		coordinateRoundoff = 0;
 		progressRoundoff = 0;
-		wheelRemainder = 0;
-		wheelUnlockTravel = 0;
-		wheelLocked = false;
-		cancelEdge();
 		resetBackEvidence();
 	}
 
@@ -321,6 +326,11 @@ public final class InventoryGesture {
 	/** Settle one physical sample after both axes have been confined, before Back arbitration. */
 	void moveFree(@NotNull Point before, @NotNull Point after, double filteredRawDx, double sensitivity,
 		@NotNull SpatialInventoryLayout layout, @Nullable Viewport viewport, long nowMillis) {
+		moveFree(before, after, filteredRawDx, sensitivity, layout, viewport, nowMillis, false);
+	}
+
+	void moveFree(@NotNull Point before, @NotNull Point after, double filteredRawDx, double sensitivity,
+		@NotNull SpatialInventoryLayout layout, @Nullable Viewport viewport, long nowMillis, boolean staying) {
 		double dy = after.y() - before.y();
 		if (viewport == null || viewport.height() <= 1 || wheelLocked || sideIntent() || list.size() == 0
 			|| layout.count() <= 0 || !Double.isFinite(dy) || !Double.isFinite(after.x())
@@ -338,7 +348,7 @@ public final class InventoryGesture {
 		if (layout.containsRowY(after.y())) list.confirmSelection();
 		if (allowEdge) {
 			if (edge == null) edge = new InventoryEdgeScroll(list);
-			edge.move(after.y(), dy, sensitivity, layout, viewport, nowMillis);
+			edge.move(after.y(), dy, sensitivity, layout, viewport, nowMillis, staying);
 		}
 	}
 

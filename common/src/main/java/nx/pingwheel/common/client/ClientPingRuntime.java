@@ -609,6 +609,7 @@ public final class ClientPingRuntime {
 	/** Handles a claimed physical press immediately on the client thread. */
 	public void onPress(long eventTimeMillis) {
 		if (!observeInteractionLifecycle()) return;
+		parkFreeInventoryMotion();
 		// An expired compatibility press can release the old virtual wheel and replay the new edge.
 		if (preparingWheel != null && preparingWheel == baselineToken) return;
 		if (handleInventoryStayOpenPress(eventTimeMillis)) return;
@@ -646,6 +647,7 @@ public final class ClientPingRuntime {
 	 */
 	public void onRelease() {
 		if (!observeInteractionLifecycle()) return;
+		parkFreeInventoryMotion();
 		// A nested release cannot adjudicate a partially measured or not-yet-installed wheel.
 		if (preparingWheel != null && preparingWheel == baselineToken) { abort(); return; }
 		checkInventoryStayPath();
@@ -882,7 +884,12 @@ public final class ClientPingRuntime {
 		return opened != null && navigateWheel(baselineToken, () -> opened.refreshContent(now));
 	}
 
-	/** The Ping edge always parks autonomous list motion before any other handoff work. */
+	/** Even a Ping edge swallowed by compatibility stops scrolling without changing the logical hold. */
+	private void parkFreeInventoryMotion() {
+		if (selector != null && isFreeInventoryMode()) selector.resetPointerInput();
+	}
+
+	/** Stay-open handoffs can also occur at virtual hold expiry without a physical release. */
 	private void notifyInventoryHoldChanged(boolean staying) {
 		@Nullable var opened = selector;
 		if (opened != null) navigateWheel(baselineToken, () -> opened.inventoryHoldChanged(staying));
@@ -1509,11 +1516,17 @@ public final class ClientPingRuntime {
 		return opened != null && navigateWheel(baselineToken, () -> opened.tickAfterContent(now));
 	}
 
-	private Optional<NativeSelectorInput.Frame> wheelInputFrame() {
+	private @NotNull Optional<NativeSelectorInput.@NotNull Frame> wheelInputFrame() {
 		if (machine.phase() != PingInteractionPhase.WHEEL_OPEN) return interactionAccess.inputFrame();
-		@Nullable var frame = prepareWheel(baselineToken, Stage.WINDOW, interactionAccess::inputFrame);
+		@Nullable Optional<NativeSelectorInput.@NotNull Frame> frame =
+			prepareWheel(baselineToken, Stage.WINDOW, interactionAccess::inputFrame);
 		if (frame == null) return Optional.empty(); // abort or replacement: never overwrite a new owner's sample
 		lastSelectorFrame = frame.orElse(null);
+		// Observe handoffs and scale changes before a due edge step, even without a mouse callback.
+		if (selectorInput != null) {
+			if (lastSelectorFrame == null) selectorInput.rePrime();
+			else selectorInput.synchronize(lastSelectorFrame);
+		}
 		return frame;
 	}
 
@@ -1817,9 +1830,8 @@ public final class ClientPingRuntime {
 			if (gestureSkipHold.active()) interactionAccess.inputFrame().ifPresentOrElse(gestureSkipHold::synchronize, gestureSkipHold::rePrime);
 			return;
 		}
-		wheelInputFrame().ifPresentOrElse(frame -> {
-			if (selectorInput == input && constrainSelector(frame, timeSource.nowMillis())) input.synchronize(frame);
-		}, input::rePrime);
+		NativeSelectorInput.@Nullable Frame frame = wheelInputFrame().orElse(null);
+		if (selectorInput == input && frame != null) constrainSelector(frame, timeSource.nowMillis());
 	}
 	public void onMouseMove(long window, double x, double y) {
 		if (!observeInteractionLifecycle()) return;

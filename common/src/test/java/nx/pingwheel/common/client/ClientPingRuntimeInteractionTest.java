@@ -89,6 +89,7 @@ class ClientPingRuntimeInteractionTest {
 	/** Explicit dwell budgets keep these gesture timelines independent of the product defaults. */
 	private static final int FIXTURE_DWELL_MILLIS = 180;
 	private static final int FIXTURE_BACK_DWELL_MILLIS = 175;
+	private static final int VIRTUAL_SLICE_MILLIS = 500;
 	private static final CapturedRay SIDE_RAY = new CapturedRay(new WorldVector(20, 0, 0), new WorldVector(1, 0, 0));
 	private static final TargetSnapshot CHEST = TargetSnapshotFactory.block(DIMENSION, 1, 2, 3, "minecraft:chest", true, BlockFace.WEST);
 	private static final TargetSnapshot STONE = TargetSnapshotFactory.block(DIMENSION, 4, 5, 6, "minecraft:stone", false, BlockFace.NORTH);
@@ -1583,32 +1584,39 @@ class ClientPingRuntimeInteractionTest {
 		assertTrue(selected < closed);
 	}
 
-	@ParameterizedTest @ValueSource(booleans = {false, true})
-	void overdueVirtualInventoryWheelGivesThePhysicalPressToTheStayingSession(boolean expiryFrameFirst) {
-		var config = ClientConfig.HANDLER.getConfig();
-		int holdMillis = 1000, sliceMillis = 500;
+	/** Opens the list with Ping physically up and returns the last press that extended the virtual hold. */
+	private static long openVirtualInventoryList(@NotNull Fixture f, @NotNull Runnable supplyRows) {
+		@NotNull ClientConfig config = ClientConfig.HANDLER.getConfig();
+		int holdMillis = 1000;
 		config.setWheelHoldMillis(holdMillis);
-		config.setLongPressCompatibilitySliceMillis(sliceMillis);
+		config.setLongPressCompatibilitySliceMillis(VIRTUAL_SLICE_MILLIS);
 		config.setLongPressCompatibilityMode(true);
-		config.getSpatialSelector().setInventorySelectionStayOpenEnabled(true);
-		Fixture f = new Fixture();
 		f.press(0); f.release(10);
 		assertEquals(1, f.creates().size());
-		f.press(450); f.release(451); f.inventoryRows();
+		f.press(450); f.release(451); supplyRows.run();
 		f.press(900); f.release(901); f.frame(holdMillis, false); f.prime();
 		long dwell = f.snapshot().settings().dwellMillis();
 		f.focus("content", holdMillis + 10); f.frame(f.now + dwell, false);
-		String list = f.menu().choices().stream().filter(choice -> choice.id().endsWith(":inventory")).findFirst().orElseThrow().id();
+		@NotNull String list = f.menu().choices().stream().filter(choice -> choice.id().endsWith(":inventory")).findFirst().orElseThrow().id();
 		long extension = f.now + 1;
 		f.press(extension); f.release(extension + 1);
 		f.focus(list, extension + 10); f.frame(f.now + dwell, false);
+		assertTrue(f.snapshot().inventory().open());
+		return extension;
+	}
+
+	@ParameterizedTest @ValueSource(booleans = {false, true})
+	void overdueVirtualInventoryWheelGivesThePhysicalPressToTheStayingSession(boolean expiryFrameFirst) {
+		ClientConfig.HANDLER.getConfig().getSpatialSelector().setInventorySelectionStayOpenEnabled(true);
+		@NotNull Fixture f = new Fixture();
+		long extension = openVirtualInventoryList(f, f::inventoryRows);
 		assertEquals("ITEM:opaque", f.snapshot().inventory().selectedKey());
 		long request = f.request();
 		var fence = f.snapshot().contentFence();
 		int captures = f.access.captures;
 		int cancellationSamples = f.access.cancellationSamples;
 
-		long overdue = extension + sliceMillis + 1;
+		long overdue = extension + VIRTUAL_SLICE_MILLIS + 1;
 		if (expiryFrameFirst) f.frame(overdue, false);
 		f.press(overdue);
 		assertEquals(captures, f.access.captures, "the staying tap must not start a new ordinary capture");
@@ -1625,6 +1633,40 @@ class ClientPingRuntimeInteractionTest {
 		assertEquals(0, f.inventory.stats().previewChannels());
 		assertEquals(1, f.creates().size(), "only the first compatibility tap creates a plain ping");
 		assertTrue(removals(f).isEmpty());
+	}
+
+	@ParameterizedTest @ValueSource(strings = {"press", "release"})
+	void swallowedPingEdgeParksFreeScrollingUntilVirtualHoldExpires(@NotNull String edge) {
+		ClientConfig.HANDLER.getConfig().getSpatialSelector().setInventoryInteractionMode(InventoryInteractionMode.FREE);
+		@NotNull Fixture f = new Fixture();
+		openVirtualInventoryList(f, () -> f.inventoryRows(30));
+		long request = f.request();
+		// For the release case, press before the push so only the release can stop it.
+		boolean heldDuringPush = edge.equals("release");
+		long lastPress = heldDuringPush ? 1390 : 1560;
+		if (heldDuringPush) f.press(lastPress);
+		@NotNull SpatialInventoryLayout panel = f.listPanel();
+		f.moveToPanel(panel.centerX(), panel.rowsBottom() + 40, 1400);
+		for (long time = 1450; time <= 1550; time += 50) f.frame(time, heldDuringPush);
+		assertEquals("ITEM:row4", f.snapshot().inventory().selectedKey());
+
+		if (heldDuringPush) f.release(1561);
+		else f.press(lastPress);
+		f.frame(1600, !heldDuringPush);
+		assertEquals("ITEM:row4", f.snapshot().inventory().selectedKey(), "the swallowed " + edge + " wins over a due step");
+		if (!heldDuringPush) f.release(1610);
+
+		long deadline = lastPress + VIRTUAL_SLICE_MILLIS;
+		for (long time = 1650; time < deadline; time += 50) f.frame(time, false);
+		f.frame(deadline, false);
+		assertEquals("ITEM:row4", f.snapshot().inventory().selectedKey());
+		assertTrue(f.selects().isEmpty(), "the virtual hold includes the last millisecond of the slice");
+		f.frame(deadline + 1, false);
+		assertEquals(PingInteractionPhase.IDLE, f.runtime.phase());
+		assertEquals(1, f.selects().size());
+		assertEquals(request, f.selects().getFirst().requestId());
+		assertEquals("row4", f.selects().getFirst().entryKey());
+		assertEquals(1, f.creates().size(), "only the initial tap creates a plain ping");
 	}
 
 	@Test void stayingHoldReachingTheFrozenThresholdCancelsWithoutSelectOrCancelMarker() {
@@ -1827,6 +1869,54 @@ class ClientPingRuntimeInteractionTest {
 		assertEquals(10, selected.baselineId(), "release used the refreshed preview reference");
 		assertTrue(f.creates().isEmpty());
 		assertEquals(0, f.inventory.stats().previewChannels());
+	}
+
+	@ParameterizedTest @ValueSource(strings = {"frame-handoff", "callback-handoff", "resize-reprime", "frame-resize"})
+	void freeEdgeStopsBeforeTheNextStepOnNativeHandoffOrResize(@NotNull String transition) {
+		ClientConfig.HANDLER.getConfig().getSpatialSelector().setInventoryInteractionMode(InventoryInteractionMode.FREE);
+		@NotNull Fixture f = new Fixture();
+		f.access.frame = new NativeSelectorInput.Frame(1, 960, 540, 480, 270, true, false);
+		f.openList(30);
+		@NotNull SpatialInventoryLayout panel = f.listPanel();
+		f.moveToPanel(panel.centerX(), panel.rowsBottom() + 40, 700);
+		f.frame(840, true);
+		assertEquals("ITEM:row4", f.snapshot().inventory().selectedKey());
+
+		f.clock(850);
+		switch (transition) {
+			case "frame-handoff" -> f.access.nativeOwned = false;
+			case "callback-handoff" -> {
+				f.access.nativeOwned = false;
+				f.runtime.onMouseCursorEntered();
+				f.access.nativeOwned = true; // Only the callback sees the handoff.
+			}
+			case "resize-reprime", "frame-resize" -> {
+				if (transition.equals("resize-reprime")) f.runtime.rePrimeSelectorInput();
+				f.access.frame = new NativeSelectorInput.Frame(1, 1920, 1080, 480, 270, true, false);
+			}
+			default -> fail(transition);
+		}
+		// No intervening snapshot or input callback can pre-synchronize the frame-only cases.
+		f.frame(890, true);
+		assertEquals("ITEM:row4", f.snapshot().inventory().selectedKey(), "the transition wins over a due step");
+		f.access.nativeOwned = true;
+		f.frame(940, true);
+		f.prime();
+		for (long time = 990; time <= 1140; time += 50) f.frame(time, true);
+		assertEquals("ITEM:row4", f.snapshot().inventory().selectedKey(), "reacquisition cannot resume the old push");
+		assertEquals(0, f.snapshot().inventory().windowFirst());
+
+		// Repeat the same push and frame spacing without a handoff: the edge must still scroll.
+		f.moveToListY(panel.centerY(), 1150);
+		f.moveToListY(panel.rowsBottom() + 40, 1160);
+		f.frame(1300, true);
+		assertEquals("ITEM:row4", f.snapshot().inventory().selectedKey());
+		f.frame(1350, true);
+		int browsed = f.snapshot().inventory().selectedIndex();
+		assertTrue(browsed > 4, "fresh outward travel can advance past the first page");
+		f.release(1360);
+		assertEquals(1, f.selects().size());
+		assertEquals("row" + browsed, f.selects().getFirst().entryKey());
 	}
 
 	@Test void freeGeometryResizeAndBatchArrivalShareOneFinalMeasurement() {

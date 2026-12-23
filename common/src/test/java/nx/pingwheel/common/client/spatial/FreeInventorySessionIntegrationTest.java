@@ -191,6 +191,56 @@ class FreeInventorySessionIntegrationTest {
 		assertRelease(shortList, 271, "ref:k0", REQUEST);
 	}
 
+	private static @NotNull SpatialSelectorSession<@NotNull String> firstBatchAfterSideMove(int dx) {
+		@NotNull SpatialSelectorSession<@NotNull String> session = open(0);
+		session.moveGui(dx, 0, 280);
+		assertTrue(session.updateContent(batch(2, false, items(8)), 290));
+		assertEquals(new Point(240, 0), session.snapshot().radial().pointer());
+		return session;
+	}
+
+	@ParameterizedTest @ValueSource(ints = {-125, 125})
+	void firstBatchRecenteringClearsSideFocusBeforeTheNextVerticalHit(int dx) {
+		@NotNull SpatialSelectorSession<@NotNull String> session = firstBatchAfterSideMove(dx);
+		assertFalse(session.snapshot().inventoryView().backAffordance().focused());
+		session.moveGui(0, 45, 300);
+		assertRow(session, 4, 0, "k4");
+		assertRelease(session, 301, "ref:k4", REQUEST);
+	}
+
+	@Test void forwardTravelBeforeTheFirstBatchCannotCompleteANewStroke() {
+		@NotNull SpatialSelectorSession<@NotNull String> session = firstBatchAfterSideMove(125);
+		session.moveGui(95, 0, 300); // Only 15 beyond the panel, inside the 20-unit deadzone.
+		assertTrue(menu(session).menuId().endsWith(":inventory"));
+		session.moveGui(45, 0, 301); // Now the fresh stroke reaches 60 from the edge.
+		assertEquals("k2", session.snapshot().inventoryView().retainedRowKey());
+	}
+
+	@ParameterizedTest @CsvSource({"false, 537, 4", "true, 537, 4", "false, 536.999999999, 3"})
+	void nativeScaleThreeKeepsTheSameHalfOpenRowBoundaryAcrossCallbacks(boolean split, double finalY, int expected) {
+		@NotNull SpatialSelectorSettings settings = preferences();
+		settings.setInventoryInteractionMode(InventoryInteractionMode.FREE);
+		@NotNull SpatialSelectorSession<@NotNull String> session = details(batch(1, false, items(9)), settings,
+			new ListGeometry(9, 160, 35, 22, 15, 60), new Viewport(640, 360, -240, 128));
+		session.moveGui(160, -48, 150);
+		session.tick(270);
+		assertEquals(new Point(240, -128), session.snapshot().radial().pointer());
+
+		// Rows start at -217. Native Y=537 lands exactly on k4's top (-129), not in k3.
+		NativeSelectorInput.@NotNull Frame frame = new NativeSelectorInput.Frame(7, 1920, 1080, 640, 360, true, false);
+		@NotNull NativeSelectorInput input = new NativeSelectorInput(session);
+		input.open();
+		input.prime(960, 540, frame);
+		if (split) {
+			assertTrue(input.onMove(7, 960, 539, frame, 280));
+			assertTrue(input.onMove(7, 960, 538, frame, 281));
+		}
+		assertTrue(input.onMove(7, 960, finalY, frame, 282));
+		assertEquals(-129, session.snapshot().radial().pointer().y(), 1e-9);
+		assertRow(session, expected, 0, "k" + expected);
+		assertRelease(session, 283, "ref:k" + expected, REQUEST);
+	}
+
 	@ParameterizedTest @ValueSource(ints = {5, 6, 300})
 	void directHitsStayInTheSameWindowAtEveryListLength(int count) {
 		@NotNull SpatialSelectorSession<@NotNull String> session = open(count);
@@ -469,6 +519,29 @@ class FreeInventorySessionIntegrationTest {
 		ticks(session, 3404, 3904);
 		assertRow(session, pressed, pressed - 4, "k" + pressed);
 		assertRelease(session, 3905, "ref:k" + pressed, REQUEST);
+	}
+
+	@ParameterizedTest @CsvSource({"799, false", "800, false", "801, false", "801, true"})
+	void stayOpenRestartsEdgeDelayEvenWhenIdleExpiresBetweenFrames(int idleMillis, boolean tickAtExpiry) {
+		@NotNull SpatialSelectorSettings settings = preferences();
+		settings.setInventorySelectionStayOpenEnabled(true);
+		@NotNull SpatialSelectorSession<@NotNull String> session = open(30, settings, PANEL, VIEW);
+		session.inventoryHoldChanged(true);
+		long start = 300;
+		session.moveGui(0, 80, start); // 25 beyond the bottom of the data rows at Y=55.
+		for (long ms = 17; ms <= 799; ms += 17) session.tick(start + ms);
+		int before = session.snapshot().inventory().selectedIndex();
+		assertTrue(before > 4 && before < 29);
+
+		if (tickAtExpiry) session.tick(start + 800);
+		session.moveGui(0, 24, start + idleMillis);
+		for (long ms = 816; ms <= 901; ms += 17) {
+			session.tick(start + ms);
+			if (idleMillis >= 800) assertRow(session, before, before - 4, "k" + before);
+		}
+		if (idleMillis < 800) assertTrue(session.snapshot().inventory().selectedIndex() > before, "still scrolling before expiry");
+		ticks(session, start + 901, start + 1101);
+		assertTrue(session.snapshot().inventory().selectedIndex() > before, "the fresh push scrolls after the entry delay");
 	}
 
 	@ParameterizedTest @ValueSource(booleans = {false, true})
