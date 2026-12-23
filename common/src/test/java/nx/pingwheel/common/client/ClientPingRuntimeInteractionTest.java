@@ -31,6 +31,7 @@ import nx.pingwheel.common.client.spatial.SpatialSelectorSession;
 import nx.pingwheel.common.client.spatial.SelectorIntent;
 import nx.pingwheel.common.client.spatial.PreciseCaptureRefresh;
 import nx.pingwheel.common.config.ClientConfig;
+import nx.pingwheel.common.config.InventoryInteractionMode;
 import nx.pingwheel.common.diagnostics.LoggingProfile;
 import nx.pingwheel.common.domain.BlockFace;
 import nx.pingwheel.common.domain.MarkerId;
@@ -66,10 +67,12 @@ import nx.pingwheel.common.presentation.preview.ClientPresentationPreview;
 import nx.pingwheel.common.presentation.preview.PreviewFieldAccess;
 import nx.pingwheel.common.presentation.preview.PreviewObservation;
 import nx.pingwheel.common.render.SpatialOverlayRenderer;
+import nx.pingwheel.common.render.SpatialInventoryLayout;
 import nx.pingwheel.common.render.SpatialInventoryView;
 import nx.pingwheel.common.render.RecordingWheelGraphics;
 import nx.pingwheel.common.testing.DiagnosticLogCapture;
 import nx.pingwheel.common.util.ClaimedInputState;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 
@@ -101,6 +104,7 @@ class ClientPingRuntimeInteractionTest {
 	private int oldDangerWindow;
 	private double oldDangerAngle;
 	private boolean oldInventoryStay;
+	private @NotNull InventoryInteractionMode oldInventoryMode = InventoryInteractionMode.FREE;
 	private int oldDwell, oldBackDwell;
 
 	@BeforeAll static void bootstrap() { SharedConstants.tryDetectVersion(); Bootstrap.bootStrap(); }
@@ -117,6 +121,7 @@ class ClientPingRuntimeInteractionTest {
 		oldDangerWindow = config.getDoubleClickDangerWindowMs();
 		oldDangerAngle = config.getDoubleClickDangerAngleDegrees();
 		oldInventoryStay = config.getSpatialSelector().isInventorySelectionStayOpenEnabled();
+		oldInventoryMode = config.getSpatialSelector().getInventoryInteractionMode();
 		oldDwell = config.getSpatialSelector().getDwellMillis();
 		oldBackDwell = config.getSpatialSelector().getHoverMillis();
 		config.setWheelHoldMillis(250);
@@ -144,6 +149,7 @@ class ClientPingRuntimeInteractionTest {
 		config.setDoubleClickDangerWindowMs(oldDangerWindow);
 		config.setDoubleClickDangerAngleDegrees(oldDangerAngle);
 		config.getSpatialSelector().setInventorySelectionStayOpenEnabled(oldInventoryStay);
+		config.getSpatialSelector().setInventoryInteractionMode(oldInventoryMode);
 	}
 
 	private static final class Access implements ClientPingRuntime.InteractionAccess {
@@ -174,6 +180,7 @@ class ClientPingRuntimeInteractionTest {
 		java.util.function.Consumer<SpatialInventoryView> measuringView = view -> {};
 		NativeSelectorInput.Frame frame = new NativeSelectorInput.Frame(1, 2000, 1400, 1000, 700, true, true);
 		double mouseX = 1000, mouseY = 700;
+		int visibleRows = 5;
 		public Optional<GestureSkipHold.Position> mousePosition() { return Optional.of(new GestureSkipHold.Position(mouseX, mouseY)); }
 		public Lifecycle lifecycle() { return new Lifecycle(world, dimension, screen, player, focus, overlay); }
 		public Optional<CapturedRay> capturePressRay() { return Optional.of(ray); }
@@ -226,7 +233,7 @@ class ClientPingRuntimeInteractionTest {
 		public SpatialSelectorSession.ListGeometry listGeometry(SpatialOverlayRenderer.Style style) {
 			measuring.run();
 			selectorStyle = style;
-			return new SpatialSelectorSession.ListGeometry(5, 220, 18, 24, 20, 40);
+			return new SpatialSelectorSession.ListGeometry(visibleRows, 220, 18, 24, 20, 40);
 		}
 		@Override public @Nullable Font selectorFont() { return font.get(); }
 		@Override public SpatialSelectorSession.ListGeometry listGeometry(SpatialOverlayRenderer.Style style,
@@ -254,6 +261,14 @@ class ClientPingRuntimeInteractionTest {
 	private static boolean disabled(Fixture f, String choiceId) {
 		return f.menu().choices().stream().filter(choice -> choice.id().equals(choiceId)).findFirst().orElseThrow().disabled();
 	}
+	private static @NotNull @Unmodifiable List<InventoryS2CPacket.@NotNull Entry> stoneRows(int count) {
+		return java.util.stream.IntStream.range(0, count).mapToObj(i ->
+			new InventoryS2CPacket.Entry("row" + i, "minecraft:stone", "Stone " + i, null, 1000L - i, 1, false, null)).toList();
+	}
+	private static InventoryS2CPacket.@NotNull Entry row(@NotNull String key, long count) {
+		return new InventoryS2CPacket.Entry(key, "minecraft:stone", "Stone " + key, null, count, 1, false, null);
+	}
+
 	private static final class ManualClock implements InteractionTimeSource {
 		long value;
 		boolean advanceOnRead;
@@ -368,18 +383,52 @@ class ClientPingRuntimeInteractionTest {
 		long request() { return sent.stream().filter(p -> p instanceof InventoryC2SPacket i && i.kind() == InventoryC2SPacket.Kind.OPEN)
 			.map(p -> ((InventoryC2SPacket) p).requestId()).reduce((a, b) -> b).orElseThrow(); }
 		void inventoryRows() {
+			inventoryRows(List.of(new InventoryS2CPacket.Entry("opaque", "minecraft:stone", "Stone", null, 7, 1, false, null)));
+		}
+		void inventoryRows(int count) {
+			inventoryRows(stoneRows(count));
+		}
+		void inventoryRows(@NotNull List<InventoryS2CPacket.@NotNull Entry> entries) {
 			long request = request();
 			runtime.onInventoryPacket(InventoryS2CPacket.opened(7, 100, 1, request, 3));
 			runtime.onInventoryPacket(InventoryS2CPacket.data(InventoryS2CPacket.Kind.PREVIEW, 7, request, null, 9, 1, 1, 0, 1, true,
-				InventoryS2CPacket.Status.READY, 0, List.of(new InventoryS2CPacket.Entry("opaque", "minecraft:stone", "Stone", null, 7, 1, false, null))).stamp(100, 1));
+				InventoryS2CPacket.Status.READY, 0, entries).stamp(100, 1));
 		}
+		void inventoryUpdate(long time, long baseline, long stateRevision, long watermark,
+			@NotNull List<InventoryS2CPacket.@NotNull Entry> entries) {
+			now = time; clock.value = time;
+			runtime.onInventoryPacket(InventoryS2CPacket.data(InventoryS2CPacket.Kind.PREVIEW, 7, request(), null,
+				baseline, stateRevision, watermark, 0, 1, true, InventoryS2CPacket.Status.READY, 0, entries).stamp(100, 1));
+		}
+		void clock(long time) { now = time; clock.value = time; }
 		void openList() {
-			press(0); inventoryRows(); frame(250, true); prime(); enter("content", 260);
-			String list = menu().choices().stream().filter(choice -> choice.id().endsWith(":inventory")).findFirst().orElseThrow().id();
-			enter(list, 460); assertTrue(snapshot().inventory().open()); assertEquals("ITEM:opaque", snapshot().inventory().selectedKey());
+			openListRows(List.of(new InventoryS2CPacket.Entry("opaque", "minecraft:stone", "Stone", null, 7, 1, false, null)));
+			assertEquals("ITEM:opaque", snapshot().inventory().selectedKey());
 		}
-		List<PresentationC2SPacket> creates() { return sent.stream().filter(p -> p instanceof PresentationC2SPacket c && c.kind() == PresentationC2SPacket.Kind.CREATE).map(p -> (PresentationC2SPacket) p).toList(); }
-		List<InventoryC2SPacket> selects() { return sent.stream().filter(p -> p instanceof InventoryC2SPacket c && c.kind() == InventoryC2SPacket.Kind.SELECT).map(p -> (InventoryC2SPacket) p).toList(); }
+		void openList(int count) {
+			openListRows(stoneRows(count));
+			if (count > 0) assertEquals("ITEM:row" + snapshot().inventory().selectedIndex(), snapshot().inventory().selectedKey());
+		}
+		void openListRows(@NotNull List<InventoryS2CPacket.@NotNull Entry> entries) {
+			press(0); inventoryRows(entries); frame(250, true); prime(); enter("content", 260);
+			@NotNull String list = menu().choices().stream().filter(choice -> choice.id().endsWith(":inventory")).findFirst().orElseThrow().id();
+			enter(list, 460); assertTrue(snapshot().inventory().open());
+		}
+		double sensitivity() { return snapshot().settings().virtualPointerSensitivity().doubleValue(); }
+		@NotNull SpatialInventoryLayout listPanel() {
+			return access.listGeometry(access.selectorStyle).layout(snapshot().inventoryView());
+		}
+		@NotNull List<@NotNull PresentationC2SPacket> creates() { return sent.stream().filter(p -> p instanceof PresentationC2SPacket c && c.kind() == PresentationC2SPacket.Kind.CREATE).map(p -> (PresentationC2SPacket) p).toList(); }
+		@NotNull List<@NotNull InventoryC2SPacket> selects() { return sent.stream().filter(p -> p instanceof InventoryC2SPacket c && c.kind() == InventoryC2SPacket.Kind.SELECT).map(p -> (InventoryC2SPacket) p).toList(); }
+		void moveToListY(double y, long time) {
+			move(0, (y - snapshot().radial().pointer().y()) / sensitivity(), time);
+		}
+		void moveToPanel(double x, double y, long time) {
+			double sensitivity = sensitivity();
+			double pointerX = snapshot().radial().pointer().x();
+			move((x - pointerX) / sensitivity, 0, time);
+			moveToListY(y, time);
+		}
 	}
 
 	@Test void shortPressKeepsPressTargetAndRayDespiteCameraMoveAndOpensHeldPreviewOnlyOnce() {
@@ -1760,6 +1809,244 @@ class ClientPingRuntimeInteractionTest {
 		f.release(700);
 		assertTrue(f.runtime.selectorSnapshot().isPresent());
 		assertEquals(PingInteractionPhase.WHEEL_OPEN, f.runtime.phase());
+	}
+
+	@Test void freeListReleaseRefreshesLivePreviewWithoutAdvancingAnArmedEdge() {
+		@NotNull Fixture f = new Fixture();
+		f.openList(30);
+		@NotNull SpatialInventoryLayout panel = f.listPanel();
+		f.moveToPanel(panel.centerX(), panel.rowsBottom() + 40, 700);
+		assertEquals("ITEM:row4", f.snapshot().inventory().selectedKey());
+		f.frame(850, true);
+		assertEquals("ITEM:row4", f.snapshot().inventory().selectedKey());
+		f.inventoryUpdate(900, 10, 2, 2, stoneRows(30));
+		f.release(900);
+		assertEquals(1, f.selects().size());
+		@NotNull InventoryC2SPacket selected = f.selects().getFirst();
+		assertEquals("row4", selected.entryKey());
+		assertEquals(10, selected.baselineId(), "release used the refreshed preview reference");
+		assertTrue(f.creates().isEmpty());
+		assertEquals(0, f.inventory.stats().previewChannels());
+	}
+
+	@Test void freeGeometryResizeAndBatchArrivalShareOneFinalMeasurement() {
+		@NotNull Fixture f = new Fixture();
+		f.openListRows(List.of());
+		assertNull(f.snapshot().inventory().selectedKey());
+		f.access.visibleRows = 7;
+		f.inventoryUpdate(700, 9, 1, 2, stoneRows(7));
+		f.release(700);
+		assertEquals(1, f.selects().size());
+		assertEquals("row3", f.selects().getFirst().entryKey(), "the final capacity selects the center of seven rows");
+		assertTrue(f.creates().isEmpty());
+	}
+
+	@Test void freeResizeAndAppendPreserveTheOriginalWindowSlot() {
+		@NotNull Fixture f = new Fixture();
+		f.openList(10);
+		assertTrue(f.runtime.onMouseScroll(1, 0, -7));
+		assertTrue(f.runtime.onMouseScroll(1, 0, 4));
+		assertEquals(5, f.snapshot().inventory().selectedIndex());
+		assertEquals(5, f.snapshot().inventory().windowFirst());
+		f.access.visibleRows = 7;
+		f.inventoryUpdate(700, 9, 1, 2, List.of(row("newA", 5), row("newB", 4)));
+		f.frame(700, true);
+		assertEquals("ITEM:row5", f.snapshot().inventory().selectedKey());
+		assertEquals(5, f.snapshot().inventory().selectedIndex());
+		assertEquals(5, f.snapshot().inventory().windowFirst());
+		assertEquals("ITEM:row5", f.snapshot().inventoryView().rows().get(5).key());
+	}
+
+	@Test void freeInventoryPaintAndSnapshotOnlyReadLayout() throws ReflectiveOperationException {
+		@NotNull Fixture f = new Fixture();
+		f.openList(30);
+		f.inventoryUpdate(900, 9, 1, 2, List.of(row("row4", 555)));
+		f.snapshot();
+		f.access.font = RecordingWheelGraphics::markerFont;
+		@NotNull RecordingWheelGraphics graphics = new RecordingWheelGraphics();
+		f.runtime.drawSelector(graphics);
+		assertEquals(996L, f.snapshot().inventoryView().rows().stream()
+			.filter(value -> value.key().equals("ITEM:row4")).findFirst().orElseThrow().count(),
+			"snapshot and paint must not refresh session content");
+		f.frame(950, true);
+		assertEquals(555L, f.snapshot().inventoryView().rows().stream()
+			.filter(value -> value.key().equals("ITEM:row4")).findFirst().orElseThrow().count());
+	}
+
+	@Test void freeRootInputDoesNotRefreshSessionPreviewBeforeTheFrame() {
+		@NotNull Fixture f = new Fixture();
+		// Keep HEALTH/MAX_HEALTH genuinely server-delivered; the fixture reader otherwise resolves them locally.
+		f.previewObserve = false;
+		f.reset(2, Set.of(PresentationBasic.HEALTH, PresentationBasic.MAX_HEALTH));
+		f.press(0);
+		@NotNull PresentationPreviewC2SPacket request = f.sent.stream().filter(p -> p instanceof PresentationPreviewC2SPacket q
+			&& q.kind() == PresentationPreviewC2SPacket.Kind.READ).map(p -> (PresentationPreviewC2SPacket) p).findFirst().orElseThrow();
+		f.frame(250, true);
+		f.prime();
+		f.enter("content", 260);
+		assertTrue(f.menu().choices().stream().noneMatch(choice -> choice.id().contains(":property:")));
+		f.runtime.onPresentationPreview(PresentationPreviewS2CPacket.result(request, new PresentationSection(PresentationBasic.ID, 1,
+			Map.of(PresentationBasic.HEALTH, new PresentationValue.NumberValue(14),
+				PresentationBasic.MAX_HEALTH, new PresentationValue.NumberValue(20)), false)));
+		f.move(1, 0, 450);
+		assertTrue(f.menu().choices().stream().noneMatch(choice -> choice.id().contains(":property:")),
+			"non-inventory input does not rebuild the session content");
+		f.frame(480, true);
+		assertTrue(f.menu().choices().stream().anyMatch(choice -> choice.id().contains(":property:")),
+			"the normal frame applies the completed preview");
+	}
+
+	@Test void freeReleaseRevocationExitEndsTheInteractionWithoutParentCommit() {
+		@NotNull Fixture f = new Fixture();
+		f.openList();
+		long request = f.request();
+		f.clock(700);
+		f.inventory.accept(InventoryS2CPacket.previewState(nx.pingwheel.common.presentation.inventory.InventoryResourceKind.ITEM,
+			7, 100, 1, request, 2, 0, InventoryS2CPacket.PreviewPhase.SCAN,
+			InventoryS2CPacket.PreviewCondition.FAILED,
+			nx.pingwheel.common.presentation.inventory.InventoryFailureReason.SOURCE_UNAVAILABLE).stamp(100, 1));
+		f.release(700);
+		assertTrue(f.selects().isEmpty());
+		assertTrue(f.creates().isEmpty());
+		assertTrue(removals(f).isEmpty());
+		assertTrue(f.runtime.selectorSnapshot().isEmpty());
+		assertEquals(PingInteractionPhase.IDLE, f.runtime.phase());
+		assertEquals(0, f.inventory.stats().previewChannels());
+	}
+
+	@Test void fullMappingListReleaseKeepsItsEstablishedReleasePath() {
+		ClientConfig.HANDLER.getConfig().getSpatialSelector().setInventoryInteractionMode(InventoryInteractionMode.FULL_MAPPING);
+		@NotNull Fixture f = new Fixture();
+		f.openList();
+		f.clock(700);
+		f.inventory.accept(InventoryS2CPacket.data(InventoryS2CPacket.Kind.PREVIEW, 7, f.request(), null, 10, 2, 2, 0, 1, true,
+			InventoryS2CPacket.Status.READY, 0, List.of(row("opaque", 42))).stamp(100, 1));
+		f.release(700);
+		assertTrue(f.selects().isEmpty(), "full mapping keeps the existing unrefreshed release behavior");
+		assertTrue(f.creates().isEmpty());
+		assertTrue(f.runtime.selectorSnapshot().isEmpty());
+	}
+
+	@Test void freeInputAppliesCompletedPreviewWithoutAdvancingTheEdgeClock() {
+		@NotNull Fixture f = new Fixture();
+		f.openList(30);
+		@NotNull SpatialInventoryLayout panel = f.listPanel();
+		f.moveToPanel(panel.centerX(), panel.rowsBottom() + 40, 700);
+		assertEquals("ITEM:row4", f.snapshot().inventory().selectedKey());
+		f.frame(850, true);
+		assertEquals("ITEM:row4", f.snapshot().inventory().selectedKey());
+
+		f.inventoryUpdate(900, 9, 1, 2, List.of(row("row4", 555)));
+		assertTrue(f.runtime.onMouseScroll(1, 0, 0));
+		assertEquals(555L, f.snapshot().inventoryView().rows().stream()
+			.filter(value -> value.key().equals("ITEM:row4")).findFirst().orElseThrow().count());
+		assertEquals("ITEM:row4", f.snapshot().inventory().selectedKey());
+
+		f.inventoryUpdate(910, 9, 1, 3, List.of(row("row4", 556)));
+		f.runtime.onMouseMove(1, f.rawX, f.rawY);
+		assertEquals(556L, f.snapshot().inventoryView().rows().stream()
+			.filter(value -> value.key().equals("ITEM:row4")).findFirst().orElseThrow().count());
+		assertEquals("ITEM:row4", f.snapshot().inventory().selectedKey());
+
+		f.frame(950, true);
+		assertEquals("ITEM:row5", f.snapshot().inventory().selectedKey(), "only a normal frame advances the edge clock");
+	}
+
+	@Test void stayPacketRefreshAppliesPreviewWithoutAdvancingTheEdgeClock() {
+		ClientConfig.HANDLER.getConfig().getSpatialSelector().setInventorySelectionStayOpenEnabled(true);
+		@NotNull Fixture f = new Fixture();
+		f.openList(30);
+		f.release(650);
+		assertTrue(f.runtime.selectorSnapshot().isPresent());
+		@NotNull SpatialInventoryLayout panel = f.listPanel();
+		f.moveToPanel(panel.centerX(), panel.rowsBottom() + 40, 700);
+		assertEquals("ITEM:row4", f.snapshot().inventory().selectedKey());
+		f.frame(850, false);
+		assertEquals("ITEM:row4", f.snapshot().inventory().selectedKey());
+
+		f.inventoryUpdate(900, 9, 1, 2, List.of(row("row4", 555)));
+		assertEquals(555L, f.snapshot().inventoryView().rows().stream()
+			.filter(value -> value.key().equals("ITEM:row4")).findFirst().orElseThrow().count());
+		assertEquals("ITEM:row4", f.snapshot().inventory().selectedKey());
+		assertEquals(PingInteractionPhase.WHEEL_OPEN, f.runtime.phase());
+
+		f.frame(950, false);
+		assertEquals("ITEM:row5", f.snapshot().inventory().selectedKey());
+	}
+
+	@Test void stayOpenFirstReleaseAndRePressParkTheEdgeWhileReleasedBrowsingCanRestartIt() {
+		ClientConfig.HANDLER.getConfig().getSpatialSelector().setInventorySelectionStayOpenEnabled(true);
+		@NotNull Fixture f = new Fixture();
+		f.openList(30);
+		@NotNull SpatialInventoryLayout panel = f.listPanel();
+		f.moveToPanel(panel.centerX(), panel.rowsBottom() + 40, 700);
+		long frameTime = 700;
+		while (f.snapshot().inventory().selectedIndex() == 4 && frameTime < 1200) {
+			frameTime += 50;
+			f.frame(frameTime, true);
+		}
+		int held = f.snapshot().inventory().selectedIndex();
+		assertTrue(held > 4);
+		long releaseAt = frameTime + 10;
+		f.release(releaseAt);
+		assertTrue(f.runtime.selectorSnapshot().isPresent());
+		assertTrue(f.selects().isEmpty());
+		for (int i = 1; i <= 5; i++) f.frame(releaseAt + i * 50L, false);
+		assertEquals(held, f.snapshot().inventory().selectedIndex(), "the first stay-open release parks the edge");
+
+		f.moveToPanel(panel.centerX(), panel.rowsBottom() + 80, releaseAt + 300);
+		long browsedAt = releaseAt + 300;
+		while (f.snapshot().inventory().selectedIndex() == held && browsedAt < releaseAt + 900) {
+			browsedAt += 50;
+			f.frame(browsedAt, false);
+		}
+		int browsed = f.snapshot().inventory().selectedIndex();
+		assertTrue(browsed > held, "a new real push can restart edge browsing while the key is released");
+
+		long pressAt = browsedAt + 10;
+		f.press(pressAt);
+		assertEquals(PingInteractionPhase.WHEEL_OPEN, f.runtime.phase());
+		assertTrue(f.runtime.selectorSnapshot().isPresent());
+		assertTrue(f.selects().isEmpty());
+		for (int i = 1; i <= 3; i++) f.frame(pressAt + i * 50L, false);
+		assertEquals(browsed, f.snapshot().inventory().selectedIndex(), "re-pressing Ping parks the edge again");
+
+		f.release(pressAt + 160);
+		assertEquals(1, f.selects().size());
+		assertEquals("row" + browsed, f.selects().getFirst().entryKey());
+		assertTrue(f.runtime.selectorSnapshot().isEmpty());
+		assertEquals(PingInteractionPhase.IDLE, f.runtime.phase());
+		int selectedIndex = f.sent.indexOf(f.selects().getFirst());
+		int closedIndex = java.util.stream.IntStream.range(0, f.sent.size()).filter(i -> f.sent.get(i) instanceof InventoryC2SPacket c
+			&& c.kind() == InventoryC2SPacket.Kind.CLOSE).findFirst().orElseThrow();
+		assertTrue(selectedIndex < closedIndex);
+	}
+
+	@Test void stayingShortTapRefreshesCurrentPreviewBeforeSelectAndClose() {
+		ClientConfig.HANDLER.getConfig().getSpatialSelector().setInventorySelectionStayOpenEnabled(true);
+		@NotNull Fixture f = new Fixture();
+		f.openList();
+		long request = f.request();
+		f.release(650);
+		f.press(700);
+		f.clock(705);
+		f.inventory.accept(InventoryS2CPacket.data(InventoryS2CPacket.Kind.PREVIEW, 7, request, null, 10, 2, 2, 0, 1, true,
+			InventoryS2CPacket.Status.READY, 0, List.of(row("opaque", 42))).stamp(100, 1));
+		f.release(710);
+		assertEquals(1, f.selects().size());
+		@NotNull InventoryC2SPacket selected = f.selects().getFirst();
+		assertEquals("opaque", selected.entryKey());
+		assertEquals(10, selected.baselineId(), "the short tap validated the live preview before dispatch");
+		assertEquals(request, selected.requestId());
+		int selectedIndex = f.sent.indexOf(selected);
+		long closings = f.sent.stream().filter(p -> p instanceof InventoryC2SPacket c
+			&& c.kind() == InventoryC2SPacket.Kind.CLOSE && c.requestId() == request).count();
+		assertEquals(1, closings);
+		int closedIndex = java.util.stream.IntStream.range(0, f.sent.size()).filter(i -> f.sent.get(i) instanceof InventoryC2SPacket c
+			&& c.kind() == InventoryC2SPacket.Kind.CLOSE && c.requestId() == request).findFirst().orElseThrow();
+		assertTrue(selectedIndex < closedIndex);
+		assertEquals(0, f.inventory.stats().previewChannels());
+		assertEquals(PingInteractionPhase.IDLE, f.runtime.phase());
 	}
 
 	@Test void longHeldSelectorDoesNotAutoCloseAndReleaseStillSelectsRow() {

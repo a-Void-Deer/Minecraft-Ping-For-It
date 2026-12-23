@@ -8,6 +8,7 @@ import java.util.Optional;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.junit.jupiter.api.Test;
 
+import nx.pingwheel.common.config.InventoryInteractionMode;
 import nx.pingwheel.common.config.SpatialSelectorSettings;
 import nx.pingwheel.common.domain.BlockFace;
 import nx.pingwheel.common.domain.PingTypeCatalog;
@@ -100,6 +101,8 @@ class NativeSelectorInputTest {
 				new SpatialSelectorSession.InventoryRow<>("c", "c", 1L, "minecraft:stone", Status.READY, "opaque:c")),
 			List.of(attention), attention);
 		var preferences = navigationPreferences();
+		// Full-mapping endpoints and first-row entry are this fixture's precondition.
+		preferences.setInventoryInteractionMode(InventoryInteractionMode.FULL_MAPPING);
 		var session = new SpatialSelectorSession<>(target, Map.of(), preferences.snapshot(), fence,
 			(ignored, requestedFence) -> new SpatialSelectorSession.ContentProjection<>(fence, 1, false, Status.READY, List.of(), preview),
 			new SpatialSelectorSession.ListGeometry(3, 180, 17, 20, 19, 85));
