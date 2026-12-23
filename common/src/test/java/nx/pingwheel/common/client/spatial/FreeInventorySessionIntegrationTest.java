@@ -54,6 +54,8 @@ class FreeInventorySessionIntegrationTest {
 	private static final @NotNull PingType ATTENTION = PingTypeCatalog.builtIn().findById("attention").orElseThrow();
 	private static final @NotNull PingType REQUEST = PingTypeCatalog.builtIn().findById("request").orElseThrow();
 	private static final @NotNull @Unmodifiable List<@NotNull PingType> TYPES = List.of(REQUEST, ATTENTION);
+	private static final @NotNull Property LEVEL = new Property("level", "level",
+		PresentationPropertyRef.root("pingforit:basic", "pingforit:level"), new PresentationValue.NumberValue(7), List.of(ATTENTION), ATTENTION);
 	private static final @NotNull Viewport VIEW = new Viewport(1200, 600, -240, 0);
 	// At (240, 0), five rows cover [-45, 55), with centers -35, -15, 5, 25, 45.
 	// The asymmetric chrome deliberately puts the pointer above the selected row's center.
@@ -580,19 +582,39 @@ class FreeInventorySessionIntegrationTest {
 		assertTrue(menu(session).menuId().endsWith(":content"), "the original stroke still owns the deadline");
 	}
 
-	@ParameterizedTest @CsvSource({"0, 0", "1, 0", "0, -1"})
-	void unreachableProgrammaticReturnCannotReleaseThePropertyUnderTheOldListPointer(int horizontalWheel, int freshY) {
+	private static @NotNull SpatialSelectorSession<@NotNull String> openInventoryBesideLevel(int entryDy) {
 		@NotNull SpatialSelectorSettings settings = preferences();
 		settings.setInventoryInteractionMode(InventoryInteractionMode.FREE);
-		@NotNull Property level = new Property("level", "level", PresentationPropertyRef.root("pingforit:basic", "pingforit:level"),
-			new PresentationValue.NumberValue(7), List.of(ATTENTION), ATTENTION);
 		@NotNull SpatialSelectorSession<@NotNull String> session = details(new ContentProjection<>(FENCE, 1, false,
-			Status.READY, List.of(level), batch(1, false, items(5)).inventory()), settings, PANEL, VIEW);
+			Status.READY, List.of(LEVEL), batch(1, false, items(5)).inventory()), settings, PANEL, VIEW);
 		assertEquals(new Point(80, -80), menu(session).origin());
-		session.moveGui(300, 0, 150);
+		session.constrainPointer(new Viewport(1000, 700, -80, 80), 140); // Center Details before the entry stroke.
+		session.moveGui(300, entryDy, 150);
 		session.tick(270);
 		assertTrue(session.inventoryPathActive());
-		assertEquals(new Point(380, -80), menu(session).origin());
+		assertEquals(new Point(380, -80 + entryDy), menu(session).origin());
+		return session;
+	}
+
+	private static void revokeLastInventoryGroup(@NotNull SpatialSelectorSession<@NotNull String> session) {
+		@NotNull InventoryFailureReason reason = InventoryFailureReason.SOURCE_UNAVAILABLE;
+		@NotNull InventoryPreview<@NotNull String> lost = new InventoryPreview<>("inventory", Status.INVALID, List.of(),
+			List.of(), null, List.of(new InventoryGroup(InventoryResourceKind.ITEM, "items", Status.INVALID, TYPES, REQUEST, false)),
+			Component.translatable(reason.translationKey()), reason);
+		assertTrue(session.updateContent(new ContentProjection<>(FENCE, 2, false, Status.READY, List.of(LEVEL), lost), 292));
+		assertTrue(menu(session).menuId().endsWith(":content"));
+		assertEquals(new Point(80, -80), menu(session).origin());
+		// Both stale pointer scenarios land inside the live property's [285°,45°) sector.
+		SpatialController.@NotNull ChoiceView property = menu(session).choices().stream()
+			.filter(choice -> choice.label().equals(LEVEL.labelKey())).findFirst().orElseThrow();
+		assertNotNull(property.action());
+		assertEquals(285, property.startDegrees(), 1e-9);
+		assertEquals(120, property.spanDegrees(), 1e-9);
+	}
+
+	@ParameterizedTest @CsvSource({"0, 0", "1, 0", "0, -1"})
+	void unreachableProgrammaticReturnCannotReleaseThePropertyUnderTheOldListPointer(int horizontalWheel, int freshY) {
+		@NotNull SpatialSelectorSession<@NotNull String> session = openInventoryBesideLevel(0);
 		session.constrainPointer(new Viewport(1200, 600, -380, 80), 280);
 		// Relative to Details, reachable X starts at +60. The entire radius-20 return circle is offscreen.
 		session.constrainPointer(new Viewport(480, 600, -380, 80), 281);
@@ -600,27 +622,49 @@ class FreeInventorySessionIntegrationTest {
 		session.moveGui(-200, 0, 291);
 		assertTrue(session.snapshot().inventoryView().backAffordance().focused());
 		assertEquals(new Point(180, -210), session.snapshot().radial().pointer());
-
-		@NotNull InventoryFailureReason reason = InventoryFailureReason.SOURCE_UNAVAILABLE;
-		@NotNull InventoryPreview<@NotNull String> lost = new InventoryPreview<>("inventory", Status.INVALID, List.of(),
-			List.of(), null, List.of(new InventoryGroup(InventoryResourceKind.ITEM, "items", Status.INVALID, TYPES, REQUEST, false)),
-			Component.translatable(reason.translationKey()), reason);
-		assertTrue(session.updateContent(new ContentProjection<>(FENCE, 2, false, Status.READY, List.of(level), lost), 292));
-		assertTrue(menu(session).menuId().endsWith(":content"));
-		assertEquals(new Point(80, -80), menu(session).origin());
-		// The stale vector (+100,-130) points into the live property's [285°,45°) sector.
-		SpatialController.@NotNull ChoiceView property = menu(session).choices().stream()
-			.filter(choice -> choice.label().equals(level.labelKey())).findFirst().orElseThrow();
-		assertNotNull(property.action());
-		assertEquals(285, property.startDegrees(), 1e-9);
-		assertEquals(120, property.spanDegrees(), 1e-9);
+		revokeLastInventoryGroup(session);
 		if (horizontalWheel != 0) {
 			@NotNull NativeSelectorInput input = new NativeSelectorInput(session);
 			input.open();
 			assertTrue(input.onScroll(7, horizontalWheel, 0, new NativeSelectorInput.Frame(7, 960, 1200, 480, 600, true, false), 292));
 		} else session.moveGui(0, freshY, 292);
 		if (freshY == 0) assertInstanceOf(SelectorIntent.None.class, session.releaseIntent(292));
-		else assertEquals(level.ref(), assertInstanceOf(SelectorIntent.CreateProperty.class, session.releaseIntent(292)).property().ref());
+		else assertEquals(LEVEL.ref(), assertInstanceOf(SelectorIntent.CreateProperty.class, session.releaseIntent(292)).property().ref());
+	}
+
+	@ParameterizedTest @CsvSource({"false, false", "true, false", "false, true", "true, true"})
+	void sameFrameClipAfterSuccessfulReturnPlacementCannotSelectAParentProperty(boolean freshInput, boolean restoreViewport) {
+		@NotNull SpatialSelectorSession<@NotNull String> session = openInventoryBesideLevel(-260);
+		@NotNull Viewport wide = new Viewport(1000, 700, -380, 340);
+		session.constrainPointer(wide, 280);
+		revokeLastInventoryGroup(session); // Revocation arrives before the resized projection in this frame.
+		@Nullable Point placed = session.snapshot().radial().pointer();
+		assertNotNull(placed);
+		assertEquals(99.3185, placed.x(), 1e-4); // Radius 20 along the 105° inventory sector center.
+		assertEquals(-74.8236, placed.y(), 1e-4);
+		assertNull(menu(session).focusId());
+
+		session.constrainPointer(new Viewport(480, 300, -380, 340), 292);
+		assertEquals(new Point(140, -191), session.snapshot().radial().pointer()); // (+60,-111) from Details.
+		if (freshInput) session.moveGui(0, -1, 292);
+		if (restoreViewport) {
+			session.constrainPointer(wide, 293);
+			SpatialController.@NotNull Snapshot restored = session.snapshot().radial();
+			assertEquals(freshInput ? new Point(140, -192) : placed, restored.pointer());
+			session.constrainPointer(wide, 294);
+			assertEquals(restored.pointer(), session.snapshot().radial().pointer());
+			assertEquals(restored.trailEpoch(), session.snapshot().radial().trailEpoch(), "do not rebase a settled return twice");
+			assertEquals(restored.trailSequence(), session.snapshot().radial().trailSequence(), "projection is not physical travel");
+		}
+		long releaseAt = restoreViewport ? 294 : 292;
+		if (freshInput) {
+			assertEquals(LEVEL.ref(), assertInstanceOf(SelectorIntent.CreateProperty.class, session.releaseIntent(releaseAt)).property().ref());
+		} else {
+			SpatialController.@NotNull Snapshot beforeRelease = session.snapshot().radial();
+			assertInstanceOf(SelectorIntent.None.class, session.releaseIntent(releaseAt));
+			assertNull(beforeRelease.focusId());
+			assertNull(beforeRelease.dwellWindow());
+		}
 	}
 
 	private static @NotNull ContentProjection<@NotNull String> policy(long revision,

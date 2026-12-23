@@ -319,7 +319,7 @@ public final class SpatialController {
 	private final List<MenuState> stack = new ArrayList<>();
 	private @Nullable Viewport viewport;
 	@NotNullByDefault
-	private record PendingReturn(@NotNull Point target, boolean idleUntilPlaced) {}
+	private record PendingReturn(@NotNull Point target, boolean idleUntilInput) {}
 	private @Nullable PendingReturn pendingReturn;
 	private long trailSequence;
 	private long trailEpoch;
@@ -386,7 +386,8 @@ public final class SpatialController {
 		this.viewport = Objects.requireNonNull(viewport);
 		if (pendingReturn != null && confined(pendingReturn.target()).equals(pendingReturn.target())) {
 			@NotNull Point target = pendingReturn.target();
-			pendingReturn = null;
+			if (!pendingReturn.idleUntilInput()) pendingReturn = null;
+			else if (target.equals(pointer)) return false;
 			applyReturn(target, nowMillis);
 			return true;
 		}
@@ -632,19 +633,16 @@ public final class SpatialController {
 		placeReturn(desired, nowMillis, false);
 	}
 
-	/** A revoked Free list leaves no actionable parent focus under its old, still-confined pointer. */
-	void placeReturn(@NotNull Point desired, long nowMillis, boolean idleUntilPlaced) {
+	/** A Free return can land before a resize clips it again. Keep its idle target until effective input. */
+	void placeReturn(@NotNull Point desired, long nowMillis, boolean idleUntilInput) {
 		if (!active) {
 			return;
 		}
 		@NotNull Point point = inclusiveDeadzonePoint(activeMenu().origin, desired);
-		if (viewport == null || confined(point).equals(point)) {
-			pendingReturn = null;
-			applyReturn(point, nowMillis);
-		} else {
-			pendingReturn = new PendingReturn(point, idleUntilPlaced);
-			if (idleUntilPlaced) setFocus(nowMillis);
-		}
+		boolean reachable = viewport == null || confined(point).equals(point);
+		pendingReturn = idleUntilInput || !reachable ? new PendingReturn(point, idleUntilInput) : null;
+		if (reachable) applyReturn(point, nowMillis);
+		else if (idleUntilInput) setFocus(nowMillis);
 	}
 
 	/** Keeps this controller as the sole pointer and Back owner for a list surface. */
@@ -915,7 +913,7 @@ public final class SpatialController {
 	}
 
 	private @Nullable Resolved focusAt(@NotNull MenuState menu) {
-		if (menu.surface || pendingReturn != null && pendingReturn.idleUntilPlaced()) return null;
+		if (menu.surface || pendingReturn != null && pendingReturn.idleUntilInput()) return null;
 		double dx = pointer.x() - menu.origin.x();
 		double dy = pointer.y() - menu.origin.y();
 
