@@ -373,8 +373,11 @@ list/radial presentation handoff.
 `SpatialOverlayTransitionsTest` checks that an off-ray title moves straight
 toward a stationary pointer. When the pointer moves, the title changes course
 from its displayed position without backtracking or extending the transition.
-It also checks that interrupted transitions resume from the displayed position
-and that a shift in the GUI center preserves the progress of a returning title.
+An interrupted transition resumes from the displayed position. If no frame
+falls exactly on the transition deadline, the title still eases toward the
+pointer's new distance from the menu origin on the next frame. A fractional
+shift of the GUI center during the return preserves the title's position
+relative to the center and the original deadline for reaching its resting scale.
 
 `SpatialOverlayRendererAncestorBreadcrumbTest` counts all recorded draws for
 one branch title. Each sampled frame contains one title as it follows the
