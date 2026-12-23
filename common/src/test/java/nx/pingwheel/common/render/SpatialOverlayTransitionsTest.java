@@ -336,4 +336,79 @@ class SpatialOverlayTransitionsTest {
 		assertEquals(56.25, half.x(), 1e-12, "both ends translate without restarting the interval");
 		assertEquals(-42.5, half.y(), 1e-12);
 	}
+
+	@Test
+	void radiusChangeOnFirstPostDeadlineSampleEasesOnTheSameRayInsteadOfJumping() {
+		@NotNull var model = model(1); @NotNull var control = model(1);
+		long started = 100L; long deadline = started + 1000L;
+		@NotNull var resting = target("follow");
+		@NotNull var following = rayTarget(100, 0, 1); // (10,120)
+		@NotNull var changed = rayTarget(200, 0, 1); // (10,220)
+		model.update(List.of(resting), 0L, true); control.update(List.of(resting), 0L, true);
+		model.update(List.of(following), started, false); control.update(List.of(following), started, false);
+		@NotNull var beforeDeadline = only(model.update(List.of(following), deadline - 1L, false));
+		assertTrue(beforeDeadline.y() > 119.0 && beforeDeadline.y() < 120.0, "last sample is near the old radius");
+		control.update(List.of(following), deadline, false);
+		@NotNull var firstAfterDeadline = only(model.update(List.of(changed), deadline + 1L, false));
+		assertEquals(10.0, firstAfterDeadline.x(), 1e-12, "the post-deadline title stays on the same ray");
+		assertTrue(firstAfterDeadline.y() > 120.0 && firstAfterDeadline.y() < 220.0, "the changed radius is eased, not jumped");
+		assertEquals(only(control.update(List.of(changed), deadline + 1L, false)), firstAfterDeadline,
+			"a frame at the old deadline yields the same eased sample");
+		@NotNull var arrived = only(model.update(List.of(changed), deadline + 1500L, false));
+		assertEquals(10.0, arrived.x()); assertEquals(220.0, arrived.y(), "the new radius arrives exactly in finite time");
+	}
+
+	@Test
+	void centerOnlyResizeWithUlpRecomputedAnchorKeepsTheReturnSmoothAndOnItsOriginalDeadline() {
+		@NotNull var model = model(1);
+		double oldHomeX = 256.10912703473986; // 295 + sin(315 deg)*55 at width 590
+		double homeY = 141.1091270347399;
+		double translatedHomeX = oldHomeX - 0.5;
+		// Recomputing 294.5 + sin(315 deg)*55 for width 589 can round one ULP above the translated anchor.
+		double newHomeX = Math.nextUp(translatedHomeX);
+		@NotNull var follower = new SpatialOverlayTransitions.Target<>("follow", 395.0, 180.0, 2.0, 0.8,
+			oldHomeX, homeY, "follow", new SpatialOverlayTransitions.Ray(295.0, 180.0, 1.0, 0.0), 0.8);
+		@NotNull var home = new SpatialOverlayTransitions.Target<>("follow", oldHomeX, homeY, 1.0, 0.4,
+			oldHomeX, homeY, "follow", null, 0.6);
+		model.update(List.of(follower), 0L, true);
+		model.update(List.of(home), 100L, false);
+		@NotNull var halfway = only(model.update(List.of(home), 600L, false));
+		assertEquals((395.0 + oldHomeX) / 2.0, halfway.x(), 1e-12); assertEquals((180.0 + homeY) / 2.0, halfway.y(), 1e-12);
+		assertEquals(1.5, halfway.scale(), 1e-12);
+		model.translateGeometry(-0.5, 0.0);
+		@NotNull var resized = new SpatialOverlayTransitions.Target<>("follow", newHomeX, homeY, 1.0, 0.4,
+			newHomeX, homeY, "follow", null, 0.6);
+		@NotNull var shifted = only(model.update(List.of(resized), 600L, false, true));
+		assertEquals(halfway.x() - 0.5, shifted.x(), 1e-12, "translation shifts the display without snapping to the anchor");
+		assertEquals(halfway.y(), shifted.y(), 1e-12); assertEquals(halfway.scale(), shifted.scale(), 1e-12, "scale is not snapped or restarted");
+		@NotNull var later = only(model.update(List.of(resized), 850L, false));
+		double progress = ((395.0 - 0.5) - later.x()) / ((395.0 - 0.5) - newHomeX);
+		assertEquals(progress, (180.0 - later.y()) / (180.0 - homeY), 1e-9, "position stays on the straight return segment");
+		assertEquals(progress, (2.0 - later.scale()) / (2.0 - 1.0), 1e-9, "scale keeps the original return interval");
+		assertTrue(progress > 0.5 && progress < 1.0, "the ordinary update continues the return");
+		@NotNull var arrived = only(model.update(List.of(resized), 1100L, false));
+		assertEquals(newHomeX, arrived.x(), 1e-12, "the return reaches its resting position on the original deadline");
+		assertEquals(homeY, arrived.y(), 1e-12); assertEquals(1.0, arrived.scale(), 1e-12);
+		assertEquals(0.4, arrived.alpha(), 1e-12); assertEquals(0.6, arrived.backgroundAlpha(), 1e-12);
+	}
+
+	@Test
+	void genuineRelayoutDuringReturnStillSynchronizesAnchorsWithoutSnappingOtherChannels() {
+		@NotNull var model = model(1);
+		@NotNull var home = new SpatialOverlayTransitions.Target<>("follow", 20.0, 40.0, 1.0, 0.4,
+			0.0, 10.0, "follow", null, 0.6);
+		model.update(List.of(rayTarget(100, 1, 0)), 0L, true); // follower (110,20), scale 2
+		model.update(List.of(home), 100L, false);
+		@NotNull var halfway = only(model.update(List.of(home), 600L, false));
+		@NotNull var relocated = new SpatialOverlayTransitions.Target<>("follow", 140.0, 90.0, 1.0, 0.4,
+			0.0, 10.0, "follow", null, 0.6);
+		@NotNull var committed = only(model.update(List.of(relocated), 600L, false, true));
+		assertEquals(140.0, committed.x(), 1e-12, "a genuine anchor change commits in the relayout frame");
+		assertEquals(90.0, committed.y(), 1e-12);
+		assertEquals(halfway.scale(), committed.scale(), 1e-12, "relayout keeps the displayed scale");
+		assertEquals(halfway.alpha(), committed.alpha(), 1e-12);
+		@NotNull var later = only(model.update(List.of(relocated), 850L, false));
+		assertEquals(140.0, later.x(), 1e-12); assertEquals(90.0, later.y(), 1e-12);
+		assertTrue(later.scale() < committed.scale() && later.scale() > 1.0);
+	}
 }

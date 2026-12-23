@@ -157,12 +157,26 @@ public final class SpatialOverlayTransitions<K, V> {
 
 		void retarget(@NotNull Target<@NotNull K, @NotNull V> target, long now, boolean reduceMotion) {
 			@Nullable Ray nextRay = target.ray();
+			if (returningFromRay && nextRay == null) {
+				// Translating an anchor and recomputing it from the new center can round
+				// differently. Adopt the recomputed coordinates before both target checks.
+				double drift = Math.max(Math.abs(target.x() - to.x()), Math.abs(target.y() - to.y()));
+				if (drift > 0.0 && drift <= 1.0e-9) {
+					to = new Pose(target.x(), target.y(), to.scale(), to.alpha(), to.backgroundAlpha());
+				}
+			}
 			// A center rebase has already translated both ends. Only a changed
 			// layout anchor should interrupt an in-flight return or breadcrumb.
 			returningFromRay = !reduceMotion && nextRay == null && (ray != null
 				|| returningFromRay && elapsed(now, began) < durationNanos && target.x() == to.x() && target.y() == to.y());
 			if (nextRay != null) {
 				double next = distance(target.x(), target.y(), nextRay);
+				if (takeoverSample != null && elapsed(now, radiusBegan) > durationNanos) {
+					// No frame sampled the landing. Ease any later change as if we had
+					// sampled the last takeover radius at the original deadline.
+					takeoverSample = null;
+					radiusSampled = radiusBegan + durationNanos;
+				}
 				if (ray == null || reduceMotion) {
 					// An unpainted cached title has no Cartesian position to inherit.
 					takeoverSample = painted && !reduceMotion ? visualAt(now) : null;
