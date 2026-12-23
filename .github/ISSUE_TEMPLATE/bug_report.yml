@@ -15,7 +15,7 @@ body:
 
 - type: dropdown
   attributes:
-    label: Which mod loaders have you experienced the issue with?
+    label: Which mod loader have you experienced the issue with?
     multiple: true
     options:
       - Fabric
@@ -26,7 +26,7 @@ body:
 
 - type: dropdown
   attributes:
-    label: What versions of Minecraft have you experienced the issue in?
+    label: What version of Minecraft have you experienced the issue in?
     multiple: false
     options:
       - 1.21–1.21.1
@@ -69,7 +69,8 @@ body:
 
 - type: dropdown
   attributes:
-    label: How frequently does the bug occur? Don't worry, if it doesn't happen every time, we still want to know about it.
+    label: How frequently does the bug occur?
+    description: Don't worry, if it doesn't happen every time, we still want to know about it.
     multiple: false
     options:
       - EVERY TIME I reproduce
@@ -85,17 +86,6 @@ body:
   attributes:
     label: Expected Behavior
     description: A clear and concise description of what you expected to happen.
-  validations:
-    required: true
-
-- type: dropdown
-  attributes:
-    label: Have you tried reproducing the issue with only Ping For It installed?
-    multiple: false
-    options:
-      - Yes, the issue still occurs.
-      - Yes, but I could not reproduce it.
-      - No, I haven't. (We may ask you for logs and other information to help us reproduce the issue.)
   validations:
     required: true
 
