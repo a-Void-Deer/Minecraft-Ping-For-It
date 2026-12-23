@@ -6,6 +6,7 @@ import java.util.List;
 import net.minecraft.client.StringSplitter;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FormattedText;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 import org.junit.jupiter.api.Test;
@@ -14,6 +15,7 @@ import nx.pingwheel.common.client.spatial.SpatialController;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -395,5 +397,78 @@ class SpatialOverlayRendererAncestorBreadcrumbTest {
 		frame(session, null, painter, STYLE, 1 + DURATION / 2);
 		assertEquals(160.0, painter.exiting("content").state().x(), "a breadcrumb exit does not drift back to its old orbit");
 		assertEquals(170.0, painter.exiting("content").state().y());
+	}
+
+	/** One followed branch keeps one present title through breadcrumb, unfollowed restore and refocus takeover. */
+	@Test
+	void followedBranchBreadcrumbAndRestoreTakeoverStayOnePresentTitle() {
+		@NotNull SpatialOverlayRenderer.Session session = new SpatialOverlayRenderer.Session();
+		@NotNull Painter painter = new Painter();
+		@NotNull SpatialController.MenuView root = contentSnapshot().menus().get(0);
+		@NotNull SpatialController.Point pointer = p(90, 40);
+		@NotNull SpatialController.Point refocus = p(70, 20);
+		@NotNull SpatialController.Snapshot following = snapshot(List.of(focused(root)), pointer, true);
+		@NotNull SpatialController.Snapshot opened = snapshot(contentSnapshot().menus(), pointer, true);
+		@NotNull SpatialController.Snapshot restored = snapshot(List.of(root), p(0, 0), false);
+		@NotNull SpatialController.Snapshot refocused = snapshot(List.of(focused(root)), refocus, true);
+
+		frame(session, following, painter, STYLE, 0);
+		frame(session, following, painter, STYLE, DURATION);
+		assertAt(onlyNode(painter, "root", "content", "settled follow"), CENTER_X + pointer.x(), CENTER_Y + pointer.y());
+
+		long openedAt = DURATION + 1;
+		frame(session, opened, painter, STYLE, openedAt);
+		assertAt(onlyNode(painter, "root", "content", "entry start"), 290.0, 190.0);
+		frame(session, opened, painter, STYLE, openedAt + DURATION / 2);
+		assertAt(onlyNode(painter, "root", "content", "entry midpoint"), 245.0, 170.0);
+		long openedEnd = openedAt + DURATION;
+		frame(session, opened, painter, STYLE, openedEnd);
+		@NotNull Draw breadcrumb = onlyNode(painter, "root", "content", "settled breadcrumb");
+		assertAt(breadcrumb, CENTER_X, CENTER_Y);
+		assertEquals(1.0, node(breadcrumb).progressCoverage(), 1.0e-9);
+		assertNotNull(node(breadcrumb).branchTitle());
+		assertFalse(session.paintedChoiceIds().contains("content"), "ancestor breadcrumb cannot acknowledge");
+
+		long returnAt = openedEnd + 1;
+		frame(session, restored, painter, STYLE, returnAt);
+		assertAt(onlyNode(painter, "root", "content", "restore start"), CENTER_X, CENTER_Y);
+		long restoreMid = returnAt + DURATION / 2;
+		frame(session, restored, painter, STYLE, restoreMid);
+		@NotNull Draw restoring = onlyNode(painter, "root", "content", "restore midpoint");
+		assertAt(restoring, 244.0, 150.0);
+		assertEquals(0.4, node(restoring).progressCoverage(), 1.0e-9);
+
+		frame(session, refocused, painter, STYLE, restoreMid);
+		assertAt(onlyNode(painter, "root", "content", "restore takeover"), 244.0, 150.0);
+		frame(session, refocused, painter, STYLE, restoreMid + DURATION / 2);
+		assertAt(onlyNode(painter, "root", "content", "refocus midpoint"), 257.0, 160.0);
+		frame(session, refocused, painter, STYLE, restoreMid + DURATION);
+		@NotNull Draw follower = onlyNode(painter, "root", "content", "refocused follower");
+		assertAt(follower, CENTER_X + refocus.x(), CENTER_Y + refocus.y());
+		assertNotNull(node(follower).branchTitle());
+	}
+
+	private static void assertAt(@NotNull Draw draw, double x, double y) {
+		assertEquals(x, draw.state().x(), 1.0e-9);
+		assertEquals(y, draw.state().y(), 1.0e-9);
+	}
+
+	private static @NotNull SpatialController.MenuView focused(@NotNull SpatialController.MenuView root) {
+		return new SpatialController.MenuView(root.menuId(), root.origin(), root.parentOrigin(), "content", root.choices(), root.entryChoiceId());
+	}
+
+	private static @NotNull SpatialOverlayRenderer.NodePaint node(@NotNull Draw draw) {
+		return (SpatialOverlayRenderer.NodePaint) draw.state().data();
+	}
+
+	private static @NotNull Draw onlyNode(@NotNull Painter painter, @NotNull String owner, @NotNull String id, @NotNull String where) {
+		@Unmodifiable List<Draw> matches = painter.draws.stream()
+			.filter(draw -> draw.state().key().owner().equals(owner)
+				&& draw.state().data() instanceof SpatialOverlayRenderer.NodePaint node && node.choice().id().equals(id))
+			.toList();
+		assertEquals(1, matches.size(), where + " has one " + owner + "/" + id + " title including detached copies");
+		@NotNull Draw draw = matches.getFirst();
+		assertTrue(draw.state().present() && draw.state().alpha() > 0.0 && draw.layout() != null, where + " is a visible present title");
+		return draw;
 	}
 }

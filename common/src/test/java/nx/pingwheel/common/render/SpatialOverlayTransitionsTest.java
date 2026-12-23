@@ -2,6 +2,7 @@ package nx.pingwheel.common.render;
 
 import java.util.List;
 
+import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -239,7 +240,7 @@ class SpatialOverlayTransitionsTest {
 	}
 
 	@Test
-	void radialAnimationSharesFiniteTimingWhileDirectionAlwaysUsesTheCurrentRay() {
+	void firstAppearanceFollowsTheCurrentRayButAnExitingTitleResumesFromItsDisplayedPosition() {
 		var sparse = model(8); var dense = model(8);
 		var target = rayTarget(100, 1, 0);
 		sparse.update(List.of(target), 0, false); dense.update(List.of(target), 0, false);
@@ -253,8 +254,161 @@ class SpatialOverlayTransitionsTest {
 		assertEquals(10, settled.x()); assertEquals(-80, settled.y()); assertEquals(0.8, settled.alpha());
 		var exiting = only(dense.update(List.of(), 1001, false));
 		assertFalse(exiting.present()); assertEquals(settled.x(), exiting.x()); assertEquals(settled.y(), exiting.y());
-		var resumed = only(dense.update(List.of(rayTarget(100, -1, 0)), 1001, false));
-		assertEquals(-90, resumed.x()); assertEquals(20, resumed.y()); assertTrue(resumed.present());
+		@NotNull var left = rayTarget(100, -1, 0);
+		@NotNull var resumed = only(dense.update(List.of(left), 1001, false));
+		assertTrue(resumed.present());
+		assertEquals(exiting.x(), resumed.x()); assertEquals(exiting.y(), resumed.y());
+		@NotNull var half = only(dense.update(List.of(left), 1501, false));
+		assertEquals(-40, half.x(), 1e-12); assertEquals(-30, half.y(), 1e-12);
+		@NotNull var arrived = only(dense.update(List.of(left), 2001, false));
+		assertEquals(-90, arrived.x()); assertEquals(20, arrived.y());
 		assertEquals(1, dense.retainedSize());
+	}
+
+	@Test
+	void retainedTitleEasesToTheLivePointerOnOneClockThenResumesRadialFollowing() {
+		@NotNull var model = model(1);
+		long start = 123_000L;
+		@NotNull var home = new SpatialOverlayTransitions.Target<>("follow", 90, 220, 2, 0.8, 10, 20, "follow");
+		model.update(List.of(home), start - 1, true);
+		@NotNull var fixed = rayTarget(40, 0, 1); // (10,60)
+		@NotNull var first = only(model.update(List.of(fixed), start, false));
+		assertEquals(90, first.x()); assertEquals(220, first.y());
+		@NotNull var early = only(model.update(List.of(fixed), start + 250, false));
+		assertTrue(early.y() > 180 && early.y() < 220, "ease in more gently than linear travel");
+		assertEquals(2 * (early.x() - 90), early.y() - 220, 1e-9, "stay on the straight segment");
+		@NotNull var half = only(model.update(List.of(fixed), start + 500, false));
+		assertEquals(50, half.x(), 1e-12); assertEquals(140, half.y(), 1e-12);
+		assertEquals(half, only(model.update(List.of(fixed), start + 300, false)));
+
+		@NotNull var step = only(model.update(List.of(rayTarget(116, 0, 1)), start + 550, false));
+		assertTrue(step.y() > 136 && step.y() < 140, "move toward (10,136), not back toward the original Y of 220");
+		assertEquals(10 * (step.y() - 140), step.x() - 50, 1e-9, "turn from the last displayed point");
+		@NotNull var right = rayTarget(140, 1, 0);
+		assertEquals(step, only(model.update(List.of(right), start + 550, false)), "no time, no jump");
+		@NotNull var next = only(model.update(List.of(right), start + 750, false));
+		assertTrue(next.x() > step.x() && next.x() < 150 && next.y() < step.y() && next.y() > 20);
+		assertEquals((next.x() - step.x()) * (20 - step.y()), (next.y() - step.y()) * (150 - step.x()), 1e-9);
+		@NotNull var arrived = only(model.update(List.of(right), start + 1000, false));
+		assertEquals(150, arrived.x()); assertEquals(20, arrived.y(), "retargets keep the original deadline");
+
+		@NotNull var up = rayTarget(200, 0, -1);
+		@NotNull var turned = only(model.update(List.of(up), start + 1100, false));
+		assertEquals(10, turned.x(), "once acquired, direction follows immediately");
+		assertTrue(turned.y() < -120 && turned.y() > -180, "only the radius eases from 140 to 200");
+		assertEquals(-180, only(model.update(List.of(up), start + 2100, false)).y(), 1e-12);
+	}
+
+	@Test
+	void pureCenterRebaseDoesNotFinishOrRestartTheReturnHome() {
+		@NotNull var model = model(1);
+		model.update(List.of(rayTarget(100, 1, 0)), 0, true); // (110,20) returning to (20,40)
+		model.update(List.of(target("follow")), 100, false);
+		@NotNull var half = only(model.update(List.of(target("follow")), 600, false));
+		assertEquals(65, half.x(), 1e-12); assertEquals(30, half.y(), 1e-12);
+		model.translateGeometry(30, -20);
+		@NotNull var home = new SpatialOverlayTransitions.Target<>("follow", 50, 20, 2, 0.8, 30, -10, "follow");
+		@NotNull var shifted = only(model.update(List.of(home), 600, false, true));
+		assertEquals(half.x() + 30, shifted.x(), 1e-12); assertEquals(half.y() - 20, shifted.y(), 1e-12);
+		@NotNull var end = only(model.update(List.of(home), 1100, false));
+		assertEquals(50, end.x(), 1e-12); assertEquals(20, end.y(), 1e-12);
+	}
+
+	@Test
+	void interruptedTakeoverReturnsFromTheDisplayedPoseAndRefocusSurvivesACenterRebase() {
+		@NotNull var model = model(1);
+		@NotNull var home = target("follow");
+		@NotNull var right = rayTarget(100, 1, 0);
+		model.update(List.of(home), 0, true);
+		model.update(List.of(right), 100, false);
+		@NotNull var displayed = only(model.update(List.of(right), 600, false));
+		assertEquals(65, displayed.x(), 1e-12); assertEquals(30, displayed.y(), 1e-12);
+		@NotNull var lost = only(model.update(List.of(home), 600, false));
+		assertEquals(displayed.x(), lost.x()); assertEquals(displayed.y(), lost.y());
+		@NotNull var refocused = only(model.update(List.of(rayTarget(100, 0, -1)), 1100, false));
+		assertEquals(42.5, refocused.x(), 1e-12, "halfway back to (20,40), not home yet");
+		assertEquals(35, refocused.y(), 1e-12);
+
+		model.translateGeometry(30, -20);
+		@NotNull var shifted = new SpatialOverlayTransitions.Target<>("follow", 40, -100, 2, 0.8,
+			40, -30, "follow", new SpatialOverlayTransitions.Ray(40, 0, 0, -1));
+		@NotNull var half = only(model.update(List.of(shifted), 1600, false, true));
+		assertEquals(56.25, half.x(), 1e-12, "both ends translate without restarting the interval");
+		assertEquals(-42.5, half.y(), 1e-12);
+	}
+
+	@Test
+	void radiusChangeOnFirstPostDeadlineSampleEasesOnTheSameRayInsteadOfJumping() {
+		@NotNull var model = model(1); @NotNull var control = model(1);
+		long started = 100L; long deadline = started + 1000L;
+		@NotNull var resting = target("follow");
+		@NotNull var following = rayTarget(100, 0, 1); // (10,120)
+		@NotNull var changed = rayTarget(200, 0, 1); // (10,220)
+		model.update(List.of(resting), 0L, true); control.update(List.of(resting), 0L, true);
+		model.update(List.of(following), started, false); control.update(List.of(following), started, false);
+		@NotNull var beforeDeadline = only(model.update(List.of(following), deadline - 1L, false));
+		assertTrue(beforeDeadline.y() > 119.0 && beforeDeadline.y() < 120.0, "last sample is near the old radius");
+		control.update(List.of(following), deadline, false);
+		@NotNull var firstAfterDeadline = only(model.update(List.of(changed), deadline + 1L, false));
+		assertEquals(10.0, firstAfterDeadline.x(), 1e-12, "the post-deadline title stays on the same ray");
+		assertTrue(firstAfterDeadline.y() > 120.0 && firstAfterDeadline.y() < 220.0, "the changed radius is eased, not jumped");
+		assertEquals(only(control.update(List.of(changed), deadline + 1L, false)), firstAfterDeadline,
+			"a frame at the old deadline yields the same eased sample");
+		@NotNull var arrived = only(model.update(List.of(changed), deadline + 1500L, false));
+		assertEquals(10.0, arrived.x()); assertEquals(220.0, arrived.y(), "the new radius arrives exactly in finite time");
+	}
+
+	@Test
+	void centerOnlyResizeWithUlpRecomputedAnchorKeepsTheReturnSmoothAndOnItsOriginalDeadline() {
+		@NotNull var model = model(1);
+		double oldHomeX = 256.10912703473986; // 295 + sin(315 deg)*55 at width 590
+		double homeY = 141.1091270347399;
+		double translatedHomeX = oldHomeX - 0.5;
+		// Recomputing 294.5 + sin(315 deg)*55 for width 589 can round one ULP above the translated anchor.
+		double newHomeX = Math.nextUp(translatedHomeX);
+		@NotNull var follower = new SpatialOverlayTransitions.Target<>("follow", 395.0, 180.0, 2.0, 0.8,
+			oldHomeX, homeY, "follow", new SpatialOverlayTransitions.Ray(295.0, 180.0, 1.0, 0.0), 0.8);
+		@NotNull var home = new SpatialOverlayTransitions.Target<>("follow", oldHomeX, homeY, 1.0, 0.4,
+			oldHomeX, homeY, "follow", null, 0.6);
+		model.update(List.of(follower), 0L, true);
+		model.update(List.of(home), 100L, false);
+		@NotNull var halfway = only(model.update(List.of(home), 600L, false));
+		assertEquals((395.0 + oldHomeX) / 2.0, halfway.x(), 1e-12); assertEquals((180.0 + homeY) / 2.0, halfway.y(), 1e-12);
+		assertEquals(1.5, halfway.scale(), 1e-12);
+		model.translateGeometry(-0.5, 0.0);
+		@NotNull var resized = new SpatialOverlayTransitions.Target<>("follow", newHomeX, homeY, 1.0, 0.4,
+			newHomeX, homeY, "follow", null, 0.6);
+		@NotNull var shifted = only(model.update(List.of(resized), 600L, false, true));
+		assertEquals(halfway.x() - 0.5, shifted.x(), 1e-12, "translation shifts the display without snapping to the anchor");
+		assertEquals(halfway.y(), shifted.y(), 1e-12); assertEquals(halfway.scale(), shifted.scale(), 1e-12, "scale is not snapped or restarted");
+		@NotNull var later = only(model.update(List.of(resized), 850L, false));
+		double progress = ((395.0 - 0.5) - later.x()) / ((395.0 - 0.5) - newHomeX);
+		assertEquals(progress, (180.0 - later.y()) / (180.0 - homeY), 1e-9, "position stays on the straight return segment");
+		assertEquals(progress, (2.0 - later.scale()) / (2.0 - 1.0), 1e-9, "scale keeps the original return interval");
+		assertTrue(progress > 0.5 && progress < 1.0, "the ordinary update continues the return");
+		@NotNull var arrived = only(model.update(List.of(resized), 1100L, false));
+		assertEquals(newHomeX, arrived.x(), 1e-12, "the return reaches its resting position on the original deadline");
+		assertEquals(homeY, arrived.y(), 1e-12); assertEquals(1.0, arrived.scale(), 1e-12);
+		assertEquals(0.4, arrived.alpha(), 1e-12); assertEquals(0.6, arrived.backgroundAlpha(), 1e-12);
+	}
+
+	@Test
+	void genuineRelayoutDuringReturnStillSynchronizesAnchorsWithoutSnappingOtherChannels() {
+		@NotNull var model = model(1);
+		@NotNull var home = new SpatialOverlayTransitions.Target<>("follow", 20.0, 40.0, 1.0, 0.4,
+			0.0, 10.0, "follow", null, 0.6);
+		model.update(List.of(rayTarget(100, 1, 0)), 0L, true); // follower (110,20), scale 2
+		model.update(List.of(home), 100L, false);
+		@NotNull var halfway = only(model.update(List.of(home), 600L, false));
+		@NotNull var relocated = new SpatialOverlayTransitions.Target<>("follow", 140.0, 90.0, 1.0, 0.4,
+			0.0, 10.0, "follow", null, 0.6);
+		@NotNull var committed = only(model.update(List.of(relocated), 600L, false, true));
+		assertEquals(140.0, committed.x(), 1e-12, "a genuine anchor change commits in the relayout frame");
+		assertEquals(90.0, committed.y(), 1e-12);
+		assertEquals(halfway.scale(), committed.scale(), 1e-12, "relayout keeps the displayed scale");
+		assertEquals(halfway.alpha(), committed.alpha(), 1e-12);
+		@NotNull var later = only(model.update(List.of(relocated), 850L, false));
+		assertEquals(140.0, later.x(), 1e-12); assertEquals(90.0, later.y(), 1e-12);
+		assertTrue(later.scale() < committed.scale() && later.scale() > 1.0);
 	}
 }

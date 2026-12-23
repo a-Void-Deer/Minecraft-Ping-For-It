@@ -6,6 +6,7 @@ import java.util.function.Predicate;
 import net.minecraft.client.StringSplitter;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FormattedText;
+import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Test;
 import nx.pingwheel.common.client.spatial.SpatialController;
 import nx.pingwheel.common.client.spatial.SpatialMenu;
@@ -35,10 +36,14 @@ class SpatialOverlayRendererTrailTest {
 			return (SpatialOverlayRenderer.TrailPaint) paints.stream().filter(s -> s.data() instanceof SpatialOverlayRenderer.TrailPaint).findFirst().orElseThrow().data();
 		}
 		SpatialOverlayTransitions.State<SpatialOverlayRenderer.VisualKey, SpatialOverlayRenderer.Paint> follower(boolean present) {
-			return paints.stream().filter(s -> s.present() == present && s.key().kind().equals("follow")).findFirst().orElseThrow();
+			return paints.stream().filter((@NotNull SpatialOverlayTransitions.State<SpatialOverlayRenderer.VisualKey, SpatialOverlayRenderer.Paint> s) -> s.present() == present
+				&& s.data() instanceof SpatialOverlayRenderer.NodePaint node && node.follower() != null)
+				.findFirst().orElseThrow();
 		}
 		SpatialOverlayTransitions.State<SpatialOverlayRenderer.VisualKey, SpatialOverlayRenderer.Paint> follower(String entry, boolean present) {
-			return paints.stream().filter(s -> s.present() == present && s.key().kind().equals("follow") && s.key().entry().equals(entry))
+			return paints.stream().filter((@NotNull SpatialOverlayTransitions.State<SpatialOverlayRenderer.VisualKey, SpatialOverlayRenderer.Paint> s) -> s.present() == present
+				&& s.data() instanceof SpatialOverlayRenderer.NodePaint node && node.follower() != null
+				&& node.choice().id().equals(entry))
 				.findFirst().orElseThrow();
 		}
 		SpatialOverlayTransitions.State<SpatialOverlayRenderer.VisualKey, SpatialOverlayRenderer.Paint> trailState() {
@@ -95,7 +100,11 @@ class SpatialOverlayRendererTrailTest {
 		c.movePhysical(0, -90, 1); frame(s, c, painter, style(true, 16, 50), 1, VIEW, null);
 		var before = s.trailPoints();
 		c.movePhysical(90, 90, 2); frame(s, c, painter, style(false, 16, 50), 2, VIEW, null);
-		assertFalse(painter.hidden()); assertFalse(s.paintedChoiceIds().contains("b")); assertEquals(before, s.trailPoints());
+		@NotNull var shown = actual(painter.follower(true), VIEW);
+		assertTrue(painter.hidden(), "the already visible title hides the crosshair as follower");
+		assertTrue(s.paintedChoiceIds().contains("b"));
+		assertNotEquals(c.snapshot().pointer(), shown, "the takeover starts from the displayed rest title, not the predicted pointer");
+		assertEquals(before, s.trailPoints(), "the trail handoff starts from its committed sample");
 		frame(s, c, painter, style(false, 16, 50), 2 + D / 2, VIEW, null);
 		var endpoint = s.trailPoints().getLast(); var pose = actual(painter.follower(true), VIEW);
 		assertEquals(p((before.getLast().x() + pose.x()) / 2, (before.getLast().y() + pose.y()) / 2), endpoint);
@@ -222,7 +231,7 @@ class SpatialOverlayRendererTrailTest {
 		assertTrue(painter.hidden()); assertEquals(actual(painter.follower(true), view), s.trailPoints().getLast());
 	}
 
-	@Test void omittedActiveFollowerCannotBorrowItsVisibleDetachedDuplicateOrGrowTrailBeyondCap() {
+	@Test void omittedActiveFollowerCannotBorrowAnotherVisibleNodeOrGrowTrailBeyondCap() {
 		var choices = java.util.stream.IntStream.range(0, 270).mapToObj(i -> new SpatialController.ChoiceView("choice" + i,
 			"choice" + i, "action", false, false, false, false, false, 0, 360, null)).toList();
 		var menu = new SpatialController.MenuView("root", p(0, 0), p(0, 0), "choice0", choices);
@@ -290,8 +299,11 @@ class SpatialOverlayRendererTrailTest {
 		frame(s, c, painter, style(false, 32, 50), switched + D / 2, VIEW, null);
 		assertEquals(paintedB, actual(painter.follower("b", false), VIEW), "B's departing pose freezes at the displayed pose");
 		assertEquals(committed, s.trailPoints(), "same-clock release does not jump to B's departing pose");
-		assertNotEquals(actual(painter.follower("a", false), VIEW), s.trailPoints().getLast(),
-			"the outgoing A duplicate never owns the departing sample");
+		@NotNull var outgoingA = painter.paints.stream().filter((@NotNull SpatialOverlayTransitions.State<SpatialOverlayRenderer.VisualKey, SpatialOverlayRenderer.Paint> state) -> !state.present()
+			&& state.data() instanceof SpatialOverlayRenderer.NodePaint node && node.choice().id().equals("a"))
+			.findFirst().orElseThrow();
+		assertNull(((SpatialOverlayRenderer.NodePaint) outgoingA.data()).follower(),
+			"the outgoing A rest frame never owns the departing follower sample");
 	}
 
 	@Test void releasedUnfinishedHandoffKeepsDetachedTrailOriginAcrossGuiResize() {

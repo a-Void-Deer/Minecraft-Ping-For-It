@@ -369,11 +369,14 @@ class SpatialOverlayRendererBackgroundTest {
 		assertEquals(1, full.menus().size(), "full appearance is not conditional on a turn or dwell opening the child");
 		long crossed = DURATION + 1;
 		frame(session, full, painter, NORMAL, crossed, null);
+		assertEquals(restBranch.state().backgroundAlpha(), painter.presentNode("branch").state().backgroundAlpha(), 1.0e-12);
 		assertEquals(0.60, painter.presentNode("leaf").state().backgroundAlpha(), 1.0e-12);
-		assertFalse(painter.pointerHidden(), "the still-transparent incoming follower cannot hide the pointer");
-		assertEquals(0, painter.connectors);
+		assertTrue(painter.pointerHidden(), "the already visible branch takes over on its successful crossing paint");
+		assertEquals(1, painter.connectors);
 
 		frame(session, full, painter, NORMAL, crossed + DURATION / 2, null);
+		assertEquals(0.75, painter.presentNode("branch").state().backgroundAlpha(), 1.0e-12,
+			"the retained box grows from resting to focused coverage, not from transparent");
 		assertEquals(0.42, painter.presentNode("leaf").state().backgroundAlpha(), 1.0e-12,
 			"the sibling box interpolates independently from the already enhanced sector");
 		assertEquals(0.12, painter.gradient("root", "leaf").coverage(), 1.0e-12);
@@ -393,10 +396,11 @@ class SpatialOverlayRendererBackgroundTest {
 		assertEquals("branch", retreated.focusId());
 		long returned = crossed + DURATION + 1;
 		frame(session, retreated, painter, NORMAL, returned, null);
-		assertFalse(painter.pointerHidden(), "the outgoing follower cannot keep the crosshair hidden");
+		assertFalse(painter.pointerHidden(), "the returning title cannot keep the crosshair hidden");
 		assertEquals(0, painter.connectors);
 		assertEquals(full.pointer(), session.trailPoints().getLast(), "the normal-motion trail return starts from the displayed endpoint");
 		frame(session, retreated, painter, NORMAL, returned + DURATION / 2, null);
+		assertEquals(0.75, painter.presentNode("branch").state().backgroundAlpha(), 1.0e-12);
 		assertEquals(0.42, painter.presentNode("leaf").state().backgroundAlpha(), 1.0e-12);
 		assertEquals(0.42, painter.gradient("root", "branch").coverage(), 1.0e-12, "the focus keeps its sector gain during the retreat");
 		frame(session, retreated, painter, NORMAL, returned + DURATION, null);

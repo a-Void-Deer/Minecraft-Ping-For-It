@@ -6,12 +6,14 @@ import java.util.List;
 import net.minecraft.client.StringSplitter;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FormattedText;
+import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Test;
 
 import nx.pingwheel.common.client.spatial.SpatialController;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -109,23 +111,33 @@ class SpatialOverlayRendererFocusScaleTest {
 
 		frame(session, resting, painter, STYLE, 0, VIEW);
 		frame(session, resting, painter, STYLE, DURATION, VIEW);
-		assertEquals(SpatialOverlayRenderer.NODE_SCALE, painter.present("leaf").state().scale(), 1.0e-9,
+		@NotNull var restingLeaf = painter.present("leaf");
+		assertEquals(SpatialOverlayRenderer.NODE_SCALE, restingLeaf.state().scale(), 1.0e-9,
 			"deadzone focus keeps the resting scale");
 
 		frame(session, focused, painter, STYLE, DURATION + 1, VIEW);
 		assertEquals(SpatialOverlayRenderer.NODE_SCALE, painter.present("other").state().scale(), 1.0e-9,
 			"the retarget starts from the displayed resting pose");
-		assertFalse(painter.hasFollower(), "the new follower is still fully transparent on its first frame");
+		@NotNull var taken = painter.present("leaf");
+		assertEquals(restingLeaf.state().x(), taken.state().x(), 1.0e-12,
+			"the takeover starts from the displayed resting title");
+		assertEquals(restingLeaf.state().y(), taken.state().y(), 1.0e-12);
+		assertEquals(SpatialOverlayRenderer.NODE_SCALE, taken.state().scale(), 1.0e-9,
+			"the existing title keeps its resting scale on the takeover frame");
+		assertEquals(restingLeaf.state().alpha(), taken.state().alpha(), 1.0e-12,
+			"the existing title stays visible instead of fading in from a duplicate");
+		assertSame(taken, painter.follower("leaf"), "the existing title takes the follower role");
 
 		frame(session, focused, painter, STYLE, DURATION + 1 + DURATION / 2, VIEW);
 		double sibling = painter.present("other").state().scale();
 		assertTrue(sibling > SpatialOverlayRenderer.NODE_FOCUSED_SIBLING_SCALE && sibling < SpatialOverlayRenderer.NODE_SCALE,
 			"the sibling shrink eases through the existing finite interval");
 		double follower = painter.follower("leaf").state().scale();
-		assertTrue(follower > SpatialOverlayRenderer.NODE_SELECTED_SCALE && follower < SpatialOverlayRenderer.NODE_FOCUSED_SCALE,
-			"the focused node grows through the existing finite interval");
-		assertTrue(painter.follower("leaf").state().alpha() > 0.0 && painter.follower("leaf").state().alpha() < 1.0,
-			"the focused node reuses the existing appearance fade");
+		assertTrue(follower > SpatialOverlayRenderer.NODE_SCALE && follower < SpatialOverlayRenderer.NODE_FOCUSED_SCALE,
+			"the focused title eases from its displayed resting scale through the existing interval");
+		double followerAlpha = painter.follower("leaf").state().alpha();
+		assertTrue(followerAlpha > restingLeaf.state().alpha() && followerAlpha < 1.0,
+			"the existing title eases its emphasis alpha without fading in from transparent");
 
 		frame(session, focused, painter, STYLE, DURATION * 2 + 1, VIEW);
 		assertEquals(SpatialOverlayRenderer.NODE_FOCUSED_SCALE, painter.follower("leaf").state().scale(), 1.0e-9);

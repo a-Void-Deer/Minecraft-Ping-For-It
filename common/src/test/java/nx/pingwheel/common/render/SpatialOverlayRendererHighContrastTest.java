@@ -367,8 +367,9 @@ class SpatialOverlayRendererHighContrastTest {
 		// Let the crosshair own one trail sample before the selected follower can take over.
 		frame(session, snapshot(following, false), style, 0, new RecordingWheelGraphics(), cache);
 		var aboveStroke = snapshot(following, true);
-		// Crossing creates a new follower paint key at zero alpha. Start that
-		// transition before sampling, without changing the guides' half-fade byte.
+		// Crossing retargets the same title into its follower role; run that
+		// frame before sampling so the finite takeover is in progress, without
+		// changing the guides' half-fade byte.
 		if (following) frame(session, aboveStroke, style, 1, new RecordingWheelGraphics(), cache);
 		frame(session, aboveStroke, style, 80_000_001L, graphics, cache);
 		return graphics.batches();

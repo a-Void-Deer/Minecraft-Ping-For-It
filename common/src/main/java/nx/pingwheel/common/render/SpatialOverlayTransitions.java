@@ -8,6 +8,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+
 /**
  * Main-thread, bounded keyed visual transitions. Time is supplied by the caller;
  * no frame delta, game object, configuration or inventory operation is owned here.
@@ -19,7 +22,7 @@ import java.util.Set;
  */
 public final class SpatialOverlayTransitions<K, V> {
 
-	/** A current ray, never angle-eased: only distance along it is animated. */
+	/** Current follower direction. Only takeover of an existing Cartesian pose can leave this ray. */
 	public record Ray(double originX, double originY, double unitX, double unitY) {
 		public Ray {
 			if (!Double.isFinite(originX) || !Double.isFinite(originY)
@@ -30,18 +33,18 @@ public final class SpatialOverlayTransitions<K, V> {
 		}
 	}
 
-	public record Target<K, V>(K key, double x, double y, double scale, double alpha,
-		double entryX, double entryY, V data, Ray ray, double backgroundAlpha) {
+	public record Target<K, V>(@NotNull K key, double x, double y, double scale, double alpha,
+		double entryX, double entryY, @NotNull V data, @Nullable Ray ray, double backgroundAlpha) {
 
 		/** Historical form: the background coverage starts at the foreground alpha. */
-		public Target(K key, double x, double y, double scale, double alpha,
-			double entryX, double entryY, V data, Ray ray) {
+		public Target(@NotNull K key, double x, double y, double scale, double alpha,
+			double entryX, double entryY, @NotNull V data, @Nullable Ray ray) {
 			this(key, x, y, scale, alpha, entryX, entryY, data, ray, alpha);
 		}
 
 		/** Historical form without a current ray. */
-		public Target(K key, double x, double y, double scale, double alpha,
-			double entryX, double entryY, V data) {
+		public Target(@NotNull K key, double x, double y, double scale, double alpha,
+			double entryX, double entryY, @NotNull V data) {
 			this(key, x, y, scale, alpha, entryX, entryY, data, null, alpha);
 		}
 
@@ -75,20 +78,23 @@ public final class SpatialOverlayTransitions<K, V> {
 	private record Pose(double x, double y, double scale, double alpha, double backgroundAlpha) {}
 
 	private final class Node {
-		Pose from;
-		Pose to;
+		@NotNull Pose from;
+		@NotNull Pose to;
 		long began;
 		boolean present = true;
+		boolean painted = !requireVisiblePaint;
+		boolean returningFromRay;
 		double entryX;
 		double entryY;
-		V data;
-		Ray ray;
+		@NotNull V data;
+		@Nullable Ray ray;
+		@Nullable Pose takeoverSample;
 		double radiusFrom;
 		double radiusTo;
 		long radiusBegan;
 		long radiusSampled;
 
-		Node(Target<K, V> target, long now, boolean reduceMotion) {
+		Node(@NotNull Target<@NotNull K, @NotNull V> target, long now, boolean reduceMotion) {
 			to = pose(target);
 			from = reduceMotion ? to : new Pose(target.ray() == null ? target.entryX() : 0.0, target.ray() == null ? target.entryY() : 0.0,
 				target.scale() * appearanceScale, 0.0, 0.0);
@@ -102,76 +108,117 @@ public final class SpatialOverlayTransitions<K, V> {
 			}
 		}
 
-		void updateData(Target<K, V> target) {
+		void updateData(@NotNull Target<@NotNull K, @NotNull V> target) {
 			entryX = target.entryX();
 			entryY = target.entryY();
 			data = target.data();
 		}
 
-		Pose visualAt(long now) {
-			double fraction = Math.min(1.0, elapsed(now, began) / durationNanos);
-			double eased = fraction * fraction * (3.0 - 2.0 * fraction);
+		@NotNull Pose visualAt(long now) {
+			double eased = easedFraction(now, began);
 			return new Pose(lerp(from.x(), to.x(), eased), lerp(from.y(), to.y(), eased),
 				lerp(from.scale(), to.scale(), eased), lerp(from.alpha(), to.alpha(), eased),
 				lerp(from.backgroundAlpha(), to.backgroundAlpha(), eased));
 		}
 
-		Pose at(long now) {
-			Pose visual = visualAt(now);
+		@NotNull Pose sample(long now) {
+			@NotNull Pose visual = visualAt(now);
 			if (ray == null) return visual;
-			double radius = radiusAt(now);
-			return new Pose(ray.originX() + ray.unitX() * radius, ray.originY() + ray.unitY() * radius,
-				visual.scale(), visual.alpha(), visual.backgroundAlpha());
+			double radius = takeoverSample == null ? radiusAt(now) : radiusTo;
+			double x = ray.originX() + ray.unitX() * radius;
+			double y = ray.originY() + ray.unitY() * radius;
+			if (takeoverSample != null) {
+				// Spend only this sample's share of the remaining smoothstep. A turn
+				// changes the destination, not the displayed point or the deadline.
+				double left = remainingWeight(now);
+				if (left > 0.0) {
+					double previous = remainingWeight(radiusSampled);
+					double step = previous > left ? 1.0 - left / previous : 0.0;
+					x = lerp(takeoverSample.x(), x, step);
+					y = lerp(takeoverSample.y(), y, step);
+				} else {
+					takeoverSample = null;
+				}
+			}
+			radiusSampled = now;
+			@NotNull Pose result = new Pose(x, y, visual.scale(), visual.alpha(), visual.backgroundAlpha());
+			if (takeoverSample != null) takeoverSample = result;
+			return result;
+		}
+
+		private double remainingWeight(long now) {
+			// Evaluate smoothstep backwards to retain precision near the deadline.
+			return smoothstep(1.0 - Math.min(1.0, elapsed(now, radiusBegan) / durationNanos));
 		}
 
 		double radiusAt(long now) {
-			double fraction = Math.min(1.0, elapsed(now, radiusBegan) / durationNanos);
-			return lerp(radiusFrom, radiusTo, fraction * fraction * (3.0 - 2.0 * fraction));
+			return lerp(radiusFrom, radiusTo, easedFraction(now, radiusBegan));
 		}
 
-		void retarget(Target<K, V> target, long now, boolean reduceMotion) {
-			Ray nextRay = target.ray();
-			if (nextRay != null) {
-				double current = ray == null ? distance(at(now).x(), at(now).y(), nextRay) : radiusAt(now);
-				double next = distance(target.x(), target.y(), nextRay);
-				if (ray == null) {
-					Pose displayed = at(now);
-					from = new Pose(0.0, 0.0, displayed.scale(), displayed.alpha(), displayed.backgroundAlpha());
-					to = from;
+		void retarget(@NotNull Target<@NotNull K, @NotNull V> target, long now, boolean reduceMotion) {
+			@Nullable Ray nextRay = target.ray();
+			if (returningFromRay && nextRay == null) {
+				// Translating an anchor and recomputing it from the new center can round
+				// differently. Adopt the recomputed coordinates before both target checks.
+				double drift = Math.max(Math.abs(target.x() - to.x()), Math.abs(target.y() - to.y()));
+				if (drift > 0.0 && drift <= 1.0e-9) {
+					to = new Pose(target.x(), target.y(), to.scale(), to.alpha(), to.backgroundAlpha());
 				}
-				if (reduceMotion || ray == null || next != radiusTo) {
+			}
+			// A center rebase has already translated both ends. Only a changed
+			// layout anchor should interrupt an in-flight return or breadcrumb.
+			returningFromRay = !reduceMotion && nextRay == null && (ray != null
+				|| returningFromRay && elapsed(now, began) < durationNanos && target.x() == to.x() && target.y() == to.y());
+			if (nextRay != null) {
+				double next = distance(target.x(), target.y(), nextRay);
+				if (takeoverSample != null && elapsed(now, radiusBegan) > durationNanos) {
+					// No frame sampled the landing. Ease any later change as if we had
+					// sampled the last takeover radius at the original deadline.
+					takeoverSample = null;
+					radiusSampled = radiusBegan + durationNanos;
+				}
+				if (ray == null || reduceMotion) {
+					// An unpainted cached title has no Cartesian position to inherit.
+					takeoverSample = painted && !reduceMotion ? visualAt(now) : null;
+					radiusFrom = painted || reduceMotion ? next : distance(target.entryX(), target.entryY(), nextRay);
+					radiusTo = next;
+					radiusBegan = radiusSampled = now;
+				} else if (takeoverSample != null) {
+					// Leave radial easing settled at the latest distance after takeover.
+					radiusFrom = radiusTo = next;
+				} else if (next != radiusTo) {
 					// Continuous moving targets must make time-based progress even when
 					// every frame retargets a finite smoothstep near its zero slope.
 					double fraction = 1.0 - Math.exp(-3.0 * Math.min(1.0, elapsed(now, radiusSampled) / durationNanos));
-					radiusFrom = reduceMotion ? next : lerp(current, next, fraction);
+					radiusFrom = lerp(radiusAt(now), next, fraction);
 					radiusTo = next;
 					radiusBegan = now;
 				}
-				radiusSampled = now;
 				ray = nextRay;
-			} else if (ray != null) {
-				from = at(now);
-				to = from;
-				began = now;
-				ray = null;
+			} else {
+				detachRay(now);
 			}
 			retarget(pose(target), now, reduceMotion);
 			updateData(target);
 		}
 
+		void detachRay(long now) {
+			if (ray == null) return;
+			// Return, breadcrumb and exit all start at the actual pose, even mid-handoff.
+			from = to = sample(now);
+			began = now;
+			ray = null;
+			takeoverSample = null;
+		}
+
 		void exit(long now, boolean reduceMotion) {
-			// Detach the last actual pose, not an old target or a live pointer ray.
-			if (ray != null) {
-				from = at(now);
-				to = from;
-				began = now;
-				ray = null;
-			}
+			detachRay(now);
+			returningFromRay = false;
 			retarget(new Pose(entryX, entryY, to.scale() * appearanceScale, 0.0, 0.0), now, reduceMotion);
 			present = false;
 		}
 
-		void retarget(Pose next, long now, boolean reduceMotion) {
+		void retarget(@NotNull Pose next, long now, boolean reduceMotion) {
 			if (reduceMotion) {
 				from = next;
 				to = next;
@@ -185,9 +232,9 @@ public final class SpatialOverlayTransitions<K, V> {
 
 		void synchronizePosition() {
 			// A non-input relayout must not combine old Cartesian anchors with
-			// new paint geometry. Keep the finite scale/coverage interval intact;
-			// a follower already uses its current ray and keeps radial easing.
-			if (ray == null) from = new Pose(to.x(), to.y(), from.scale(), from.alpha(), from.backgroundAlpha());
+			// new paint geometry. A follower already has its rebased start and live
+			// endpoint. Neither position rule snaps scale or coverage.
+			if (ray == null && !returningFromRay) from = new Pose(to.x(), to.y(), from.scale(), from.alpha(), from.backgroundAlpha());
 		}
 
 		void translateGeometry(double x, double y) {
@@ -198,6 +245,7 @@ public final class SpatialOverlayTransitions<K, V> {
 				to = translated(to, x, y);
 			} else {
 				ray = new Ray(ray.originX() + x, ray.originY() + y, ray.unitX(), ray.unitY());
+				if (takeoverSample != null) takeoverSample = translated(takeoverSample, x, y);
 			}
 		}
 	}
@@ -205,11 +253,17 @@ public final class SpatialOverlayTransitions<K, V> {
 	private final long durationNanos;
 	private final int capacity;
 	private final double appearanceScale;
+	private final boolean requireVisiblePaint;
 	private final Map<K, Node> nodes = new LinkedHashMap<>();
 	private boolean hasTime;
 	private long lastTime;
 
 	public SpatialOverlayTransitions(long durationNanos, int capacity, double appearanceScale) {
+		this(durationNanos, capacity, appearanceScale, false);
+	}
+
+	/** Standalone models expose samples directly. The renderer confirms which poses actually painted. */
+	SpatialOverlayTransitions(long durationNanos, int capacity, double appearanceScale, boolean requireVisiblePaint) {
 		if (durationNanos <= 0 || capacity <= 0 || !Double.isFinite(appearanceScale)
 			|| appearanceScale <= 0.0 || appearanceScale > 1.0) {
 			throw new IllegalArgumentException("invalid transition bounds");
@@ -217,6 +271,7 @@ public final class SpatialOverlayTransitions<K, V> {
 		this.durationNanos = durationNanos;
 		this.capacity = capacity;
 		this.appearanceScale = appearanceScale;
+		this.requireVisiblePaint = requireVisiblePaint;
 	}
 
 	/** Empty targets fade an inactive overlay; keep calling until {@link #isEmpty()}. */
@@ -256,8 +311,8 @@ public final class SpatialOverlayTransitions<K, V> {
 			nodes.entrySet().removeIf(entry -> !entry.getValue().present);
 		}
 
-		for (Target<K, V> target : admitted) {
-			Node node = nodes.get(target.key());
+		for (@NotNull Target<@NotNull K, @NotNull V> target : admitted) {
+			@Nullable Node node = nodes.get(target.key());
 			if (node == null) {
 				if (nodes.size() >= capacity) {
 					var iterator = nodes.entrySet().iterator();
@@ -283,7 +338,7 @@ public final class SpatialOverlayTransitions<K, V> {
 			for (Map.Entry<K, Node> entry : nodes.entrySet()) {
 				Node node = entry.getValue();
 				if (node.present == present) {
-					Pose pose = node.at(now);
+					@NotNull Pose pose = node.sample(now);
 					states.add(new State<>(entry.getKey(), pose.x(), pose.y(), pose.scale(), pose.alpha(),
 						node.present, node.data, pose.backgroundAlpha()));
 				}
@@ -298,6 +353,12 @@ public final class SpatialOverlayTransitions<K, V> {
 
 	public boolean isEmpty() {
 		return nodes.isEmpty();
+	}
+
+	/** Paint evidence belongs to the retained node, including its detached exit, never a later reuse of its key. */
+	void markPainted(@NotNull K key) {
+		@Nullable Node node = nodes.get(key);
+		if (node != null) node.painted = true;
 	}
 
 	/** Replace retained paint data without changing a node's pose, timing or lifetime. */
@@ -320,17 +381,25 @@ public final class SpatialOverlayTransitions<K, V> {
 		lastTime = 0L;
 	}
 
-	private static <K, V> Pose pose(Target<K, V> target) {
+	private static <K, V> @NotNull Pose pose(@NotNull Target<@NotNull K, @NotNull V> target) {
 		return new Pose(target.ray() == null ? target.x() : 0.0, target.ray() == null ? target.y() : 0.0,
 			target.scale(), target.alpha(), target.backgroundAlpha());
 	}
 
-	private static Pose translated(Pose pose, double x, double y) {
+	private static @NotNull Pose translated(@NotNull Pose pose, double x, double y) {
 		return new Pose(pose.x() + x, pose.y() + y, pose.scale(), pose.alpha(), pose.backgroundAlpha());
 	}
 
-	private static double distance(double x, double y, Ray ray) {
+	private static double distance(double x, double y, @NotNull Ray ray) {
 		return Math.hypot(x - ray.originX(), y - ray.originY());
+	}
+
+	private double easedFraction(long now, long began) {
+		return smoothstep(Math.min(1.0, elapsed(now, began) / durationNanos));
+	}
+
+	private static double smoothstep(double fraction) {
+		return fraction * fraction * (3.0 - 2.0 * fraction);
 	}
 
 	private static double elapsed(long now, long began) {
