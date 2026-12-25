@@ -889,20 +889,14 @@ public final class ClientPingRuntime {
 		if (selector != null && isFreeInventoryMode()) selector.resetPointerInput();
 	}
 
-	/** Stay-open handoffs can also occur at virtual hold expiry without a physical release. */
-	private void notifyInventoryHoldChanged(boolean staying) {
-		@Nullable var opened = selector;
-		if (opened != null) navigateWheel(baselineToken, () -> opened.inventoryHoldChanged(staying));
-	}
-
 	private LongPressCompatibilityController.BaselineOutcome baselineRelease() {
 		@Nullable InteractionToken releasing = baselineToken;
 		baselineHeld = false;
 		gestureSkipHold.reset();
 		if (preciseRefresh != null) preciseRefresh.leave();
 		long now = timeSource.nowMillis();
-		boolean releaseKeepsInventoryOpen = willReleaseKeepInventoryOpen();
-		if (releaseKeepsInventoryOpen && isFreeInventoryMode()) notifyInventoryHoldChanged(true);
+		// Virtual hold expiry can hand off to stay-open without a physical release.
+		if (willReleaseKeepInventoryOpen()) parkFreeInventoryMotion();
 		boolean releasePrepared = false;
 		NativeSelectorInput.@Nullable Frame releaseFrame = null;
 		Optional<PingInteractionAction> action;
@@ -1047,7 +1041,7 @@ public final class ClientPingRuntime {
 		if (checkInventoryStayPath()) return true;
 		if (!inventorySelectionStay.press(now)) return false;
 		if (isFreeInventoryMode() && inventorySelectionStay.active()) {
-			notifyInventoryHoldChanged(false);
+			parkFreeInventoryMotion();
 			if (selector != null && selector.inventoryPathActive()) {
 				@Nullable var opened = selector;
 				var frame = wheelInputFrame();

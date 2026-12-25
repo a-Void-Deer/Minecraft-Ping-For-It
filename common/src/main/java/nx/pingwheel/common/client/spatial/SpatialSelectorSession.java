@@ -307,7 +307,6 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 	/** A placement goal, not another pointer. Never chase an unreachable row along the screen edge. */
 	private double pendingListY = Double.NaN;
 	private double inventoryEntryBearing = Double.NaN;
-	private boolean staying;
 	/** Diagnostic-only transition key; never participates in content or navigation decisions. */
 	private @Nullable String loggedInventoryDisableKey;
 
@@ -340,7 +339,8 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		var tuning = new SpatialController.Tuning(settings.deadzone(), settings.stroke(),
 			settings.dwellMillis(), settings.backGestureAwarenessDisabled(), settings.effectiveBackDwellMillis(),
 			settings.trailLength(), settings.gestureAwarenessEnabled());
-		gesture = new InventoryGesture(list, tuning.deadzone(), tuning.stroke(), tuning.backGesturesEnabled());
+		gesture = new InventoryGesture(list, tuning.deadzone(), tuning.stroke(), tuning.backGesturesEnabled(),
+			settings.inventoryEdgeScrollRate());
 		radial = new SpatialController(buildRoot(), tuning, inventoryMenu);
 	}
 
@@ -446,7 +446,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		gesture.cancelEdge();
 	}
 
-	/** A new native baseline discards motion samples, not the player's selection or gestures. */
+	/** A native baseline or Ping transition parks motion without changing selection or wheel ownership. */
 	@Override
 	public void resetPointerInput() {
 		freeYRoundoff = 0;
@@ -477,7 +477,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 					pendingInitialX = false;
 					pendingListY = Double.NaN;
 				}
-				gesture.moveFree(before, after, rawDx, pointerSensitivity, panel, currentViewport, nowMillis, staying);
+				gesture.moveFree(before, after, rawDx, panel, currentViewport, nowMillis);
 			}
 			SpatialController.@NotNull MenuView menu = state.menus().getLast();
 			double parentDistance = Math.hypot(menu.parentOrigin().x() - menu.origin().x(), menu.parentOrigin().y() - menu.origin().y());
@@ -533,12 +533,6 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		return active && updateContent(contentPort.read(ordinary, fence), nowMillis);
 	}
 
-	/** Both edges of the physical Ping hold park autonomous motion, including a repeated notification. */
-	public void inventoryHoldChanged(boolean staying) {
-		resetPointerInput();
-		this.staying = staying;
-	}
-
 	/** Only the interaction frame advances Back and edge time, in that order. */
 	public void tick(long nowMillis) {
 		if (!active) return;
@@ -555,7 +549,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 			boolean returned = radial.updateExternalBack(gesture.isBackSideFocused(), gesture.backStrokeReached(), nowMillis, false, false);
 			if (!returned && freeList) {
 				if (!gesture.sideIntent()
-					&& gesture.tickEdge(Objects.requireNonNull(radial.snapshot().pointer()), listLayout(), viewport, nowMillis, staying))
+					&& gesture.tickEdge(Objects.requireNonNull(radial.snapshot().pointer()), listLayout(), viewport, nowMillis))
 					refreshInventoryGeometry(null, nowMillis);
 				return;
 			}
@@ -719,7 +713,6 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 	private void finish() {
 		gesture.rebase();
 		freeYRoundoff = 0;
-		staying = false;
 		freePanel = null;
 		pendingInitialX = false;
 		pendingListY = Double.NaN;

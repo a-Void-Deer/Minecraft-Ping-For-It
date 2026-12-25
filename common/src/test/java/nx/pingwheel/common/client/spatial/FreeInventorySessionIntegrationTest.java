@@ -72,6 +72,7 @@ class FreeInventorySessionIntegrationTest {
 		settings.setContentIntentEnabled(true);
 		settings.setShowTrail(true);
 		settings.setVirtualPointerSensitivity(BigDecimal.ONE);
+		settings.setInventoryEdgeScrollRate(BigDecimal.ONE);
 		return settings;
 	}
 
@@ -274,14 +275,14 @@ class FreeInventorySessionIntegrationTest {
 		session.moveGui(0, y, 280);
 		assertTrue(session.updateContent(batch(2, false, List.of(item("hot", 5000))), 281));
 		assertEquals("hot", session.snapshot().inventory().entries().getLast().key());
-		ticks(session, 281, 781);
+		ticks(session, 281, 1281); // Enough for a step at six rows / five seconds, had growth armed the edge.
 		assertRow(session, 4, 0, "k4");
 		assertEquals(new Point(240, y), session.snapshot().radial().pointer());
-		assertTrue(session.updateContent(batch(3, true, items(5)), 782));
+		assertTrue(session.updateContent(batch(3, true, items(5)), 1282));
 		assertRow(session, 4, 0, "k4");
 		assertEquals(new Point(240, y), session.snapshot().radial().pointer());
 		assertFalse(session.snapshot().inventoryView().needsConfirmation());
-		assertRelease(session, 783, "ref:k4", REQUEST);
+		assertRelease(session, 1283, "ref:k4", REQUEST);
 	}
 
 	@Test void discoveryAndAutomaticAlignmentDoNotFreezeSortingButRealInRowTravelDoes() {
@@ -391,15 +392,15 @@ class FreeInventorySessionIntegrationTest {
 		session.constrainPointer(new Viewport(640, 1, -240, -0.5), 283);
 		session.scrollRows(-1, 284);
 		session.moveGui(0, -Double.MAX_VALUE, 285);
-		ticks(session, 285, 785);
+		ticks(session, 285, 985);
 		assertEquals(new Point(240, 0), session.snapshot().radial().pointer());
 		assertRow(session, 7, 7, "k7");
-		session.constrainPointer(VIEW, 786);
+		session.constrainPointer(VIEW, 986);
 		assertEquals(5, session.snapshot().radial().pointer().y(), 1e-9);
-		session.moveGui(0, -80, 787);
-		ticks(session, 787, 1187);
-		assertTrue(session.snapshot().inventory().selectedIndex() < 7, "one visible slot still scrolls with real space above it");
-		assertEquals(session.snapshot().inventory().selectedIndex(), session.snapshot().inventoryView().windowFirst());
+		session.moveGui(0, -80, 987);
+		ticks(session, 987, 1687); // 600 ms of scrolling at 1.8 rows/s moves the single slot once.
+		assertRow(session, 6, 6, "k6");
+		assertRelease(session, 1688, "ref:k6", REQUEST);
 	}
 
 	private static void ticks(@NotNull SpatialSelectorSession<@NotNull String> session, long after, long through) {
@@ -420,26 +421,28 @@ class FreeInventorySessionIntegrationTest {
 			new InventoryPreview<>("inventory", Status.UPDATING, List.of(fluid("A", 10), fluid("B", 9)), TYPES, REQUEST, groups)), 280));
 		assertEquals(List.of("A", "B"), session.snapshot().inventory().entries().stream().skip(5).map(InventoryListModel.Entry::key).toList());
 		session.moveGui(0, 100, 300);
-		for (long t = 350; t <= 450; t += 50) {
-			session.tick(t);
-			assertRow(session, 4, 0, "k4");
-		}
+		ticks(session, 300, 900); // Seven discovered rows: 500 ms after the delay earns 0.70 rows.
+		assertRow(session, 4, 0, "k4");
 		// The same five items remain visible. Only the unbrowsed fluid lane changes.
 		@NotNull @Unmodifiable List<@NotNull InventoryRow<@NotNull String>> changes = reorder
 			? List.of(fluid("B", 11), fluid("C", 8)) : List.of(fluid("C", 8));
 		assertTrue(session.updateContent(new ContentProjection<>(FENCE, 3, false, Status.READY, List.of(),
-			new InventoryPreview<>("inventory", Status.UPDATING, changes, TYPES, REQUEST, groups)), 451));
+			new InventoryPreview<>("inventory", Status.UPDATING, changes, TYPES, REQUEST, groups)), 900));
 		assertEquals(reorder ? List.of("B", "A", "C") : List.of("A", "B", "C"),
 			session.snapshot().inventory().entries().stream().skip(5).map(InventoryListModel.Entry::key).toList());
 		assertRow(session, 4, 0, "k4");
-		session.tick(500);
+		ticks(session, 900, 1075);
+		assertRow(session, 4, 0, "k4");
+		session.tick(1100);
 		if (reorder) {
-			ticks(session, 500, 1000);
+			ticks(session, 1100, 1800);
 			assertRow(session, 4, 0, "k4");
 		} else {
-			assertRow(session, 5, 1, "A"); // Retain the already earned partial step, not a new startup delay.
+			// The next 200 ms earns 0.32 at eight rows, only 0.28 at the stale seven-row rate.
+			assertRow(session, 5, 1, "A");
 		}
 		assertEquals(new Point(240, 100), session.snapshot().radial().pointer());
+		assertRelease(session, reorder ? 1801 : 1101, reorder ? "ref:k4" : "ref:A", REQUEST);
 	}
 
 	@Test void releaseAndHorizontalInputWinEvenOnTheFirstFrameThatWouldAdvanceTheEdge() {
@@ -492,56 +495,51 @@ class FreeInventorySessionIntegrationTest {
 		assertRow(session, 2, 0, "k2");
 	}
 
-	@Test void stayOpenParksOnReleaseBoundsUnattendedBrowsingAndParksAgainOnPress() {
+	@ParameterizedTest @ValueSource(strings = {"0.5", "2"})
+	void fastEdgeMovesTheWholeWindowInOneFrameWithoutScalingHitsOrWheelRows(@NotNull BigDecimal sensitivity) {
 		@NotNull SpatialSelectorSettings settings = preferences();
-		settings.setInventorySelectionStayOpenEnabled(true);
-		@NotNull SpatialSelectorSession<@NotNull String> session = open(100, settings, PANEL, VIEW);
-		session.moveGui(0, 100, 300);
-		ticks(session, 300, 650);
-		int held = session.snapshot().inventory().selectedIndex();
-		assertTrue(held > 4);
-		session.inventoryHoldChanged(true);
-		ticks(session, 650, 1150);
-		assertRow(session, held, held - 4, "k" + held);
-		session.moveGui(0, -55, 1151);
-		session.moveGui(0, 55, 1152);
-		ticks(session, 1152, 2152);
-		int parked = session.snapshot().inventory().selectedIndex();
-		assertTrue(parked > held && parked < 99, "a fresh stay-open push scrolls but has not reached the endpoint");
-		ticks(session, 2152, 3152);
-		assertRow(session, parked, parked - 4, "k" + parked);
-		session.moveGui(0, -55, 3153);
-		session.moveGui(0, 55, 3154);
-		ticks(session, 3154, 3404);
-		int pressed = session.snapshot().inventory().selectedIndex();
-		assertTrue(pressed > parked);
-		session.inventoryHoldChanged(false);
-		ticks(session, 3404, 3904);
-		assertRow(session, pressed, pressed - 4, "k" + pressed);
-		assertRelease(session, 3905, "ref:k" + pressed, REQUEST);
+		settings.setVirtualPointerSensitivity(sensitivity);
+		settings.setInventoryEdgeScrollRate(BigDecimal.TEN);
+		@NotNull SpatialSelectorSession<@NotNull String> session = open(300, settings, PANEL, VIEW);
+		double gain = sensitivity.doubleValue();
+		session.moveGui(0, 25 / gain, 280);
+		assertEquals(new Point(240, 25), session.snapshot().radial().pointer());
+		assertRow(session, 3, 0, "k3");
+		session.scrollRows(0.5, 281);
+		assertRow(session, 3, 0, "k3");
+		session.scrollRows(0.5, 282);
+		assertRow(session, 4, 0, "k4");
+		assertEquals(new Point(240, 45), session.snapshot().radial().pointer());
+
+		session.moveGui(0, 14 + 254 / gain, 300); // Pay the raw unlock, then reach the last screen pixel.
+		session.tick(400);
+		assertRow(session, 4, 0, "k4");
+		assertEquals(new Point(240, 299), session.snapshot().radial().pointer());
+		session.tick(450); // At full depth 300 rows take 0.5 s at 10x. One 50 ms frame earns 30 rows.
+		assertRow(session, 34, 30, "k34");
+		assertEquals(new Point(240, 299), session.snapshot().radial().pointer());
+		assertTrue(session.snapshot().inventoryView().selectedRowCommittable());
+		assertRelease(session, 500, "ref:k34", REQUEST); // Release wins over the next 30 rows.
 	}
 
-	@ParameterizedTest @CsvSource({"799, false", "800, false", "801, false", "801, true"})
-	void stayOpenRestartsEdgeDelayEvenWhenIdleExpiresBetweenFrames(int idleMillis, boolean tickAtExpiry) {
-		@NotNull SpatialSelectorSettings settings = preferences();
-		settings.setInventorySelectionStayOpenEnabled(true);
-		@NotNull SpatialSelectorSession<@NotNull String> session = open(30, settings, PANEL, VIEW);
-		session.inventoryHoldChanged(true);
-		long start = 300;
-		session.moveGui(0, 80, start); // 25 beyond the bottom of the data rows at Y=55.
-		for (long ms = 17; ms <= 799; ms += 17) session.tick(start + ms);
-		int before = session.snapshot().inventory().selectedIndex();
-		assertTrue(before > 4 && before < 29);
-
-		if (tickAtExpiry) session.tick(start + 800);
-		session.moveGui(0, 24, start + idleMillis);
-		for (long ms = 816; ms <= 901; ms += 17) {
-			session.tick(start + ms);
-			if (idleMillis >= 800) assertRow(session, before, before - 4, "k" + before);
-		}
-		if (idleMillis < 800) assertTrue(session.snapshot().inventory().selectedIndex() > before, "still scrolling before expiry");
-		ticks(session, start + 901, start + 1101);
-		assertTrue(session.snapshot().inventory().selectedIndex() > before, "the fresh push scrolls after the entry delay");
+	@Test void resettingPointerInputDropsEdgeCreditButKeepsTheWheelFractionAndSelection() {
+		@NotNull SpatialSelectorSession<@NotNull String> session = open(30);
+		session.scrollRows(0.5, 280);
+		session.moveGui(0, 290, 300);
+		ticks(session, 300, 550); // Nearly a whole step earned, with nine pixels of outward travel left.
+		assertRow(session, 4, 0, "k4");
+		session.resetPointerInput();
+		ticks(session, 550, 1050);
+		assertRow(session, 4, 0, "k4");
+		assertEquals(new Point(240, 290), session.snapshot().radial().pointer());
+		session.moveGui(0, 9, 1080);
+		ticks(session, 1080, 1330);
+		assertRow(session, 4, 0, "k4");
+		session.tick(1355);
+		assertRow(session, 5, 1, "k5");
+		session.scrollRows(0.5, 1360);
+		assertRow(session, 6, 2, "k6");
+		assertRelease(session, 1361, "ref:k6", REQUEST);
 	}
 
 	@ParameterizedTest @ValueSource(booleans = {false, true})

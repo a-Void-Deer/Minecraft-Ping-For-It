@@ -140,15 +140,19 @@ class InventoryGestureTest {
 		@NotNull Point before = new Point(0, -11);
 		for (int i = 0; i < visible; i++) {
 			@NotNull Point after = new Point(0, before.y() + 22);
-			gesture.moveFree(before, after, 0, 1, panel, viewport, i);
+			gesture.moveFree(before, after, 0, panel, viewport, i);
 			assertEquals(i, list.selectedIndex());
 			assertEquals(0, list.windowFirst(), "the row under the pointer cannot move the window");
 			before = after;
 		}
-		gesture.moveFree(new Point(0, -100), new Point(0, 200), 0, 1, panel, viewport, 10);
+		@NotNull Point pushed = new Point(0, 200);
+		gesture.moveFree(new Point(0, -100), pushed, 0, panel, viewport, 10);
 		assertEquals(visible - 1, list.selectedIndex(), "a fling cannot skip unseen rows");
 		assertEquals(0, list.windowFirst());
 		if (count == 0) assertNull(list.selectedKey());
+		boolean moved = false;
+		for (int ms = 60; ms <= 1110 && !moved; ms += 50) moved = gesture.tickEdge(pushed, panel, viewport, ms);
+		assertEquals(count > visible, moved, "only a list with hidden rows can continue past the hit");
 	}
 
 	@Test void freeHitUsesTheCurrentWindowAndOnlyRealInRowMotionConfirmsAFallback() {
@@ -161,17 +165,17 @@ class InventoryGestureTest {
 		assertEquals(2, list.windowFirst());
 		@NotNull Viewport viewport = new Viewport(401, 401, -0.5, -0.5);
 		@NotNull SpatialInventoryLayout panel = new SpatialInventoryLayout(2, 5, 0, 0, 100, 151, 26, 22, 15);
-		gesture.moveFree(new Point(0, 0), new Point(0, 60.5), 0, 1, panel, viewport, 1);
+		gesture.moveFree(new Point(0, 0), new Point(0, 60.5), 0, panel, viewport, 1);
 		assertEquals("k7", list.selectedKey());
 		assertTrue(list.needsConfirmation(), "the bottom boundary belongs to the footer");
-		gesture.moveFree(new Point(0, 60.5), new Point(0, -55), 0, 1, panel, viewport, 2);
+		gesture.moveFree(new Point(0, 60.5), new Point(0, -55), 0, panel, viewport, 2);
 		assertEquals("k2", list.selectedKey());
 		assertTrue(list.needsConfirmation(), "a saturated header hit only positions the selection");
 		gesture.cancelEdge(); // The caller realigns to an in-row point, then moves horizontally.
-		gesture.moveFree(new Point(0, 0), new Point(60, 0), 60, 1, panel, viewport, 3);
+		gesture.moveFree(new Point(0, 0), new Point(60, 0), 60, panel, viewport, 3);
 		assertEquals("k2", list.selectedKey());
 		assertTrue(list.needsConfirmation());
-		gesture.moveFree(new Point(60, 0), new Point(60, 16.5), 0, 1, panel, viewport, 4);
+		gesture.moveFree(new Point(60, 0), new Point(60, 16.5), 0, panel, viewport, 4);
 		assertEquals("k5", list.selectedKey(), "the seam belongs to the lower row even inside the side deadzone");
 		assertEquals(2, list.windowFirst());
 		assertFalse(list.needsConfirmation());

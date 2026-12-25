@@ -1,5 +1,6 @@
 package nx.pingwheel.common.client.spatial;
 
+import java.math.BigDecimal;
 import java.util.Objects;
 
 import org.jetbrains.annotations.NotNull;
@@ -24,7 +25,7 @@ public final class InventoryGesture {
 	private static final double WHEEL_UNLOCK = 14.0;
 	private static final double CONE_TANGENT = Math.tan(Math.toRadians(25.0));
 	private final @NotNull InventoryListModel list;
-	private @Nullable InventoryEdgeScroll edge;
+	private final @NotNull InventoryEdgeScroll edge;
 	private final double deadzone;
 	private final double stroke;
 	private final boolean backGesturesEnabled;
@@ -46,7 +47,13 @@ public final class InventoryGesture {
 	private @Nullable Point backCorner;
 
 	public InventoryGesture(@NotNull InventoryListModel list, double deadzone, double stroke, boolean backGesturesEnabled) {
+		this(list, deadzone, stroke, backGesturesEnabled, BigDecimal.ONE);
+	}
+
+	InventoryGesture(@NotNull InventoryListModel list, double deadzone, double stroke, boolean backGesturesEnabled,
+		@NotNull BigDecimal edgeScrollRate) {
 		this.list = Objects.requireNonNull(list, "list");
+		edge = new InventoryEdgeScroll(list, Objects.requireNonNull(edgeScrollRate, "edgeScrollRate"));
 		if (!Double.isFinite(deadzone) || deadzone < 0 || !Double.isFinite(stroke) || stroke <= 0 || stroke < deadzone)
 			throw new IllegalArgumentException("invalid side thresholds");
 		this.deadzone = deadzone;
@@ -324,17 +331,12 @@ public final class InventoryGesture {
 	}
 
 	/** Settle one physical sample after both axes have been confined, before Back arbitration. */
-	void moveFree(@NotNull Point before, @NotNull Point after, double filteredRawDx, double sensitivity,
+	void moveFree(@NotNull Point before, @NotNull Point after, double filteredRawDx,
 		@NotNull SpatialInventoryLayout layout, @Nullable Viewport viewport, long nowMillis) {
-		moveFree(before, after, filteredRawDx, sensitivity, layout, viewport, nowMillis, false);
-	}
-
-	void moveFree(@NotNull Point before, @NotNull Point after, double filteredRawDx, double sensitivity,
-		@NotNull SpatialInventoryLayout layout, @Nullable Viewport viewport, long nowMillis, boolean staying) {
 		double dy = after.y() - before.y();
 		if (viewport == null || viewport.height() <= 1 || wheelLocked || sideIntent() || list.size() == 0
 			|| layout.count() <= 0 || !Double.isFinite(dy) || !Double.isFinite(after.x())
-			|| !Double.isFinite(filteredRawDx) || !Double.isFinite(sensitivity) || sensitivity <= 0) {
+			|| !Double.isFinite(filteredRawDx)) {
 			cancelEdge();
 			return;
 		}
@@ -346,30 +348,25 @@ public final class InventoryGesture {
 
 		list.select(layout.rowAt(after.y()));
 		if (layout.containsRowY(after.y())) list.confirmSelection();
-		if (allowEdge) {
-			if (edge == null) edge = new InventoryEdgeScroll(list);
-			edge.move(after.y(), dy, sensitivity, layout, viewport, nowMillis, staying);
-		}
+		if (allowEdge) edge.move(after.y(), dy, layout, viewport, nowMillis);
 	}
 
 	/** Only the active free list may advance, after navigation and release have had priority. */
-	boolean tickEdge(@NotNull Point pointer, @NotNull SpatialInventoryLayout layout, @Nullable Viewport viewport,
-		long nowMillis, boolean staying) {
-		if (edge == null) return false;
+	boolean tickEdge(@NotNull Point pointer, @NotNull SpatialInventoryLayout layout, @Nullable Viewport viewport, long nowMillis) {
 		if (viewport == null || viewport.height() <= 1 || wheelLocked || sideIntent() || !insidePanelX(pointer, layout)) {
 			cancelEdge();
 			return false;
 		}
-		return edge.tick(pointer.y(), layout, viewport, nowMillis, staying);
+		return edge.tick(pointer.y(), layout, viewport, nowMillis);
 	}
 
 	private static boolean insidePanelX(@NotNull Point pointer, @NotNull SpatialInventoryLayout layout) {
 		return pointer.x() >= layout.centerX() - layout.width() / 2 && pointer.x() <= layout.centerX() + layout.width() / 2;
 	}
 
-	/** Invalidates only free-list timing and velocity, not wheel, side or Back state. */
+	/** Invalidates only free-list timing and fractional motion, not wheel, side or Back state. */
 	void cancelEdge() {
-		if (edge != null) edge.cancel();
+		edge.cancel();
 	}
 
 	/** Whole row steps synchronize Y at the caller; signed fractional wheel input survives. */
