@@ -39,6 +39,7 @@ import nx.pingwheel.common.presentation.PresentationPropertyRef;
 import nx.pingwheel.common.presentation.PresentationValue;
 import nx.pingwheel.common.presentation.inventory.InventoryFailureReason;
 import nx.pingwheel.common.presentation.inventory.InventoryResourceKind;
+import nx.pingwheel.common.render.SpatialInventoryLayout;
 import nx.pingwheel.common.render.SpatialInventoryView;
 import nx.pingwheel.common.render.SpatialInventoryView.Status;
 
@@ -422,6 +423,33 @@ class FreeInventorySessionIntegrationTest {
 		assertInstanceOf(SelectorIntent.None.class, session.releaseIntent(282));
 	}
 
+	@ParameterizedTest @ValueSource(ints = {5, 20})
+	void reservedGutterClearsTheHitAtItsLeftEdgeEvenWithoutAScrollbar(int count) {
+		@NotNull SpatialSelectorSession<@NotNull String> session = open(count);
+		@NotNull SpatialInventoryLayout panel = PANEL.layout(session.snapshot().inventoryView());
+		double edge = panel.rowRight() - panel.centerX();
+		assertTrue(edge < PANEL.width() / 2, "Free reserves space inside the panel even when every row fits");
+		session.moveGui(edge - 0.25, 0, 280);
+		assertRow(session, 2, 0, "k2");
+		session.moveGui(0.25, 0, 281);
+		assertNoHit(session);
+		session.moveGui((PANEL.width() / 2 - edge) / 2, 0, 282);
+		assertNoHit(session);
+		assertInstanceOf(SelectorIntent.None.class, session.releaseIntent(283));
+	}
+
+	@Test void enteringTheGutterFromTheHeaderCannotPickUpARowByMovingVertically() {
+		@NotNull SpatialSelectorSession<@NotNull String> session = open(20);
+		@NotNull SpatialInventoryLayout panel = PANEL.layout(session.snapshot().inventoryView());
+		session.moveGui(0, -50, 280);
+		session.moveGui(panel.rowRight() - panel.centerX(), 0, 281);
+		session.moveGui(0, 50, 282);
+		assertNoHit(session);
+		session.moveGui(150, 0, 283);
+		assertTrue(menu(session).menuId().endsWith(":inventory"));
+		assertInstanceOf(SelectorIntent.None.class, session.releaseIntent(284));
+	}
+
 	@ParameterizedTest @ValueSource(ints = {-46, 55, 100})
 	void forwardFromOutsideTheRowsCannotOpenTheLastPointedAtItem(int y) {
 		@NotNull SpatialSelectorSession<@NotNull String> session = open(20);
@@ -478,6 +506,106 @@ class FreeInventorySessionIntegrationTest {
 		assertRelease(session, 290, "ref:k7", REQUEST);
 	}
 
+	@ParameterizedTest @CsvSource({"52,5,0", "-35,1,0", "52,5,15", "-35,1,15"})
+	void instantaneousRevealDoesNotMultiplyOrConsumeTheNextPieceOfAWheelStep(int y, int index, int interval) {
+		@NotNull SpatialSelectorSettings settings = preferences();
+		settings.setReduceMotion(true);
+		settings.setInventoryWheelAcceleration(BigDecimal.valueOf(100));
+		@NotNull SpatialSelectorSession<@NotNull String> single = open(20, settings, PANEL, VIEW);
+		@NotNull SpatialSelectorSession<@NotNull String> split = open(20, settings, PANEL, VIEW);
+		single.moveGui(0, y, 275);
+		split.moveGui(0, y, 275);
+		single.scrollRows(1, 280);
+		for (int i = 0; i < 4; i++) {
+			long time = 280L + i * interval;
+			split.scrollRows(0.25, time);
+			if (i == 0) assertWindow(split, y > 0 ? 1 : 0); // The first partial row is already fully exposed.
+			split.constrainPointer(VIEW, time);
+			split.tick(time);
+		}
+		assertRow(single, index, 1, "k" + index);
+		assertRow(split, index, 1, "k" + index);
+		assertRelease(single, 350, "ref:k" + index, REQUEST);
+		assertRelease(split, 350, "ref:k" + index, REQUEST);
+	}
+
+	@ParameterizedTest @CsvSource({"-35,3,3.5,4", "-45,6,9,9", "52,6,9,13"})
+	void acceleratedDecimalWheelSamplesKeepTheSameBoundaryRowAfterInstantReveals(int y, int steps, double start, int index) {
+		@NotNull SpatialSelectorSettings settings = preferences();
+		settings.setReduceMotion(true);
+		settings.setInventoryWheelAcceleration(BigDecimal.valueOf(100));
+		@NotNull SpatialSelectorSession<@NotNull String> session = open(20, settings, PANEL, VIEW);
+		session.moveGui(0, y, 275);
+		for (int i = 0; i < 10 * steps; i++) session.scrollRows(0.1, 280);
+		// Three fast steps put k4's top exactly at -35. Six put k9 at the top of the strip.
+		assertRow(session, index, start, "k" + index);
+		assertRelease(session, 281, "ref:k" + index, REQUEST);
+	}
+
+	@ParameterizedTest @CsvSource({"52,5,false", "-35,1,false", "52,5,true", "-35,1,true"})
+	void framesAndCountRefreshesBetweenTouchpadSamplesDoNotChangeTheDistanceOfOneStep(int y, int index, boolean reduced) {
+		@NotNull SpatialSelectorSettings settings = preferences();
+		settings.setReduceMotion(reduced);
+		@NotNull SpatialSelectorSession<@NotNull String> session = open(20, settings, PANEL, VIEW);
+		session.moveGui(0, y, 275);
+		for (int i = 0; i < 20; i++) {
+			long time = 280 + 50L * i;
+			double before = session.snapshot().inventory().windowStart();
+			session.scrollRows(0.05, time);
+			if (y > 0) assertTrue(session.snapshot().inventory().windowStart() >= before, "do not rewind an ongoing reveal");
+			assertTrue(session.updateContent(batch(2 + i, false, List.of(item("k1", 900 - i))), time + 10));
+			session.tick(time + 50);
+		}
+		session.tick(1500);
+		assertRow(session, index, 1, "k" + index);
+		assertRelease(session, 1501, "ref:k" + index, REQUEST);
+	}
+
+	@ParameterizedTest @ValueSource(strings = {"reverse", "pointer", "pause", "resize", "append", "baseline"})
+	void anInterruptedWheelStartsAtTheExposedWindow(@NotNull String interruption) {
+		@NotNull SpatialSelectorSession<@NotNull String> session = partialRow(true, true, 50);
+		assertRow(session, 7, 3, "k7");
+		switch (interruption) {
+			case "reverse" -> session.scrollRows(-0.5, 300);
+			case "pointer" -> {
+				session.moveGui(0, -50, 300);
+				session.scrollRows(0.5, 310);
+			}
+			case "pause" -> session.scrollRows(0.5, 1000);
+			case "resize" -> {
+				session.updateListGeometry(new ListGeometry(5, 180, 20, 20, 10, 60), 300);
+				session.scrollRows(0.5, 310);
+			}
+			case "append" -> {
+				assertTrue(session.updateContent(batch(2, false, List.of(item("new", 2))), 300));
+				session.scrollRows(0.5, 310);
+			}
+			case "baseline" -> {
+				session.resetPointerInput();
+				session.scrollRows(0.5, 310);
+			}
+			default -> fail(interruption);
+		}
+		if (interruption.equals("reverse")) assertRow(session, 7, 3, "k7");
+		else if (interruption.equals("pointer")) assertRow(session, 5, 3.5, "k5");
+		else assertRow(session, 8, 4, "k8");
+	}
+
+	@Test void scrollingToTheEndDiscardsUnpaidRevealTravelBeforeAReversalOrGrowth() {
+		@NotNull SpatialSelectorSettings settings = preferences();
+		settings.setReduceMotion(true);
+		@NotNull SpatialSelectorSession<@NotNull String> session = open(6, settings, PANEL, VIEW);
+		session.moveGui(0, 52, 275);
+		session.scrollRows(0.25, 280);
+		assertRow(session, 5, 1, "k5");
+		session.scrollRows(20, 281);
+		assertTrue(session.updateContent(batch(2, false, List.of(item("more", 2))), 282));
+		session.scrollRows(0.25, 283);
+		assertRow(session, 6, 2, "more");
+		session.scrollRows(-1, 284);
+		assertRelease(session, 285, "ref:k5", REQUEST);
+	}
+
 	@Test void evenAWheelNudgeWithinTheSameRowRestartsRevealAndMovingOffStopsIt() {
 		@NotNull SpatialSelectorSession<@NotNull String> session = partialRow(false, false, 50);
 		session.tick(390);
@@ -493,16 +621,51 @@ class FreeInventorySessionIntegrationTest {
 		assertRelease(session, 701, "ref:k5", REQUEST);
 	}
 
-	@Test void splitForwardStrokeCarriesOnlyTheDepartureRowAndAnchorsAtItsFullyRevealedCenter() {
+	@ParameterizedTest @ValueSource(booleans = {false, true})
+	void aWheelTurnInTheGutterCannotRevealOrCarryTheNewRowUntilReentry(boolean reenter) {
 		@NotNull SpatialSelectorSession<@NotNull String> session = partialRow(true, false, 50);
-		session.tick(340);
-		session.moveGui(110, 0, 341);
+		@NotNull SpatialInventoryLayout panel = PANEL.layout(session.snapshot().inventoryView());
+		double edge = panel.rowRight() - panel.centerX();
+		session.moveGui(edge, 0, 300);
 		assertNoHit(session);
-		session.moveGui(30, 0, 342);
+		session.tick(510);
+		assertWindow(session, 2.5); // Entering the gutter stopped k7's reveal.
+		session.scrollRows(1, 520);
+		session.tick(750);
+		assertNoHit(session);
+		assertWindow(session, 3.5); // k8 is partial at Y=50, but the pointer is not over it.
+		if (reenter) {
+			session.moveGui(-0.25, 0, 760);
+			assertRow(session, 8, 3.5, "k8");
+			session.tick(960);
+			assertRow(session, 8, 4, "k8");
+			assertRelease(session, 961, "ref:k8", REQUEST);
+		} else {
+			session.moveGui(150, 0, 760);
+			assertTrue(menu(session).menuId().endsWith(":inventory"));
+			assertInstanceOf(SelectorIntent.None.class, session.releaseIntent(761));
+		}
+	}
+
+	@ParameterizedTest @CsvSource({"false,false", "true,false", "true,true"})
+	void forwardCarriesTheDepartureRowAcrossTheGutterButOnlyCountsExteriorTravel(boolean split, boolean reduced) {
+		@NotNull SpatialSelectorSession<@NotNull String> session = partialRow(true, reduced, 50);
+		session.tick(340);
+		if (split) {
+			@NotNull SpatialInventoryLayout panel = PANEL.layout(session.snapshot().inventoryView());
+			session.moveGui(panel.rowRight() - panel.centerX(), 0, 341);
+			assertNoHit(session);
+			session.moveGui(panel.centerX() + panel.width() / 2 - panel.rowRight(), 0, 342);
+			assertNoHit(session);
+			session.moveGui(59.75, 0, 343); // The stroke starts at the outer edge, not the gutter.
+			assertTrue(menu(session).menuId().endsWith(":inventory"));
+			assertNoHit(session);
+			session.moveGui(0.25, 0, 344);
+		} else session.moveGui(140, 0, 344);
 		assertEquals("k7", session.snapshot().inventoryView().retainedRowKey());
 		assertEquals(new Point(240, 45), menu(session).parentOrigin());
 		assertEquals(new Point(380, 105), menu(session).origin());
-		session.scrollRows(1, 343);
+		session.scrollRows(1, 345);
 		session.tick(600);
 		assertRow(session, 7, 3, "k7");
 	}
@@ -742,6 +905,32 @@ class FreeInventorySessionIntegrationTest {
 		assertTrue(session.snapshot().inventory().entries().isEmpty());
 		assertEquals(new Point(130, 20), menu(session).origin());
 		assertEquals(menu(session).origin(), session.snapshot().radial().pointer());
+	}
+
+	@Test void shrinkingThePanelUnderAnOpenMenuKeepsTheRowFullyVisibleAndBackReturnsToItsCenter() {
+		@NotNull SpatialSelectorSession<@NotNull String> session = open(20);
+		session.scrollRows(3.25, 280);
+		session.moveGui(0, 40, 281);
+		session.moveGui(150, 0, 282);
+		assertEquals("k7", session.snapshot().inventoryView().retainedRowKey());
+		@NotNull Point anchor = new Point(240, 40);
+		assertEquals(anchor, menu(session).parentOrigin());
+		@NotNull ListGeometry shorter = new ListGeometry(4, 160, 20, 20, 10, 60);
+		session.updateListGeometry(shorter, 283);
+		// With only four slots, the nearest window containing all of k7 is [4,8).
+		assertRow(session, 7, 4, "k7");
+		@NotNull SpatialInventoryLayout retained = shorter.layout(session.snapshot().inventoryView());
+		assertEquals(1, retained.visibleFraction(7));
+		assertEquals(anchor, menu(session).parentOrigin());
+		assertEquals(anchor.y(), retained.rowCenterY(7));
+		session.moveGui(-100, -100, 290);
+		session.tick(540);
+		assertTrue(menu(session).menuId().endsWith(":inventory"));
+		assertEquals(new Point(280, 35), session.snapshot().radial().pointer());
+		assertRow(session, 7, 4, "k7");
+		session.tick(590);
+		assertRow(session, 7, 4, "k7"); // The pointer did not land in the footer and start edge scrolling.
+		assertRelease(session, 591, "ref:k7", REQUEST);
 	}
 
 	@Test void clippingThePointerClearsPhysicalTurnEvidenceButNotEarnedBackDwell() {
