@@ -91,16 +91,18 @@ class SpatialInventoryLayoutTest {
 		assertEquals(1.0, panel.visibleFraction(2));
 		assertEquals(0.25, panel.visibleFraction(3));
 		assertEquals(0.0, panel.visibleFraction(4));
-		// The strip is [60, 180] x [62, 122). The first row starts five pixels above it.
+		// The first row starts five pixels above the vertical strip [62, 122).
 		assertEquals(57, panel.rowTop(0));
 		assertEquals(67, panel.rowCenterY(0));
 		assertEquals(127, panel.rowCenterY(3), "the logical center can lie in the footer");
 		assertTrue(Double.isNaN(panel.rowCenterY(4)));
 		assertEquals(0, panel.hitRow(60, 62));
-		assertEquals(0, panel.hitRow(180, Math.nextDown(77.0)));
-		assertEquals(1, panel.hitRow(180, 77));
+		assertEquals(0, panel.hitRow(120, Math.nextDown(77.0)));
+		assertEquals(1, panel.hitRow(120, 77));
 		assertEquals(2, panel.hitRow(120, Math.nextDown(117.0)));
 		assertEquals(3, panel.hitRow(120, 117));
+		assertEquals(mode == InventoryInteractionMode.FREE ? -1 : 3, panel.hitRow(180, 117),
+			"a partial row has the same horizontal boundary as a full one");
 		assertEquals(3, panel.hitRow(120, Math.nextDown(122.0)));
 		assertEquals(-1, panel.hitRow(120, 122));
 		assertEquals(-1, panel.hitRow(120, Math.nextDown(62.0)));
@@ -110,6 +112,41 @@ class SpatialInventoryLayoutTest {
 		assertEquals(-1, panel.hitRow(120, Double.NaN));
 		assertEquals(0, panel.rowAt(57));
 		assertEquals(3, panel.rowAt(127));
+	}
+
+	@ParameterizedTest
+	@ValueSource(ints = {3, 8})
+	void freeGutterRejectsHitsWhetherAllRowsFitOrTheScrollbarIsNeeded(int total) {
+		@NotNull SpatialInventoryView view = new SpatialInventoryView("list", true, rows(total), 1, 0, 3,
+			false, Status.READY, 37.25, 0).withInteraction(InventoryInteractionMode.FREE);
+		@NotNull SpatialInventoryLayout panel = SpatialInventoryLayout.of(view, 100, 100, 100, 10, 20, 10);
+		// The outer panel spans [87.25, 187.25]. The gutter stays on the right even with Back on that side.
+		double seam = 187.25 - SpatialInventoryLayout.SCROLL_GUTTER;
+		assertEquals(187.25, panel.centerX() + panel.width() / 2, "the side gesture threshold must not move");
+		assertEquals(seam, panel.rowRight());
+		assertTrue(panel.gutterWidth() > 0);
+		assertEquals(1, panel.hitRow(87.25, 100));
+		assertTrue(panel.containsRowX(Math.nextDown(seam)));
+		assertEquals(1, panel.hitRow(Math.nextDown(seam), 100));
+		assertFalse(panel.containsRowX(seam));
+		assertEquals(-1, panel.hitRow(seam, 100));
+		assertEquals(-1, panel.hitRow(Math.nextUp(seam), 100));
+		assertEquals(-1, panel.hitRow(187.25, 100));
+	}
+
+	@Test
+	void fullMappingAndStandaloneGeometryKeepTheOuterRightEdgeSelectable() {
+		@NotNull SpatialInventoryView view = new SpatialInventoryView("list", true, rows(8), 1, 0, 3,
+			true, Status.READY, 0, 0).withInteraction(InventoryInteractionMode.FULL_MAPPING);
+		SpatialInventoryLayout.@NotNull Metrics metrics = new SpatialInventoryLayout.Metrics(3, 100, 10, 20, 10);
+		@NotNull SpatialInventoryLayout full = metrics.layout(view, 100, 100);
+		@NotNull SpatialInventoryLayout standalone = new SpatialInventoryLayout(0, 3, 100, 100, 100, 80, 10, 20, 10);
+		assertEquals(standalone, full);
+		assertEquals(0.0, full.gutterWidth());
+		assertEquals(150, full.rowRight());
+		assertTrue(full.containsRowX(150));
+		assertEquals(1, full.hitRow(150, 100));
+		assertEquals(-1, full.hitRow(Math.nextUp(150.0), 100));
 	}
 
 	@Test

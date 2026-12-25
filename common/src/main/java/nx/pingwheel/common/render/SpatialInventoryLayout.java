@@ -15,12 +15,22 @@ import org.jetbrains.annotations.Nullable;
 /** Pure GUI-space geometry. The strip spans {@code count} row heights, even between whole rows. */
 @NotNullByDefault
 public record SpatialInventoryLayout(double windowStart, int count, double centerX, double centerY,
-	double width, double height, double headerHeight, double rowHeight, double footerHeight) {
+	double width, double height, double headerHeight, double rowHeight, double footerHeight, double gutterWidth) {
 
 	public static final int ITEM_ICON_SIZE = 16;
 	static final int SCROLL_GUTTER = 6;
 	static final @NotNull String SCROLL_HINT = "pingforit.spatial.inventory.scroll_hint";
 	static final @NotNull String FORWARD = "pingforit.spatial.inventory.forward";
+
+	/** Standalone geometry without a reserved scrollbar strip. */
+	public SpatialInventoryLayout(double windowStart, int count, double centerX, double centerY,
+		double width, double height, double headerHeight, double rowHeight, double footerHeight) {
+		this(windowStart, count, centerX, centerY, width, height, headerHeight, rowHeight, footerHeight, 0.0);
+	}
+
+	private static int reservedGutter(@Nullable SpatialInventoryView view) {
+		return view != null && view.free() ? SCROLL_GUTTER : 0;
+	}
 
 	/** Shared unanimated metrics for input, row capacity and paint, in scaled GUI pixels. */
 	@NotNullByDefault
@@ -109,7 +119,7 @@ public record SpatialInventoryLayout(double windowStart, int count, double cente
 		@NotNull ToIntFunction<@NotNull FormattedText> widths, @Nullable WheelRenderAttempt attempt) {
 		if (attempt != null) attempt.plan(WheelRenderAttempt.Stage.INVENTORY_LAYOUT);
 		double naturalWidth = 0.0;
-		int gutter = view != null && view.free() ? SCROLL_GUTTER : 0;
+		int gutter = reservedGutter(view);
 		if (view != null) {
 			if (!view.resourceGroups().isEmpty()) naturalWidth = widths.applyAsInt(view.groupSummary()) * textScale + 80;
 			int total = view.rows().size();
@@ -221,7 +231,7 @@ public record SpatialInventoryLayout(double windowStart, int count, double cente
 			centerY = guiCenterY + view.selectedRowCenterY() - selectedOffset;
 		}
 		return new SpatialInventoryLayout(start, count, guiCenterX + view.axisX(), centerY,
-			width, height, headerHeight, rowHeight, footerHeight);
+			width, height, headerHeight, rowHeight, footerHeight, reservedGutter(view));
 	}
 
 	/** The intersecting indices are [first, endExclusive), including both partially exposed rows. */
@@ -238,9 +248,16 @@ public record SpatialInventoryLayout(double windowStart, int count, double cente
 	public double rowsBottom() { return rowsTop() + count * rowHeight; }
 	public boolean containsRowY(double y) { return y >= rowsTop() && y < rowsBottom(); }
 
-	/** Direct hits require both the full panel width (inclusive) and the half-open row strip. */
+	/** Free reserves the right-hand strip even when the scrollbar is hidden. Side gestures still use the outer panel. */
+	public double rowRight() { return centerX + width / 2.0 - gutterWidth; }
+
+	/** The gutter owns its left edge. Without a gutter both panel edges belong to the row. */
+	public boolean containsRowX(double x) {
+		return x >= centerX - width / 2.0 && (gutterWidth > 0.0 ? x < rowRight() : x <= rowRight());
+	}
+
 	public int hitRow(double x, double y) {
-		return x >= centerX - width / 2.0 && x <= centerX + width / 2.0 && containsRowY(y) ? rowAt(y) : -1;
+		return containsRowX(x) && containsRowY(y) ? rowAt(y) : -1;
 	}
 
 	/** Saturate to the visible window. Compare actual edges to avoid rounding a point just below a seam up. */
