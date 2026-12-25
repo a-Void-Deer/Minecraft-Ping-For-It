@@ -2297,6 +2297,22 @@ class SettingsScreenInputLayoutTest {
 	}
 
 	@Test
+	void tinyHandwrittenWheelAccelerationKeepsItsValueWithTheHandleAtOff() throws Exception {
+		withScreen(fixture -> {
+			@NotNull var selector = Objects.requireNonNull(fixture.config().getSpatialSelector());
+			selector.setInventoryInteractionMode(InventoryInteractionMode.FREE);
+			@NotNull BigDecimal tiny = new BigDecimal("1E-500");
+			selector.setInventoryWheelAcceleration(tiny);
+			keyboardOpenCategory(fixture.screen(), Category.INPUT_INTERACTION);
+			@NotNull var slider = pageWidget(fixture.screen(), INVENTORY_WHEEL_ACCELERATION_ID, AbstractSliderButton.class);
+			assertEquals(0.0, sliderPosition(slider));
+			assertEquals(tiny, selector.getInventoryWheelAcceleration());
+			assertEquals(Component.translatable(SETTINGS_KEY_PREFIX + INVENTORY_WHEEL_ACCELERATION_ID,
+				LanguageUtils.UNIT_PERCENT.get("1E-500")).getString(), slider.getMessage().getString());
+		});
+	}
+
+	@Test
 	void mountedEntryDwellSliderWritesAllThirtyOneStopsOnPointerInput() throws Exception {
 		withScreen(fixture -> {
 			var screen = fixture.screen();

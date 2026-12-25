@@ -80,6 +80,11 @@ class InventoryWheelAccelerationScaleTest {
 	}
 
 	@Test
+	void extremelySmallPositivePercentagesProjectToOffWithoutExpandingTheExponent() {
+		assertEquals(0, InventoryWheelAccelerationScale.nearestIndex(new BigDecimal("1E-2147483647")));
+	}
+
+	@Test
 	void everyExactMidpointSelectsTheHigherStopAndItsSidesStayOnTheirOwnStops() {
 		@NotNull BigDecimal offset = new BigDecimal("0.000001");
 		for (int lowerIndex = 0; lowerIndex < InventoryWheelAccelerationScale.LAST_INDEX; lowerIndex++) {

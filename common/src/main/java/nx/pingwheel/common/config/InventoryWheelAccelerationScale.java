@@ -54,8 +54,8 @@ public final class InventoryWheelAccelerationScale {
 		if (upper == 0) return 0;
 		if (upper > LAST_INDEX) return LAST_INDEX;
 		int lower = upper - 1;
-		@NotNull BigDecimal lowerDistance = value.subtract(STOPS.get(lower));
-		@NotNull BigDecimal upperDistance = STOPS.get(upper).subtract(value);
-		return lowerDistance.compareTo(upperDistance) < 0 ? lower : upper;
+		// Subtracting a tiny hand-written value from a stop could expand its entire exponent.
+		@NotNull BigDecimal midpoint = STOPS.get(lower).add(STOPS.get(upper)).divide(BigDecimal.TWO);
+		return value.compareTo(midpoint) < 0 ? lower : upper;
 	}
 }
