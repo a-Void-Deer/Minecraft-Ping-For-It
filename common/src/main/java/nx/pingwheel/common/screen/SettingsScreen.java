@@ -41,6 +41,7 @@ import nx.pingwheel.common.config.DirectionIndicatorPosition;
 import nx.pingwheel.common.config.EntityBlockRenderMode;
 import nx.pingwheel.common.config.EntryDwellScale;
 import nx.pingwheel.common.config.InventoryInteractionMode;
+import nx.pingwheel.common.config.InventoryWheelAccelerationScale;
 import nx.pingwheel.common.config.PlayerInfoMode;
 import nx.pingwheel.common.config.ServerConfigSnapshot;
 import nx.pingwheel.common.config.InventoryConfigValues.Field;
@@ -92,6 +93,7 @@ import java.util.function.Consumer;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.IntConsumer;
+import java.util.function.IntFunction;
 import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 import java.util.function.ToIntFunction;
@@ -1045,8 +1047,10 @@ public class SettingsScreen extends OptionsSubScreen {
 			// Hiding the return switch keeps its stored choice for a later re-enable.
 			return this.config.getSpatialSelector().isGestureAwarenessEnabled();
 		}
-		if (setting == Setting.SPATIAL_INVENTORY_EDGE_SCROLL_RATE) {
-			// Hiding the edge scroll rate keeps its stored choice for a later return to Free.
+		if (setting == Setting.SPATIAL_INVENTORY_EDGE_SCROLL_RATE
+			|| setting == Setting.SPATIAL_INVENTORY_WHEEL_SENSITIVITY
+			|| setting == Setting.SPATIAL_INVENTORY_WHEEL_ACCELERATION) {
+			// Hiding the free-mode inventory sliders keeps their stored choices for a later return to Free.
 			return this.config.getSpatialSelector().getInventoryInteractionMode() == InventoryInteractionMode.FREE;
 		}
 		return true;
@@ -1221,6 +1225,8 @@ public class SettingsScreen extends OptionsSubScreen {
 			case SPATIAL_HOVER_MILLIS -> this.getSpatialHoverMillisOption();
 			case SPATIAL_CONTENT_INTENT_ENABLED -> this.getSpatialContentIntentEnabledOption();
 			case SPATIAL_INVENTORY_EDGE_SCROLL_RATE -> this.getSpatialInventoryEdgeScrollRateOption();
+			case SPATIAL_INVENTORY_WHEEL_SENSITIVITY -> this.getSpatialInventoryWheelSensitivityOption();
+			case SPATIAL_INVENTORY_WHEEL_ACCELERATION -> this.getSpatialInventoryWheelAccelerationOption();
 			case SPATIAL_INVENTORY_SELECTION_STAY_OPEN_ENABLED -> this.getSpatialInventorySelectionStayOpenEnabledOption();
 			case PRECISE_CAPTURE_PERIOD_TICKS -> this.getPreciseCapturePeriodTicksOption();
 			case PING_VOLUME -> this.getPingVolumeOption();
@@ -3280,22 +3286,36 @@ public class SettingsScreen extends OptionsSubScreen {
 			() -> text.path("tooltip").get(), getter, setter);
 	}
 
-	/** The handle uses the nearest stop; the label keeps the exact multiplier until the player changes stops. */
+	/** The handle uses the nearest stop; the label keeps the exact value until the player changes stops. */
+	private @NotNull OptionInstance<@NotNull Integer> spatialScaleOption(
+		@NotNull LanguageUtils text,
+		int lastIndex,
+		@NotNull IntFunction<@NotNull BigDecimal> valueAt,
+		@NotNull ToIntFunction<@NotNull BigDecimal> nearestIndex,
+		@NotNull Function<@NotNull BigDecimal, @NotNull MutableComponent> formatter,
+		@NotNull Supplier<@NotNull BigDecimal> getter,
+		@NotNull Consumer<@NotNull BigDecimal> setter
+	) {
+		return OptionUtils.ofInt(text.getKey(), 0, lastIndex, 1,
+			ignored -> formatter.apply(getter.get()),
+			() -> text.path("tooltip").get(),
+			() -> nearestIndex.applyAsInt(getter.get()),
+			index -> {
+				if (nearestIndex.applyAsInt(getter.get()) != index) {
+					setter.accept(valueAt.apply(index));
+				}
+			});
+	}
+
 	private @NotNull OptionInstance<@NotNull Integer> spatialMultiplierScaleOption(
 		@NotNull String key,
 		@NotNull Supplier<@NotNull BigDecimal> getter,
 		@NotNull Consumer<@NotNull BigDecimal> setter
 	) {
-		final @NotNull var text = LanguageUtils.settings("spatial_selector").path(key);
-		return OptionUtils.ofInt(text.getKey(), 0, VirtualPointerSensitivityScale.LAST_INDEX, 1,
-			ignored -> text.get(LanguageUtils.UNIT_MULTIPLIER.get(OptionUtils.formatDecimal(getter.get()))),
-			() -> text.path("tooltip").get(),
-			() -> VirtualPointerSensitivityScale.nearestIndex(getter.get()),
-			index -> {
-				if (VirtualPointerSensitivityScale.nearestIndex(getter.get()) != index) {
-					setter.accept(VirtualPointerSensitivityScale.valueAt(index));
-				}
-			});
+		final @NotNull LanguageUtils text = LanguageUtils.settings("spatial_selector").path(key);
+		return this.spatialScaleOption(text, VirtualPointerSensitivityScale.LAST_INDEX,
+			VirtualPointerSensitivityScale::valueAt, VirtualPointerSensitivityScale::nearestIndex,
+			value -> text.get(LanguageUtils.UNIT_MULTIPLIER.get(OptionUtils.formatDecimal(value))), getter, setter);
 	}
 
 	private @NotNull OptionInstance<@NotNull Integer> getSpatialVirtualPointerSensitivityOption() {
@@ -3308,6 +3328,22 @@ public class SettingsScreen extends OptionsSubScreen {
 		final @NotNull SpatialSelectorSettings selector = Objects.requireNonNull(config.getSpatialSelector());
 		return this.spatialMultiplierScaleOption("inventory_edge_scroll_rate",
 			selector::getInventoryEdgeScrollRate, selector::setInventoryEdgeScrollRate);
+	}
+
+	private @NotNull OptionInstance<@NotNull Integer> getSpatialInventoryWheelSensitivityOption() {
+		final @NotNull SpatialSelectorSettings selector = Objects.requireNonNull(config.getSpatialSelector());
+		return this.spatialMultiplierScaleOption("inventory_wheel_sensitivity",
+			selector::getInventoryWheelSensitivity, selector::setInventoryWheelSensitivity);
+	}
+
+	private @NotNull OptionInstance<@NotNull Integer> getSpatialInventoryWheelAccelerationOption() {
+		final @NotNull SpatialSelectorSettings selector = Objects.requireNonNull(config.getSpatialSelector());
+		final @NotNull LanguageUtils text = LanguageUtils.settings("spatial_selector").path("inventory_wheel_acceleration");
+		return this.spatialScaleOption(text, InventoryWheelAccelerationScale.LAST_INDEX,
+			InventoryWheelAccelerationScale::valueAt, InventoryWheelAccelerationScale::nearestIndex,
+			value -> OptionUtils.decimalSettingLabel(text.getKey(), value, LanguageUtils.VALUE_OFF,
+				LanguageUtils.UNIT_PERCENT.getKey()),
+			selector::getInventoryWheelAcceleration, selector::setInventoryWheelAcceleration);
 	}
 
 	private void addSpatialThresholdPair(Setting deadzoneSetting, Setting strokeSetting) {
