@@ -843,8 +843,8 @@ public final class SpatialOverlayRenderer {
 			boolean relayoutFrom(@Nullable FrameGeometry previous) {
 				return previous != null && (width != previous.width || height != previous.height
 					|| !inventoryMetrics.equals(previous.inventoryMetrics)
-					|| itemMenu != null && itemMenu.equals(previous.itemMenu)
-						&& (!itemOrigin.equals(previous.itemOrigin) || retainedPanelY != previous.retainedPanelY));
+					|| itemMenu != null && (itemMenu.equals(previous.itemMenu) && !itemOrigin.equals(previous.itemOrigin)
+						|| Math.abs(retainedPanelY - previous.retainedPanelY) > 1.0e-9));
 			}
 		}
 
@@ -983,7 +983,8 @@ public final class SpatialOverlayRenderer {
 			// key to another index without changing capacity or the menu's origin.
 			boolean retaining = inventory != null && inventory.open() && inventory.retainedRowKey() != null;
 			@NotNull FrameGeometry geometry = new FrameGeometry(guiWidth, guiHeight, retaining ? activeMenu : null, origin, metrics,
-				freeList, retaining && !inventory.free() ? metrics.layout(inventory, 0, 0).centerY() : 0);
+				freeList, inventory == null || !inventory.open() || inventory.free() ? Double.NaN
+					: retaining ? metrics.layout(inventory, 0, 0).centerY() : inventory.glideBaseY());
 			if (owner != generation) return RowLayout.NONE;
 			attempt.plan(Stage.FRAME);
 			boolean relayout = geometry.relayoutFrom(frameGeometry);
@@ -1943,9 +1944,8 @@ public final class SpatialOverlayRenderer {
 				state = new SpatialOverlayTransitions.State<>(state.key(), state.x() + layout.centerX(), state.y() + layout.centerY(),
 					1.0, state.alpha(), state.present(), panel, state.backgroundAlpha());
 				states.set(i, state);
-			} else if (state.present() && source.view().retainedRowKey() != null && Double.isFinite(source.view().selectedRowCenterY())
-				&& state.scale() != 1.0) {
-				// If Forward interrupted the panel entrance, scale about the frozen row, not the new panel center.
+			} else if (state.present() && source.view().retainedRowKey() != null && Double.isFinite(source.view().selectedRowCenterY())) {
+				// Forward and discovery can share the first menu frame, even at full scale.
 				double anchor = source.view().selectedRowCenterY();
 				double y = height / 2 + anchor + (layout.centerY() - anchor) * state.scale();
 				state = new SpatialOverlayTransitions.State<>(state.key(), state.x(), y, state.scale(), state.alpha(), true, panel,
@@ -2027,7 +2027,9 @@ public final class SpatialOverlayRenderer {
 		double dy = next.centerY() - previous.centerY();
 		@NotNull Paint paint = state.data();
 		if (paint instanceof PanelPaint) {
-			// Free's pose is the GUI origin; expansion adds the new relative center exactly once.
+			// A Free panel stores its transition position at the GUI origin (screen
+			// center). Its layout center is a relative offset that expansion adds once,
+			// so remeasurement must leave dx and dy at zero.
 			if (source.view().free()) dx = dy = 0;
 			paint = new PanelPaint(next.width(), next.height(), next.headerHeight(),
 				new InventoryGeometry(source.view(), next, source.listActive(), source.motion()));
@@ -2232,7 +2234,10 @@ public final class SpatialOverlayRenderer {
 		}
 	}
 
-	/** Preserve the provisional total even if the localized qualifier or the selection cannot fit. */
+	/**
+	 * If the localized progress label is too wide, mark the running total with {@code +}.
+	 * A narrower header drops the row number first, then the count, leaving just the sign.
+	 */
 	static @NotNull InventoryText inventoryHeader(@NotNull HeaderPaint header, double scale,
 		@NotNull ToIntFunction<@NotNull FormattedText> widths, @NotNull StringSplitter splitter) {
 		@Nullable SpatialInventoryView view = header.geometry() == null ? null : header.geometry().view();
@@ -2395,10 +2400,8 @@ public final class SpatialOverlayRenderer {
 
 	private static void clipIcon(@NotNull WheelQuadBatch batch, @NotNull RowPaint row, int x, @NotNull Runnable draw) {
 		// A resource pack's model can extend well beyond its GUI slot even on a full row.
-		double halfHeight = Math.min(row.height(), ITEM_ICON_SIZE) / 2;
 		if (row.partial()) batch.hardFlush();
-		inventoryClip(batch, Math.max(x, -row.width() / 2), -halfHeight, Math.min(x + ITEM_ICON_SIZE, row.width() / 2),
-			halfHeight, row, true, draw);
+		inventoryClip(batch, x, -ITEM_ICON_SIZE / 2, x + ITEM_ICON_SIZE, ITEM_ICON_SIZE / 2, row, true, draw);
 	}
 
 	/** Production row text submission, after the unchanged native icon slot has been reserved. */
@@ -2518,9 +2521,20 @@ public final class SpatialOverlayRenderer {
 		@NotNull Matrix4f transform = graphics.pose().last().pose();
 		@NotNull Vector3f near = transform.transformPosition((float) x, (float) y, 0.0f, new Vector3f());
 		@NotNull Vector3f far = transform.transformPosition((float) right, (float) bottom, 0.0f, new Vector3f());
-		int topEdge = (int) (icon ? Math.ceil(near.y()) : Math.floor(near.y()));
-		int bottomEdge = (int) (icon ? Math.floor(far.y()) : Math.ceil(far.y()));
-		if (icon && (topEdge >= bottomEdge || Math.ceil(near.x()) >= Math.floor(far.x()))) return;
+		int leftEdge = (int) Math.ceil(near.x()), rightEdge = (int) Math.floor(far.x());
+		int topEdge = (int) Math.floor(near.y()), bottomEdge = (int) Math.ceil(far.y());
+		if (icon && row != null) {
+			// Enclose the subpixel icon, but round the containing row and strip inward.
+			leftEdge = (int) Math.floor(near.x());
+			rightEdge = (int) Math.ceil(far.x());
+			transform.transformPosition((float) (-row.width() / 2), (float) (-row.height() / 2), 0, near);
+			transform.transformPosition((float) (row.width() / 2), (float) (row.height() / 2), 0, far);
+			leftEdge = Math.max(leftEdge, (int) Math.ceil(near.x()));
+			rightEdge = Math.min(rightEdge, (int) Math.floor(far.x()));
+			topEdge = Math.max(topEdge, (int) Math.ceil(near.y()));
+			bottomEdge = Math.min(bottomEdge, (int) Math.floor(far.y()));
+			if (leftEdge >= rightEdge || topEdge >= bottomEdge) return;
+		}
 		if (row != null && row.geometry() != null && row.partial()) {
 			@NotNull SpatialInventoryLayout layout = row.geometry().layout();
 			double center = layout.rowCenterY(row.index());
@@ -2533,8 +2547,7 @@ public final class SpatialOverlayRenderer {
 		batch.beforeForeign();
 		@NotNull Stage stage = batch.attempt.stage;
 		batch.attempt.stage = Stage.CLIP;
-		graphics.enableScissor((int) Math.ceil(near.x()), topEdge,
-			Math.max((int) Math.ceil(near.x()), (int) Math.floor(far.x())), bottomEdge);
+		graphics.enableScissor(leftEdge, topEdge, Math.max(leftEdge, rightEdge), bottomEdge);
 		batch.attempt.stage = stage;
 		try {
 			draw.run();

@@ -495,7 +495,7 @@ class SpatialInventoryMotionTest {
 		}
 	}
 
-	private static @NotNull State<@NotNull VisualKey, @NotNull Paint> iconRow(@NotNull InventoryInteractionMode mode,
+	private static @NotNull Painter iconPanel(@NotNull InventoryInteractionMode mode,
 		@NotNull InventoryResourceKind kind, int index, double start) {
 		@NotNull Painter painter = new Painter();
 		@NotNull List<@NotNull Row> rows = new ArrayList<>(view(4, index, start, 3).rows());
@@ -504,51 +504,118 @@ class SpatialInventoryMotionTest {
 			? new SpatialInventoryView.RowDisplay(name, new ItemStack(Items.STONE)) : new SpatialInventoryView.RowDisplay(name, Fluids.WATER);
 		rows.set(index, new Row(kind, "icon", "icon", 3L, null, null, Status.READY, 0x123456, display));
 		painter.draw(new SpatialInventoryView("icons", true, rows, index, start, 3, true, Status.READY, 0, 0).withInteraction(mode), REDUCED, 0);
-		return painter.rows().get(index);
+		return painter;
+	}
+
+	private static final int ICON_COLOR = 0xFF876543;
+
+	@NotNullByDefault
+	private record IconQuad(double left, double top, double right, double bottom, RecordingWheelGraphics.@NotNull Clip clip) {}
+
+	private static @NotNull IconQuad submittedIcon(@NotNull RecordingWheelGraphics graphics) {
+		RecordingWheelGraphics.@NotNull Batch icon = graphics.batches().stream()
+			.filter((RecordingWheelGraphics.@NotNull Batch batch) -> batch.vertices().getFirst().argb() == ICON_COLOR)
+			.findFirst().orElseThrow();
+		RecordingWheelGraphics.@Nullable Clip clip = icon.clip();
+		assertNotNull(clip, "even a fully visible icon needs a slot clip");
+		@NotNull @Unmodifiable List<RecordingWheelGraphics.@NotNull Vertex> vertices = icon.vertices();
+		assertEquals(4, vertices.size());
+		return new IconQuad(vertices.stream().mapToDouble(RecordingWheelGraphics.Vertex::x).min().orElseThrow(),
+			vertices.stream().mapToDouble(RecordingWheelGraphics.Vertex::y).min().orElseThrow(),
+			vertices.stream().mapToDouble(RecordingWheelGraphics.Vertex::x).max().orElseThrow(),
+			vertices.stream().mapToDouble(RecordingWheelGraphics.Vertex::y).max().orElseThrow(), clip);
+	}
+
+	/** The integer clip contains the entire transformed interval. Removing either edge pixel would cut it. */
+	private static void assertTightCover(int start, int end, double near, double far) {
+		assertTrue(start <= near && far <= end, () -> "clip [" + start + ", " + end + ") cuts icon [" + near + ", " + far + ")");
+		assertTrue(start + 1 > near && end - 1 < far, "the clip must not grant an oversized model an extra pixel");
+	}
+
+	private static @NotNull IconQuad drawFullRowIcon(@NotNull State<@NotNull VisualKey, @NotNull Paint> row,
+		double dx, double dy, int overhang) throws ReflectiveOperationException {
+		@NotNull RowPaint paint = (RowPaint) row.data();
+		assertEquals(1, row.alpha());
+		@NotNull RecordingWheelGraphics graphics = new RecordingWheelGraphics();
+		@NotNull WheelQuadBatch batch = new WheelQuadBatch(graphics);
+		graphics.pose().pushPose();
+		graphics.pose().translate(row.x() + dx, row.y() + dy, 0);
+		SpatialOverlayRenderer.paintRow(batch, RecordingWheelGraphics.markerFont(), paint, REDUCED, row.alpha(), row.backgroundAlpha(), new TextHost(),
+			(@NotNull GuiGraphics gui, @NotNull ItemStack stack, int x, int y, float tint, float alpha,
+				@NotNull Row item, @NotNull WheelRenderAttempt attempt) -> {
+				assertEquals(InventoryResourceKind.ITEM, paint.row().resourceKind());
+				assertTrue(stack.is(Items.STONE));
+				fillIcon(gui, x, y, tint, alpha, overhang);
+			}, (@NotNull GuiGraphics gui, @NotNull Fluid fluid, @Nullable String id, int x, int y, float tint, float alpha) -> {
+				assertEquals(InventoryResourceKind.FLUID, paint.row().resourceKind());
+				assertSame(Fluids.WATER, fluid);
+				fillIcon(gui, x, y, tint, alpha, overhang);
+			});
+		graphics.pose().popPose();
+		batch.finish();
+		assertTrue(graphics.pose().clear());
+		return submittedIcon(graphics);
+	}
+
+	private static void fillIcon(@NotNull GuiGraphics graphics, int x, int y, float tint, float alpha, int overhang) {
+		assertEquals(1f, tint);
+		assertEquals(1f, alpha);
+		graphics.fill(x - overhang, y - overhang, x + 16 + overhang, y + 16 + overhang, ICON_COLOR);
+	}
+
+	@ParameterizedTest
+	@CsvSource({"FREE,ITEM,0.5,0.5", "FREE,FLUID,0.5,0.5", "FULL_MAPPING,ITEM,0.5,0.5", "FULL_MAPPING,FLUID,0.5,0.5",
+		"FREE,ITEM,0.25,0.75", "FREE,FLUID,0.25,0.75", "FULL_MAPPING,ITEM,0.25,0.75", "FULL_MAPPING,FLUID,0.25,0.75"})
+	void aFullIconKeepsAllSixteenPixelsAndItsSubpixelPose(@NotNull InventoryInteractionMode mode,
+		@NotNull InventoryResourceKind kind, double fractionX, double fractionY) throws ReflectiveOperationException {
+		@NotNull State<@NotNull VisualKey, @NotNull Paint> row = iconPanel(mode, kind, 1, 0).rows().get(1);
+		double x = Math.floor(row.x()) + fractionX, y = Math.floor(row.y()) + fractionY;
+		@NotNull IconQuad icon = drawFullRowIcon(row, x - row.x(), y - row.y(), 0);
+		assertEquals(16, icon.right() - icon.left(), 1e-5);
+		assertEquals(16, icon.bottom() - icon.top(), 1e-5);
+		assertEquals(fractionX, icon.left() - Math.floor(icon.left()), 1e-5, "the icon follows the row, not the scissor grid");
+		assertEquals(y, (icon.top() + icon.bottom()) / 2, 1e-5);
+		assertAll(() -> assertTightCover(icon.clip().left(), icon.clip().right(), icon.left(), icon.right()),
+			() -> assertTightCover(icon.clip().top(), icon.clip().bottom(), icon.top(), icon.bottom()));
 	}
 
 	@ParameterizedTest @CsvSource({"FREE,ITEM", "FREE,FLUID", "FULL_MAPPING,ITEM", "FULL_MAPPING,FLUID"})
 	void oversizedModelsOnFullRowsBesideASliverCannotEscapeTheirIconSlot(@NotNull InventoryInteractionMode mode,
 		@NotNull InventoryResourceKind kind) throws ReflectiveOperationException {
 		boolean atBottom = kind == InventoryResourceKind.ITEM;
-		@NotNull State<@NotNull VisualKey, @NotNull Paint> row = iconRow(mode, kind, atBottom ? 2 : 1, atBottom ? 0.005 : 0.995);
+		int index = atBottom ? 2 : 1;
+		@NotNull Painter painter = iconPanel(mode, kind, index, atBottom ? 0.005 : 0.995);
+		@NotNull State<@NotNull VisualKey, @NotNull Paint> row = painter.rows().get(index);
 		@NotNull RowPaint paint = (RowPaint) row.data();
-		assertEquals(1, row.alpha());
-		@NotNull RecordingWheelGraphics graphics = new RecordingWheelGraphics();
-		@NotNull WheelQuadBatch batch = new WheelQuadBatch(graphics);
-		graphics.pose().pushPose();
-		graphics.pose().translate(row.x(), row.y(), 0);
-		SpatialOverlayRenderer.paintRow(batch, RecordingWheelGraphics.markerFont(), paint, REDUCED, row.alpha(), row.backgroundAlpha(), new TextHost(),
-			(@NotNull GuiGraphics gui, @NotNull ItemStack stack, int x, int y, float tint, float alpha,
-				@NotNull Row item, @NotNull WheelRenderAttempt attempt) -> oversizedIcon(gui, x, y),
-			(@NotNull GuiGraphics gui, @NotNull Fluid fluid, @Nullable String id, int x, int y, float tint, float alpha) ->
-				oversizedIcon(gui, x, y));
-		graphics.pose().popPose();
-		batch.finish();
-		assertTrue(graphics.pose().clear());
-		RecordingWheelGraphics.@NotNull Batch icon = graphics.batches().stream()
-			.filter(submission -> submission.vertices().getFirst().argb() == 0xFF876543).findFirst().orElseThrow();
-		RecordingWheelGraphics.@Nullable Clip clip = icon.clip();
-		assertNotNull(clip, "Full Mapping must also clip an otherwise fully visible icon");
-		double centerX = icon.vertices().stream().mapToDouble(RecordingWheelGraphics.Vertex::x).average().orElseThrow();
-		assertEquals(Math.ceil(centerX - 8), clip.left());
-		assertEquals(Math.floor(centerX + 8), clip.right());
-		assertEquals(Math.ceil(row.y() - 8), clip.top());
-		assertEquals(Math.floor(row.y() + 8), clip.bottom());
-		assertTrue(icon.vertices().stream().anyMatch(vertex -> vertex.y() < row.y() - paint.height() / 2));
-		assertTrue(icon.vertices().stream().anyMatch(vertex -> vertex.y() > row.y() + paint.height() / 2));
-	}
-
-	private static void oversizedIcon(@NotNull GuiGraphics graphics, int x, int y) {
-		// Model a resource pack's 3x GUI transform, centered on the normal 16-pixel slot.
-		graphics.fill(x - 16, y - 16, x + 32, y + 32, 0xFF876543);
+		@NotNull State<@NotNull VisualKey, @NotNull Paint> header = painter.state(HeaderPaint.class);
+		@NotNull State<@NotNull VisualKey, @NotNull Paint> footer = painter.state(FooterPaint.class);
+		// Compare a resource pack's 3x model with a normal icon drawn in exactly the same fractional pose.
+		@NotNull IconQuad normal = drawFullRowIcon(row, 0.5, 0, 0);
+		@NotNull IconQuad model = drawFullRowIcon(row, 0.5, 0, 16);
+		RecordingWheelGraphics.@NotNull Clip clip = model.clip();
+		assertEquals(normal.clip(), clip);
+		assertTightCover(clip.left(), clip.right(), normal.left(), normal.right());
+		assertTightCover(clip.top(), clip.bottom(), normal.top(), normal.bottom());
+		double rowTop = row.y() - paint.height() / 2, rowBottom = row.y() + paint.height() / 2;
+		assertTrue(model.top() < rowTop && model.bottom() > rowBottom);
+		assertTrue(clip.top() >= rowTop && clip.bottom() <= rowBottom);
+		assertTrue(clip.left() >= row.x() + 0.5 - paint.width() / 2 && clip.right() <= row.x() + 0.5 + paint.width() / 2);
+		assertTrue(clip.top() >= header.y() + ((HeaderPaint) header.data()).height() / 2);
+		assertTrue(clip.bottom() <= footer.y() - ((FooterPaint) footer.data()).height() / 2);
 	}
 
 	@ParameterizedTest @CsvSource({"FREE,ITEM", "FREE,FLUID", "FULL_MAPPING,ITEM", "FULL_MAPPING,FLUID"})
 	@SuppressWarnings("deprecation") // Exercise the host managed buffer lifecycle, not a mock queue.
 	void partialIconsShareTheRowFadeAndClipWithoutTintingOrClippingAdjacentBatches(@NotNull InventoryInteractionMode mode,
 		@NotNull InventoryResourceKind kind) throws ReflectiveOperationException {
-		@NotNull State<@NotNull VisualKey, @NotNull Paint> row = iconRow(mode, kind, kind == InventoryResourceKind.ITEM ? 0 : 3, 0.5);
+		boolean atTop = kind == InventoryResourceKind.ITEM;
+		int index = atTop ? 0 : 3;
+		@NotNull Painter painter = iconPanel(mode, kind, index, 0.5);
+		@NotNull State<@NotNull VisualKey, @NotNull Paint> row = painter.rows().get(index);
+		@NotNull State<@NotNull VisualKey, @NotNull Paint> header = painter.state(HeaderPaint.class);
+		@NotNull State<@NotNull VisualKey, @NotNull Paint> footer = painter.state(FooterPaint.class);
+		double edge = atTop ? header.y() + ((HeaderPaint) header.data()).height() / 2
+			: footer.y() - ((FooterPaint) footer.data()).height() / 2;
 		@NotNull RecordingWheelGraphics graphics = new RecordingWheelGraphics();
 		@NotNull WheelQuadBatch batch = new WheelQuadBatch(graphics);
 		@NotNull List<@NotNull InventoryResourceKind> routes = new ArrayList<>();
@@ -561,11 +628,11 @@ class SpatialInventoryMotionTest {
 				row.alpha(), row.backgroundAlpha(), new TextHost(), (@NotNull GuiGraphics gui, @NotNull ItemStack stack, int x, int y, float tint,
 					float alpha, @NotNull Row item, @NotNull WheelRenderAttempt attempt) -> {
 					assertTrue(stack.is(Items.STONE));
-					assertIconClip(graphics, row.y(), true, tint, alpha);
+					paintHalfIcon(gui, x, y, tint, alpha);
 					routes.add(InventoryResourceKind.ITEM);
 				}, (@NotNull GuiGraphics gui, @NotNull Fluid fluid, @Nullable String id, int x, int y, float tint, float alpha) -> {
 					assertSame(Fluids.WATER, fluid);
-					assertIconClip(graphics, row.y(), false, tint, alpha);
+					paintHalfIcon(gui, x, y, tint, alpha);
 					routes.add(InventoryResourceKind.FLUID);
 				});
 			graphics.pose().popPose();
@@ -578,26 +645,31 @@ class SpatialInventoryMotionTest {
 		assertNull(graphics.batches().getLast().clip());
 		assertEquals(12, graphics.batches().stream().filter(b -> b.clip() == null).flatMap(b -> b.vertices().stream())
 			.filter(v -> v.argb() == 0xFF123123).count(), "all three unrelated quads submit outside the row clip");
+		@NotNull IconQuad icon = submittedIcon(graphics);
+		RecordingWheelGraphics.@NotNull Clip clip = icon.clip();
+		assertTightCover(clip.left(), clip.right(), icon.left(), icon.right());
+		assertEquals(edge, (icon.top() + icon.bottom()) / 2, 1e-5, "the data edge cuts through the original icon center");
+		assertTrue(clip.top() < clip.bottom());
+		if (atTop) {
+			assertTrue(edge <= clip.top() && clip.top() < edge + 1, "stop at the first whole pixel below the header");
+			assertTrue(icon.bottom() <= clip.bottom() && clip.bottom() < icon.bottom() + 1, "preserve the icon's lower edge");
+		} else {
+			assertTrue(edge - 1 < clip.bottom() && clip.bottom() <= edge, "stop at the last whole pixel above the footer");
+			assertTrue(icon.top() - 1 < clip.top() && clip.top() <= icon.top(), "preserve the icon's upper edge");
+		}
 	}
 
-	private static void assertIconClip(@NotNull RecordingWheelGraphics graphics, double edge, boolean top, float tint, float alpha) {
+	private static void paintHalfIcon(@NotNull GuiGraphics graphics, int x, int y, float tint, float alpha) {
 		assertEquals(1.0f, tint);
 		assertEquals(0.5f, alpha);
-		RecordingWheelGraphics.@Nullable Clip clip = assertInstanceOf(RecordingWheelGraphics.ClipChange.class,
-			graphics.events().getLast()).clip();
-		assertNotNull(clip);
-		if (top) {
-			assertEquals(Math.ceil(edge), clip.top());
-			assertEquals(Math.floor(edge + 8), clip.bottom(), "only the lower half of the icon slot is visible");
-		} else {
-			assertEquals(Math.floor(edge), clip.bottom());
-			assertEquals(Math.ceil(edge - 8), clip.top(), "only the upper half of the icon slot is visible");
-		}
+		graphics.fill(x, y, x + 16, y + 16, ICON_COLOR);
+		graphics.flush(); // Submit the terminal icon while its clip is live, even in a managed GUI batch.
 	}
 
 	@ParameterizedTest @ValueSource(booleans = {true, false})
 	void failingClippedItemNeverFlushesPartialWorkAndRestoresOnlyAtKnownHudEntry(boolean hud) throws ReflectiveOperationException {
-		@NotNull State<@NotNull VisualKey, @NotNull Paint> row = iconRow(InventoryInteractionMode.FULL_MAPPING, InventoryResourceKind.ITEM, 0, 0.5);
+		@NotNull State<@NotNull VisualKey, @NotNull Paint> row = iconPanel(InventoryInteractionMode.FULL_MAPPING,
+			InventoryResourceKind.ITEM, 0, 0.5).rows().getFirst();
 		@NotNull RecordingWheelGraphics graphics = new RecordingWheelGraphics();
 		@NotNull WheelQuadBatch batch = new WheelQuadBatch(graphics, hud ? SpatialOverlayRenderer.FrameEntry.UNMANAGED_HUD_HEAD
 			: SpatialOverlayRenderer.FrameEntry.UNKNOWN);
@@ -607,7 +679,12 @@ class SpatialInventoryMotionTest {
 			RecordingWheelGraphics.markerFont(), (RowPaint) row.data(), REDUCED, row.alpha(), row.backgroundAlpha(), new TextHost(),
 			(@NotNull GuiGraphics gui, @NotNull ItemStack stack, int x, int y, float tint, float alpha,
 				@NotNull Row item, @NotNull WheelRenderAttempt attempt) -> {
-				assertIconClip(graphics, row.y(), true, tint, alpha);
+				assertEquals(1f, tint);
+				assertEquals(0.5f, alpha);
+				RecordingWheelGraphics.@Nullable Clip clip = assertInstanceOf(RecordingWheelGraphics.ClipChange.class,
+					graphics.events().getLast()).clip();
+				assertNotNull(clip);
+				assertTrue(clip.top() >= row.y() && clip.bottom() > clip.top());
 				graphics.queueMarker(RecordingWheelGraphics.foreignType(), 0xFF010203);
 				throw failure;
 			}, SpatialFluidIconRenderer::draw)));

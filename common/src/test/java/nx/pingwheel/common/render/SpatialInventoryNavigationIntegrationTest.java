@@ -1482,17 +1482,18 @@ class SpatialInventoryNavigationIntegrationTest {
 	}
 
 	@ParameterizedTest
-	@CsvSource({"90, 0", "110, 4"})
-	void sameWidthDiscoveryKeepsTheEnteredRowAtTheReturnAnchorThroughoutGrowth(int quantity, int expectedIndex) {
+	@CsvSource({"90, 0, true", "110, 4, true", "90, 0, false", "110, 4, false"})
+	void sameWidthDiscoveryKeepsTheEnteredRowAtTheReturnAnchorThroughoutGrowth(
+		int quantity, int expectedIndex, boolean settleMenu) {
 		@NotNull Fixture f = new Fixture(1600, 1000, false, 0);
 		f.painter.localizedInventoryLabels = true;
 		SpatialSelectorSession.@NotNull ContentProjection<@NotNull String> initial = f.projection(List.of(f.row("k0", 100)));
 		f.pending = new SpatialSelectorSession.ContentProjection<>(initial.fence(), initial.revision(), true,
 			initial.status(), initial.properties(), initial.inventory());
 		f.frame(f.now + 1);
-		f.openList(false);
+		f.openList(false); // The list is settled in both cases.
 		f.side(-f.backSign(), f.settings.stroke() + 1);
-		f.settle();
+		if (settleMenu) f.settle(); // Otherwise discovery arrives before the first child paint.
 		assertEquals(1, f.snapshot().inventory().entries().size());
 		assertEquals("k0", f.snapshot().inventoryView().retainedRowKey());
 		SpatialController.@NotNull Point anchor = f.menu().parentOrigin();
@@ -1500,6 +1501,7 @@ class SpatialInventoryNavigationIntegrationTest {
 		double original = paintedRowY(f.painter, "k0");
 		f.pending = f.projection(IntStream.rangeClosed(1, 4).mapToObj(index -> f.row("k" + index, quantity + index)).toList());
 		long changed = f.now + 1;
+		@NotNull List<@NotNull Double> offsets = new ArrayList<>();
 		for (long elapsed : new long @NotNull @Unmodifiable [] {0, 80, 160}) {
 			f.frame(changed + elapsed);
 			SpatialSelectorSession.@NotNull Snapshot state = f.snapshot();
@@ -1508,10 +1510,14 @@ class SpatialInventoryNavigationIntegrationTest {
 			assertEquals(width, f.geometry.width(), "a width relayout must not mask a stale panel center");
 			assertEquals(anchor, f.menu().parentOrigin());
 			assertEquals(List.of("k0"), paintedWindow(f.painter));
+			assertEquals(state.viewport().centerX() + state.viewport().viewX() + anchor.x(),
+				inventoryLayer(f.painter, SpatialOverlayRenderer.RowPaint.class).x(), 1e-8);
 			double projected = state.viewport().centerY() + state.viewport().viewY() + anchor.y();
-			assertEquals(original, projected, 1e-8);
-			assertEquals(projected, paintedRowY(f.painter, "k0"), 1e-8, "frozen return anchor at +" + elapsed + " ms");
+			if (settleMenu) assertEquals(original, projected, 1e-8);
+			offsets.add(paintedRowY(f.painter, "k0") - projected);
 		}
+		assertTrue(offsets.stream().allMatch((@NotNull Double offset) -> Math.abs(offset) <= 1e-8),
+			() -> "painted row Y minus projected return anchor at +0/80/160 ms: " + offsets);
 	}
 
 	@ParameterizedTest
