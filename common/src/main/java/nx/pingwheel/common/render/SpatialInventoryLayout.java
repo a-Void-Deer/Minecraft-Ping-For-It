@@ -12,7 +12,11 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 
-/** Pure GUI-space geometry. The strip spans {@code count} row heights, even between whole rows. */
+/**
+ * Pure GUI-space geometry. The visible area is {@code count} full row heights
+ * tall. When the window starts partway through a row, {@link #first()} through
+ * {@link #endExclusive()} (exclusive) can include one extra row.
+ */
 @NotNullByDefault
 public record SpatialInventoryLayout(double windowStart, int count, double centerX, double centerY,
 	double width, double height, double headerHeight, double rowHeight, double footerHeight, double gutterWidth) {
@@ -49,8 +53,9 @@ public record SpatialInventoryLayout(double windowStart, int count, double cente
 				if (view.free()) {
 					start = InventoryListModel.restoredStart(selected, selected - start, total, capacity);
 				} else {
-					// An interior fractional window identifies the continuous mapped center.
-					// Whole-row and endpoint projections retain their compatibility centering.
+					// If the window start is fractional and its old midpoint is within half
+					// a row of the selected row, keep that midpoint and center the new
+					// capacity on it. Otherwise center the selected row instead.
 					double center = start + (view.visibleRows() - 1) * 0.5;
 					start = start != view.windowFirst() && Math.abs(center - selected) <= 0.5
 						? center - (capacity - 1) * 0.5 : selected - capacity / 2;
@@ -251,7 +256,11 @@ public record SpatialInventoryLayout(double windowStart, int count, double cente
 	/** Free reserves the right-hand strip even when the scrollbar is hidden. Side gestures still use the outer panel. */
 	public double rowRight() { return centerX + width / 2.0 - gutterWidth; }
 
-	/** The gutter owns its left edge. Without a gutter both panel edges belong to the row. */
+	/**
+	 * Returns whether {@code x} is inside a row's horizontal span. The right-hand
+	 * gutter owns the boundary at its left edge, so rows end before
+	 * {@link #rowRight()}. Without a gutter, both panel edges belong to the row.
+	 */
 	public boolean containsRowX(double x) {
 		return x >= centerX - width / 2.0 && (gutterWidth > 0.0 ? x < rowRight() : x <= rowRight());
 	}
@@ -260,7 +269,12 @@ public record SpatialInventoryLayout(double windowStart, int count, double cente
 		return containsRowX(x) && containsRowY(y) ? rowAt(y) : -1;
 	}
 
-	/** Saturate to the visible window. Compare actual edges to avoid rounding a point just below a seam up. */
+	/**
+	 * Returns the row at {@code y}, saturating to the first or last visible row
+	 * outside the strip. A point exactly on a row edge belongs to the row that
+	 * starts there, and a point just short of the edge stays in the earlier row
+	 * instead of rounding across it.
+	 */
 	public int rowAt(double y) {
 		if (count == 0 || !Double.isFinite(y)) return -1;
 		int low = first(), high = endExclusive();
@@ -281,7 +295,12 @@ public record SpatialInventoryLayout(double windowStart, int count, double cente
 			: rowsTop() + (index - windowStart + 0.5) * rowHeight;
 	}
 
-	/** Work in row units so translation and scale cannot change edge opacity. */
+	/**
+	 * Returns the fraction of a row's full height inside the visible rows area:
+	 * 1 for a whole row, the exposed share for a partially clipped row at either
+	 * end, and 0 outside the window. Computed from the window offset in row units
+	 * so translation and scale cannot change edge opacity.
+	 */
 	public double visibleFraction(int index) {
 		int first = first();
 		if (index < first || index >= endExclusive()) return 0.0;

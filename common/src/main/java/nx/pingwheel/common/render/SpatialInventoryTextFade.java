@@ -56,8 +56,9 @@ final class SpatialInventoryTextFade implements AutoCloseable {
 		// Quantize the final result independently of the full row's font-safe byte.
 		int output = WheelOpacity.alphaChannel((color >>> 24) * alpha);
 		if (output == 0) return;
-		// Dividing the composed value by the visible fraction could round 25.5
-		// down to 25 instead of 26, flickering across the native 0.1 cutoff.
+		// Dividing the composed alpha back by the visible fraction can produce a
+		// value slightly below 25.5, which rounds to 25 instead of 26 and flickers
+		// across the native 0.1 glyph cutoff. Quantize from the full-row alpha instead.
 		int vertex = Math.max(4, WheelOpacity.alphaChannel((color >>> 24) * fullAlpha));
 		@NotNull GuiGraphics graphics = batch.graphics();
 		@NotNull PoseStack pose = graphics.pose();

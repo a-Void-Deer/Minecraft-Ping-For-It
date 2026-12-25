@@ -7,11 +7,10 @@ import org.jetbrains.annotations.Nullable;
 import java.util.Locale;
 
 /**
- * Selects how pointer movement chooses rows in the spatial inventory page.
+ * Determines how the pointer selects an inventory row.
  *
- * <p>This is a client-only interaction preference. Persisted values use the
- * uppercase enum names; translation keys and value labels use
- * {@link #toString()}.</p>
+ * <p>The client saves the uppercase enum name. Translation keys use the
+ * lowercase name from {@link #toString()}.</p>
  */
 @NotNullByDefault
 public enum InventoryInteractionMode {

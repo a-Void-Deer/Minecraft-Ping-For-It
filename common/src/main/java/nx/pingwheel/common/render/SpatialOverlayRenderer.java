@@ -2388,8 +2388,8 @@ public final class SpatialOverlayRenderer {
 			paintRowFills(paint, style, alpha, backgroundAlpha, batch);
 			return;
 		}
-		// Integer fill bounds share a half-pixel bias at odd heights. Offset only
-		// the quads; text, icons and the clip already use the true row pose.
+		// Rounding an odd row height shifts the fill by half a pixel. Correct only
+		// the quads because the text, icons and clip already follow the row.
 		@NotNull PoseStack pose = batch.graphics().pose();
 		pose.pushPose();
 		try (@NotNull Cleanup pop = pose::popPose) {

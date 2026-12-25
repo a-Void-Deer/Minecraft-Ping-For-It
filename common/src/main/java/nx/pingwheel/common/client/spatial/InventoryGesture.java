@@ -359,8 +359,10 @@ public final class InventoryGesture {
 	}
 
 	/**
-	 * A half row is a selection tie; a whole row becomes one after a half-step wheel input.
-	 * Compare in the original coordinates if projection rounded a neighbor onto or across the mark.
+	 * Converting between pointer Y and row position can round a value across a
+	 * selection boundary. Compare with the mark in the original coordinates and
+	 * use the nearest double on the correct side after conversion. Check row
+	 * centers too, since a half-step from a center lands exactly on a boundary.
 	 */
 	private static double preserveSide(double source, double mark, double projected, double projectedMark) {
 		if (source == mark) return projectedMark;
@@ -369,7 +371,7 @@ public final class InventoryGesture {
 		return projected;
 	}
 
-	/** Input and layout changes can start or end an interval but never spend its time. */
+	/** Records when edge scrolling starts or changes direction. The next frame applies the movement. */
 	void observeEdge(@NotNull Point pointer, @NotNull SpatialInventoryLayout layout, @Nullable Viewport viewport, long nowMillis) {
 		edge.observe(pointer.y(), layout, viewport, nowMillis);
 	}
@@ -384,7 +386,7 @@ public final class InventoryGesture {
 		edge.cancel();
 	}
 
-	/** Untimed callbacks share the same timestamp. Live input supplies the interaction clock. */
+	/** Treats an untimed wheel callback as occurring at timestamp 0. Live input supplies the interaction clock. */
 	public boolean wheelRows(double rows) {
 		return wheelRows(rows, 0);
 	}

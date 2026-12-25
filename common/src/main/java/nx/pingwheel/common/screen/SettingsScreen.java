@@ -3286,7 +3286,7 @@ public class SettingsScreen extends OptionsSubScreen {
 			() -> text.path("tooltip").get(), getter, setter);
 	}
 
-	/** The handle uses the nearest stop; the label keeps the exact value until the player changes stops. */
+	/** The handle rests on the nearest stop. The label shows the exact value until the player changes stops. */
 	private @NotNull OptionInstance<@NotNull Integer> spatialScaleOption(
 		@NotNull LanguageUtils text,
 		int lastIndex,

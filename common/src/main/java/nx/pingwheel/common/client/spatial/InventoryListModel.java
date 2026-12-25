@@ -16,22 +16,18 @@ import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 
 /**
- * Pure ordering and selection model for the streamed inventory list.
+ * Tracks row order, selection and the visible window as inventory entries arrive.
  *
- * <p>Entries are supplied by a server store as discovery batches. The model
- * owns only presentation ordering: each resource group is kept separately,
- * ordered by quantity descending with a stable first-seen tie break. A pure
- * quantity update never moves an existing row; while the player has not
- * scrolled vertically a later batch that introduces new keys re-sorts that
- * group, and after a vertical scroll existing positions stay fixed while new
- * keys are sorted internally and appended to their group. Zero-count rows are
- * retained; sparse batches and zero counts never delete a row, while an
- * explicit lane revocation or reset removes only the affected keys. Closing
- * and reopening starts a fresh discovery order and re-sorts.
+ * <p>Each group starts with the largest quantities first. Ties follow discovery
+ * order. New entries can reorder the group until the player scrolls through it.
+ * After that, the model sorts just the new entries and appends them to the group.
+ * Reopening the list sorts all groups again.
  *
- * <p>Free scrolling moves the window independently of the caller's pointer hit.
- * Full Mapping centers the window on a continuous row position and selects its
- * nearest row. Both keep fractional positions across discovery and relayout.
+ * <p>Updating a quantity leaves the row in place, even at zero. A sparse batch
+ * keeps omitted entries. A reset or revocation removes only the affected keys.
+ *
+ * <p>In Free, the caller checks which row is under the pointer after scrolling.
+ * Full Mapping follows a continuous position and selects the nearest row.
  */
 @NotNullByDefault
 public final class InventoryListModel {
@@ -384,7 +380,11 @@ public final class InventoryListModel {
 		else selectMapped(index);
 	}
 
-	/** A Free hit, or -1 outside the rows. A layout refresh is not browsing. */
+	/**
+	 * Selects the row under the pointer in Free, or clears the selection for -1.
+	 * Set {@code browse} for player input so the selected group keeps its order.
+	 * A layout refresh passes {@code false}.
+	 */
 	public void pointAt(int index, boolean browse) {
 		if (!freeMode()) return;
 		selectedKey = keyAt(index);
@@ -435,7 +435,7 @@ public final class InventoryListModel {
 	}
 
 	/**
-	 * Positive deltas move down. Free moves only the window; Full Mapping moves
+	 * Positive deltas move down. Free moves only the window. Full Mapping moves
 	 * the pointer's row coordinate even if there are no hidden rows.
 	 */
 	public boolean scrollBy(double rows) {
@@ -471,7 +471,10 @@ public final class InventoryListModel {
 		if (!freeMode()) selectedKey = keyAt((int) Math.round(position));
 	}
 
-	/** Compatibility inputs report the integer window or selected-row boundaries crossed. */
+	/**
+	 * Scrolls by whole steps and returns the change in row index. Free compares
+	 * the first visible row before and after scrolling. Full Mapping compares the selection.
+	 */
 	public int glide(int steps) {
 		return scrollRows(steps);
 	}
@@ -491,7 +494,9 @@ public final class InventoryListModel {
 		this.backHoverFocused = focused;
 	}
 
-	/** A fractional or boundary-limited vertical scroll still freezes discovery positions. */
+	/**
+	 * Keeps existing rows in order when new entries arrive in the selected group.
+	 */
 	public void markScrolled() {
 		@Nullable Row selected = selectedKey == null ? null : byKey.get(selectedKey);
 		if (selected != null) scrolledKinds.add(selected.resourceKind);

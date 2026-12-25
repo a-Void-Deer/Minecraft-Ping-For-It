@@ -1089,9 +1089,8 @@ public final class ClientPingRuntime {
 	private void refreshInventoryStayPath(long now) {
 		if (!inventorySelectionStay.active()) return;
 		if (isFreeInventoryMode()) {
-			// A packet/reload boundary is not a frame; consume its owned content
-			// and current geometry once so authorization, source revocation and
-			// layout failures are visible before any later release can submit a stale row.
+			// Apply packets and reloads before the next release can use an outdated
+			// row or permission. Only an interaction frame advances edge scrolling.
 			@Nullable var opened = selector;
 			if (opened != null && opened.inventoryPathActive()) {
 				var frame = wheelInputFrame();

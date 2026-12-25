@@ -39,7 +39,9 @@ final class InventoryWheelMotion {
 		if (acceleration.signum() != 0) {
 			if (positive != (rows > 0) || !history.isEmpty() && nowMillis < history.getLast().millis()) reset();
 			positive = rows > 0;
-			// After the rewind check even a signed subtraction overflow is an expired sample.
+			// The rewind check leaves nowMillis at or after every stored timestamp, but
+			// a very large elapsed time can still wrap signed subtraction. Comparing
+			// the difference as unsigned treats that wrapped age as expired.
 			while (!history.isEmpty() && Long.compareUnsigned(nowMillis - history.getFirst().millis(), WINDOW_MILLIS) >= 0)
 				recent = recent.subtract(history.removeFirst().amount());
 
