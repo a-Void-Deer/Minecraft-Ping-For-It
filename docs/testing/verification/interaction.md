@@ -282,8 +282,181 @@ endpoint clamping and held-return rearming. They also cover direct row release
 versus Back focus for edge landings, with same-endpoint batched and split
 native-input streams on both sides and at 1×/1.2× sensitivity.
 
-These are headless model, session and recorded-paint fixtures. They do not verify
-rendered pixels.
+The following tests cover the two [inventory interaction modes](../../architecture/picking/wheel.md#interaction-modes).
+See [client configuration](../../config/client.md#spatial-selector-interaction)
+for the saved choice and default.
+
+### Full Mapping
+
+`InventoryListModelTest` checks which row is nearest as the pointer moves
+between rows. It covers ties, a window centered on the selection and lists
+short enough to fit on one page. `InventoryGestureTest` compares the mouse
+and wheel at exact midpoints and just to either side, including after the
+view moves. It also checks both screen edges, reversing direction and how
+much vertical mouse movement unlocks the pointer after a wheel step. The
+tests vary the Free wheel settings and check that a step in Full Mapping
+still moves the pointer by one row.
+
+`NativeSelectorInputTest` reaches the first and last rows at different GUI
+scales. `SpatialSelectorSessionTest` checks the mode in the snapshot, the
+position of the window and which row is sent on release. Together with
+`InventoryEdgeScrollTest`, it checks that leaving the pointer below the rows
+does not scroll the list. `SpatialInventoryNavigationIntegrationTest` compares
+the recorded crosshair position with the row chosen on release.
+
+### Scrolling and row order in Free
+
+`InventoryListModelTest` checks that pointing at a row leaves the window in
+place. After initial placement or an automatic adjustment to reveal a row,
+new entries can still change the order. Once the player scrolls through a
+group, its existing rows keep their order. Scrolling from one group into the
+other preserves the order in both. Resetting one group lets new entries
+reorder that group alone.
+
+Other cases track which rows remain visible after resizing or reordering.
+Moving the whole panel preserves the selected key, the fractional position
+and the order. When the model replaces the rows, it first looks for the
+selected key, even if that key disappeared briefly. Next it tries a surviving
+row in the old order, then the old index within the new bounds. The tests
+also check an empty list and the first batch of entries.
+
+`InventoryWheelMotionTest` compares one wheel step with several smaller
+movements at the same instant. It checks that sensitivity applies once and
+that acceleration uses the previous 120 ms of travel in the same direction.
+The cases include pauses, reversals, a clock moving backwards and elapsed
+times too large to represent. An extreme input reaches the limit after
+scaling without distorting later steps.
+
+`InventoryGestureTest` compares lists with and without hidden rows. The wheel
+moves the list under the pointer, which can still move freely in both axes.
+Back focus suppresses wheel input but preserves the recent scroll history.
+Repositioning the pointer for a new origin or reopening the list clears that
+history. The tests reverse at each end after a large step and check that
+non-finite inputs leave no movement for a later frame.
+
+`InventoryEdgeScrollTest` compares list positions at known times:
+
+- **Position.** At the top and bottom boundaries the list stays still. Moving
+  even a fraction of a pixel beyond either boundary starts scrolling. The
+  tests include a panel flush with the screen edge, empty and short lists,
+  and a window that shows just one row. At the end of a list, adding a row
+  lets scrolling resume without another mouse movement.
+- **Speed.** The tests sample the constant speed near the rows and the linear
+  increase toward the screen edge. They check the speed at the edge for short
+  lists and several rows of movement per frame on long lists. A new item or
+  fluid counts toward the combined total on the next frame. Moving the panel
+  changes the distance to the edge without changing the distance scrolled.
+- **Input.** Changing the edge rate scales the whole curve. At the same
+  pointer height, changing pointer sensitivity or splitting mouse events
+  gives the same result. Cases combine sideways movement, movement toward the
+  list and wheel input. Back focus still permits automatic scrolling. Crossing
+  from items into fluids fixes the order of both groups without selecting a row.
+- **Timing.** The cases compare fractional rates at different frame rates.
+  They cover the first millisecond, the 50 ms cap and the frame after a stall.
+  Duplicate, reversed, overflowing or premature timestamps add no movement.
+  Returning to row height, changing direction, cancelling or losing the view
+  clears elapsed time. Time spent at an endpoint cannot build up into a jump.
+
+### Selecting and releasing in Free
+
+`FreeInventorySessionIntegrationTest` opens the list from Details, moves the
+pointer, enters row menus and checks what the session sends on release:
+
+- **Entry.** An empty list offers no target or row menu. When rows arrive,
+  the pointer starts at the center of the measured panel or on the nearest
+  row. Earlier movement toward either side cannot complete a new gesture.
+- **Position.** The row below a boundary wins even when the mouse reports
+  several smaller movements or the GUI scale changes. The tests follow the
+  pointer's position within the row through growth, panning and resizing.
+  Enlarging the panel can bring a row under a stationary pointer. If a resize
+  pushes the pointer off screen, moving the mouse takes control back.
+- **Outside a row.** Releasing over the header, footer, either side or the
+  strip reserved for the scrollbar sends nothing. Entering that strip from
+  the header or scrolling while over it cannot select a row. A sideways
+  gesture from a row can cross the strip to open its menu. Crossing the strip
+  adds no distance to the Forward gesture.
+- **Partial rows.** Releasing Ping before the first animation frame lets the
+  session submit the partly visible row. With the pointer still, the row
+  comes fully into view in 200 ms. Moving off it stops the motion. Turning
+  the wheel makes the session check the new position. Opening a menu finishes
+  the movement so the menu can use the row's final center. The tests also
+  complete Forward at the screen edge, where the pointer cannot move farther.
+- **Reduced motion.** Showing the whole row immediately gives the same
+  selection whether a wheel step arrives all at once or in pieces. Appending
+  a row below the visible window between those pieces gives the same result.
+  After a pause, reversal, pointer movement or input reset, the next step
+  starts from the displayed position. Other cases resize the panel, shrink
+  or reorder the list and replace a row. At the end of the list, new entries
+  let scrolling continue from the last visible position.
+- **Menus.** The tests vary Back focus, gestures, dwell and content intent
+  separately. Shrinking the panel with a menu open keeps its row in view.
+  Back returns to the row's center without starting automatic scrolling.
+  Other cases change the row order, permissions or reference. Removing a
+  menu and restoring the same key cannot revive an old action. An automatic
+  return to Details cannot select a parent choice while the intended pointer
+  position is off screen.
+
+The session tests also move the pointer above and below the rows at different
+horizontal positions. Scrolling works over the header and footer and beyond
+either side, starting from the fractional position left by the wheel.
+
+### Preview updates and input ownership
+
+`NativeSelectorContentTest` inserts an item while the pointer rests on a
+fluid and checks the baseline and revision sent on release. If an item
+disappears, a fluid with the same opaque key becomes the target only when
+the pointer reaches it. The tests also remove a selected item and check
+which authorized entry remains. Resetting one group preserves selection,
+order and permissions in the other. Browsing a completed Preview keeps its
+request and uses the latest authorized reference.
+
+`ClientPingRuntimeInteractionTest` checks several event sequences:
+
+- **Press and release.** Changing the mode or any of the pointer, edge or
+  wheel settings during a hold affects the next hold. In Free, release can
+  select a replacement row under a stationary pointer using its new reference.
+  If inventory access ends, release closes the list without a parent action.
+  In Full Mapping, a first batch that arrives just before release cannot
+  supply a selection before the next update.
+- **Frames.** In Free, the tests check when completed Preview updates take
+  effect: on mouse movement, on wheel input and while the list stays open
+  after release. Input outside inventory defers the update until the next
+  interaction frame. Only that frame advances edge scrolling. Applying an
+  update, taking a snapshot or drawing the list adds no movement. When a batch
+  arrives during a resize, the tests check that the panel is measured once
+  and retains its fractional scroll position.
+- **Keep Inventory Selection Open.** The list keeps mouse and wheel input.
+  Scrolling continues through the first release, a wheel step and a new
+  press, even if a frame still reports the key up. Back from a row menu
+  returns to the list. Back from the list closes the selector. A tap over a
+  row refreshes Preview and sends `SELECT` before `CLOSE`. A tap elsewhere
+  closes without a Ping. A long press cancels without selecting a row or
+  using Cancel Marker. The tests distinguish a reset or revocation from a
+  policy purge that preserves the existing grant.
+- **Long-press compatibility.** Automatic scrolling continues when a virtual
+  hold absorbs a physical press or release. When the hold expires, the list
+  can stay open and resume scrolling as new rows arrive. A press that arrives
+  after the deadline can finish the selection once without starting another
+  capture or taking another Unping snapshot.
+
+`NativeSelectorInputTest` passes successive window coordinates to the input
+adapter. It checks that only the owner receives motion and wheel input, and
+that the adapter converts wheel units once. Fractional movements can complete
+one return to the parent. Alternating movements restore the original pointer
+and selection without adding a trail or starting dwell.
+
+The input and runtime tests interrupt mouse ownership during a callback and
+between frames. Only an active Free list with mouse input can advance edge
+scrolling. When input returns, the first frame resets the clock. The next
+frame scrolls at the stationary pointer's height, excluding time away. The
+first mouse position sets a new baseline. The next movement uses the current
+GUI scale. These cases cover resizing, focus changes, reopening, explicit
+reset and the cursor entering the window during a handoff. If the same owner
+keeps control, cursor entry preserves the previous position.
+
+These tests inspect session state, outgoing actions and recorded drawing
+commands. See [manual checks](manual-integration.md#inventory-page-interaction)
+for a running client.
 
 ## Double-click Danger and inventory stay-open
 

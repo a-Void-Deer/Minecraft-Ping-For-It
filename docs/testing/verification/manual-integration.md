@@ -12,7 +12,7 @@ Checked items have been retested. Unchecked items still need verification.
 
 | Environment | Scenarios |
 | --- | --- |
-| Client input | [Selector text](#selector-readability), [Back and ice](#wheel-back-progress-and-ice), [rendering diagnostics and interruption](#rendering-diagnostics-and-wheel-interruption) |
+| Client input | [Selector text](#selector-readability), [inventory page interaction](#inventory-page-interaction), [Back and ice](#wheel-back-progress-and-ice), [rendering diagnostics and interruption](#rendering-diagnostics-and-wheel-interruption) |
 | Client settings and display | [Settings](#settings), [marker scales](#marker-target-presentation), [direction indicator](#direction-indicator) |
 | Connected clients and server | [Negotiation and policy](#presentation-negotiation-and-policy), [world-backed preview](#world-backed-preview-and-property-creation), [local target loss](#local-target-loss), [receipts](#multiplayer-receipts-and-updates), [entity tracking](#entity-tracking-on-a-multiplayer-client) |
 | Multiplayer HUD | [Marker names and extra information](#marker-names-and-extra-information), [dropped items](#dropped-item-name-and-count) |
@@ -28,6 +28,114 @@ Checked items have been retested. Unchecked items still need verification.
      wheel and populated submenus.
   2. Move focus between entries. Look for clipped or unreadable titles,
      untranslated keys and unintended fallback text.
+
+### Inventory page interaction
+
+Aim at a container, hold Ping to open the wheel and choose the inventory
+list under Details. For the automated checks, see
+[interaction](interaction.md#inventory-list-gestures-and-navigation),
+[configuration](configuration-ui.md#inventory-and-spatial-selector-configuration)
+and [rendering](rendering.md#selector-overlay-layout-and-frame-rendering).
+
+**Settings**
+
+- [ ] Remove `spatialSelector.inventoryInteractionMode` from a client file
+  for this version. Launch the game. Under **Controls & Gestures** →
+  **Content & inventory selection**, check that **Inventory Page Interaction**
+  shows **Free**. Read the help for the setting and both choices. Check that
+  the file still omits the key before editing or closing the screen. Closing
+  the screen can save the settings.
+- [ ] Choose **Full Mapping**. Check that **Enable Intent Selection for
+  Content** and **Keep Inventory Selection Open** retain their values. Click
+  **Done** and check that the file contains `FULL_MAPPING`. Restart and check
+  that the dropdown shows **Full Mapping**. Reset the client settings. Check
+  for `FREE` in the file and **Free** in the dropdown after another restart.
+- [ ] Set the three scrolling preferences to distinct values between stops in
+  the [client file](../../config/client.md#spatial-selector-interaction) and
+  restart. In Free, check that each caption shows the exact value and that
+  each handle rests on the nearest stop. Switch to Full Mapping and back.
+  All three sliders should disappear and return with their values intact.
+- [ ] Edit each slider separately. Check Off and the midpoint of Wheel
+  Acceleration. Close with Done and compare the saved values with the settings
+  on the next launch. Reset the client settings and check the defaults.
+- [ ] In another bundled language, read the mode descriptions, slider labels,
+  values and help. Check that they fit. In a narrow panel, check the wheel
+  hint and the number of rows found while the scan is running.
+
+**Scrolling and selection**
+
+- [ ] In both modes, use a touchpad or high-resolution wheel to stop between
+  rows in the middle of a long list. Check both ends of the panel. Text,
+  icons, borders and fills should fade as they disappear, stay still when
+  scrolling stops and never cover the header or footer. Reverse at each end
+  of the list and check for an immediate response.
+- [ ] In Full Mapping, check that you start on the first row and can reach
+  the last by moving to the bottom of the screen. Turn the wheel by part of
+  a step. Check that the pointer moves proportionally, the nearest row is
+  selected and a small mouse drift cannot undo that choice. The Free
+  scrollbar and wheel hint should be absent.
+- [ ] In Full Mapping, turn off **Keep Inventory Selection Open**. Test each
+  action on a separate visit. Dwell on Back and check that you return to
+  Details. With content intent enabled, complete a Forward stroke and check
+  that the selected row's menu opens. Release Ping on a selected row and
+  check that it is marked.
+
+**Free**
+
+- [ ] Check that the pointer moves with the opening panel and starts in the
+  middle. Release immediately and check that the highlighted item or fluid
+  was marked. Repeat with a single row. The pointer should land on that row
+  even if the center of the panel falls outside it.
+- [ ] Keep the pointer over a middle row. Turn the wheel and release while
+  the pointer is still. The newly highlighted row should be marked. Repeat
+  with every row visible. This time the wheel should leave the target alone.
+  On another visit, turn the wheel and immediately move the pointer vertically
+  before releasing Ping. Check that the highlight follows the pointer.
+- [ ] With content intent enabled, move sideways from an item to open its
+  menu. Repeat with a fluid. On separate visits, release just outside the
+  panel before the menu opens, above the rows, below them and over Back.
+  Check that none of those releases creates a Ping. Back focus should also
+  suppress manual wheel input.
+- [ ] Release over the scrollbar. Repeat over the same narrow strip when all
+  rows fit. Neither release should create a Ping. When Forward is on the
+  right, move from a row across the scrollbar and into that row's menu.
+- [ ] Point to a partly visible row. Repeat by scrolling until part of a row
+  reaches the stationary pointer. In both cases the list should move just far
+  enough to show the entire row in 200 ms. Release halfway through and check
+  that the row was marked. On separate visits, move away or turn the wheel
+  again to interrupt the motion. Opening the row menu should finish it.
+- [ ] Turn on reduced motion. A partly visible row should come fully into view
+  immediately. Try scrolling slowly with a touchpad near the first and last
+  visible rows. Compare the selection with a mouse wheel over the same distance.
+- [ ] Turn the wheel the same number of steps slowly and quickly. Compare
+  Wheel Acceleration at Off, at the midpoint and at the highest setting.
+  Reverse direction to make a small adjustment. Change Wheel Sensitivity and
+  check the distance of one slow step.
+- [ ] Check [edge scrolling](../../architecture/picking/wheel.md#free-edge-scrolling)
+  just beyond the rows and at the screen edge. Also try a quarter of the way
+  to the edge and halfway there. Repeat above and below the list. Move sideways
+  past the panel, hold the pointer still and turn the wheel. Check that the
+  list keeps scrolling until you move back level with the rows or reach the
+  end.
+- [ ] Change **Inventory Edge Scroll Rate** and compare the automatic scrolling
+  speed at the same distance beyond the rows. It should change. With the
+  pointer over the rows, one slow wheel step should move the list the same
+  distance before and after the change.
+- [ ] Scroll to the end while Preview is scanning. Keep the pointer below
+  the rows. When more rows arrive, check that scrolling resumes and that the
+  scrollbar follows the list. Adding the first hidden row should leave the
+  panel width alone if its contents fit.
+- [ ] Enable **Keep Inventory Selection Open** and release Ping while scrolling
+  at the edge. Check that the list keeps moving. Return to a row and tap Ping.
+  Check that it is marked once. On a separate visit, release Ping at the edge
+  and tap again outside the rows. Check that the list closes without a Ping.
+- [ ] Resize the window or change GUI scale with an entry selected. Check
+  that it stays under the pointer where space permits. If the window clips
+  the pointer, move it before the row comes back into view. Check that your
+  movement takes precedence over automatic placement.
+- [ ] Open the menu for the last visible row. Shrink the window so one fewer
+  row fits, then go Back. The pointer should return to the same entry. Leave
+  it still and check that the list stays put.
 
 ### Wheel Back progress and ice
 
@@ -691,3 +799,9 @@ with the Minecraft 1.21.1 font and GUI shader.
 - [x] Open an item submenu from the list, return, then repeat for a fluid.
   Check the handoff between the list's exterior Back and the resource menu's
   Back. The list panel and selected row should remain visible.
+- [ ] Set target opacity to 20% for all samples. In each inventory mode,
+  capture a full row, then the same row with 40% visible at the top and again
+  at the bottom. Compare corresponding glyph pixels in the visible portions.
+  Check for stray pixels in the header and footer. Repeat with an odd row
+  height and a larger item model. Check the next full row for changes in
+  color or clipping.
