@@ -7,9 +7,10 @@ import java.math.BigDecimal;
 import java.util.List;
 
 /**
- * The confirmed ordered local virtual-pointer sensitivity stops. This table is
- * the single source for those stops; a persisted preference is clamped to the
- * endpoint range but is never quantized to a stop.
+ * The confirmed ordered local multiplier stops shared by virtual-pointer
+ * sensitivity and inventory edge-scroll rate. This table is the single source
+ * for those stops; a persisted preference is clamped to the endpoint range but
+ * is never quantized to a stop.
  *
  * <p>{@link #valueAt(int)} clamps an out-of-range position, while
  * {@link #nearestIndex(BigDecimal)} selects the exact nearest stop and gives an

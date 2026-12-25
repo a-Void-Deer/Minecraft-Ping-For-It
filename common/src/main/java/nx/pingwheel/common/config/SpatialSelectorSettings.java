@@ -117,6 +117,10 @@ public final class SpatialSelectorSettings {
 	public static final BigDecimal DEFAULT_VIRTUAL_POINTER_SENSITIVITY =
 		ConfigDefaults.Client.SpatialSelector.VIRTUAL_POINTER_SENSITIVITY;
 
+	/** Local inventory edge-scroll rate; shares the virtual-pointer stops and exact validation. */
+	public static final @NotNull BigDecimal DEFAULT_INVENTORY_EDGE_SCROLL_RATE =
+		ConfigDefaults.Client.SpatialSelector.INVENTORY_EDGE_SCROLL_RATE;
+
 	private int deadzone = ConfigDefaults.Client.SpatialSelector.DEADZONE;
 	private int stroke = ConfigDefaults.Client.SpatialSelector.STROKE;
 	private int dwellMillis = ConfigDefaults.Client.SpatialSelector.DWELL_MILLIS;
@@ -144,6 +148,7 @@ public final class SpatialSelectorSettings {
 	@SerializedName("gestureSelectionModeEnabled")
 	private boolean gestureAwarenessEnabled = ConfigDefaults.Client.SpatialSelector.GESTURE_AWARENESS_ENABLED;
 	private @Nullable BigDecimal virtualPointerSensitivity = ConfigDefaults.Client.SpatialSelector.VIRTUAL_POINTER_SENSITIVITY;
+	private @Nullable BigDecimal inventoryEdgeScrollRate = DEFAULT_INVENTORY_EDGE_SCROLL_RATE;
 
 	/**
 	 * Clamps numeric preferences without changing boolean choices. The stroke is
@@ -164,6 +169,7 @@ public final class SpatialSelectorSettings {
 		trailOpacity = clampTrailOpacity(trailOpacity);
 		gestureSkipHoldMillis = clampGestureSkipHoldMillis(gestureSkipHoldMillis);
 		virtualPointerSensitivity = clampVirtualPointerSensitivity(virtualPointerSensitivity);
+		inventoryEdgeScrollRate = clampInventoryEdgeScrollRate(inventoryEdgeScrollRate);
 		inventoryInteractionMode = getInventoryInteractionMode();
 	}
 
@@ -192,6 +198,9 @@ public final class SpatialSelectorSettings {
 	public void setVirtualPointerSensitivity(@Nullable BigDecimal value) {
 		virtualPointerSensitivity = clampVirtualPointerSensitivity(value);
 	}
+	public void setInventoryEdgeScrollRate(@Nullable BigDecimal value) {
+		inventoryEdgeScrollRate = clampInventoryEdgeScrollRate(value);
+	}
 
 	/**
 	 * Inclusive upper bound for a deadzone at the current stroke, after clamping
@@ -202,8 +211,13 @@ public final class SpatialSelectorSettings {
 	}
 
 	/** Always non-null, canonical and inside the supported range, even before validation. */
-	public BigDecimal getVirtualPointerSensitivity() {
+	public @NotNull BigDecimal getVirtualPointerSensitivity() {
 		return clampVirtualPointerSensitivity(virtualPointerSensitivity);
+	}
+
+	/** Always non-null, canonical and inside the supported range, even before validation. */
+	public @NotNull BigDecimal getInventoryEdgeScrollRate() {
+		return clampInventoryEdgeScrollRate(inventoryEdgeScrollRate);
 	}
 
 	/** Always non-null; missing, null or unknown persisted values recover to {@link InventoryInteractionMode#FREE}. */
@@ -269,12 +283,24 @@ public final class SpatialSelectorSettings {
 	}
 
 	/** Missing or null values gain the exact default; interior values stay exact. */
-	public static BigDecimal clampVirtualPointerSensitivity(@Nullable BigDecimal value) {
-		if (value == null) return ConfigDefaults.Client.SpatialSelector.VIRTUAL_POINTER_SENSITIVITY;
+	public static @NotNull BigDecimal clampVirtualPointerSensitivity(@Nullable BigDecimal value) {
+		return clampMultiplier(value, ConfigDefaults.Client.SpatialSelector.VIRTUAL_POINTER_SENSITIVITY);
+	}
+
+	/** Missing or null values gain the exact default; interior values stay exact. */
+	public static @NotNull BigDecimal clampInventoryEdgeScrollRate(@Nullable BigDecimal value) {
+		return clampMultiplier(value, DEFAULT_INVENTORY_EDGE_SCROLL_RATE);
+	}
+
+	/** Shared exact multiplier validation for the single virtual-pointer sensitivity scale. */
+	private static @NotNull BigDecimal clampMultiplier(
+		@Nullable BigDecimal value, @NotNull BigDecimal defaultValue
+	) {
+		if (value == null) return defaultValue;
 		if (value.compareTo(MIN_VIRTUAL_POINTER_SENSITIVITY) < 0) return MIN_VIRTUAL_POINTER_SENSITIVITY;
 		if (value.compareTo(MAX_VIRTUAL_POINTER_SENSITIVITY) > 0) return MAX_VIRTUAL_POINTER_SENSITIVITY;
 
-		BigDecimal stripped = value.stripTrailingZeros();
+		@NotNull BigDecimal stripped = value.stripTrailingZeros();
 		return stripped.scale() < 0 ? stripped.setScale(0) : stripped;
 	}
 
@@ -311,7 +337,7 @@ public final class SpatialSelectorSettings {
 	}
 
 	/** Safe even before validation of a deserialized object; does not mutate it. */
-	public Snapshot snapshot() {
+	public SpatialSelectorSettings.@NotNull Snapshot snapshot() {
 		int clampedStroke = clampStroke(stroke);
 		return new Snapshot(clampDeadzone(deadzone, clampedStroke), clampedStroke,
 			clampDwellMillis(dwellMillis), clampRootDistance(rootDistance, clampedStroke),
@@ -324,7 +350,8 @@ public final class SpatialSelectorSettings {
 			clampInventoryMaxHeightFraction(inventoryMaxHeightFraction),
 			inventorySelectionStayOpenEnabled,
 			clampVirtualPointerSensitivity(virtualPointerSensitivity), highContrastEnabled,
-			gestureAwarenessEnabled, getInventoryInteractionMode());
+			gestureAwarenessEnabled, getInventoryInteractionMode(),
+			clampInventoryEdgeScrollRate(inventoryEdgeScrollRate));
 	}
 
 	public record Snapshot(int deadzone, int stroke, int dwellMillis, int rootDistance,
@@ -335,7 +362,29 @@ public final class SpatialSelectorSettings {
 		BigDecimal inventoryMaxWidthFraction, BigDecimal inventoryMaxHeightFraction,
 		boolean inventorySelectionStayOpenEnabled, BigDecimal virtualPointerSensitivity,
 		boolean highContrastEnabled, boolean gestureAwarenessEnabled,
-		@NotNull InventoryInteractionMode inventoryInteractionMode) {
+		@NotNull InventoryInteractionMode inventoryInteractionMode,
+		@NotNull BigDecimal inventoryEdgeScrollRate) {
+
+		/**
+		 * Previous full snapshot form; the inventory edge-scroll rate keeps its
+		 * exact default independently of the pointer sensitivity.
+		 */
+		public Snapshot(int deadzone, int stroke, int dwellMillis, int rootDistance,
+			boolean backGestureAwarenessDisabled, int hoverMillis,
+			boolean showTrail, boolean reduceMotion, int preciseCapturePeriodTicks,
+			@NotNull BigDecimal submenuRadiusScale, int trailLength, int trailOpacity,
+			boolean contentIntentEnabled, boolean gestureSkipHoldEnabled, int gestureSkipHoldMillis,
+			@NotNull BigDecimal inventoryMaxWidthFraction, @NotNull BigDecimal inventoryMaxHeightFraction,
+			boolean inventorySelectionStayOpenEnabled, @NotNull BigDecimal virtualPointerSensitivity,
+			boolean highContrastEnabled, boolean gestureAwarenessEnabled,
+			@NotNull InventoryInteractionMode inventoryInteractionMode) {
+			this(deadzone, stroke, dwellMillis, rootDistance, backGestureAwarenessDisabled,
+				hoverMillis, showTrail, reduceMotion, preciseCapturePeriodTicks, submenuRadiusScale,
+				trailLength, trailOpacity, contentIntentEnabled, gestureSkipHoldEnabled, gestureSkipHoldMillis,
+				inventoryMaxWidthFraction, inventoryMaxHeightFraction, inventorySelectionStayOpenEnabled,
+				virtualPointerSensitivity, highContrastEnabled, gestureAwarenessEnabled,
+				inventoryInteractionMode, DEFAULT_INVENTORY_EDGE_SCROLL_RATE);
+		}
 
 		/** Resolves the raw Back Dwell preference against the Entry Dwell frozen in this snapshot. */
 		public int effectiveBackDwellMillis() {

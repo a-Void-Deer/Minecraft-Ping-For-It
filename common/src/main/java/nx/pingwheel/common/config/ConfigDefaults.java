@@ -116,6 +116,8 @@ public final class ConfigDefaults {
 			public static final boolean GESTURE_AWARENESS_ENABLED = false;
 			/** Exact local virtual-pointer sensitivity; not quantized to the selector stops. */
 			public static final BigDecimal VIRTUAL_POINTER_SENSITIVITY = BigDecimal.ONE;
+			/** Exact local inventory edge-scroll rate; shares the pointer scale range without quantization. */
+			public static final @NotNull BigDecimal INVENTORY_EDGE_SCROLL_RATE = BigDecimal.ONE;
 
 			private SpatialSelector() {}
 		}
