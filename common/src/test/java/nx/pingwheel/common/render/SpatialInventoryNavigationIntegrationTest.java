@@ -1482,6 +1482,39 @@ class SpatialInventoryNavigationIntegrationTest {
 	}
 
 	@ParameterizedTest
+	@CsvSource({"90, 0", "110, 4"})
+	void sameWidthDiscoveryKeepsTheEnteredRowAtTheReturnAnchorThroughoutGrowth(int quantity, int expectedIndex) {
+		@NotNull Fixture f = new Fixture(1600, 1000, false, 0);
+		f.painter.localizedInventoryLabels = true;
+		SpatialSelectorSession.@NotNull ContentProjection<@NotNull String> initial = f.projection(List.of(f.row("k0", 100)));
+		f.pending = new SpatialSelectorSession.ContentProjection<>(initial.fence(), initial.revision(), true,
+			initial.status(), initial.properties(), initial.inventory());
+		f.frame(f.now + 1);
+		f.openList(false);
+		f.side(-f.backSign(), f.settings.stroke() + 1);
+		f.settle();
+		assertEquals(1, f.snapshot().inventory().entries().size());
+		assertEquals("k0", f.snapshot().inventoryView().retainedRowKey());
+		SpatialController.@NotNull Point anchor = f.menu().parentOrigin();
+		double width = f.geometry.width();
+		double original = paintedRowY(f.painter, "k0");
+		f.pending = f.projection(IntStream.rangeClosed(1, 4).mapToObj(index -> f.row("k" + index, quantity + index)).toList());
+		long changed = f.now + 1;
+		for (long elapsed : new long @NotNull @Unmodifiable [] {0, 80, 160}) {
+			f.frame(changed + elapsed);
+			SpatialSelectorSession.@NotNull Snapshot state = f.snapshot();
+			assertEquals(5, state.inventory().entries().size());
+			assertEquals(expectedIndex, state.inventory().selectedIndex(), "exercise growth both above and below the retained key");
+			assertEquals(width, f.geometry.width(), "a width relayout must not mask a stale panel center");
+			assertEquals(anchor, f.menu().parentOrigin());
+			assertEquals(List.of("k0"), paintedWindow(f.painter));
+			double projected = state.viewport().centerY() + state.viewport().viewY() + anchor.y();
+			assertEquals(original, projected, 1e-8);
+			assertEquals(projected, paintedRowY(f.painter, "k0"), 1e-8, "frozen return anchor at +" + elapsed + " ms");
+		}
+	}
+
+	@ParameterizedTest
 	@CsvSource({"false", "true"})
 	void quantityShrinkAndDiscoveryKeepEveryPaintedPanelClearOfTheActiveItemInBothDirections(boolean leftEntry) {
 		var f = new Fixture(1600, 1000, false, 0);

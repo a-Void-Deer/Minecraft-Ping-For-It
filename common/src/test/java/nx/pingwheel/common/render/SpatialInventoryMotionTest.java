@@ -7,10 +7,13 @@ import java.util.stream.IntStream;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.StringSplitter;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FormattedText;
+import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.material.Fluid;
@@ -18,6 +21,7 @@ import net.minecraft.world.level.material.Fluids;
 import nx.pingwheel.common.client.spatial.SpatialController;
 import nx.pingwheel.common.config.InventoryInteractionMode;
 import nx.pingwheel.common.presentation.inventory.InventoryResourceKind;
+import nx.pingwheel.common.render.SpatialInventoryTextFade.Snapshot;
 import nx.pingwheel.common.render.SpatialInventoryView.Row;
 import nx.pingwheel.common.render.SpatialInventoryView.Status;
 import nx.pingwheel.common.render.SpatialOverlayRenderer.FooterPaint;
@@ -32,6 +36,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
+import org.joml.Matrix4f;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -59,6 +64,68 @@ class SpatialInventoryMotionTest {
 
 	@NotNullByDefault
 	private record Label(@NotNull FormattedText text, double x, double width, int color) {}
+
+	@NotNullByDefault
+	private static final class TextHost implements SpatialInventoryTextFade.Host {
+		private final @NotNull Snapshot initial = new Snapshot(0.25f, 0.75f, 0.5f, 0.625f, true, false);
+		private @NotNull Snapshot state = initial;
+		private @Nullable RecordingWheelGraphics checkDrained;
+		private int captures;
+		private float lastFade;
+		@Override public @NotNull Snapshot capture() { captures++; return state; }
+		@Override public void color(float red, float green, float blue, float alpha) {
+			if (checkDrained != null) assertEquals(0, checkDrained.pendingGlyphs(), "no queued glyph may cross a modulation change");
+			state = new Snapshot(red, green, blue, alpha, state.depthTest(), state.depthMask());
+			if (alpha != initial.alpha()) lastFade = alpha;
+		}
+		@Override public void depthTest(boolean enabled) {
+			state = new Snapshot(state.red(), state.green(), state.blue(), state.alpha(), enabled, state.depthMask());
+		}
+		@Override public void depthMask(boolean enabled) {
+			state = new Snapshot(state.red(), state.green(), state.blue(), state.alpha(), state.depthTest(), enabled);
+		}
+	}
+
+	@NotNullByDefault
+	private record Glyph(Font.@NotNull DisplayMode mode, int color, @NotNull Snapshot host) {}
+
+	@NotNullByDefault
+	private static final class TextFont extends Font {
+		private final @NotNull StringSplitter metrics = new StringSplitter((point, style) -> 6);
+		private final @NotNull RecordingWheelGraphics graphics;
+		private final @NotNull TextHost host;
+		private final @NotNull List<@NotNull Glyph> glyphs = new ArrayList<>();
+		private @Nullable RuntimeException failure;
+		private boolean failLastRoute;
+
+		TextFont(@NotNull RecordingWheelGraphics graphics, @NotNull TextHost host) {
+			super(id -> { throw new AssertionError("no glyph rasterization"); }, false);
+			this.graphics = graphics;
+			this.host = host;
+		}
+
+		@Override public @NotNull StringSplitter getSplitter() { return metrics; }
+		@Override public int width(@NotNull FormattedText text) { return (int) Math.ceil(metrics.stringWidth(text)); }
+		@Override public int drawInBatch(@NotNull FormattedCharSequence label, float x, float y, int color, boolean shadow,
+			@NotNull Matrix4f matrix, @NotNull MultiBufferSource buffers, @NotNull DisplayMode mode, int background, int light) {
+			assertSame(graphics.bufferSource(), buffers);
+			assertFalse(shadow);
+			assertEquals(0, background);
+			assertEquals(15728880, light);
+			glyphs.add(new Glyph(mode, color, host.state));
+			buffers.getBuffer(RecordingWheelGraphics.foreignType()).addVertex(matrix, x, y, 0).setColor(color);
+			if (failure != null) throw failure;
+			if (mode == DisplayMode.SEE_THROUGH) {
+				// A font atlas switch can submit earlier glyphs inside drawInBatch.
+				graphics.bufferSource().endBatch(RecordingWheelGraphics.foreignType());
+				host.depthMask(true); // Simulate the native COLOR_WRITE shard's cleanup.
+				if (failLastRoute) graphics.failWhenSubmitting(color);
+				glyphs.add(new Glyph(mode, color, host.state));
+				buffers.getBuffer(RecordingWheelGraphics.foreignType()).addVertex(matrix, x + 1, y, 0).setColor(color);
+			}
+			return 0;
+		}
+	}
 
 	@NotNullByDefault
 	private static final class Painter implements SpatialOverlayRenderer.FramePainter {
@@ -190,6 +257,107 @@ class SpatialInventoryMotionTest {
 		assertEquals(positions, painter.rows().stream().map(State::y).toList());
 	}
 
+	@ParameterizedTest
+	@CsvSource({"FREE,0,0.6,20,51,20", "FULL_MAPPING,3,0.4,20,51,20", "FREE,3,0.4,150,255,153",
+		"FREE,3,0.34,10,26,9", "FULL_MAPPING,3,0.41,10,26,10",
+		"FULL_MAPPING,0,0.1,150,255,255", "FREE,3,0.4,1,4,1", "FULL_MAPPING,3,0.5,100,255,128"})
+	@SuppressWarnings("deprecation") // Exercise managed submission and a font switch before drawInBatch returns.
+	void edgeTextAppliesVisibleFractionAfterTheGlyphTestAndRestoresTheNextLabel(@NotNull InventoryInteractionMode mode,
+		int index, double start, int percent, int vertex, int output) throws ReflectiveOperationException {
+		@NotNull Painter painter = new Painter();
+		@NotNull Style style = new Style(100, percent, 1, 1, false, true);
+		painter.draw(view(9, 1, start, 3).withInteraction(mode), style, 0);
+		@NotNull RecordingWheelGraphics graphics = new RecordingWheelGraphics();
+		@NotNull TextHost host = new TextHost();
+		host.checkDrained = graphics;
+		@NotNull TextFont font = new TextFont(graphics, host);
+		SpatialOverlayRenderer.@NotNull FramePainter nativePainter = SpatialOverlayRenderer.nativePainter(new WheelQuadBatch(graphics), font, null, host);
+		graphics.drawManaged(() -> {
+			graphics.queueMarker(RecordingWheelGraphics.foreignType(), 0xFFAABBCC);
+			nativePainter.paint(painter.rows().get(index), null, style);
+			assertEquals(0, graphics.pendingGlyphs(), "the last font route drained while the clip was active");
+		});
+		assertEquals(host.initial, host.state);
+		assertEquals(1, host.captures, "state capture belongs to the row, not individual glyphs or font changes");
+		assertTrue(graphics.pose().clear());
+		assertNull(graphics.batches().getFirst().clip(), "queued caller content must drain before the row");
+		assertEquals(0xFFAABBCC, graphics.batches().getFirst().vertices().getFirst().argb());
+		assertTrue(graphics.batches().stream().skip(1).allMatch(batch -> batch.clip() != null));
+		assertTrue(font.glyphs.size() >= 2);
+		for (@NotNull Glyph glyph : font.glyphs) {
+			assertEquals(Font.DisplayMode.SEE_THROUGH, glyph.mode());
+			assertEquals(vertex, glyph.color() >>> 24);
+			assertFalse(glyph.host().depthTest(), "depth must already be disabled before the font can switch routes");
+			assertEquals(host.initial.red(), glyph.host().red());
+			assertEquals(host.initial.green(), glyph.host().green());
+			assertEquals(host.initial.blue(), glyph.host().blue());
+			assertEquals(host.initial.alpha() * output, glyph.host().alpha() * vertex, 1e-5);
+		}
+		font.glyphs.clear();
+		nativePainter.paint(painter.rows().get(1), null, style);
+		nativePainter.paint(painter.state(HeaderPaint.class), null, style);
+		nativePainter.paint(painter.state(FooterPaint.class), null, style);
+		nativePainter.finish();
+		assertFalse(font.glyphs.isEmpty());
+		assertTrue(font.glyphs.stream().allMatch(g -> g.mode() == Font.DisplayMode.NORMAL && g.host().equals(host.initial)));
+		assertEquals(1, host.captures, "a full row and both chrome labels stay on the ordinary path");
+	}
+
+	@Test void quantizedZeroEdgeTextSkipsTheFontEvenWhenTheUnclippedLabelWouldBeVisible() throws ReflectiveOperationException {
+		@NotNull Painter painter = new Painter();
+		@NotNull Style style = new Style(100, 1, 1, 1, false, true);
+		painter.draw(view(9, -1, 0.18, 3), style, 0);
+		@NotNull RecordingWheelGraphics graphics = new RecordingWheelGraphics();
+		@NotNull TextHost host = new TextHost();
+		@NotNull TextFont font = new TextFont(graphics, host);
+		SpatialOverlayRenderer.@NotNull FramePainter nativePainter = SpatialOverlayRenderer.nativePainter(new WheelQuadBatch(graphics), font, null, host);
+		nativePainter.paint(painter.rows().getLast(), null, style);
+		assertTrue(font.glyphs.isEmpty());
+		assertEquals(0, host.captures);
+		nativePainter.paint(painter.rows().getLast(), null, REDUCED);
+		assertFalse(font.glyphs.isEmpty(), "the fragment intersects the text line");
+	}
+
+	@ParameterizedTest @ValueSource(booleans = {true, false})
+	void failedEdgeTextRestoresTheModulatorWithoutSubmittingThePartialGlyph(boolean hud) throws ReflectiveOperationException {
+		@NotNull Painter painter = new Painter();
+		painter.draw(view(9, -1, 0.4, 3), REDUCED, 0);
+		@NotNull RecordingWheelGraphics graphics = new RecordingWheelGraphics();
+		@NotNull TextHost host = new TextHost();
+		@NotNull TextFont font = new TextFont(graphics, host);
+		@NotNull IllegalStateException failure = new IllegalStateException("glyph interrupted");
+		font.failure = failure;
+		@NotNull WheelQuadBatch batch = new WheelQuadBatch(graphics, hud ? SpatialOverlayRenderer.FrameEntry.UNMANAGED_HUD_HEAD
+			: SpatialOverlayRenderer.FrameEntry.UNKNOWN);
+		SpatialOverlayRenderer.@NotNull FramePainter nativePainter = SpatialOverlayRenderer.nativePainter(batch, font, null, host);
+		assertSame(failure, assertThrows(IllegalStateException.class, () -> nativePainter.paint(painter.rows().getLast(), null, REDUCED)));
+		assertEquals(1, graphics.pendingGlyphs());
+		assertTrue(graphics.batches().isEmpty());
+		assertTrue(graphics.pose().clear());
+		assertNotEquals(host.initial.alpha(), font.glyphs.getFirst().host().alpha());
+		assertEquals(host.initial, host.state);
+		assertEquals(hud, assertInstanceOf(RecordingWheelGraphics.ClipChange.class, graphics.events().getLast()).clip() == null);
+	}
+
+	@Test void failedLastFontSubmissionRestoresDepthAndColorWithoutRetryingTheQueue() throws ReflectiveOperationException {
+		@NotNull Painter painter = new Painter();
+		painter.draw(view(9, -1, 0.4, 3), REDUCED, 0);
+		@NotNull RecordingWheelGraphics graphics = new RecordingWheelGraphics();
+		@NotNull TextHost host = new TextHost();
+		@NotNull TextFont font = new TextFont(graphics, host);
+		font.failLastRoute = true;
+		@NotNull WheelQuadBatch batch = new WheelQuadBatch(graphics, SpatialOverlayRenderer.FrameEntry.UNMANAGED_HUD_HEAD);
+		SpatialOverlayRenderer.@NotNull FramePainter nativePainter = SpatialOverlayRenderer.nativePainter(batch, font, null, host);
+		assertThrows(IllegalStateException.class, () -> nativePainter.paint(painter.rows().getLast(), null, REDUCED));
+		assertEquals(WheelRenderAttempt.Stage.BATCH, batch.attempt.stage);
+		assertEquals(1, graphics.batches().size(), "only the earlier complete font route submitted");
+		assertNotNull(graphics.batches().getFirst().clip());
+		assertEquals(1, graphics.pendingGlyphs());
+		assertEquals(1, graphics.scissorRestores());
+		assertTrue(graphics.pose().clear());
+		assertEquals(host.initial, host.state);
+	}
+
 	@ParameterizedTest @EnumSource(InventoryInteractionMode.class)
 	void bothEdgesMoveAsOneStripWithoutGrowingThePanelOrPaintingOldRows(@NotNull InventoryInteractionMode mode) {
 		@NotNull Painter painter = new Painter();
@@ -250,7 +418,9 @@ class SpatialInventoryMotionTest {
 		@NotNull State<@NotNull VisualKey, @NotNull Paint> row = painter.rows().get(selected);
 		@NotNull RowPaint paint = (RowPaint) row.data();
 		@NotNull RecordingWheelGraphics graphics = new RecordingWheelGraphics();
-		SpatialOverlayRenderer.@NotNull FramePainter nativePainter = SpatialOverlayRenderer.nativePainter(graphics, RecordingWheelGraphics.markerFont());
+		@NotNull TextHost host = new TextHost();
+		SpatialOverlayRenderer.@NotNull FramePainter nativePainter = SpatialOverlayRenderer.nativePainter(new WheelQuadBatch(graphics),
+			RecordingWheelGraphics.markerFont(), null, host);
 		@NotNull PoseStack pose = graphics.pose();
 		pose.pushPose();
 		pose.translate(4.75, 1.25, 0);
@@ -270,7 +440,8 @@ class SpatialInventoryMotionTest {
 			assertTrue(clip.top() < clip.bottom());
 			if (batch.type() == RecordingWheelGraphics.foreignType()) {
 				glyphs += batch.vertices().size();
-				assertTrue(batch.vertices().stream().allMatch(vertex -> vertex.argb() >>> 24 == 128));
+				for (RecordingWheelGraphics.@NotNull Vertex vertex : batch.vertices())
+					assertEquals(128 * host.initial.alpha(), (vertex.argb() >>> 24) * host.lastFade, 1e-5);
 				continue;
 			}
 			assertSame(RenderType.gui(), batch.type());
@@ -293,24 +464,91 @@ class SpatialInventoryMotionTest {
 		assertEquals(selected == 0 ? 1 : 2, glyphs, "upper edge exposes quality, lower edge exposes name and quantity");
 	}
 
-	private static @NotNull State<@NotNull VisualKey, @NotNull Paint> iconRow(@NotNull InventoryInteractionMode mode,
-		@NotNull InventoryResourceKind kind) {
+	@ParameterizedTest @EnumSource(InventoryInteractionMode.class)
+	void oddHeightFullRowDecorationStopsAtItsActualBoundaryBeforeTheFooter(@NotNull InventoryInteractionMode mode)
+		throws ReflectiveOperationException {
+		@NotNull Style style = new Style(100, 100, 1, 1.5, 60, 1, false, true, 8, 100, 0.8, 0.8);
 		@NotNull Painter painter = new Painter();
-		int index = kind == InventoryResourceKind.ITEM ? 0 : 3;
-		@NotNull List<@NotNull Row> rows = new ArrayList<>(view(4, index, 0.5, 3).rows());
+		painter.draw(view(5, 2, 0.005, 3).withInteraction(mode), style, 0);
+		@NotNull State<@NotNull VisualKey, @NotNull Paint> row = painter.rows().get(2);
+		@NotNull RowPaint paint = (RowPaint) row.data();
+		@NotNull State<@NotNull VisualKey, @NotNull Paint> footer = painter.state(FooterPaint.class);
+		double footerTop = footer.y() - ((FooterPaint) footer.data()).height() / 2;
+		double nextTop = painter.rows().getLast().y() - paint.height() / 2;
+		assertEquals(1.0, paint.height() % 2, "exercise a half-pixel local edge");
+		assertTrue(nextTop < footerTop && nextTop > footerTop - 0.5, "the next row barely enters the data strip");
+		@NotNull RecordingWheelGraphics graphics = new RecordingWheelGraphics();
+		SpatialOverlayRenderer.@NotNull FramePainter nativePainter = SpatialOverlayRenderer.nativePainter(graphics, RecordingWheelGraphics.markerFont());
+		nativePainter.paint(row, null, style);
+		nativePainter.finish();
+		assertTrue(graphics.pose().clear());
+		for (boolean border : new boolean @NotNull @Unmodifiable [] {false, true}) {
+			@NotNull @Unmodifiable List<RecordingWheelGraphics.@NotNull Vertex> vertices = graphics.batches().stream()
+				.filter(batch -> batch.type() == RenderType.gui()).flatMap(batch -> batch.vertices().stream())
+				.filter(vertex -> ((vertex.argb() & 0xFFFFFF) == paint.outlineColor()) == border).toList();
+			assertFalse(vertices.isEmpty());
+			double top = vertices.stream().mapToDouble(RecordingWheelGraphics.Vertex::y).min().orElseThrow();
+			double bottom = vertices.stream().mapToDouble(RecordingWheelGraphics.Vertex::y).max().orElseThrow();
+			assertTrue(bottom <= footerTop, "even the last deferred quad must not reach the footer");
+			assertEquals(nextTop, bottom, 1e-4);
+			assertEquals(row.y(), (top + bottom) / 2, 1e-4, "foreground and background share the logical center");
+		}
+	}
+
+	private static @NotNull State<@NotNull VisualKey, @NotNull Paint> iconRow(@NotNull InventoryInteractionMode mode,
+		@NotNull InventoryResourceKind kind, int index, double start) {
+		@NotNull Painter painter = new Painter();
+		@NotNull List<@NotNull Row> rows = new ArrayList<>(view(4, index, start, 3).rows());
 		@NotNull Component name = Component.literal("icon");
 		SpatialInventoryView.@NotNull RowDisplay display = kind == InventoryResourceKind.ITEM
 			? new SpatialInventoryView.RowDisplay(name, new ItemStack(Items.STONE)) : new SpatialInventoryView.RowDisplay(name, Fluids.WATER);
 		rows.set(index, new Row(kind, "icon", "icon", 3L, null, null, Status.READY, 0x123456, display));
-		painter.draw(new SpatialInventoryView("icons", true, rows, index, 0.5, 3, true, Status.READY, 0, 0).withInteraction(mode), REDUCED, 0);
+		painter.draw(new SpatialInventoryView("icons", true, rows, index, start, 3, true, Status.READY, 0, 0).withInteraction(mode), REDUCED, 0);
 		return painter.rows().get(index);
+	}
+
+	@ParameterizedTest @CsvSource({"FREE,ITEM", "FREE,FLUID", "FULL_MAPPING,ITEM", "FULL_MAPPING,FLUID"})
+	void oversizedModelsOnFullRowsBesideASliverCannotEscapeTheirIconSlot(@NotNull InventoryInteractionMode mode,
+		@NotNull InventoryResourceKind kind) throws ReflectiveOperationException {
+		boolean atBottom = kind == InventoryResourceKind.ITEM;
+		@NotNull State<@NotNull VisualKey, @NotNull Paint> row = iconRow(mode, kind, atBottom ? 2 : 1, atBottom ? 0.005 : 0.995);
+		@NotNull RowPaint paint = (RowPaint) row.data();
+		assertEquals(1, row.alpha());
+		@NotNull RecordingWheelGraphics graphics = new RecordingWheelGraphics();
+		@NotNull WheelQuadBatch batch = new WheelQuadBatch(graphics);
+		graphics.pose().pushPose();
+		graphics.pose().translate(row.x(), row.y(), 0);
+		SpatialOverlayRenderer.paintRow(batch, RecordingWheelGraphics.markerFont(), paint, REDUCED, row.alpha(), row.backgroundAlpha(), new TextHost(),
+			(@NotNull GuiGraphics gui, @NotNull ItemStack stack, int x, int y, float tint, float alpha,
+				@NotNull Row item, @NotNull WheelRenderAttempt attempt) -> oversizedIcon(gui, x, y),
+			(@NotNull GuiGraphics gui, @NotNull Fluid fluid, @Nullable String id, int x, int y, float tint, float alpha) ->
+				oversizedIcon(gui, x, y));
+		graphics.pose().popPose();
+		batch.finish();
+		assertTrue(graphics.pose().clear());
+		RecordingWheelGraphics.@NotNull Batch icon = graphics.batches().stream()
+			.filter(submission -> submission.vertices().getFirst().argb() == 0xFF876543).findFirst().orElseThrow();
+		RecordingWheelGraphics.@Nullable Clip clip = icon.clip();
+		assertNotNull(clip, "Full Mapping must also clip an otherwise fully visible icon");
+		double centerX = icon.vertices().stream().mapToDouble(RecordingWheelGraphics.Vertex::x).average().orElseThrow();
+		assertEquals(Math.ceil(centerX - 8), clip.left());
+		assertEquals(Math.floor(centerX + 8), clip.right());
+		assertEquals(Math.ceil(row.y() - 8), clip.top());
+		assertEquals(Math.floor(row.y() + 8), clip.bottom());
+		assertTrue(icon.vertices().stream().anyMatch(vertex -> vertex.y() < row.y() - paint.height() / 2));
+		assertTrue(icon.vertices().stream().anyMatch(vertex -> vertex.y() > row.y() + paint.height() / 2));
+	}
+
+	private static void oversizedIcon(@NotNull GuiGraphics graphics, int x, int y) {
+		// Model a resource pack's 3x GUI transform, centered on the normal 16-pixel slot.
+		graphics.fill(x - 16, y - 16, x + 32, y + 32, 0xFF876543);
 	}
 
 	@ParameterizedTest @CsvSource({"FREE,ITEM", "FREE,FLUID", "FULL_MAPPING,ITEM", "FULL_MAPPING,FLUID"})
 	@SuppressWarnings("deprecation") // Exercise the host managed buffer lifecycle, not a mock queue.
 	void partialIconsShareTheRowFadeAndClipWithoutTintingOrClippingAdjacentBatches(@NotNull InventoryInteractionMode mode,
 		@NotNull InventoryResourceKind kind) throws ReflectiveOperationException {
-		@NotNull State<@NotNull VisualKey, @NotNull Paint> row = iconRow(mode, kind);
+		@NotNull State<@NotNull VisualKey, @NotNull Paint> row = iconRow(mode, kind, kind == InventoryResourceKind.ITEM ? 0 : 3, 0.5);
 		@NotNull RecordingWheelGraphics graphics = new RecordingWheelGraphics();
 		@NotNull WheelQuadBatch batch = new WheelQuadBatch(graphics);
 		@NotNull List<@NotNull InventoryResourceKind> routes = new ArrayList<>();
@@ -320,7 +558,7 @@ class SpatialInventoryMotionTest {
 			graphics.pose().pushPose();
 			graphics.pose().translate(row.x(), row.y(), 0);
 			SpatialOverlayRenderer.paintRow(batch, RecordingWheelGraphics.markerFont(), (RowPaint) row.data(), REDUCED,
-				row.alpha(), row.backgroundAlpha(), (@NotNull GuiGraphics gui, @NotNull ItemStack stack, int x, int y, float tint,
+				row.alpha(), row.backgroundAlpha(), new TextHost(), (@NotNull GuiGraphics gui, @NotNull ItemStack stack, int x, int y, float tint,
 					float alpha, @NotNull Row item, @NotNull WheelRenderAttempt attempt) -> {
 					assertTrue(stack.is(Items.STONE));
 					assertIconClip(graphics, row.y(), true, tint, alpha);
@@ -350,23 +588,23 @@ class SpatialInventoryMotionTest {
 		assertNotNull(clip);
 		if (top) {
 			assertEquals(Math.ceil(edge), clip.top());
-			assertTrue(clip.bottom() >= edge + 8, "the lower half of the original icon is visible");
+			assertEquals(Math.floor(edge + 8), clip.bottom(), "only the lower half of the icon slot is visible");
 		} else {
 			assertEquals(Math.floor(edge), clip.bottom());
-			assertTrue(clip.top() <= edge - 8, "the upper half of the original icon is visible");
+			assertEquals(Math.ceil(edge - 8), clip.top(), "only the upper half of the icon slot is visible");
 		}
 	}
 
 	@ParameterizedTest @ValueSource(booleans = {true, false})
 	void failingClippedItemNeverFlushesPartialWorkAndRestoresOnlyAtKnownHudEntry(boolean hud) throws ReflectiveOperationException {
-		@NotNull State<@NotNull VisualKey, @NotNull Paint> row = iconRow(InventoryInteractionMode.FULL_MAPPING, InventoryResourceKind.ITEM);
+		@NotNull State<@NotNull VisualKey, @NotNull Paint> row = iconRow(InventoryInteractionMode.FULL_MAPPING, InventoryResourceKind.ITEM, 0, 0.5);
 		@NotNull RecordingWheelGraphics graphics = new RecordingWheelGraphics();
 		@NotNull WheelQuadBatch batch = new WheelQuadBatch(graphics, hud ? SpatialOverlayRenderer.FrameEntry.UNMANAGED_HUD_HEAD
 			: SpatialOverlayRenderer.FrameEntry.UNKNOWN);
 		@NotNull IllegalStateException failure = new IllegalStateException("item submission");
 		graphics.pose().translate(row.x(), row.y(), 0);
 		assertSame(failure, assertThrows(IllegalStateException.class, () -> SpatialOverlayRenderer.paintRow(batch,
-			RecordingWheelGraphics.markerFont(), (RowPaint) row.data(), REDUCED, row.alpha(), row.backgroundAlpha(),
+			RecordingWheelGraphics.markerFont(), (RowPaint) row.data(), REDUCED, row.alpha(), row.backgroundAlpha(), new TextHost(),
 			(@NotNull GuiGraphics gui, @NotNull ItemStack stack, int x, int y, float tint, float alpha,
 				@NotNull Row item, @NotNull WheelRenderAttempt attempt) -> {
 				assertIconClip(graphics, row.y(), true, tint, alpha);
