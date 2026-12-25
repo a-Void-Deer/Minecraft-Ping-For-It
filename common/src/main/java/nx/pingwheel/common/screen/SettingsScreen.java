@@ -1032,7 +1032,7 @@ public class SettingsScreen extends OptionsSubScreen {
 	}
 
 	/** A client control gated by another live preference is omitted, not disabled. */
-	private boolean settingVisible(Setting setting) {
+	private boolean settingVisible(@NotNull Setting setting) {
 		if (setting == Setting.ITEM_ICON_BACKPLATE_VISIBLE) {
 			// Hiding the backplate switch keeps its stored choice for a later re-enable.
 			return this.config.isItemIconVisible();
@@ -1044,6 +1044,10 @@ public class SettingsScreen extends OptionsSubScreen {
 		if (setting == Setting.SPATIAL_BACK_GESTURE_AWARENESS_DISABLED) {
 			// Hiding the return switch keeps its stored choice for a later re-enable.
 			return this.config.getSpatialSelector().isGestureAwarenessEnabled();
+		}
+		if (setting == Setting.SPATIAL_INVENTORY_EDGE_SCROLL_RATE) {
+			// Hiding the edge scroll rate keeps its stored choice for a later return to Free.
+			return this.config.getSpatialSelector().getInventoryInteractionMode() == InventoryInteractionMode.FREE;
 		}
 		return true;
 	}
@@ -1216,6 +1220,7 @@ public class SettingsScreen extends OptionsSubScreen {
 			case SPATIAL_BACK_GESTURE_AWARENESS_DISABLED -> this.getSpatialBackGestureAwarenessDisabledOption();
 			case SPATIAL_HOVER_MILLIS -> this.getSpatialHoverMillisOption();
 			case SPATIAL_CONTENT_INTENT_ENABLED -> this.getSpatialContentIntentEnabledOption();
+			case SPATIAL_INVENTORY_EDGE_SCROLL_RATE -> this.getSpatialInventoryEdgeScrollRateOption();
 			case SPATIAL_INVENTORY_SELECTION_STAY_OPEN_ENABLED -> this.getSpatialInventorySelectionStayOpenEnabledOption();
 			case PRECISE_CAPTURE_PERIOD_TICKS -> this.getPreciseCapturePeriodTicksOption();
 			case PING_VOLUME -> this.getPingVolumeOption();
@@ -3276,19 +3281,33 @@ public class SettingsScreen extends OptionsSubScreen {
 	}
 
 	/** The handle uses the nearest stop; the label keeps the exact multiplier until the player changes stops. */
-	private OptionInstance<Integer> getSpatialVirtualPointerSensitivityOption() {
-		SpatialSelectorSettings selector = config.getSpatialSelector();
-		final var text = LanguageUtils.settings("spatial_selector").path("virtual_pointer_sensitivity");
+	private @NotNull OptionInstance<@NotNull Integer> spatialMultiplierScaleOption(
+		@NotNull String key,
+		@NotNull Supplier<@NotNull BigDecimal> getter,
+		@NotNull Consumer<@NotNull BigDecimal> setter
+	) {
+		final @NotNull var text = LanguageUtils.settings("spatial_selector").path(key);
 		return OptionUtils.ofInt(text.getKey(), 0, VirtualPointerSensitivityScale.LAST_INDEX, 1,
-			ignored -> text.get(LanguageUtils.UNIT_MULTIPLIER.get(
-				OptionUtils.formatDecimal(selector.getVirtualPointerSensitivity()))),
+			ignored -> text.get(LanguageUtils.UNIT_MULTIPLIER.get(OptionUtils.formatDecimal(getter.get()))),
 			() -> text.path("tooltip").get(),
-			() -> VirtualPointerSensitivityScale.nearestIndex(selector.getVirtualPointerSensitivity()),
+			() -> VirtualPointerSensitivityScale.nearestIndex(getter.get()),
 			index -> {
-				if (VirtualPointerSensitivityScale.nearestIndex(selector.getVirtualPointerSensitivity()) != index) {
-					selector.setVirtualPointerSensitivity(VirtualPointerSensitivityScale.valueAt(index));
+				if (VirtualPointerSensitivityScale.nearestIndex(getter.get()) != index) {
+					setter.accept(VirtualPointerSensitivityScale.valueAt(index));
 				}
 			});
+	}
+
+	private @NotNull OptionInstance<@NotNull Integer> getSpatialVirtualPointerSensitivityOption() {
+		final @NotNull SpatialSelectorSettings selector = Objects.requireNonNull(config.getSpatialSelector());
+		return this.spatialMultiplierScaleOption("virtual_pointer_sensitivity",
+			selector::getVirtualPointerSensitivity, selector::setVirtualPointerSensitivity);
+	}
+
+	private @NotNull OptionInstance<@NotNull Integer> getSpatialInventoryEdgeScrollRateOption() {
+		final @NotNull SpatialSelectorSettings selector = Objects.requireNonNull(config.getSpatialSelector());
+		return this.spatialMultiplierScaleOption("inventory_edge_scroll_rate",
+			selector::getInventoryEdgeScrollRate, selector::setInventoryEdgeScrollRate);
 	}
 
 	private void addSpatialThresholdPair(Setting deadzoneSetting, Setting strokeSetting) {
@@ -3581,7 +3600,13 @@ public class SettingsScreen extends OptionsSubScreen {
 			mode -> LanguageUtils.of("value", mode.toString()).get(),
 			mode -> text.path(mode.toString(), "tooltip").get(),
 			selector::getInventoryInteractionMode,
-			selector::setInventoryInteractionMode);
+			mode -> {
+				if (selector.getInventoryInteractionMode() == mode) {
+					return;
+				}
+				selector.setInventoryInteractionMode(mode);
+				this.inputActions.runAfterDispatch(() -> this.rebuildPage(true));
+			});
 	}
 
 	@NotNull SettingsChoice<@NotNull CooldownFeedbackMode> getCooldownFeedbackOption() {

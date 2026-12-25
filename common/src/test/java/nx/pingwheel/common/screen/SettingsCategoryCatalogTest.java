@@ -491,6 +491,7 @@ class SettingsCategoryCatalogTest {
 			section(CONTENT_SELECTION_HEADING,
 				row(Setting.SPATIAL_CONTENT_INTENT_ENABLED),
 				row(Setting.SPATIAL_INVENTORY_INTERACTION_MODE),
+				row(Setting.SPATIAL_INVENTORY_EDGE_SCROLL_RATE),
 				row(Setting.SPATIAL_INVENTORY_SELECTION_STAY_OPEN_ENABLED))));
 		expected.put(Category.CHANNEL_NOTICES, List.of(
 			section(CHANNEL_HEADING,

@@ -482,6 +482,8 @@
   ,"settings.pingforit.spatial_selector.inventory_interaction_mode.tooltip": "Legt fest, wie auf der Inventarseite Zeilen ausgewählt werden."
   ,"settings.pingforit.spatial_selector.inventory_interaction_mode.full_mapping.tooltip": "Nutzt die bisherige bildschirmweite vertikale Zuordnung und beginnt bei der ersten Zeile. Mausradauswahl und das gewohnte Loslassen von Ping bleiben unverändert."
   ,"settings.pingforit.spatial_selector.inventory_interaction_mode.free.tooltip": "Wählt aus sichtbaren Zeilen und beginnt in der Mitte des ersten Bildschirmbereichs; über den oberen oder unteren Rand hinaus scrollen. Mausradauswahl und das gewohnte Loslassen von Ping bleiben unverändert."
+  ,"settings.pingforit.spatial_selector.inventory_edge_scroll_rate": "Scrollgeschwindigkeit am Inventarrand: %s"
+  ,"settings.pingforit.spatial_selector.inventory_edge_scroll_rate.tooltip": "Wie schnell die Inventarseite scrollt, wenn du im Modus „Frei“ über einen Rand hinausdrückst.\nVerringern: langsamer und feinfühliger scrollen.\nErhöhen: schneller scrollen."
   ,"pingforit.spatial.inventory.updating": "Aktualisierung…"
   ,"pingforit.spatial.inventory.unknown": "Unbekannt"
   ,"pingforit.spatial.inventory.uncertain": "Unsicher"

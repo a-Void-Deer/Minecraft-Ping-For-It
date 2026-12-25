@@ -433,6 +433,8 @@
   ,"settings.pingforit.spatial_selector.inventory_interaction_mode.tooltip": "Envanter sayfasında satırların nasıl seçileceğini belirler."
   ,"settings.pingforit.spatial_selector.inventory_interaction_mode.full_mapping.tooltip": "Özgün tam ekran dikey eşlemesini kullanır ve ilk satırdan başlar. Tekerlek seçimi ve normal Ping bırakma davranışı değişmez."
   ,"settings.pingforit.spatial_selector.inventory_interaction_mode.free.tooltip": "Görünen satırlardan seçer ve ilk ekran panelinin ortasından başlar; kenarın ötesine iterek kaydırın. Tekerlek seçimi ve normal Ping bırakma davranışı değişmez."
+  ,"settings.pingforit.spatial_selector.inventory_edge_scroll_rate": "Envanter Kenarı Kaydırma Hızı: %s"
+  ,"settings.pingforit.spatial_selector.inventory_edge_scroll_rate.tooltip": "Serbest modda bir kenarın ötesine ittiğinde envanter sayfasının kaydırılma hızı.\nAzalt: daha yavaş ve daha hassas kaydır.\nArtır: daha hızlı kaydır."
   ,"pingforit.spatial.inventory.updating": "Güncelleniyor…"
   ,"pingforit.spatial.inventory.unknown": "Bilinmiyor"
   ,"pingforit.spatial.inventory.uncertain": "Belirsiz"

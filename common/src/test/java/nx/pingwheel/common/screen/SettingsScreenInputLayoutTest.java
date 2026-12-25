@@ -38,6 +38,7 @@ import nx.pingwheel.common.config.EntryDwellScale;
 import nx.pingwheel.common.config.InventoryConfigValues;
 import nx.pingwheel.common.config.InventoryConfigValues.Field;
 import nx.pingwheel.common.config.InventoryConfigValues.Value;
+import nx.pingwheel.common.config.InventoryInteractionMode;
 import nx.pingwheel.common.config.MarkerScale;
 import nx.pingwheel.common.config.PlayerInfoMode;
 import nx.pingwheel.common.config.ServerConfigSnapshot;
@@ -132,6 +133,9 @@ class SettingsScreenInputLayoutTest {
 	private static final String OFF_STOP_SENSITIVITY_CONFIG = """
 		{"pingforit-version":"0.5.0-pfi-beta1","spatialSelector":{"virtualPointerSensitivity":0.63}}
 		""";
+	private static final @NotNull String INVENTORY_EDGE_SCROLL_RATE_ID = "spatial_selector.inventory_edge_scroll_rate";
+	private static final @NotNull BigDecimal OFF_STOP_EDGE_SCROLL_RATE = new BigDecimal("1.12");
+	private static final @NotNull BigDecimal PROJECTED_EDGE_SCROLL_RATE_STOP = new BigDecimal("1.1");
 	private static final String ENTRY_DWELL_ID = "spatial_selector.dwell_millis";
 	private static final int ENTRY_DWELL_STOP_COUNT = 31;
 	private static final String BACK_DWELL_ID = "spatial_selector.hover_millis";
@@ -1969,6 +1973,146 @@ class SettingsScreenInputLayoutTest {
 	}
 
 	@Test
+	void inventoryInteractionModeRebuildsAfterDispatchAndRetainsHiddenEdgeScrollRate() throws Exception {
+		withScreen(fixture -> {
+			@NotNull var screen = fixture.screen();
+			@NotNull var list = optionsList(screen);
+			@NotNull var selector = Objects.requireNonNull(fixture.config().getSpatialSelector());
+			selector.setInventoryInteractionMode(InventoryInteractionMode.FREE);
+			selector.setVirtualPointerSensitivity(OFF_STOP_SENSITIVITY);
+			selector.setInventoryEdgeScrollRate(OFF_STOP_EDGE_SCROLL_RATE);
+			keyboardOpenCategory(screen, Category.INPUT_INTERACTION);
+
+			@NotNull var mode = dropdown(screen, InventoryInteractionMode.FREE);
+			@NotNull var rate = keyedWidget(screen, INVENTORY_EDGE_SCROLL_RATE_ID, AbstractSliderButton.class);
+			assertEquals(List.of(rate), entryFor(screen, rate).children(),
+				"Inventory Edge Scroll Rate occupies its own full-width row");
+			assertEquals(entries(screen).indexOf(entryFor(screen, mode)) + 1,
+				entries(screen).indexOf(entryFor(screen, rate)),
+				"Inventory Edge Scroll Rate follows the interaction mode dropdown");
+			assertMultiplierSliderProjection(rate, INVENTORY_EDGE_SCROLL_RATE_ID,
+				OFF_STOP_EDGE_SCROLL_RATE, PROJECTED_EDGE_SCROLL_RATE_STOP);
+
+			int saves = fixture.options().saves;
+			// Browsing and confirming the current mode must leave the mounted tree and saves untouched.
+			scrollToVisibleListWidget(list, mode, 25);
+			keyboardFocus(screen, mode);
+			double scroll = scrollToVisibleListWidget(list, mode, 25);
+			pressKey(screen, GLFW_KEY_ENTER);
+			@NotNull var menu = openMenu(screen, mode);
+			highlight(screen, menu, InventoryInteractionMode.FULL_MAPPING);
+			assertEquals(InventoryInteractionMode.FREE, selector.getInventoryInteractionMode());
+			assertTrue(hasKeyedWidget(screen, INVENTORY_EDGE_SCROLL_RATE_ID),
+				"browsing the dropdown must not hide the rate row");
+			assertSame(mode, dropdown(screen, InventoryInteractionMode.FREE));
+			assertEquals(saves, fixture.options().saves);
+			pressKey(screen, GLFW_KEY_ESCAPE);
+			assertNull(screen.dropdownMenu());
+			keyboardFocus(screen, mode);
+			selectByKey(screen, InventoryInteractionMode.FREE);
+			assertSame(mode, dropdown(screen, InventoryInteractionMode.FREE),
+				"confirming the current mode must not rebuild the page");
+			assertSame(rate, keyedWidget(screen, INVENTORY_EDGE_SCROLL_RATE_ID, AbstractSliderButton.class));
+			assertEquals(saves, fixture.options().saves);
+
+			keyboardFocus(screen, mode);
+			fixture.options().onSave = () -> {
+				assertEquals(InventoryInteractionMode.FULL_MAPPING, selector.getInventoryInteractionMode());
+				assertSame(mode, dropdown(screen, InventoryInteractionMode.FULL_MAPPING),
+					"the native save callback must finish before the page is rebuilt");
+				assertTrue(widgets(screen).contains(rate),
+					"the native save callback must finish before the rate row is hidden");
+			};
+			selectByKey(screen, InventoryInteractionMode.FULL_MAPPING);
+			fixture.options().onSave = null;
+
+			@NotNull var fullMapping = dropdown(screen, InventoryInteractionMode.FULL_MAPPING);
+			assertNotSame(mode, fullMapping, "confirming Full Mapping rebuilds the page after dispatch");
+			assertFocused(screen, fullMapping);
+			assertSame(list, optionsList(screen));
+			assertEquals(Math.min(scroll, list.getMaxScroll()), list.getScrollAmount(),
+				"the rebuilt page retains the scrolled viewport");
+			assertFalse(hasKeyedWidget(screen, INVENTORY_EDGE_SCROLL_RATE_ID),
+				"Inventory Edge Scroll Rate is absent in Full Mapping");
+			assertEquals(0, OFF_STOP_EDGE_SCROLL_RATE.compareTo(selector.getInventoryEdgeScrollRate()),
+				"hiding the rate row retains the exact stored value");
+			assertEquals(0, OFF_STOP_SENSITIVITY.compareTo(selector.getVirtualPointerSensitivity()),
+				"switching the interaction mode must not change the pointer sensitivity");
+			assertEquals(saves + 1, fixture.options().saves);
+
+			int beforeReturnSaves = fixture.options().saves;
+			selectByKey(screen, InventoryInteractionMode.FREE);
+			@NotNull var restoredMode = dropdown(screen, InventoryInteractionMode.FREE);
+			assertNotSame(fullMapping, restoredMode);
+			assertFocused(screen, restoredMode);
+			assertSame(list, optionsList(screen));
+			@NotNull var restoredRate = keyedWidget(screen, INVENTORY_EDGE_SCROLL_RATE_ID, AbstractSliderButton.class);
+			assertNotSame(rate, restoredRate, "returning to Free re-mounts the rate slider");
+			assertMultiplierSliderProjection(restoredRate, INVENTORY_EDGE_SCROLL_RATE_ID,
+				OFF_STOP_EDGE_SCROLL_RATE, PROJECTED_EDGE_SCROLL_RATE_STOP);
+			assertEquals(0, OFF_STOP_SENSITIVITY.compareTo(selector.getVirtualPointerSensitivity()),
+				"returning to Free must not change the pointer sensitivity");
+			assertEquals(beforeReturnSaves + 1, fixture.options().saves);
+		});
+	}
+
+	@Test
+	void mountedEdgeScrollRateAndSensitivitySlidersKeepOffStopValuesAndEditIndependently() throws Exception {
+		withScreen(fixture -> {
+			@NotNull var screen = fixture.screen();
+			@NotNull var list = optionsList(screen);
+			@NotNull var selector = Objects.requireNonNull(fixture.config().getSpatialSelector());
+			selector.setInventoryInteractionMode(InventoryInteractionMode.FREE);
+			selector.setVirtualPointerSensitivity(OFF_STOP_SENSITIVITY);
+			selector.setInventoryEdgeScrollRate(OFF_STOP_EDGE_SCROLL_RATE);
+			keyboardOpenCategory(screen, Category.INPUT_INTERACTION);
+
+			@NotNull var sensitivity = pageWidget(screen, SENSITIVITY_ID, AbstractSliderButton.class);
+			@NotNull var edge = pageWidget(screen, INVENTORY_EDGE_SCROLL_RATE_ID, AbstractSliderButton.class);
+			assertMultiplierSliderProjection(sensitivity, SENSITIVITY_ID,
+				OFF_STOP_SENSITIVITY, PROJECTED_SENSITIVITY_STOP);
+			assertMultiplierSliderProjection(edge, INVENTORY_EDGE_SCROLL_RATE_ID,
+				OFF_STOP_EDGE_SCROLL_RATE, PROJECTED_EDGE_SCROLL_RATE_STOP);
+
+			int projectedEdgeStop = sensitivityStopIndex(PROJECTED_EDGE_SCROLL_RATE_STOP);
+			int saves = fixture.options().saves;
+			scrollToVisibleListWidget(list, edge, 25);
+			keyboardFocus(screen, edge);
+			scrollToVisibleListWidget(list, edge, 25);
+			clickSliderAt(screen, edge, sensitivityStopPosition(projectedEdgeStop));
+			assertScaleValues(selector, OFF_STOP_SENSITIVITY, OFF_STOP_EDGE_SCROLL_RATE,
+				"staying in the projected edge stop must keep the exact off-stop value");
+			assertEquals(saves, fixture.options().saves);
+
+			int nextStop = projectedEdgeStop + 1;
+			@NotNull var nextRate = VirtualPointerSensitivityScale.valueAt(nextStop);
+			clickSliderAt(screen, edge, sensitivityStopPosition(nextStop));
+			assertScaleValues(selector, OFF_STOP_SENSITIVITY, nextRate,
+				"crossing an edge stop edits only the edge scroll rate");
+			assertMultiplierSliderProjection(edge, INVENTORY_EDGE_SCROLL_RATE_ID, nextRate, nextRate);
+			assertEquals(saves + 1, fixture.options().saves);
+
+			int projectedSensitivityStop = sensitivityStopIndex(PROJECTED_SENSITIVITY_STOP);
+			saves = fixture.options().saves;
+			scrollToVisibleListWidget(list, sensitivity, 25);
+			keyboardFocus(screen, sensitivity);
+			scrollToVisibleListWidget(list, sensitivity, 25);
+			clickSliderAt(screen, sensitivity, sensitivityStopPosition(projectedSensitivityStop));
+			assertScaleValues(selector, OFF_STOP_SENSITIVITY, nextRate,
+				"staying in the projected sensitivity stop must keep the exact off-stop value");
+			assertEquals(saves, fixture.options().saves);
+
+			int nextSensitivityStop = projectedSensitivityStop + 1;
+			@NotNull var nextSensitivity = VirtualPointerSensitivityScale.valueAt(nextSensitivityStop);
+			clickSliderAt(screen, sensitivity, sensitivityStopPosition(nextSensitivityStop));
+			assertScaleValues(selector, nextSensitivity, nextRate,
+				"crossing a sensitivity stop edits only pointer sensitivity");
+			assertMultiplierSliderProjection(sensitivity, SENSITIVITY_ID, nextSensitivity, nextSensitivity);
+			assertEquals(saves + 1, fixture.options().saves);
+		});
+	}
+
+	@Test
 	void mountedEntryDwellSliderWritesAllThirtyOneStopsOnPointerInput() throws Exception {
 		withScreen(fixture -> {
 			var screen = fixture.screen();
@@ -2765,6 +2909,22 @@ class SettingsScreenInputLayoutTest {
 			if (VirtualPointerSensitivityScale.valueAt(index).compareTo(stop) == 0) return index;
 		}
 		throw new AssertionError("the confirmed scale does not contain the " + stop.toPlainString() + " stop");
+	}
+
+	private static void assertMultiplierSliderProjection(@NotNull AbstractSliderButton slider, @NotNull String settingId,
+		@NotNull BigDecimal storedValue, @NotNull BigDecimal projectedStop) throws ReflectiveOperationException {
+		assertEquals(Component.translatable(SETTINGS_KEY_PREFIX + settingId,
+				storedValue.stripTrailingZeros().toPlainString() + "×").getString(),
+			slider.getMessage().getString());
+		assertEquals(sensitivityStopPosition(sensitivityStopIndex(projectedStop)), sliderPosition(slider), 1e-12,
+			settingId + " handle must project to the nearest stop for " + storedValue.toPlainString());
+		assertNotNull(slider.getTooltip());
+	}
+
+	private static void assertScaleValues(@NotNull SpatialSelectorSettings selector, @NotNull BigDecimal sensitivity,
+		@NotNull BigDecimal edgeScrollRate, @NotNull String message) {
+		assertEquals(0, sensitivity.compareTo(selector.getVirtualPointerSensitivity()), message);
+		assertEquals(0, edgeScrollRate.compareTo(selector.getInventoryEdgeScrollRate()), message);
 	}
 
 	private static double sensitivityStopPosition(int interiorIndex) {

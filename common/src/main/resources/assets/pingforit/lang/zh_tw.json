@@ -435,6 +435,8 @@
   ,"settings.pingforit.spatial_selector.inventory_interaction_mode.tooltip": "選擇在庫存頁中如何選取項目。"
   ,"settings.pingforit.spatial_selector.inventory_interaction_mode.full_mapping.tooltip": "使用原本的全螢幕縱向映射，從第一列開始。滾輪選列與現有 Ping 放開操作保持不變。"
   ,"settings.pingforit.spatial_selector.inventory_interaction_mode.free.tooltip": "依可見列選取，從首屏面板中心開始；推過邊緣即可捲動。滾輪選列與現有 Ping 放開操作保持不變。"
+  ,"settings.pingforit.spatial_selector.inventory_edge_scroll_rate": "庫存邊緣滾動速率：%s"
+  ,"settings.pingforit.spatial_selector.inventory_edge_scroll_rate.tooltip": "在自由模式下推過可見列邊緣時，庫存頁自動捲動的速度。\n減少值：捲動更慢，控制更精細。\n增加值：捲動更快。"
   ,"pingforit.spatial.inventory.updating": "更新中…"
   ,"pingforit.spatial.inventory.unknown": "未知"
   ,"pingforit.spatial.inventory.uncertain": "不確定"

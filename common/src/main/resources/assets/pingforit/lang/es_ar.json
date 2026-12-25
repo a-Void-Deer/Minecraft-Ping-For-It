@@ -487,6 +487,8 @@
   ,"settings.pingforit.spatial_selector.inventory_interaction_mode.tooltip": "Elegí cómo se seleccionan las filas en la página de inventario."
   ,"settings.pingforit.spatial_selector.inventory_interaction_mode.full_mapping.tooltip": "Usa el mapeo vertical original de toda la pantalla y empieza por la primera fila. La rueda y el soltar habitual de Ping siguen igual."
   ,"settings.pingforit.spatial_selector.inventory_interaction_mode.free.tooltip": "Selecciona filas visibles y empieza en el centro del panel de la primera pantalla; empujá más allá del borde para desplazarte. La rueda y el soltar habitual de Ping siguen igual."
+  ,"settings.pingforit.spatial_selector.inventory_edge_scroll_rate": "Velocidad de desplazamiento en el borde del inventario: %s"
+  ,"settings.pingforit.spatial_selector.inventory_edge_scroll_rate.tooltip": "Qué tan rápido se desplaza la página de inventario al empujar más allá de un borde en modo Libre.\nReducir: desplazarse más lento y con más control.\nAumentar: desplazarse más rápido."
   ,"pingforit.spatial.inventory.updating": "Actualizando…"
   ,"pingforit.spatial.inventory.unknown": "Desconocido"
   ,"pingforit.spatial.inventory.uncertain": "Incierto"

@@ -42,7 +42,7 @@ class SettingsEnumOptionTest {
 			config.setEntityBlockRenderMode(EntityBlockRenderMode.ALL);
 			config.setCooldownFeedback(CooldownFeedbackMode.CHAT);
 			config.setDirectionIndicatorPosition(DirectionIndicatorPosition.SCREEN_EDGE);
-			config.getSpatialSelector().setInventoryInteractionMode(InventoryInteractionMode.FULL_MAPPING);
+			config.getSpatialSelector().setInventoryInteractionMode(InventoryInteractionMode.FREE);
 
 			keyboardOpenCategory(screen, Category.MARKER_DISPLAY);
 			assertChoices(screen, "player_info_mode", config::getPlayerInfoMode, List.of(PlayerInfoMode.values()), saves);

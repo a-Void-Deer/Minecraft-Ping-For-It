@@ -481,6 +481,8 @@
   ,"settings.pingforit.spatial_selector.inventory_interaction_mode.tooltip": "选择在库存页中如何选中条目。"
   ,"settings.pingforit.spatial_selector.inventory_interaction_mode.full_mapping.tooltip": "使用原本的全屏纵向映射，从首行开始。滚轮选行和现有 Ping 释放操作保持不变。"
   ,"settings.pingforit.spatial_selector.inventory_interaction_mode.free.tooltip": "按可见行选中，从首屏面板中心开始；推过边缘即可滚动。滚轮选行和现有 Ping 释放操作保持不变。"
+  ,"settings.pingforit.spatial_selector.inventory_edge_scroll_rate": "库存边缘滚动速率：%s"
+  ,"settings.pingforit.spatial_selector.inventory_edge_scroll_rate.tooltip": "在自由模式下推过可见行边缘时，库存页自动滚动的速度。\n减少值：滚动更慢，控制更精细。\n增加值：滚动更快。"
   ,"pingforit.spatial.inventory.updating": "更新中…"
   ,"pingforit.spatial.inventory.unknown": "未知"
   ,"pingforit.spatial.inventory.uncertain": "不确定"

@@ -483,6 +483,8 @@
   ,"settings.pingforit.spatial_selector.inventory_interaction_mode.tooltip": "Choose how rows are selected on the inventory page."
   ,"settings.pingforit.spatial_selector.inventory_interaction_mode.full_mapping.tooltip": "Use the original full-screen vertical mapping, starting at the first row. Wheel selection and the usual Ping release work as before."
   ,"settings.pingforit.spatial_selector.inventory_interaction_mode.free.tooltip": "Pick from visible rows, starting at the center of the first-screen panel; push past an edge to scroll. Wheel selection and the usual Ping release work as before."
+  ,"settings.pingforit.spatial_selector.inventory_edge_scroll_rate": "Inventory Edge Scroll Rate: %s"
+  ,"settings.pingforit.spatial_selector.inventory_edge_scroll_rate.tooltip": "How fast the inventory list scrolls when you push past an edge in Free mode.\nDecrease: scroll more slowly with finer control.\nIncrease: scroll faster."
   ,"pingforit.spatial.inventory.updating": "Updating…"
   ,"pingforit.spatial.inventory.unknown": "Unknown"
   ,"pingforit.spatial.inventory.uncertain": "Uncertain"

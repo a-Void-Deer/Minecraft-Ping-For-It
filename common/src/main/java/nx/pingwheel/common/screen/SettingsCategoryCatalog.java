@@ -81,6 +81,7 @@ public final class SettingsCategoryCatalog {
 		SPATIAL_HOVER_MILLIS("spatial_selector.hover_millis"),
 		SPATIAL_CONTENT_INTENT_ENABLED("spatial_selector.content_intent_enabled"),
 		SPATIAL_INVENTORY_INTERACTION_MODE("spatial_selector.inventory_interaction_mode"),
+		SPATIAL_INVENTORY_EDGE_SCROLL_RATE("spatial_selector.inventory_edge_scroll_rate"),
 		SPATIAL_INVENTORY_SELECTION_STAY_OPEN_ENABLED("spatial_selector.inventory_selection_stay_open_enabled"),
 		PRECISE_CAPTURE_PERIOD_TICKS("spatial_selector.precise_capture_period_ticks"),
 		MONITOR_HUD_ENABLED("monitor.hud_enabled"),
@@ -305,6 +306,7 @@ public final class SettingsCategoryCatalog {
 				Row.single(Setting.SPATIAL_HOVER_MILLIS)),
 			section("content_selection", Row.single(Setting.SPATIAL_CONTENT_INTENT_ENABLED),
 				Row.single(Setting.SPATIAL_INVENTORY_INTERACTION_MODE),
+				Row.single(Setting.SPATIAL_INVENTORY_EDGE_SCROLL_RATE),
 				Row.single(Setting.SPATIAL_INVENTORY_SELECTION_STAY_OPEN_ENABLED))));
 		sections.put(Category.CHANNEL_NOTICES, List.of(section("channel", Row.single(Setting.CHANNEL)),
 			section("sound_notices", Row.single(Setting.PING_VOLUME), Row.single(Setting.CONFIGURATION_NOTICE_SIZE),

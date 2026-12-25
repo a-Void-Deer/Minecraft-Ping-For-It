@@ -287,6 +287,7 @@ class ClientConfigLocalizationTest {
 		List<String> formattedLabels = List.of(
 			"settings.pingforit.spatial_selector.gesture_skip_hold_millis",
 			"settings.pingforit.spatial_selector.virtual_pointer_sensitivity",
+			"settings.pingforit.spatial_selector.inventory_edge_scroll_rate",
 			"settings.pingforit.spatial_selector.deadzone",
 			"settings.pingforit.spatial_selector.stroke",
 			"settings.pingforit.spatial_selector.dwell_millis",
