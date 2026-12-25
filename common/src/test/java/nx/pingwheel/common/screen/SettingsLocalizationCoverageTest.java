@@ -77,7 +77,7 @@ class SettingsLocalizationCoverageTest {
 	 * render their value in a separate widget or button suffix and keep literal
 	 * labels.
 	 */
-	private static final @Unmodifiable Set<Setting> FORMATTED_LABEL_SETTINGS = Set.of(
+	private static final @NotNull @Unmodifiable Set<@NotNull Setting> FORMATTED_LABEL_SETTINGS = Set.of(
 		Setting.PING_DISTANCE,
 		Setting.MARKER_DISPLAY_DURATION,
 		Setting.MAX_TARGET_INFO_LINES,
@@ -110,6 +110,8 @@ class SettingsLocalizationCoverageTest {
 		Setting.SPATIAL_DEADZONE,
 		Setting.SPATIAL_VIRTUAL_POINTER_SENSITIVITY,
 		Setting.SPATIAL_INVENTORY_EDGE_SCROLL_RATE,
+		Setting.SPATIAL_INVENTORY_WHEEL_SENSITIVITY,
+		Setting.SPATIAL_INVENTORY_WHEEL_ACCELERATION,
 		Setting.SPATIAL_STROKE,
 		Setting.SPATIAL_DWELL_MILLIS,
 		Setting.SPATIAL_HOVER_MILLIS,
