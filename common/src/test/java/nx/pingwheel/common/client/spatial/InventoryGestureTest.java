@@ -11,6 +11,7 @@ import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import nx.pingwheel.common.client.spatial.SpatialController.Point;
@@ -110,6 +111,62 @@ class InventoryGestureTest {
 			assertEquals(boundary[1], seven.list.selectedIndex(),
 				"literal N=7 boundary at screen y=" + boundary[0]);
 			assertEquals(boundary[0], seven.screenY(), EPS, "pointer remains at the literal screen coordinate");
+		}
+	}
+
+	private static @NotNull Fixture mappedFixture(int count, int height, double viewY) {
+		@NotNull Fixture f = new Fixture(count, false, false);
+		f.viewport = new Viewport(401, height, 0, viewY);
+		f.controller.constrainPointer(f.viewport, 0);
+		f.sync();
+		return f;
+	}
+
+	@ParameterizedTest @ValueSource(doubles = {0, 17.25, -700})
+	void movingToIndexThirteenAndScrollingThirteenRowsReachTheSameHalfStepTie(double viewY) {
+		@NotNull Fixture mouse = mappedFixture(24, 300, viewY);
+		@NotNull Fixture wheel = mappedFixture(24, 300, viewY);
+		// 23 intervals across 299 screen pixels: each row is exactly 13 pixels apart.
+		mouse.moveToScreenY(169);
+		assertTrue(wheel.wheel(13));
+		assertEquals(13, mouse.list.mappedPosition());
+		assertEquals(mouse.pointer(), wheel.pointer());
+		assertTrue(mouse.wheel(0.5));
+		assertTrue(wheel.wheel(0.5));
+		assertEquals(175.5, mouse.screenY());
+		assertEquals(11.5, mouse.list.windowStart());
+		assertEquals("k14", mouse.list.selectedKey());
+		assertEquals(wheel.list.selectedKey(), mouse.list.selectedKey());
+		assertEquals(wheel.list.windowStart(), mouse.list.windowStart());
+		assertEquals(wheel.pointer(), mouse.pointer());
+	}
+
+	@ParameterizedTest
+	@CsvSource({"24, 300, 169, 13, 0.5, 14", "24, 300, 175.5, 13.5, 0, 14", "26, 301, 174, 14.5, 0, 15"})
+	void theNearestPhysicalNeighborsStayOnTheirOwnSideOfEachTie(int count, int height, double screenY,
+		double position, double step, int lowerRow) {
+		for (int side : List.of(-1, 0, 1)) {
+			@NotNull Fixture f = mappedFixture(count, height, 0);
+			f.moveToScreenY(screenY);
+			assertEquals(position, f.list.mappedPosition());
+			double y = f.pointer().y();
+			// Even if adding the screen center would hide this displacement, the controller moved.
+			if (side != 0) f.move(0, side * Math.ulp(y));
+			assertEquals(side, Double.compare(f.pointer().y(), y));
+			if (step != 0) assertTrue(f.wheel(step));
+			assertEquals(side, Double.compare(f.list.mappedPosition(), lowerRow - 0.5));
+			assertEquals(side < 0 ? lowerRow - 1 : lowerRow, f.list.selectedIndex());
+		}
+	}
+
+	@Test void aTranslatedWheelTieAndItsNeighborsSurviveProjectionBackToTheMouse() {
+		for (double position : List.of(Math.nextDown(14.5), 14.5, Math.nextUp(14.5))) {
+			@NotNull Fixture f = mappedFixture(26, 301, -700);
+			assertTrue(f.wheel(position));
+			double y = f.pointer().y();
+			assertEquals(Double.compare(position, 14.5), Double.compare(y, 723.5));
+			f.gesture.selectAt(y, f.viewport);
+			assertEquals(position < 14.5 ? 14 : 15, f.list.selectedIndex());
 		}
 	}
 

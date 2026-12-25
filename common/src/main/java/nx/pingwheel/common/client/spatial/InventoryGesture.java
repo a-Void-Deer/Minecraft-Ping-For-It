@@ -330,15 +330,43 @@ public final class InventoryGesture {
 	/** Full mapping: physical Y selection never snaps the pointer back to its row representative. */
 	public void selectAt(double pointerY, @Nullable Viewport viewport) {
 		if (viewport == null || list.size() == 0 || viewport.height() <= 1 || !Double.isFinite(pointerY)) return;
-		double screenY = pointerY + viewport.centerY() + viewport.viewY();
-		double fraction = Math.clamp(screenY / (viewport.height() - 1.0), 0, 1);
-		list.selectMapped(fraction * (list.size() - 1.0));
+		double last = list.size() - 1.0;
+		if (last == 0) {
+			list.selectMapped(0);
+			return;
+		}
+		double pixels = viewport.height() - 1.0;
+		double screenY = Math.clamp(pointerY + viewport.viewY() + viewport.centerY(), 0, pixels);
+		double position = screenY * last / pixels;
+		double halfStep = Math.rint(position * 2) * 0.5;
+		list.selectMapped(preserveSide(pointerY, pointerAt(halfStep, last, viewport), position, halfStep));
 	}
 
 	/** Full mapping: first/last representatives are the inclusive screen endpoints. */
 	public double selectedY(@NotNull Viewport viewport) {
-		double fraction = list.size() <= 1 ? 0 : list.mappedPosition() / (list.size() - 1.0);
-		return fraction * (viewport.height() - 1.0) - viewport.centerY() - viewport.viewY();
+		double top = -viewport.centerY() - viewport.viewY();
+		if (list.size() <= 1 || viewport.height() <= 1) return top;
+		double last = list.size() - 1.0;
+		double position = list.mappedPosition();
+		double halfStep = Math.rint(position * 2) * 0.5;
+		double y = preserveSide(position, halfStep, pointerAt(position, last, viewport), pointerAt(halfStep, last, viewport));
+		return Math.clamp(y, top, viewport.height() - 1.0 - viewport.centerY() - viewport.viewY());
+	}
+
+	private static double pointerAt(double position, double last, @NotNull Viewport viewport) {
+		// Subtract the screen center before division so a small controller offset isn't lost.
+		return Math.fma(position, viewport.height() - 1.0, -viewport.centerY() * last) / last - viewport.viewY();
+	}
+
+	/**
+	 * A half row is a selection tie; a whole row becomes one after a half-step wheel input.
+	 * Compare in the original coordinates if projection rounded a neighbor onto or across the mark.
+	 */
+	private static double preserveSide(double source, double mark, double projected, double projectedMark) {
+		if (source == mark) return projectedMark;
+		if (source < mark && projected >= projectedMark) return Math.nextDown(projectedMark);
+		if (source > mark && projected <= projectedMark) return Math.nextUp(projectedMark);
+		return projected;
 	}
 
 	/** Input and layout changes can start or end an interval but never spend its time. */
