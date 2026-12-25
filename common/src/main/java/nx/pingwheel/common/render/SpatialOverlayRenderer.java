@@ -21,9 +21,12 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FormattedText;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.material.Fluid;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
+import org.joml.Matrix4f;
+import org.joml.Vector3f;
 
 import nx.pingwheel.common.client.spatial.InventoryListModel;
 import nx.pingwheel.common.client.spatial.SpatialController;
@@ -430,14 +433,15 @@ public final class SpatialOverlayRenderer {
 		PanelPaint(double width, double height, double headerHeight) { this(width, height, headerHeight, null); }
 	}
 	record RowPaint(SpatialInventoryView.@NotNull Row row, double width, double height, boolean selected,
-		boolean grey, @Nullable Integer outlineColor, @Nullable InventoryGeometry geometry) implements Paint {
-		double slide() { return selected || geometry == null ? 0.0 : geometry.motion().slide(); }
-		RowPaint(SpatialInventoryView.Row row, double width, double height, boolean selected, boolean grey, Integer outlineColor) {
-			this(row, width, height, selected, grey, outlineColor, null);
+		boolean grey, @Nullable Integer outlineColor, @Nullable InventoryGeometry geometry, int index) implements Paint {
+		RowPaint(SpatialInventoryView.@NotNull Row row, double width, double height, boolean selected, boolean grey,
+			@Nullable Integer outlineColor) {
+			this(row, width, height, selected, grey, outlineColor, null, -1);
 		}
-		RowPaint(SpatialInventoryView.Row row, double width, double height, boolean selected, boolean grey) {
+		RowPaint(SpatialInventoryView.@NotNull Row row, double width, double height, boolean selected, boolean grey) {
 			this(row, width, height, selected, grey, null);
 		}
+		boolean partial() { return geometry != null && geometry.layout().visibleFraction(index) < 1.0; }
 	}
 	record HeaderPaint(double width, double height, @NotNull Component position, SpatialInventoryView.@NotNull Status status,
 		@Nullable InventoryGeometry geometry) implements Paint {
@@ -720,15 +724,16 @@ public final class SpatialOverlayRenderer {
 		return inventoryView(listKey, snapshot, visibleRows, itemIds, null, status);
 	}
 
-	public static SpatialInventoryView inventoryView(String listKey, InventoryListModel.Snapshot snapshot,
-		int visibleRows, Map<String, String> itemIds, Map<String, String> displayJson, SpatialInventoryView.Status status) {
-		List<SpatialInventoryView.Row> rows = snapshot.entries().stream().map(entry ->
+	public static @NotNull SpatialInventoryView inventoryView(@NotNull String listKey, InventoryListModel.@NotNull Snapshot snapshot,
+		int visibleRows, @Nullable Map<@NotNull String, @Nullable String> itemIds,
+		@Nullable Map<@NotNull String, @Nullable String> displayJson, SpatialInventoryView.@NotNull Status status) {
+		@NotNull @Unmodifiable List<SpatialInventoryView.@NotNull Row> rows = snapshot.entries().stream().map((InventoryListModel.@NotNull Entry entry) ->
 			new SpatialInventoryView.Row(entry.key(), entry.label(), entry.count(),
 				itemIds == null ? null : itemIds.get(entry.key()),
 				displayJson == null ? null : displayJson.get(entry.key()),
 				SpatialInventoryView.Status.fromName(entry.quality())))
 			.toList();
-		return new SpatialInventoryView(listKey, snapshot.open(), rows, snapshot.selectedIndex(), snapshot.windowFirst(),
+		return new SpatialInventoryView(listKey, snapshot.open(), rows, snapshot.selectedIndex(), snapshot.windowStart(),
 			visibleRows, snapshot.direction().back() == InventoryListModel.Side.LEFT, status, snapshot.axisX(), snapshot.glideBaseY());
 	}
 
@@ -811,7 +816,8 @@ public final class SpatialOverlayRenderer {
 		private final @NotNull SpatialOverlayTransitions<@NotNull VisualKey, @NotNull Paint> transitions =
 			new SpatialOverlayTransitions<>(TRANSITION_NANOS, TRANSITION_CAPACITY, APPEARANCE_SCALE, true);
 		private final SpatialViewOffset viewOffset = new SpatialViewOffset(TRANSITION_NANOS);
-		private final @NotNull SpatialInventoryMotion inventoryMotion = new SpatialInventoryMotion();
+		private final @NotNull SpatialInventoryMotion inventoryMotion = new SpatialInventoryMotion(TRANSITION_NANOS, TRANSITION_CAPACITY);
+		private @Nullable String lastInventoryKey;
 		private final SpatialVisualTrail<VisualKey> trail = new SpatialVisualTrail<>(TRANSITION_NANOS);
 		private final SpatialLabelAvoidance labelAvoidance = new SpatialLabelAvoidance();
 		private final WheelBranchProgress branchProgress = new WheelBranchProgress(TRANSITION_CAPACITY);
@@ -868,6 +874,7 @@ public final class SpatialOverlayRenderer {
 			itemIcons.clear();
 			transitions.clear();
 			inventoryMotion.clear();
+			lastInventoryKey = null;
 			trail.clear();
 			labelAvoidance.clear();
 			branchProgress.clear();
@@ -1034,7 +1041,17 @@ public final class SpatialOverlayRenderer {
 				// would let a new sector or Back frame cover the still-old panel.
 				// The shared pan and all non-position channels keep their transitions.
 				transitions.update(targets, nowNanos, style.reduceMotion(), relayout));
-			expandFreePanels(states, inventory);
+			if (inventory != null && inventory.open()) {
+				lastInventoryKey = inventory.listKey();
+				if (inventory.free()) states.removeIf((SpatialOverlayTransitions.@NotNull State<@NotNull VisualKey, @NotNull Paint> state) -> {
+					if (state.present() || !(state.data() instanceof InventoryBackPaint || state.data() instanceof InventoryBackSectorPaint))
+						return false;
+					// Don't remeasure a hidden list Back or let it reappear on detached close.
+					transitions.discardExit(state.key());
+					return true;
+				});
+			}
+			expandInventoryPanels(states, lastInventoryKey, guiWidth, guiHeight, painter, style, attempt);
 			// Links share chrome's detached geometry/fade but live below all text.
 			var linkSource = states.stream().filter(state -> state.data() instanceof ChromePaint).findFirst().orElse(null);
 			if (linkSource != null && ((ChromePaint) linkSource.data()).snapshot().menus().size() > 1)
@@ -1056,6 +1073,7 @@ public final class SpatialOverlayRenderer {
 			if (origin == null && transitions.isEmpty()) {
 				// The exit tail is gone: hard-reset so a later session starts centered.
 				viewOffset.clear();
+				lastInventoryKey = null;
 				publishedViewport = null;
 				trail.clear();
 				labelAvoidance.clear();
@@ -1065,33 +1083,14 @@ public final class SpatialOverlayRenderer {
 			Set<String> painted = new HashSet<>();
 			@NotNull List<@NotNull VisualKey> visibleTitles = new ArrayList<>();
 			boolean hidePointer = false;
-			@Nullable String retainedRowKey = inventory == null ? null : inventory.retainedRowKey();
-			@Nullable String selectedRowKey = listActive && inventory.selectedIndex() >= 0
-				&& inventory.selectedIndex() < inventory.rows().size()
-				? inventory.rows().get(inventory.selectedIndex()).key() : null;
 			SpatialController.@Nullable Point followerPoint = null;
-			Map<InventoryGeometry, SpatialInventoryLayout> inventoryLayouts = new java.util.IdentityHashMap<>();
 			@Nullable Map<VisualKey, NodePaint> branchCommits = null;
 			boolean underlayBatch = false;
 			boolean started = false;
-			for (var candidate : states.stream().sorted(Comparator.comparingInt(value -> paintRank(value, activeMenu))).toList()) {
+			for (SpatialOverlayTransitions.@NotNull State<@NotNull VisualKey, @NotNull Paint> state :
+				states.stream().sorted(Comparator.comparingInt(value -> paintRank(value, activeMenu))).toList()) {
 				attempt.plan(Stage.FRAME);
-				if (!candidate.present() && inventory != null && inventory.open() && inventory.free()
-					&& (candidate.data() instanceof InventoryBackPaint || candidate.data() instanceof InventoryBackSectorPaint)) {
-					// A hidden list Back must not reappear on close or resume from the old edge.
-					transitions.discardExit(candidate.key());
-					continue;
-				}
-				SpatialOverlayTransitions.@Nullable State<VisualKey, Paint> state =
-					remeasureInventory(candidate, guiWidth, guiHeight, painter, style, inventoryLayouts, attempt);
-				if (state == null) continue;
-				// While an item submenu is active every other row, including its
-				// detached exit tail, is suppressed: only the entered item row paints.
-				if (retainedRowKey != null && state.data() instanceof RowPaint row
-					&& !retainedRowKey.equals(row.row().key())) {
-					continue;
-				}
-				Paint data = state.data();
+				@NotNull Paint data = state.data();
 				boolean activeTitle = state.present() && state.key().owner().equals(activeMenu);
 				@Nullable String progressId = null;
 				double displayX = state.x() + viewX, displayY = state.y() + viewY;
@@ -1125,18 +1124,6 @@ public final class SpatialOverlayRenderer {
 				var displayed = data instanceof IceShards ? state
 					: new SpatialOverlayTransitions.State<>(state.key(), displayX, displayY,
 						state.scale(), state.alpha(), state.present(), data, state.backgroundAlpha());
-				// A detached former selection still fades. Clear its cached border
-				// too, so closing the list cannot restore the canceled decoration.
-				if (listActive && state.data() instanceof RowPaint row && row.outlineColor() != null
-					&& (!state.present() || !state.key().owner().equals(inventory.listKey())
-						|| !row.row().key().equals(selectedRowKey) || !inventory.selectedRowCommittable()
-						|| inventory.backAffordance().focused())) {
-					var uncolored = new RowPaint(row.row(), row.width(), row.height(), row.selected(), row.grey(), null, row.geometry());
-					transitions.updatePaintData(state.key(), uncolored);
-					displayed = new SpatialOverlayTransitions.State<>(displayed.key(), displayed.x(), displayed.y(),
-						displayed.scale(), displayed.alpha(), displayed.present(), uncolored,
-						displayed.backgroundAlpha());
-				}
 				if (state.present() && state.data() instanceof GuidePaint) {
 					// A guide is the actual frozen interaction boundary, not a moving
 					// node. Fade it at its current menu origin without scaling its radius.
@@ -1886,8 +1873,9 @@ public final class SpatialOverlayRenderer {
 		view = metrics.window(view);
 		@NotNull SpatialInventoryLayout layout = metrics.layout(view, centerX, centerY);
 		@NotNull SpatialInventoryLayout relative = metrics.layout(view, 0, 0);
+		double coverage = backgroundCoverage(BOX_BACKGROUND_PERCENT, selectedRowGain(view, listActive), 1.0);
 		@NotNull InventoryGeometry source = new InventoryGeometry(view, relative, listActive,
-			motion.sample(view, relative, now, style.reduceMotion()));
+			motion.sample(view, relative, coverage, now, style.reduceMotion()));
 		double y = layout.centerY();
 		@NotNull String owner = view.listKey();
 		// An empty active list still emphasizes its panel and header; under an item
@@ -1903,7 +1891,6 @@ public final class SpatialOverlayRenderer {
 		} else {
 			add(targets, new VisualKey("panel", owner, ""), layout.centerX(), y, 1.0, 1.0, surfaceCoverage,
 				layout.centerX(), y + 8.0, panel);
-			addInventoryContents(targets, source, layout, surfaceCoverage);
 		}
 		// The panel remains; only a retained resource submenu withdraws the exterior
 		// Back title, half-disc and progress.
@@ -1921,63 +1908,67 @@ public final class SpatialOverlayRenderer {
 	}
 
 	/**
-	 * Project only the keys of this panel sample. A new selected key inherits the panel's
-	 * visible alpha immediately, never a transparent entry pose or an old row's exit path.
-	 * The last immutable panel still fades as a unit when the inventory surface closes.
+	 * A panel owns exactly one window, even through entry, return and detached exit.
+	 * Project its contents after sampling the panel pose: no row can inherit a previous
+	 * slot, interpolate across another key or outlive the window that contained it.
 	 */
-	private static void expandFreePanels(@NotNull List<SpatialOverlayTransitions.@NotNull State<@NotNull VisualKey, @NotNull Paint>> states,
-		@Nullable SpatialInventoryView current) {
+	private static void expandInventoryPanels(@NotNull List<SpatialOverlayTransitions.@NotNull State<@NotNull VisualKey, @NotNull Paint>> states,
+		@Nullable String lastInventoryKey, double width, double height, @NotNull FramePainter painter,
+		@NotNull Style style, @NotNull WheelRenderAttempt attempt) {
+		@NotNull Map<@NotNull InventoryGeometry, @NotNull SpatialInventoryLayout> layouts = new java.util.IdentityHashMap<>();
 		for (int i = states.size() - 1; i >= 0; i--) {
-			var state = states.get(i);
-			if (!(state.data() instanceof PanelPaint panel) || panel.geometry() == null || !panel.geometry().view().free()) continue;
-			if (!state.present() && current != null && current.open()) {
-				states.remove(i);
-				continue;
-			}
+			SpatialOverlayTransitions.@NotNull State<@NotNull VisualKey, @NotNull Paint> state =
+				remeasureInventory(states.get(i), width, height, painter, style, layouts, attempt);
+			states.set(i, state);
+			if (!(state.data() instanceof PanelPaint panel) || panel.geometry() == null) continue;
 			@NotNull InventoryGeometry source = panel.geometry();
 			@NotNull SpatialInventoryLayout layout = source.layout();
-			states.set(i, new SpatialOverlayTransitions.State<>(state.key(), state.x() + layout.centerX(), state.y() + layout.centerY(),
-				1.0, state.alpha(), state.present(), panel, state.backgroundAlpha()));
-			@NotNull List<SpatialOverlayTransitions.@NotNull Target<@NotNull VisualKey, @NotNull Paint>> contents = new ArrayList<>();
-			addInventoryContents(contents, source, layout, state.backgroundAlpha());
-			for (var target : contents) {
-				double background = target.data() instanceof HeaderPaint ? state.backgroundAlpha() : target.backgroundAlpha() * state.alpha();
-				states.add(new SpatialOverlayTransitions.State<>(target.key(), state.x() + target.x(), state.y() + target.y(),
-					1.0, state.alpha(), state.present(), target.data(), background));
+			if (!source.view().listKey().equals(lastInventoryKey)) {
+				// A prior Full Mapping panel keeps its bounded background exit, not its rows.
+				if (source.view().free()) states.remove(i);
+				continue;
 			}
+			if (source.view().free()) {
+				state = new SpatialOverlayTransitions.State<>(state.key(), state.x() + layout.centerX(), state.y() + layout.centerY(),
+					1.0, state.alpha(), state.present(), panel, state.backgroundAlpha());
+				states.set(i, state);
+			}
+			addInventoryContents(states, source, state);
 		}
 	}
 
-	private static void addInventoryContents(@NotNull List<SpatialOverlayTransitions.@NotNull Target<@NotNull VisualKey, @NotNull Paint>> targets,
-		@NotNull InventoryGeometry source, @NotNull SpatialInventoryLayout layout, double surfaceCoverage) {
+	private static void addInventoryContents(@NotNull List<SpatialOverlayTransitions.@NotNull State<@NotNull VisualKey, @NotNull Paint>> states,
+		@NotNull InventoryGeometry source, SpatialOverlayTransitions.@NotNull State<@NotNull VisualKey, @NotNull Paint> panel) {
 		@NotNull SpatialInventoryView view = source.view();
+		@NotNull SpatialInventoryLayout layout = source.layout();
 		@NotNull String owner = view.listKey();
-		double x = layout.centerX();
-		double headerY = layout.rowsTop() - layout.headerHeight() / 2.0;
+		double scale = panel.scale();
+		double headerY = panel.y() - (layout.height() - layout.headerHeight()) * scale / 2.0;
 		@NotNull Component position = SpatialInventoryLayout.position(view.selectedIndex(), view.rows().size(), view.discovering());
-		add(targets, new VisualKey("header", owner, ""), x, headerY, 1.0, 1.0, surfaceCoverage,
-			x, headerY + 4.0, new HeaderPaint(layout.width(), layout.headerHeight(), position, view.status(), source));
+		states.add(new SpatialOverlayTransitions.State<>(new VisualKey("header", owner, ""), panel.x(), headerY, scale,
+			panel.alpha(), panel.present(), new HeaderPaint(layout.width(), layout.headerHeight(), position, view.status(), source),
+			panel.backgroundAlpha()));
 		@Nullable String retained = view.retainedRowKey();
 		int gutter = view.free() ? SpatialInventoryLayout.SCROLL_GUTTER : 0;
-		double rowX = x - gutter / 2.0;
-		boolean pending = view.free() && view.needsConfirmation();
-		for (int i = layout.first(); i < layout.first() + layout.count(); i++) {
+		double rowX = panel.x() - gutter * scale / 2.0;
+		for (int i = layout.first(); i < layout.endExclusive(); i++) {
 			SpatialInventoryView.@NotNull Row row = view.rows().get(i);
 			if (retained != null && !retained.equals(row.key())) continue;
 			boolean selected = i == view.selectedIndex();
-			double rowCoverage = selected
-				? backgroundCoverage(BOX_BACKGROUND_PERCENT, selectedRowGain(view, source.listActive()), 1.0) : 0.0;
 			boolean committable = source.listActive() && selected && view.selectedRowCommittable()
-				&& !view.backAffordance().focused() && !pending && (!view.free() || retained == null);
+				&& !view.backAffordance().focused() && retained == null;
 			@NotNull RowPaint paint = new RowPaint(row, layout.width() - gutter, layout.rowHeight(), selected,
-				view.rowGrey(row), committable ? row.outlineColor() : null, source);
-			double rowY = layout.rowCenterY(i) + paint.slide();
-			add(targets, new VisualKey("row", owner, row.key()), rowX, rowY, 1.0, 1.0, rowCoverage, rowX, rowY + 6.0, paint);
+				view.rowGrey(row), committable ? row.outlineColor() : null, source, i);
+			double rowY = panel.y() + (layout.rowCenterY(i) - layout.centerY()) * scale;
+			double fade = panel.alpha() * layout.visibleFraction(i);
+			SpatialInventoryMotion.@NotNull Opacity opacity = source.motion().opacity(row.key(), selected);
+			states.add(new SpatialOverlayTransitions.State<>(new VisualKey("row", owner, row.key()), rowX, rowY, scale,
+				fade * opacity.foreground(), panel.present(), paint, fade * opacity.background()));
 		}
-		double footerY = layout.rowsBottom() + layout.footerHeight() / 2.0;
-		boolean forward = view.forwardAvailable() && !pending && (!view.free() || retained == null);
-		add(targets, new VisualKey("footer", owner, ""), x, footerY, 1.0, 1.0, 0.0, x, footerY + 4.0,
-			new FooterPaint(layout.width(), layout.footerHeight(), view.backLeft(), forward, source));
+		double footerY = panel.y() + (layout.height() - layout.footerHeight()) * scale / 2.0;
+		boolean forward = view.forwardAvailable() && (!view.free() || retained == null);
+		states.add(new SpatialOverlayTransitions.State<>(new VisualKey("footer", owner, ""), panel.x(), footerY, scale,
+			panel.alpha(), panel.present(), new FooterPaint(layout.width(), layout.footerHeight(), view.backLeft(), forward, source), 0.0));
 	}
 
 	/** Back's half-disc starts just outside the panel; its measured frame stays within that outward half. */
@@ -1993,48 +1984,36 @@ public final class SpatialOverlayRenderer {
 	}
 
 	/** Re-measure detached content under the same viewport, retaining its finite fade and rigid projection. */
-	private static SpatialOverlayTransitions.@Nullable State<VisualKey, Paint> remeasureInventory(
-		SpatialOverlayTransitions.State<VisualKey, Paint> state, double width, double height, FramePainter painter, Style style,
-		Map<InventoryGeometry, SpatialInventoryLayout> layouts, WheelRenderAttempt attempt) {
+	private static SpatialOverlayTransitions.@NotNull State<@NotNull VisualKey, @NotNull Paint> remeasureInventory(
+		SpatialOverlayTransitions.@NotNull State<@NotNull VisualKey, @NotNull Paint> state, double width, double height,
+		@NotNull FramePainter painter, @NotNull Style style,
+		@NotNull Map<@NotNull InventoryGeometry, @NotNull SpatialInventoryLayout> layouts, @NotNull WheelRenderAttempt attempt) {
 		if (state.present()) return state; // current targets already share the freshly measured metrics
 		@Nullable InventoryGeometry source = switch (state.data()) {
 			case PanelPaint value -> value.geometry();
-			case RowPaint value -> value.geometry();
-			case HeaderPaint value -> value.geometry();
-			case FooterPaint value -> value.geometry();
 			case InventoryBackPaint value -> value.geometry();
 			case InventoryBackSectorPaint value -> value.geometry();
 			default -> null;
 		};
 		if (source == null) return state;
-		var next = layouts.computeIfAbsent(source, value -> SpatialInventoryLayout.measure(value.view(), width, height,
-			painter.lineHeight(), style.inventoryTextScale(), style.inventoryMaxWidthFraction(), style.inventoryMaxHeightFraction(),
-			inventoryWidths(value.view(), painter::width), attempt).layout(value.view(), 0, 0));
-		var previous = source.layout();
+		@NotNull SpatialInventoryLayout next = layouts.computeIfAbsent(source, (@NotNull InventoryGeometry value) ->
+			SpatialInventoryLayout.measure(value.view(), width, height, painter.lineHeight(), style.inventoryTextScale(),
+				style.inventoryMaxWidthFraction(), style.inventoryMaxHeightFraction(), inventoryWidths(value.view(), painter::width),
+				attempt).layout(value.view(), 0, 0));
+		@NotNull SpatialInventoryLayout previous = source.layout();
 		if (next.equals(previous) && !(state.data() instanceof InventoryBackPaint)
 			&& !(state.data() instanceof InventoryBackSectorPaint)) return state;
 		double dx = next.centerX() - previous.centerX();
 		double dy = next.centerY() - previous.centerY();
-		Paint paint = state.data();
+		@NotNull Paint paint = state.data();
 		if (paint instanceof PanelPaint) {
-			paint = new PanelPaint(next.width(), next.height(), next.headerHeight(), source);
-		} else if (paint instanceof HeaderPaint value) {
-			dy += (-next.height() + next.headerHeight() + previous.height() - previous.headerHeight()) / 2.0;
-			paint = new HeaderPaint(next.width(), next.headerHeight(), value.position(), value.status(), source);
-		} else if (paint instanceof FooterPaint value) {
-			dy += (next.height() - next.footerHeight() - previous.height() + previous.footerHeight()) / 2.0;
-			paint = new FooterPaint(next.width(), next.footerHeight(), value.backLeft(), value.forwardAvailable(), source);
-		} else if (paint instanceof RowPaint value) {
-			int index = -1;
-			for (int i = 0; i < source.view().rows().size(); i++)
-				if (source.view().rows().get(i).key().equals(value.row().key())) { index = i; break; }
-			if (index < next.first() || index >= next.first() + next.count()) return null;
-			dy = next.rowCenterY(index) - previous.rowCenterY(index);
-			double rowWidth = next.width() - (source.view().free() ? SpatialInventoryLayout.SCROLL_GUTTER : 0);
-			paint = new RowPaint(value.row(), rowWidth, next.rowHeight(), value.selected(), value.grey(), value.outlineColor(), source);
+			// Free's pose is the GUI origin; expansion adds the new relative center exactly once.
+			if (source.view().free()) dx = dy = 0;
+			paint = new PanelPaint(next.width(), next.height(), next.headerHeight(),
+				new InventoryGeometry(source.view(), next, source.listActive(), source.motion()));
 		} else {
-			var oldBack = inventoryBackLayout(previous, painter, style, source.view().backLeft());
-			var nextBack = inventoryBackLayout(next, painter, style, source.view().backLeft());
+			@NotNull InventoryBackLayout oldBack = inventoryBackLayout(previous, painter, style, source.view().backLeft());
+			@NotNull InventoryBackLayout nextBack = inventoryBackLayout(next, painter, style, source.view().backLeft());
 			if (paint instanceof InventoryBackPaint value) {
 				dx = nextBack.frameX() - oldBack.frameX();
 				paint = new InventoryBackPaint(value.label(), nextBack.frame(), value.back(), WheelBranchProgress.REST, source);
@@ -2053,9 +2032,9 @@ public final class SpatialOverlayRenderer {
 	 * session-owned committability is never reconstructed from Forward
 	 * availability or the grey status.
 	 */
-	static double selectedRowGain(SpatialInventoryView view, boolean listActive) {
+	static double selectedRowGain(@NotNull SpatialInventoryView view, boolean listActive) {
 		return listActive && view.selectedRowCommittable() && !view.backAffordance().focused()
-			&& (!view.free() || !view.needsConfirmation() && view.retainedRowKey() == null)
+			&& view.retainedRowKey() == null
 			? INVENTORY_ACTIVE_GAIN : INVENTORY_IDLE_GAIN;
 	}
 
@@ -2194,7 +2173,7 @@ public final class SpatialOverlayRenderer {
 				strokeRect(batch, left, top, right, bottom, withAlpha(BORDER_COLOR, alpha));
 				if (state.present() && panel.geometry() != null) paintScrollIndicator(batch, panel.geometry(), right, alpha);
 			} else if (state.data() instanceof RowPaint row) {
-				paintRow(batch, font, row, style, alpha, state.backgroundAlpha());
+				paintRow(batch, font, row, style, alpha, state.backgroundAlpha(), SpatialItemIconRenderer::draw, SpatialFluidIconRenderer::draw);
 			} else if (state.data() instanceof HeaderPaint header) {
 				double left = -header.width() / 2.0 + 4.0;
 				double top = -header.height() / 2.0 + 3.0;
@@ -2273,54 +2252,73 @@ public final class SpatialOverlayRenderer {
 
 	static void paintFooter(@NotNull FooterPaint footer, double scale,
 		@NotNull ToIntFunction<@NotNull FormattedText> widths, @NotNull StringSplitter splitter, @NotNull InventoryTextPainter painter) {
-		@Nullable SpatialInventoryView view = footer.geometry() == null ? null : footer.geometry().view();
-		boolean free = view != null && view.free();
-		if (free && view.retainedRowKey() != null) return;
-		boolean reselect = free && view.showReselect();
+		@Nullable InventoryGeometry source = footer.geometry();
+		boolean free = source != null && source.view().free();
+		if (free && source.view().retainedRowKey() != null) return;
 		double left = -footer.width() / 2.0 + 4.0, right = -left, top = -footer.height() / 2.0 + 2.0;
 		double available = free ? right - left : footer.width() / 2.0 - 8.0;
-		@Nullable Component action = reselect ? Component.translatable(SpatialInventoryLayout.RESELECT)
-			: footer.forwardAvailable() ? Component.translatable(SpatialInventoryLayout.FORWARD) : null;
+		@Nullable Component action = footer.forwardAvailable() ? Component.translatable(SpatialInventoryLayout.FORWARD) : null;
 		double actionWidth = action == null ? 0 : widths.applyAsInt(action) * scale;
-		if (free && view.rows().size() > 1) {
+		if (free && source.view().rows().size() > source.layout().count()) {
 			@NotNull Component hint = Component.translatable(SpatialInventoryLayout.SCROLL_HINT);
 			double gap = action == null ? 0.0 : 4.0;
 			if (widths.applyAsInt(hint) * scale + gap + actionWidth > available) hint = Component.literal("↕");
 			double hintWidth = Math.min(available, widths.applyAsInt(hint) * scale);
 			painter.draw(inventoryText(hint, hintWidth, scale, widths, splitter), footer.backLeft() ? left : right - hintWidth,
-				top, view.backAffordance().focused() ? TEXT_DISABLED_COLOR : TEXT_DIMMED_COLOR);
+				top, source.view().backAffordance().focused() ? TEXT_DISABLED_COLOR : TEXT_DIMMED_COLOR);
 			available -= hintWidth + gap;
 		}
 		if (action != null && available > 0.0) {
 			double textWidth = Math.min(available, actionWidth);
 			painter.draw(inventoryText(action, free ? textWidth : available, scale, widths, splitter),
-				footer.backLeft() ? right - textWidth : left, top, reselect ? TEXT_COLOR : TEXT_DIMMED_COLOR);
+				footer.backLeft() ? right - textWidth : left, top, TEXT_DIMMED_COLOR);
 		}
 	}
 
-	private static void paintRow(WheelQuadBatch batch, Font font, RowPaint paint, Style style,
-		double alpha, double backgroundAlpha) {
-		SpatialInventoryView.Row row = paint.row();
+	@FunctionalInterface
+	interface ItemIconPainter {
+		void draw(@NotNull GuiGraphics graphics, @NotNull ItemStack stack, int x, int y, float tint, float alpha,
+			SpatialInventoryView.@NotNull Row row, @NotNull WheelRenderAttempt attempt);
+	}
+
+	@FunctionalInterface
+	interface FluidIconPainter {
+		void draw(@NotNull GuiGraphics graphics, @NotNull Fluid fluid, @Nullable String fluidId, int x, int y, float tint, float alpha);
+	}
+
+	/** Native row submission with replaceable terminal icon draws, in the panel's projected row pose. */
+	static void paintRow(@NotNull WheelQuadBatch batch, @NotNull Font font, @NotNull RowPaint paint, @NotNull Style style,
+		double alpha, double backgroundAlpha, @NotNull ItemIconPainter items, @NotNull FluidIconPainter fluids) {
+		SpatialInventoryView.@NotNull Row row = paint.row();
 		int left = (int) Math.round(-paint.width() / 2.0);
-		paintRowFills(paint, style, alpha, backgroundAlpha, batch);
+		if (paint.partial() && (paint.selected() || backgroundAlpha > 0)) {
+			// Clip the original edges, not a new rectangle around the fragment. Neither
+			// earlier GUI work nor the last buffered border may cross this scissor.
+			clipRow(batch, paint, () -> {
+				paintRowFills(paint, style, alpha, backgroundAlpha, batch);
+				batch.hardFlush();
+			});
+		} else {
+			paintRowFills(paint, style, alpha, backgroundAlpha, batch);
+		}
 		int iconX = left + 5;
 		double textLeft = iconX;
 		// Both native icon routes cap the composed fade when writing their shader state.
 		float iconAlpha = (float) alpha;
-		Component name;
+		@NotNull Component name;
 		batch.attempt.stage = Stage.ICON;
 		if (row.resourceKind() == nx.pingwheel.common.presentation.inventory.InventoryResourceKind.FLUID) {
 			nx.pingwheel.common.presentation.inventory.client.ClientFluidDisplay.@org.jetbrains.annotations.Nullable Display display = row.display() == null
 				? nx.pingwheel.common.presentation.inventory.client.ClientFluidDisplay.resolve(row.itemId(), row.label(), row.displayJson()) : null;
 			name = display == null ? row.display().name() : display.name();
-			net.minecraft.world.level.material.@org.jetbrains.annotations.Nullable Fluid fluid = display != null ? display.fluid()
+			@Nullable Fluid fluid = display != null ? display.fluid()
 				: row.display().fluid();
 			if (fluid != null) {
 				if (iconAlpha > 0.0f) {
-					drawRowIcon(batch, paint, () -> {
+					clipRow(batch, paint, () -> {
 						// An escaping shared drain or restoration failure cannot be attributed to this row.
 						batch.attempt.plan(Stage.FLUID_PASS);
-						SpatialFluidIconRenderer.draw(batch.graphics(), fluid, row.itemId(), iconX, -ITEM_ICON_SIZE / 2,
+						fluids.draw(batch.graphics(), fluid, row.itemId(), iconX, -ITEM_ICON_SIZE / 2,
 							paint.grey() ? 0.65f : 1f, iconAlpha);
 						batch.attempt.row = row;
 					});
@@ -2329,14 +2327,14 @@ public final class SpatialOverlayRenderer {
 			}
 		} else {
 			if (batch.attempt.itemIcons == null) batch.attempt.itemIcons = new SpatialItemIconRenderer.Observations();
-			ClientItemDisplay.Display display = rowDisplay(row, batch.attempt.itemIcons);
+			ClientItemDisplay.@NotNull Display display = rowDisplay(row, batch.attempt.itemIcons);
 			name = display.name();
-			ItemStack stack = display.stack();
+			@NotNull ItemStack stack = display.stack();
 			boolean reservesIcon = !stack.isEmpty() || row.display() != null && row.display().hasIcon();
 			if (reservesIcon) {
 				if (!stack.isEmpty() && iconAlpha > 0.0f) {
 					float tint = paint.grey() ? 0.65f : 1.0f;
-					drawRowIcon(batch, paint, () -> SpatialItemIconRenderer.draw(batch.graphics(), stack,
+					clipRow(batch, paint, () -> items.draw(batch.graphics(), stack,
 						iconX, -ITEM_ICON_SIZE / 2, tint, iconAlpha, row, batch.attempt));
 				}
 				textLeft += ITEM_ICON_SIZE + 3.0;
@@ -2347,12 +2345,13 @@ public final class SpatialOverlayRenderer {
 			(text, x, y, color) -> drawInventoryText(batch, font, text, x, y, color, alpha, paint));
 	}
 
-	private static void drawRowIcon(@NotNull WheelQuadBatch batch, @NotNull RowPaint row, @NotNull Runnable draw) {
-		if (row.geometry() == null || !row.geometry().view().free()) {
+	private static void clipRow(@NotNull WheelQuadBatch batch, @NotNull RowPaint row, @NotNull Runnable draw) {
+		if (row.geometry() == null || !row.geometry().view().free() && !row.partial()) {
 			batch.beforeForeign();
 			draw.run();
 			return;
 		}
+		if (row.partial()) batch.hardFlush();
 		inventoryClip(batch, -row.width() / 2, -row.height() / 2, row.width() / 2, row.height() / 2, row, draw);
 	}
 
@@ -2464,19 +2463,20 @@ public final class SpatialOverlayRenderer {
 			() -> drawText(batch, font, ordered, x, y, scale, color, alpha));
 	}
 
-	/** Intersect the moving content with its stationary slot without nesting host scissors. */
+	/** GuiGraphics 1.21.1 takes screen coordinates, not pose-local coordinates. Use one host clip per submission. */
 	private static void inventoryClip(@NotNull WheelQuadBatch batch, double x, double y, double right, double bottom,
 		@Nullable RowPaint row, @NotNull Runnable draw) {
 		@NotNull GuiGraphics graphics = batch.graphics();
-		var transform = graphics.pose().last().pose();
-		var near = transform.transformPosition((float) x, (float) y, 0.0f, new org.joml.Vector3f());
-		var far = transform.transformPosition((float) right, (float) bottom, 0.0f, new org.joml.Vector3f());
+		@NotNull Matrix4f transform = graphics.pose().last().pose();
+		@NotNull Vector3f near = transform.transformPosition((float) x, (float) y, 0.0f, new Vector3f());
+		@NotNull Vector3f far = transform.transformPosition((float) right, (float) bottom, 0.0f, new Vector3f());
 		int topEdge = (int) Math.floor(near.y()), bottomEdge = (int) Math.ceil(far.y());
-		if (row != null && row.slide() != 0.0) {
-			double slotTop = Math.round(-row.height() / 2.0) - row.slide();
-			var edge = transform.transformPosition(0, (float) slotTop, 0, new org.joml.Vector3f());
+		if (row != null && row.geometry() != null && row.partial()) {
+			@NotNull SpatialInventoryLayout layout = row.geometry().layout();
+			double center = layout.rowCenterY(row.index());
+			@NotNull Vector3f edge = transform.transformPosition(0, (float) (layout.rowsTop() - center), 0, new Vector3f());
 			topEdge = Math.max(topEdge, (int) Math.ceil(edge.y()));
-			transform.transformPosition(0, (float) (slotTop + row.height()), 0, edge);
+			transform.transformPosition(0, (float) (layout.rowsBottom() - center), 0, edge);
 			bottomEdge = Math.min(bottomEdge, (int) Math.floor(edge.y()));
 			if (topEdge >= bottomEdge) return;
 		}

@@ -5,9 +5,16 @@ import java.util.Collections;
 import java.util.List;
 import java.util.stream.IntStream;
 
+import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.StringSplitter;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FormattedText;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.material.Fluid;
+import net.minecraft.world.level.material.Fluids;
 import nx.pingwheel.common.client.spatial.SpatialController;
 import nx.pingwheel.common.config.InventoryInteractionMode;
 import nx.pingwheel.common.presentation.inventory.InventoryResourceKind;
@@ -28,6 +35,8 @@ import org.jetbrains.annotations.Unmodifiable;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -41,11 +50,11 @@ class SpatialInventoryMotionTest {
 
 	@BeforeAll static void bootstrap() { RecordingWheelGraphics.bootstrap(); }
 
-	private static @NotNull SpatialInventoryView view(int total, int selected, int first, int count) {
+	private static @NotNull SpatialInventoryView view(int total, int selected, double first, int count) {
 		@NotNull @Unmodifiable List<@NotNull Row> rows = IntStream.range(0, total).mapToObj(i -> new Row("r" + i, "item", 1L,
 			null, null, Status.UNCERTAIN, 0x100000 + i, new SpatialInventoryView.RowDisplay(Component.literal("item " + i)))).toList();
 		return new SpatialInventoryView("preview", true, rows, selected, first, count, true, Status.READY, 20, -16)
-			.withInteraction(InventoryInteractionMode.FREE, false).withNavigation(null, selected >= 0, selected >= 0);
+			.withInteraction(InventoryInteractionMode.FREE).withNavigation(null, selected >= 0, selected >= 0);
 	}
 
 	@NotNullByDefault
@@ -74,6 +83,10 @@ class SpatialInventoryMotionTest {
 			var radial = new SpatialController.Snapshot(true, origin, List.of(origin), null,
 				List.of(new SpatialController.MenuView("surface", origin, origin, null, choices)), 12, false);
 			return session.drawFrame(radial, view, null, null, style, time, VIEWPORT, VIEWPORT.width(), VIEWPORT.height(), this);
+		}
+		void close(long time) {
+			states.clear();
+			session.drawFrame(null, null, null, null, ANIMATED, time, VIEWPORT, VIEWPORT.width(), VIEWPORT.height(), this);
 		}
 
 		@NotNull State<@NotNull VisualKey, @NotNull Paint> state(@NotNull Class<? extends Paint> type) {
@@ -124,7 +137,7 @@ class SpatialInventoryMotionTest {
 		assertNotNull(single);
 		assertTrue(single.length() > 0 && single.offset() > 0);
 		assertEquals(row.height(), single.offset() + single.length(), 1e-9);
-		painter.draw(view(300, 299, 299, 1).withInteraction(InventoryInteractionMode.FULL_MAPPING, false), REDUCED, 5);
+		painter.draw(view(300, 299, 299, 1).withInteraction(InventoryInteractionMode.FULL_MAPPING), REDUCED, 5);
 		assertNull(painter.motion().thumb());
 		assertEquals(((PanelPaint) painter.state(PanelPaint.class).data()).width(), ((RowPaint) painter.state(RowPaint.class).data()).width());
 	}
@@ -160,121 +173,266 @@ class SpatialInventoryMotionTest {
 		assertTrue(graphics.pose().clear());
 	}
 
-	@Test void aRapidRetargetStartsAtTheDisplayedThumbIncludingLengthThenFinishesWithoutAQueue() {
-		var painter = new Painter();
-		long half = SpatialInventoryMotion.THUMB_NANOS / 2;
-		painter.draw(view(8, 0, 0, 4), REDUCED, 0);
-		SpatialInventoryMotion.@Nullable Thumb initial = painter.motion().thumb();
-		assertNotNull(initial);
-		var end = view(16, 15, 12, 4);
-		painter.draw(end, ANIMATED, 0);
-		assertEquals(initial, painter.motion().thumb());
-		painter.draw(end, ANIMATED, half);
-		SpatialInventoryMotion.@Nullable Thumb moving = painter.motion().thumb();
-		assertNotNull(moving);
-		assertTrue(moving.offset() > 0 && moving.length() < initial.length());
-		var back = view(8, 0, 0, 4);
-		painter.draw(back, ANIMATED, half);
-		assertEquals(moving, painter.motion().thumb(), "no jump on retarget");
-		painter.draw(back, ANIMATED, 2 * half);
-		SpatialInventoryMotion.@Nullable Thumb reversing = painter.motion().thumb();
-		assertNotNull(reversing);
-		assertTrue(reversing.offset() > 0 && reversing.offset() < moving.offset());
-		assertTrue(reversing.length() > moving.length() && reversing.length() < initial.length());
-		painter.draw(back, ANIMATED, half + SpatialInventoryMotion.THUMB_NANOS);
-		assertEquals(initial, painter.motion().thumb());
+	@Test void aFractionalWindowAndThumbReverseTogetherAndRemainStillWithoutAnotherInput() {
+		@NotNull Painter painter = new Painter();
+		painter.draw(view(7, 0, 0, 3), REDUCED, 0);
+		painter.draw(view(7, 6, 4, 3), ANIMATED, 1);
+		SpatialInventoryMotion.@Nullable Thumb end = painter.motion().thumb();
+		assertNotNull(end);
+		@NotNull SpatialInventoryView stopped = view(7, 1, 0.5, 3);
+		painter.draw(stopped, ANIMATED, 2);
+		SpatialInventoryMotion.@Nullable Thumb reversed = painter.motion().thumb();
+		assertNotNull(reversed);
+		assertEquals(end.offset() / 8, reversed.offset(), 1e-9, "half a row into a four-row scroll range");
+		@NotNull @Unmodifiable List<@NotNull Double> positions = painter.rows().stream().map(State::y).toList();
+		painter.draw(stopped, ANIMATED, 5_000_000_000L);
+		assertEquals(reversed, painter.motion().thumb());
+		assertEquals(positions, painter.rows().stream().map(State::y).toList());
+	}
+
+	@ParameterizedTest @EnumSource(InventoryInteractionMode.class)
+	void bothEdgesMoveAsOneStripWithoutGrowingThePanelOrPaintingOldRows(@NotNull InventoryInteractionMode mode) {
+		@NotNull Painter painter = new Painter();
+		painter.draw(view(12, 8, 8, 3).withInteraction(mode), REDUCED, 0);
+		double before = ((PanelPaint) painter.state(PanelPaint.class).data()).height();
+		@NotNull SpatialInventoryView next = view(12, 3, 0.25, 3).withInteraction(mode);
+		for (@NotNull Style style : List.of(ANIMATED, REDUCED)) {
+			SpatialOverlayRenderer.@NotNull RowLayout selected = painter.draw(next, style, 1);
+			@NotNull @Unmodifiable List<@NotNull State<@NotNull VisualKey, @NotNull Paint>> rows = painter.rows();
+			assertEquals(List.of("r0", "r1", "r2", "r3"), rows.stream().map(s -> ((RowPaint) s.data()).row().key()).toList());
+			assertEquals(List.of(0.75, 1.0, 1.0, 0.25), rows.stream().map(State::alpha).toList());
+			assertEquals(before, ((PanelPaint) painter.state(PanelPaint.class).data()).height());
+			@NotNull State<@NotNull VisualKey, @NotNull Paint> header = painter.state(HeaderPaint.class);
+			double top = header.y() + ((HeaderPaint) header.data()).height() / 2;
+			double height = ((RowPaint) rows.getFirst().data()).height();
+			for (int i = 0; i < rows.size(); i++) assertEquals(top + (i + 0.25) * height, rows.get(i).y(), 1e-8);
+			assertEquals(rows.getLast().y(), selected.centerY());
+			assertSame(next.rows().get(3), ((RowPaint) rows.getLast().data()).row());
+			assertEquals(next.rows().get(3).outlineColor(), ((RowPaint) rows.getLast().data()).outlineColor());
+			assertEquals(1, rows.stream().filter(s -> ((RowPaint) s.data()).outlineColor() != null).count());
+		}
+	}
+
+	@ParameterizedTest @EnumSource(InventoryInteractionMode.class)
+	void animatedEntryAndCloseKeepTheStripBetweenHeaderAndFooter(@NotNull InventoryInteractionMode mode) {
+		@NotNull Painter painter = new Painter();
+		@NotNull SpatialInventoryView list = view(9, 1, 0.5, 3).withInteraction(mode);
+		painter.draw(list, ANIMATED, 0);
+		painter.draw(list, ANIMATED, 60_000_000L);
+		assertHalfRowsMeetChrome(painter, mode);
+		painter.draw(list.withWindow(2.5, 3), ANIMATED, 70_000_000L);
+		painter.close(80_000_000L);
+		painter.close(120_000_000L);
+		assertHalfRowsMeetChrome(painter, mode);
+		assertEquals(List.of("r2", "r3", "r4", "r5"), painter.rows().stream().map(s -> ((RowPaint) s.data()).row().key()).toList());
+	}
+
+	private static void assertHalfRowsMeetChrome(@NotNull Painter painter, @NotNull InventoryInteractionMode mode) {
+		@NotNull State<@NotNull VisualKey, @NotNull Paint> panel = painter.state(PanelPaint.class);
+		@NotNull State<@NotNull VisualKey, @NotNull Paint> header = painter.state(HeaderPaint.class);
+		@NotNull State<@NotNull VisualKey, @NotNull Paint> footer = painter.state(FooterPaint.class);
+		assertTrue(panel.alpha() > 0 && panel.alpha() < 1);
+		if (mode == InventoryInteractionMode.FULL_MAPPING) assertTrue(panel.scale() < 1, "the panel still animates");
+		assertEquals(header.y() + ((HeaderPaint) header.data()).height() * header.scale() / 2, painter.rows().getFirst().y(), 1e-8);
+		assertEquals(footer.y() - ((FooterPaint) footer.data()).height() * footer.scale() / 2, painter.rows().getLast().y(), 1e-8);
+		assertEquals(panel.alpha() / 2, painter.rows().getFirst().alpha(), 1e-9);
+		assertEquals(panel.alpha() / 2, painter.rows().getLast().alpha(), 1e-9);
+	}
+
+	@ParameterizedTest @CsvSource({"FREE,0", "FREE,3", "FULL_MAPPING,0", "FULL_MAPPING,3"})
+	void halfRowClipsAndFadesTheOriginalBorderBackgroundAndEachTextLine(@NotNull InventoryInteractionMode mode,
+		int selected) throws ReflectiveOperationException {
+		@NotNull Painter painter = new Painter();
+		painter.draw(view(9, selected, selected, 3).withInteraction(mode), REDUCED, 0);
+		double fullCoverage = painter.rows().getFirst().backgroundAlpha();
+		assertTrue(fullCoverage > 0);
+		painter.draw(view(9, selected, 0.5, 3).withInteraction(mode), REDUCED, 0);
+		@NotNull State<@NotNull VisualKey, @NotNull Paint> row = painter.rows().get(selected);
+		@NotNull RowPaint paint = (RowPaint) row.data();
+		@NotNull RecordingWheelGraphics graphics = new RecordingWheelGraphics();
+		SpatialOverlayRenderer.@NotNull FramePainter nativePainter = SpatialOverlayRenderer.nativePainter(graphics, RecordingWheelGraphics.markerFont());
+		@NotNull PoseStack pose = graphics.pose();
+		pose.pushPose();
+		pose.translate(4.75, 1.25, 0);
+		pose.scale(2, 2, 1);
+		nativePainter.paint(row, null, REDUCED);
+		nativePainter.finish();
+		pose.popPose();
+		assertTrue(pose.clear());
+		assertNull(assertInstanceOf(RecordingWheelGraphics.ClipChange.class, graphics.events().getLast()).clip());
+		double edge = row.y() * 2 + 1.25;
+		int glyphs = 0, borders = 0, fills = 0, outsideEdges = 0;
+		for (RecordingWheelGraphics.@NotNull Batch batch : graphics.batches()) {
+			RecordingWheelGraphics.@Nullable Clip clip = batch.clip();
+			assertNotNull(clip, "even the deferred border tail must submit before the scissor closes");
+			if (selected == 0) assertTrue(clip.top() >= edge, "no header overpaint");
+			else assertTrue(clip.bottom() <= edge, "no footer overpaint");
+			assertTrue(clip.top() < clip.bottom());
+			if (batch.type() == RecordingWheelGraphics.foreignType()) {
+				glyphs += batch.vertices().size();
+				assertTrue(batch.vertices().stream().allMatch(vertex -> vertex.argb() >>> 24 == 128));
+				continue;
+			}
+			assertSame(RenderType.gui(), batch.type());
+			for (int i = 0; i < batch.vertices().size(); i += 4) {
+				int color = batch.vertices().get(i).argb();
+				if ((color & 0xFFFFFF) == paint.outlineColor()) {
+					borders++;
+					assertEquals(128, color >>> 24);
+					if (batch.vertices().subList(i, i + 4).stream().allMatch(v -> selected == 0 ? v.y() < edge : v.y() > edge))
+						outsideEdges++;
+				} else {
+					fills++;
+					assertEquals(Math.round(255 * fullCoverage / 2), color >>> 24, "half of the active selected-row overlay");
+				}
+			}
+		}
+		assertEquals(1, fills);
+		assertEquals(4, borders);
+		assertEquals(1, outsideEdges, "clip the original border instead of closing a new one at the cut");
+		assertEquals(selected == 0 ? 1 : 2, glyphs, "upper edge exposes quality, lower edge exposes name and quantity");
+	}
+
+	private static @NotNull State<@NotNull VisualKey, @NotNull Paint> iconRow(@NotNull InventoryInteractionMode mode,
+		@NotNull InventoryResourceKind kind) {
+		@NotNull Painter painter = new Painter();
+		int index = kind == InventoryResourceKind.ITEM ? 0 : 3;
+		@NotNull List<@NotNull Row> rows = new ArrayList<>(view(4, index, 0.5, 3).rows());
+		@NotNull Component name = Component.literal("icon");
+		SpatialInventoryView.@NotNull RowDisplay display = kind == InventoryResourceKind.ITEM
+			? new SpatialInventoryView.RowDisplay(name, new ItemStack(Items.STONE)) : new SpatialInventoryView.RowDisplay(name, Fluids.WATER);
+		rows.set(index, new Row(kind, "icon", "icon", 3L, null, null, Status.READY, 0x123456, display));
+		painter.draw(new SpatialInventoryView("icons", true, rows, index, 0.5, 3, true, Status.READY, 0, 0).withInteraction(mode), REDUCED, 0);
+		return painter.rows().get(index);
+	}
+
+	@ParameterizedTest @CsvSource({"FREE,ITEM", "FREE,FLUID", "FULL_MAPPING,ITEM", "FULL_MAPPING,FLUID"})
+	@SuppressWarnings("deprecation") // Exercise the host managed buffer lifecycle, not a mock queue.
+	void partialIconsShareTheRowFadeAndClipWithoutTintingOrClippingAdjacentBatches(@NotNull InventoryInteractionMode mode,
+		@NotNull InventoryResourceKind kind) throws ReflectiveOperationException {
+		@NotNull State<@NotNull VisualKey, @NotNull Paint> row = iconRow(mode, kind);
+		@NotNull RecordingWheelGraphics graphics = new RecordingWheelGraphics();
+		@NotNull WheelQuadBatch batch = new WheelQuadBatch(graphics);
+		@NotNull List<@NotNull InventoryResourceKind> routes = new ArrayList<>();
+		graphics.drawManaged(() -> {
+			batch.fill(0, 0, 1, 1, 0xFF123123);
+			batch.fill(1, 0, 2, 1, 0xFF123123);
+			graphics.pose().pushPose();
+			graphics.pose().translate(row.x(), row.y(), 0);
+			SpatialOverlayRenderer.paintRow(batch, RecordingWheelGraphics.markerFont(), (RowPaint) row.data(), REDUCED,
+				row.alpha(), row.backgroundAlpha(), (@NotNull GuiGraphics gui, @NotNull ItemStack stack, int x, int y, float tint,
+					float alpha, @NotNull Row item, @NotNull WheelRenderAttempt attempt) -> {
+					assertTrue(stack.is(Items.STONE));
+					assertIconClip(graphics, row.y(), true, tint, alpha);
+					routes.add(InventoryResourceKind.ITEM);
+				}, (@NotNull GuiGraphics gui, @NotNull Fluid fluid, @Nullable String id, int x, int y, float tint, float alpha) -> {
+					assertSame(Fluids.WATER, fluid);
+					assertIconClip(graphics, row.y(), false, tint, alpha);
+					routes.add(InventoryResourceKind.FLUID);
+				});
+			graphics.pose().popPose();
+			batch.fill(0, 2, 1, 3, 0xFF123123);
+			batch.finish();
+		});
+		assertEquals(List.of(kind), routes);
+		assertTrue(graphics.pose().clear());
+		assertNull(graphics.batches().getFirst().clip());
+		assertNull(graphics.batches().getLast().clip());
+		assertEquals(12, graphics.batches().stream().filter(b -> b.clip() == null).flatMap(b -> b.vertices().stream())
+			.filter(v -> v.argb() == 0xFF123123).count(), "all three unrelated quads submit outside the row clip");
+	}
+
+	private static void assertIconClip(@NotNull RecordingWheelGraphics graphics, double edge, boolean top, float tint, float alpha) {
+		assertEquals(1.0f, tint);
+		assertEquals(0.5f, alpha);
+		RecordingWheelGraphics.@Nullable Clip clip = assertInstanceOf(RecordingWheelGraphics.ClipChange.class,
+			graphics.events().getLast()).clip();
+		assertNotNull(clip);
+		if (top) {
+			assertEquals(Math.ceil(edge), clip.top());
+			assertTrue(clip.bottom() >= edge + 8, "the lower half of the original icon is visible");
+		} else {
+			assertEquals(Math.floor(edge), clip.bottom());
+			assertTrue(clip.top() <= edge - 8, "the upper half of the original icon is visible");
+		}
 	}
 
 	@ParameterizedTest @ValueSource(booleans = {true, false})
-	void stepPaintsOnlyCurrentKeysPinsTheNewSelectionAndClipsItsSlidingNeighbor(boolean down) throws ReflectiveOperationException {
-		var painter = new Painter();
-		var old = down ? view(8, 3, 0, 4) : view(8, 1, 1, 4);
-		var next = down ? view(8, 4, 1, 4) : view(8, 0, 0, 4);
-		painter.draw(old, REDUCED, 0);
-		var result = painter.draw(next, ANIMATED, 1);
-		var rows = painter.rows();
-		assertEquals(down ? List.of("r1", "r2", "r3", "r4") : List.of("r0", "r1", "r2", "r3"),
-			rows.stream().map(s -> ((RowPaint) s.data()).row().key()).toList());
-		var selected = down ? rows.getLast() : rows.getFirst();
-		var paint = (RowPaint) selected.data();
-		assertTrue(paint.selected());
-		assertSame(next.rows().get(next.selectedIndex()), paint.row());
-		assertEquals(paint.row().outlineColor(), paint.outlineColor());
-		assertEquals(1, selected.alpha(), "the new key must not fade in from invisibility");
-		assertEquals(1, rows.stream().filter(s -> ((RowPaint) s.data()).outlineColor() != null).count());
-		var logical = SpatialOverlayRenderer.inventoryLayout(next, VIEWPORT.width(), VIEWPORT.height(), 9, ANIMATED, painter::width);
-		assertEquals(logical.rowCenterY(next.selectedIndex()) + VIEWPORT.viewY(), selected.y());
-		assertEquals(selected.y(), result.centerY());
-		var neighbor = rows.get(down ? 2 : 1);
-		double slot = logical.rowCenterY(old.selectedIndex()) + VIEWPORT.viewY();
-		double offset = neighbor.y() - slot;
-		assertTrue(down ? offset > 0 : offset < 0);
-		assertTrue(Math.abs(offset) <= logical.rowHeight() / 4.0);
-		var graphics = new RecordingWheelGraphics();
-		var nativePainter = SpatialOverlayRenderer.nativePainter(graphics, RecordingWheelGraphics.markerFont());
-		nativePainter.paint(neighbor, null, ANIMATED);
-		nativePainter.finish();
-		assertFalse(graphics.batches().isEmpty());
-		for (var batch : graphics.batches()) {
-			RecordingWheelGraphics.@Nullable Clip clip = batch.clip();
-			assertNotNull(clip);
-			assertTrue(clip.top() >= slot - logical.rowHeight() / 2 && clip.bottom() <= slot + logical.rowHeight() / 2,
-				"neither the label nor the quality line may paint through the selected slot");
-		}
-		assertTrue(graphics.pose().clear());
-		painter.draw(next, ANIMATED, 1 + SpatialInventoryMotion.SLIDE_NANOS / 2);
-		assertTrue(Math.abs(painter.motion().slide()) < Math.abs(offset));
-		painter.draw(next, REDUCED, 1 + SpatialInventoryMotion.SLIDE_NANOS / 2);
-		assertEquals(0.0, Math.abs(painter.motion().slide()));
+	void failingClippedItemNeverFlushesPartialWorkAndRestoresOnlyAtKnownHudEntry(boolean hud) throws ReflectiveOperationException {
+		@NotNull State<@NotNull VisualKey, @NotNull Paint> row = iconRow(InventoryInteractionMode.FULL_MAPPING, InventoryResourceKind.ITEM);
+		@NotNull RecordingWheelGraphics graphics = new RecordingWheelGraphics();
+		@NotNull WheelQuadBatch batch = new WheelQuadBatch(graphics, hud ? SpatialOverlayRenderer.FrameEntry.UNMANAGED_HUD_HEAD
+			: SpatialOverlayRenderer.FrameEntry.UNKNOWN);
+		@NotNull IllegalStateException failure = new IllegalStateException("item submission");
+		graphics.pose().translate(row.x(), row.y(), 0);
+		assertSame(failure, assertThrows(IllegalStateException.class, () -> SpatialOverlayRenderer.paintRow(batch,
+			RecordingWheelGraphics.markerFont(), (RowPaint) row.data(), REDUCED, row.alpha(), row.backgroundAlpha(),
+			(@NotNull GuiGraphics gui, @NotNull ItemStack stack, int x, int y, float tint, float alpha,
+				@NotNull Row item, @NotNull WheelRenderAttempt attempt) -> {
+				assertIconClip(graphics, row.y(), true, tint, alpha);
+				graphics.queueMarker(RecordingWheelGraphics.foreignType(), 0xFF010203);
+				throw failure;
+			}, SpatialFluidIconRenderer::draw)));
+		assertEquals(hud, assertInstanceOf(RecordingWheelGraphics.ClipChange.class, graphics.events().getLast()).clip() == null);
+		assertEquals(4, graphics.pendingGlyphs(), "exception cleanup must not submit the partially written host queue");
 	}
 
-	@Test void directHitsMultiStepJumpsReordersAndSubmenusCannotInheritAnOldSlide() {
-		var painter = new Painter();
-		var next = view(9, 4, 1, 4);
-		var reordered = new ArrayList<>(next.rows());
+	@ParameterizedTest @EnumSource(InventoryInteractionMode.class)
+	void reorderSubmenuAndDetachedExitOnlyProjectTheLastWindow(@NotNull InventoryInteractionMode mode) {
+		@NotNull Painter painter = new Painter();
+		@NotNull SpatialInventoryView original = view(9, 4, 1.5, 3).withInteraction(mode);
+		painter.draw(original, REDUCED, 0);
+		@NotNull List<@NotNull Row> reordered = new ArrayList<>(original.rows());
 		Collections.swap(reordered, 1, 2);
-		for (var interruption : List.of(view(9, 2, 1, 4), view(9, 7, 4, 4),
-			new SpatialInventoryView("preview", true, reordered, 4, 1, 4, true, Status.READY, 20, -16)
-				.withInteraction(InventoryInteractionMode.FREE, false), next.withNavigation("r4", false, false))) {
-			painter.session.reset();
-			painter.draw(view(9, 3, 0, 4), REDUCED, 0);
-			painter.draw(next, ANIMATED, 1);
-			assertTrue(painter.motion().slide() > 0);
-			painter.draw(interruption, ANIMATED, 2);
-			assertEquals(0, painter.motion().slide());
-			if (interruption.retainedRowKey() != null) {
-				assertEquals(1, painter.rows().size());
-				assertEquals("r4", ((RowPaint) painter.rows().getFirst().data()).row().key());
-				assertNull(painter.motion().thumb());
-				assertTrue(painter.footer(600).isEmpty());
-				assertTrue(painter.states.stream().noneMatch(s -> s.data() instanceof SpatialOverlayRenderer.InventoryBackPaint
-					|| s.data() instanceof SpatialOverlayRenderer.InventoryBackSectorPaint));
-			}
+		@NotNull SpatialInventoryView next = new SpatialInventoryView("preview", true, reordered, 4, 1.5, 3, true, Status.READY, 20, -16)
+			.withInteraction(mode);
+		painter.draw(next, ANIMATED, 1);
+		@NotNull @Unmodifiable List<@NotNull String> expected = List.of("r2", "r1", "r3", "r4");
+		assertEquals(expected, painter.rows().stream().map(s -> ((RowPaint) s.data()).row().key()).toList());
+		painter.draw(next.withNavigation("r4", false, false), ANIMATED, 2);
+		assertEquals(1, painter.rows().size());
+		assertEquals("r4", ((RowPaint) painter.rows().getFirst().data()).row().key());
+		assertNull(((RowPaint) painter.rows().getFirst().data()).outlineColor());
+		assertNull(painter.motion().thumb());
+		assertTrue(painter.footer(600).isEmpty());
+		if (mode == InventoryInteractionMode.FREE) {
+			assertTrue(painter.states.stream().noneMatch(s -> s.data() instanceof SpatialOverlayRenderer.InventoryBackPaint
+				|| s.data() instanceof SpatialOverlayRenderer.InventoryBackSectorPaint));
 		}
+		painter.close(3);
+		painter.close(40_000_003L);
+		assertEquals(List.of("r4"), painter.rows().stream().map(s -> ((RowPaint) s.data()).row().key()).toList());
+		@NotNull State<@NotNull VisualKey, @NotNull Paint> fading = painter.rows().getFirst();
+		assertFalse(fading.present());
+		assertTrue(fading.alpha() > 0 && fading.alpha() < 0.5);
+		assertEquals(painter.state(PanelPaint.class).alpha() / 2, fading.alpha(), 1e-9);
+		painter.draw(next, ANIMATED, 41_000_000L);
+		painter.draw(next, ANIMATED, 1_000_000_000L);
+		assertEquals(expected, painter.rows().stream().map(s -> ((RowPaint) s.data()).row().key()).toList());
 	}
 
-	@Test void footerReservesOppositeSidesAndOnlyAdvertisesReselectionWithAnActualFallback() {
-		var painter = new Painter();
-		var list = view(2, 0, 0, 2);
+	@Test void footerShowsTheWheelOnlyForHiddenRowsAndKeepsForwardOnTheOppositeSide() {
+		@NotNull Painter painter = new Painter();
+		@NotNull SpatialInventoryView list = view(3, 0, 0, 2);
 		painter.draw(list, REDUCED, 0);
-		var wide = painter.footer(600);
-		assertEquals(2, wide.size(), "a short, non-scrollable list still supports wheel selection");
+		@NotNull @Unmodifiable List<@NotNull Label> wide = painter.footer(600);
+		assertEquals(2, wide.size());
+		assertEquals(Component.translatable("pingforit.spatial.inventory.scroll_hint"), wide.getFirst().text());
 		assertTrue(wide.getFirst().x() + wide.getFirst().width() <= wide.getLast().x());
-		var narrow = painter.footer(80);
+		@NotNull @Unmodifiable List<@NotNull Label> narrow = painter.footer(80);
 		assertTrue(narrow.getFirst().width() < wide.getFirst().width());
 		assertTrue(narrow.getFirst().x() + narrow.getFirst().width() <= narrow.getLast().x());
 		painter.draw(list.withBackAffordance(true), REDUCED, 1);
 		assertNotEquals(wide.getFirst().color(), painter.footer(600).getFirst().color());
-		painter.draw(list.withInteraction(InventoryInteractionMode.FREE, true), REDUCED, 2);
-		var fallback = (RowPaint) painter.rows().getFirst().data();
-		assertTrue(fallback.selected());
-		assertNull(fallback.outlineColor());
-		assertFalse(((FooterPaint) painter.state(FooterPaint.class).data()).forwardAvailable());
-		assertEquals(Component.translatable("pingforit.spatial.inventory.reselect"), painter.footer(600).getLast().text());
-		painter.draw(view(0, -1, 0, 2).withInteraction(InventoryInteractionMode.FREE, true), REDUCED, 3);
+		painter.draw(view(2, 0, 0, 2), REDUCED, 2);
+		assertEquals(List.of(wide.getLast()), painter.footer(600), "all rows fit: only Forward remains");
+		painter.draw(view(0, -1, 0, 2), REDUCED, 3);
 		assertTrue(painter.footer(600).isEmpty());
-		painter.draw(view(1, 0, 0, 2).withInteraction(InventoryInteractionMode.FREE, true), REDUCED, 4);
-		assertEquals(1, painter.footer(600).size(), "a single fallback can still be confirmed");
+		painter.draw(list, REDUCED, 4);
+		assertTrue(painter.rows().getFirst().backgroundAlpha() > 0);
+		painter.draw(view(3, -1, 0, 2), ANIMATED, 5);
+		assertEquals(List.of(wide.getFirst()), painter.footer(600), "unselected but scrollable: only the wheel hint remains");
+		assertTrue(painter.rows().stream().allMatch(s -> s.backgroundAlpha() == 0), "Free does not fade a prior highlight over a miss");
 	}
 
 	@Test void narrowScanningTitleRetainsTheProvisionalMarkThroughFinalTextClipping() {
@@ -287,7 +445,7 @@ class SpatialInventoryMotionTest {
 		// A 20% panel on a 320-unit viewport leaves 56 units for the title. Both the
 		// ordinary numeric title and the compact partial title fit, but only one is truthful.
 		assertEquals("123/300+", painter.header(64).getString());
-		assertEquals(Component.literal("123 / ").append(Component.translatable("pingforit.spatial.inventory.discovered", 300)),
+		assertEquals(Component.translatable("pingforit.spatial.inventory.discovered_position", 123, 300),
 			painter.header(600));
 		assertEquals("300+", painter.header(48).getString(), "when even the position cannot fit, retain the discovered count");
 		assertEquals("+", painter.header(20).getString(), "never truncate the count into a smaller, apparently final number");
@@ -295,9 +453,11 @@ class SpatialInventoryMotionTest {
 		assertEquals("123/300+", painter.header(56).getString(), "a trailing ellipsis must not displace the qualifier");
 		painter.draw(view(0, -1, 0, 4).withResourceGroups(List.of(lane)), REDUCED, 2);
 		assertEquals("0+", painter.header(20).getString(), "an empty scan has no selected position");
+		painter.draw(view(300, -1, 120.5, 4).withResourceGroups(List.of(lane)), REDUCED, 2);
+		assertEquals(Component.translatable("pingforit.spatial.inventory.discovered", 300), painter.header(600));
 		painter.draw(ready, REDUCED, 3);
 		assertEquals("123 / 300", painter.header(64).getString());
-		painter.draw(scanning.withInteraction(InventoryInteractionMode.FULL_MAPPING, false), REDUCED, 4);
+		painter.draw(scanning.withInteraction(InventoryInteractionMode.FULL_MAPPING), REDUCED, 4);
 		assertEquals("123 / 300", painter.header(64).getString());
 	}
 
@@ -307,8 +467,8 @@ class SpatialInventoryMotionTest {
 		var scanning = ready.withResourceGroups(List.of(new SpatialInventoryView.ResourceGroup(InventoryResourceKind.ITEM,
 			"items", Status.READY), new SpatialInventoryView.ResourceGroup(InventoryResourceKind.FLUID, "fluids", Status.UPDATING)));
 		painter.draw(scanning, REDUCED, 0);
-		assertEquals(Component.literal("5 / ").append(Component.translatable("pingforit.spatial.inventory.discovered", 8)), painter.header(600));
-		painter.draw(scanning.withInteraction(InventoryInteractionMode.FULL_MAPPING, false), REDUCED, 1);
+		assertEquals(Component.translatable("pingforit.spatial.inventory.discovered_position", 5, 8), painter.header(600));
+		painter.draw(scanning.withInteraction(InventoryInteractionMode.FULL_MAPPING), REDUCED, 1);
 		assertEquals("5 / 8", painter.header(600).getString());
 		assertEquals(1, painter.footer(600).size());
 	}
