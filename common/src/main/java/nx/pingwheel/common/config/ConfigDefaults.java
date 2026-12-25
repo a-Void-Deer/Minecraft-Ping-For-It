@@ -118,6 +118,10 @@ public final class ConfigDefaults {
 			public static final BigDecimal VIRTUAL_POINTER_SENSITIVITY = BigDecimal.ONE;
 			/** Exact local inventory edge-scroll rate; shares the pointer scale range without quantization. */
 			public static final @NotNull BigDecimal INVENTORY_EDGE_SCROLL_RATE = BigDecimal.ONE;
+			/** Exact local inventory-wheel sensitivity; shares the pointer scale range without quantization. */
+			public static final @NotNull BigDecimal INVENTORY_WHEEL_SENSITIVITY = BigDecimal.ONE;
+			/** Local inventory-wheel acceleration percentage; zero turns acceleration off. */
+			public static final @NotNull BigDecimal INVENTORY_WHEEL_ACCELERATION = new BigDecimal("100");
 
 			private SpatialSelector() {}
 		}
