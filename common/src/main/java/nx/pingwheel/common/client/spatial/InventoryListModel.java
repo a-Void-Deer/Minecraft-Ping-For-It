@@ -29,38 +29,38 @@ import org.jetbrains.annotations.Unmodifiable;
  * explicit lane revocation or reset removes only the affected keys. Closing
  * and reopening starts a fresh discovery order and re-sorts.
  *
- * <p>Full-mapping mode preserves the original screen-wide selection mapping:
- * the window is always derived by centering the selected row. Free mode keeps
- * an explicit window first row and selection slot: an ordinary visible hit
- * leaves the window fixed, whole-row wheel/edge glides move it minimally, and
- * data or capacity changes restore the selected key into its previous slot.
- * A row whose selected key truly disappears becomes a fallback pending explicit
- * user confirmation. Nothing here calls a clock, reads configuration, or
- * touches a renderer; the returned snapshot is immutable.
+ * <p>Free scrolling moves the window independently of the caller's pointer hit.
+ * Full Mapping centers the window on a continuous row position and selects its
+ * nearest row. Both keep fractional positions across discovery and relayout.
  */
 @NotNullByDefault
 public final class InventoryListModel {
 
 	/** One discovered inventory row; {@code quality} is an opaque caller token. */
-	public record Entry(InventoryResourceKind resourceKind, String key, String label, long count, @Nullable String quality) {
-		public Entry(String key, String label, long count, @Nullable String quality) {
+	@NotNullByDefault
+	public record Entry(@NotNull InventoryResourceKind resourceKind, @NotNull String key, @NotNull String label,
+		long count, @Nullable String quality) {
+		public Entry(@NotNull String key, @NotNull String label, long count, @Nullable String quality) {
 			this(InventoryResourceKind.ITEM, key, label, count, quality);
 		}
 
 		public Entry {
+			Objects.requireNonNull(resourceKind, "resourceKind");
 			Objects.requireNonNull(key, "key");
 			Objects.requireNonNull(label, "label");
 		}
 	}
 
 	/** Which list side owns Back and Forward. */
+	@NotNullByDefault
 	public enum Side {
 		LEFT,
 		RIGHT
 	}
 
 	/** Frozen return/forward side pair for the current list entry. */
-	public record Direction(Side back, Side forward) {
+	@NotNullByDefault
+	public record Direction(@NotNull Side back, @NotNull Side forward) {
 
 		public Direction {
 			Objects.requireNonNull(back, "back");
@@ -69,34 +69,41 @@ public final class InventoryListModel {
 	}
 
 	/** Separate discovery watermark; never derived from row counts. */
+	@NotNullByDefault
 	public enum Status {
 		UPDATING,
 		COMPLETE
 	}
 
 	/** Immutable read model for the list renderer. */
+	@NotNullByDefault
 	public record Snapshot(
 		boolean open,
-		@Unmodifiable List<Entry> entries,
+		@NotNull @Unmodifiable List<@NotNull Entry> entries,
 		int selectedIndex,
 		@Nullable String selectedKey,
-		int windowFirst,
-		Direction direction,
-		Status status,
+		double windowStart,
+		@NotNull Direction direction,
+		@NotNull Status status,
 		double axisX,
 		double glideBaseY
-	) {}
+	) {
+		public int windowFirst() {
+			return (int) Math.floor(windowStart);
+		}
+	}
 
+	@NotNullByDefault
 	private static final class Row {
-		final InventoryResourceKind resourceKind;
+		final @NotNull InventoryResourceKind resourceKind;
 
-		final String key;
+		final @NotNull String key;
 		final long sequence;
-		String label;
+		@NotNull String label;
 		long count;
 		@Nullable String quality;
 
-		Row(Entry entry, long sequence) {
+		Row(@NotNull Entry entry, long sequence) {
 			this.resourceKind = entry.resourceKind();
 			this.key = entry.key();
 			this.sequence = sequence;
@@ -108,21 +115,21 @@ public final class InventoryListModel {
 
 	private final @NotNull InventoryInteractionMode mode;
 	private int visibleRows;
-	private final List<Row> rows = new ArrayList<>();
-	private final Map<String, Row> byKey = new HashMap<>();
+	private final @NotNull List<@NotNull Row> rows = new ArrayList<>();
+	private final @NotNull Map<@NotNull String, @NotNull Row> byKey = new HashMap<>();
 
 	private boolean open;
-	private final Set<InventoryResourceKind> scrolledKinds = EnumSet.noneOf(InventoryResourceKind.class);
+	private final @NotNull Set<@NotNull InventoryResourceKind> scrolledKinds = EnumSet.noneOf(InventoryResourceKind.class);
 	private boolean backHoverFocused;
 	private long nextSequence;
 	private @Nullable String selectedKey;
-	private double wheelRemainder;
+	/** Free: window start. Full Mapping: mapped row, even when the whole list fits. */
+	private double position;
+	private double additionError;
 	private double axisX;
 	private double glideBaseY;
-	private Direction direction = new Direction(Side.LEFT, Side.RIGHT);
-	private Status status = Status.UPDATING;
-	private int windowFirst;
-	private boolean confirmationPending;
+	private @NotNull Direction direction = new Direction(Side.LEFT, Side.RIGHT);
+	private @NotNull Status status = Status.UPDATING;
 
 	public InventoryListModel(int visibleRows) {
 		this(visibleRows, InventoryInteractionMode.FULL_MAPPING);
@@ -141,16 +148,13 @@ public final class InventoryListModel {
 		return visibleRows;
 	}
 
-	/** Non-input rewindowing: keeps the key, discovery freeze, ordering and wheel fraction. */
+	/** Rewindow without browsing or changing the mapped position. */
 	public void setVisibleRows(int visibleRows) {
 		if (visibleRows <= 0) throw new IllegalArgumentException("visibleRows must be positive");
-		int oldSlot = 0;
-		if (freeMode()) {
-			int oldIndex = selectedIndex();
-			oldSlot = oldIndex >= 0 ? oldIndex - windowFirst() : 0;
-		}
+		if (visibleRows == this.visibleRows) return;
+		int oldCapacity = this.visibleRows;
 		this.visibleRows = visibleRows;
-		if (freeMode()) restoreSlot(oldSlot);
+		if (freeMode()) restorePosition(selectedIndex(), oldCapacity);
 	}
 
 	public boolean isOpen() {
@@ -162,32 +166,30 @@ public final class InventoryListModel {
 	 * the list geometry and return-side bearing, and selects the first row.
 	 * A close/reopen always re-sorts the newly discovered entries.
 	 */
-	public void open(List<Entry> discovered, double axisX, double glideBaseY, double parentBearingDegrees) {
+	public void open(@NotNull List<@NotNull Entry> discovered, double axisX, double glideBaseY, double parentBearingDegrees) {
 		Objects.requireNonNull(discovered, "discovered");
 
 		open = true;
 		scrolledKinds.clear();
 		backHoverFocused = false;
 		nextSequence = 0L;
-		wheelRemainder = 0.0;
+		position = additionError = 0;
 		selectedKey = null;
 		rows.clear();
 		byKey.clear();
-		windowFirst = 0;
-		confirmationPending = false;
 		this.axisX = axisX;
 		this.glideBaseY = glideBaseY;
 		this.direction = directionFor(parentBearingDegrees);
 		this.status = Status.UPDATING;
 
-		for (Entry entry : discovered) {
-			Row row = new Row(Objects.requireNonNull(entry, "entry"), nextSequence++);
+		for (@NotNull Entry entry : discovered) {
+			@NotNull Row row = new Row(Objects.requireNonNull(entry, "entry"), nextSequence++);
 			rows.add(row);
 			byKey.put(row.key, row);
 		}
 
 		sortByQuantity();
-		selectFirstIfUnset();
+		selectedKey = keyAt(0);
 	}
 
 	/** Ends the session; a later {@link #open} starts a fresh discovery order. */
@@ -198,15 +200,12 @@ public final class InventoryListModel {
 		rows.clear();
 		byKey.clear();
 		selectedKey = null;
-		wheelRemainder = 0.0;
-		windowFirst = 0;
-		confirmationPending = false;
+		position = additionError = 0;
 	}
 
 	/**
 	 * Rigid user-return translation: moves only the frozen panel axis and base
-	 * row origin. Entries, selected key, window, ordering/discovery state,
-	 * wheel remainder, status and side orientation are preserved.
+	 * row origin. Selection, scroll position and discovery state are preserved.
 	 */
 	public void translate(double deltaX, double deltaY) {
 		if (!Double.isFinite(deltaX) || !Double.isFinite(deltaY)) {
@@ -218,33 +217,31 @@ public final class InventoryListModel {
 	}
 
 	/**
-	 * Merges a streamed batch. Existing keys are updated in place and never
-	 * reorder. New keys re-sort their group while the player has not scrolled
+	 * Merges a streamed batch. Quantity-only updates never reorder rows.
+	 * New keys re-sort their group while the player has not scrolled
 	 * it, and are internally sorted then appended once the player has.
 	 *
 	 * @return whether the batch introduced at least one new key
 	 */
-	public boolean applyBatch(List<Entry> batch) {
+	public boolean applyBatch(@NotNull List<@NotNull Entry> batch) {
 		Objects.requireNonNull(batch, "batch");
 
 		if (!open) {
 			return false;
 		}
 
-		int oldSlot = 0;
-		if (freeMode()) {
-			int oldIndex = selectedIndex();
-			oldSlot = oldIndex >= 0 ? oldIndex - windowFirst() : 0;
-		}
-		boolean introduced = mergeBatch(batch);
-		if (freeMode()) restoreSlot(oldSlot);
-		return introduced;
+		int oldIndex = selectedIndex();
+		boolean wasEmpty = rows.isEmpty();
+		if (!mergeBatch(batch)) return false;
+		if (wasEmpty) selectedKey = keyAt(0);
+		restorePosition(oldIndex, visibleRows);
+		return true;
 	}
 
-	private boolean mergeBatch(List<Entry> batch) {
-		List<Row> appended = new ArrayList<>();
+	private boolean mergeBatch(@NotNull List<@NotNull Entry> batch) {
+		@NotNull List<@NotNull Row> appended = new ArrayList<>();
 
-		for (Entry entry : batch) {
+		for (@NotNull Entry entry : batch) {
 			Objects.requireNonNull(entry, "entry");
 			@Nullable Row existing = byKey.get(entry.key());
 
@@ -254,7 +251,7 @@ public final class InventoryListModel {
 				existing.count = entry.count();
 				existing.quality = entry.quality();
 			} else {
-				Row row = new Row(entry, nextSequence++);
+				@NotNull Row row = new Row(entry, nextSequence++);
 				// Index immediately so a duplicate key in this same batch, or a
 				// later batch, updates this row instead of creating a twin.
 				byKey.put(row.key, row);
@@ -262,64 +259,60 @@ public final class InventoryListModel {
 			}
 		}
 
-		if (appended.isEmpty()) {
-			selectFirstIfUnset();
-			return false;
-		}
+		if (appended.isEmpty()) return false;
 
-		for (InventoryResourceKind kind : InventoryResourceKind.values()) {
-			List<Row> additions = appended.stream().filter(row -> row.resourceKind == kind).sorted(byQuantity()).toList();
+		for (@NotNull InventoryResourceKind kind : InventoryResourceKind.values()) {
+			@NotNull @Unmodifiable List<@NotNull Row> additions = appended.stream()
+				.filter((@NotNull Row row) -> row.resourceKind == kind).sorted(byQuantity()).toList();
 			if (additions.isEmpty()) continue;
 			int end = 0;
 			while (end < rows.size() && rows.get(end).resourceKind.ordinal() <= kind.ordinal()) end++;
 			rows.addAll(end, additions);
 			if (!scrolledKinds.contains(kind)) {
-				List<Row> group = rows.stream().filter(row -> row.resourceKind == kind).sorted(byQuantity()).toList();
+				@NotNull @Unmodifiable List<@NotNull Row> group = rows.stream()
+					.filter((@NotNull Row row) -> row.resourceKind == kind).sorted(byQuantity()).toList();
 				int index = 0;
 				for (int i = 0; i < rows.size(); i++) if (rows.get(i).resourceKind == kind) rows.set(i, group.get(index++));
 			}
 		}
 
-		selectFirstIfUnset();
 		return true;
 	}
 
 	/** Lane reset/revocation removes only its keys, retaining surviving navigation and discovery order. */
-	public void retainKeys(Set<String> retained) {
+	public void retainKeys(@NotNull Set<@NotNull String> retained) {
 		applyProjection(List.of(), retained, Set.of());
 	}
 
 	/** Apply a final lane projection before adjudicating selection; intermediate removal is not discovery. */
-	public void applyProjection(List<Entry> batch, Set<String> retained, Set<InventoryResourceKind> reset) {
+	public void applyProjection(@NotNull List<@NotNull Entry> batch, @NotNull Set<@NotNull String> retained,
+		@NotNull Set<@NotNull InventoryResourceKind> reset) {
 		Objects.requireNonNull(batch, "batch");
 		Objects.requireNonNull(retained, "retained");
 		Objects.requireNonNull(reset, "reset");
 		if (!open) return;
 		int oldIndex = selectedIndex();
-		int oldSlot = 0;
-		@Nullable String oldSelectedKey = null;
-		if (freeMode()) {
-			oldSlot = oldIndex >= 0 ? oldIndex - windowFirst() : 0;
-			oldSelectedKey = selectedKey;
-		}
+		boolean wasEmpty = rows.isEmpty();
 		@Nullable String fallbackKey = survivingFallbackKey(retained, reset, oldIndex);
-		rows.removeIf(row -> !retained.contains(row.key) || reset.contains(row.resourceKind));
-		byKey.values().removeIf(row -> !retained.contains(row.key) || reset.contains(row.resourceKind));
+		rows.removeIf((@NotNull Row row) -> !retained.contains(row.key) || reset.contains(row.resourceKind));
+		byKey.values().removeIf((@NotNull Row row) -> !retained.contains(row.key) || reset.contains(row.resourceKind));
 		resetKinds(reset);
 		mergeBatch(batch);
 		// Only a genuinely lost final key uses the established surviving-row fallback.
 		// A key reintroduced by the final reset batch never leaves selection.
-		adjudicateFallback(oldIndex, fallbackKey);
-		if (oldSelectedKey != null && !byKey.containsKey(oldSelectedKey)) confirmationPending = true;
-		if (freeMode()) restoreSlot(oldSlot);
+		if (wasEmpty) selectedKey = keyAt(0);
+		else adjudicateFallback(oldIndex, fallbackKey);
+		restorePosition(oldIndex, visibleRows);
 	}
 
-	private @Nullable String survivingFallbackKey(Set<String> retained, Set<InventoryResourceKind> reset, int oldIndex) {
+	private @Nullable String survivingFallbackKey(@NotNull Set<@NotNull String> retained,
+		@NotNull Set<@NotNull InventoryResourceKind> reset, int oldIndex) {
+		if (oldIndex < 0) return null;
 		@Nullable String fallbackKey = null;
 		int survivingIndex = 0;
-		for (Row row : rows) {
+		for (@NotNull Row row : rows) {
 			if (retained.contains(row.key) && !reset.contains(row.resourceKind)
-				&& survivingIndex++ <= Math.max(0, oldIndex)) fallbackKey = row.key;
+				&& survivingIndex++ <= oldIndex) fallbackKey = row.key;
 		}
 		return fallbackKey;
 	}
@@ -331,44 +324,50 @@ public final class InventoryListModel {
 		else selectedKey = null;
 	}
 
-	/**
-	 * Restores the final selected key into an explicit previous slot. Sessions
-	 * call this after both data and capacity changed in one update, because
-	 * each of those individual operations can only preserve its own slot.
-	 */
-	public void restoreSlot(int previousSlot) {
-		if (!freeMode()) return;
-		if (!open) {
-			windowFirst = 0;
-			return;
-		}
+	private void restorePosition(int oldIndex, int oldCapacity) {
 		int index = selectedIndex();
-		if (rows.isEmpty() || index < 0) {
-			windowFirst = 0;
-			return;
+		double next = position;
+		if (freeMode()) {
+			// A window may scroll past the old selection before the caller refreshes the hit.
+			double slot = oldIndex - position;
+			if (index >= 0 && slot > -1 && slot < oldCapacity && (index != oldIndex || slot >= visibleRows)) {
+				next = restoredStart(index, slot, rows.size(), visibleRows);
+			}
+		} else if (oldIndex >= 0 && index >= 0 && index != oldIndex) {
+			// Translation to a larger index can round the last representable point up to a tie.
+			next = Math.min(position + (index - oldIndex), Math.nextDown(index + 0.5));
 		}
-		windowFirst = restoredFirst(index, previousSlot, rows.size(), Math.min(rows.size(), visibleRows));
+		if (next != position || position > limit()) setPosition(next);
 	}
 
-	/**
-	 * Pure slot-restoration rule shared with layout capacity shrinking.
-	 * Returns zero for an empty list.
-	 */
-	public static int restoredFirst(int selectedIndex, int previousSlot, int total, int capacity) {
+	/** Restore the original slot after a combined data and capacity change. */
+	public void restoreSlot(double previousSlot) {
+		if (!freeMode()) return;
+		int index = selectedIndex();
+		if (index < 0 || (previousSlot == index - position && previousSlot > -1 && previousSlot < visibleRows)) return;
+		setWindowStart(restoredStart(index, previousSlot, rows.size(), visibleRows));
+	}
+
+	/** A clipped row keeps its slot as long as some part still intersects the window. */
+	public static double restoredStart(int selectedIndex, double previousSlot, int total, int capacity) {
 		if (total <= 0 || capacity <= 0) return 0;
 		int visible = Math.min(capacity, total);
-		int selected = Math.max(0, Math.min(selectedIndex, total - 1));
-		int slot = Math.max(0, Math.min(previousSlot, visible - 1));
-		return Math.max(0, Math.min(selected - slot, total - visible));
+		int selected = Math.clamp(selectedIndex, 0, total - 1);
+		double slot = previousSlot;
+		if (slot >= visible) slot = visible - 1;
+		else if (slot <= -1 || Double.isNaN(slot)) slot = 0;
+		// Reordering to a larger index can round a sliver of overlap to exactly zero.
+		double start = Math.clamp(selected - slot, Math.nextUp((double) selected - visible), Math.nextDown(selected + 1.0));
+		return Math.clamp(start, 0, total - visible);
 	}
 
-	public void resetKinds(Set<InventoryResourceKind> kinds) {
+	public void resetKinds(@NotNull Set<@NotNull InventoryResourceKind> kinds) {
 		scrolledKinds.removeAll(kinds);
 	}
 
 	/** Updates one existing row count in place; never reorders. */
-	public boolean updateCount(String key, long count) {
-		Row row = byKey.get(key);
+	public boolean updateCount(@NotNull String key, long count) {
+		@Nullable Row row = byKey.get(key);
 
 		if (row == null) {
 			return false;
@@ -380,19 +379,27 @@ public final class InventoryListModel {
 
 	/** Selects by index, clamped to the list bounds. */
 	public void select(int index) {
-		if (rows.isEmpty()) {
-			selectedKey = null;
-			if (freeMode()) windowFirst = 0;
-			return;
-		}
+		if (rows.isEmpty()) return;
+		if (freeMode()) pointAt(Math.clamp(index, 0, rows.size() - 1), true);
+		else selectMapped(index);
+	}
 
-		int target = Math.max(0, Math.min(index, rows.size() - 1));
-		selectedKey = rows.get(target).key;
+	/** A Free hit, or -1 outside the rows. A layout refresh is not browsing. */
+	public void pointAt(int index, boolean browse) {
+		if (!freeMode()) return;
+		selectedKey = keyAt(index);
+		if (browse) markScrolled();
+	}
+
+	/** Physical Full Mapping input in row coordinates, with ties going to the lower row. */
+	public void selectMapped(double position) {
+		if (freeMode() || rows.isEmpty() || !Double.isFinite(position)) return;
+		setPosition(position);
 		markScrolled();
 	}
 
 	/** Selects an existing key; returns whether it was found. */
-	public boolean select(String key) {
+	public boolean select(@NotNull String key) {
 		Objects.requireNonNull(key, "key");
 
 		if (!byKey.containsKey(key)) {
@@ -401,53 +408,83 @@ public final class InventoryListModel {
 
 		if (!key.equals(selectedKey)) {
 			selectedKey = key;
+			int index = selectedIndex();
+			if (freeMode()) setWindowStart(restoredStart(index, index - position, rows.size(), visibleRows));
+			else setPosition(index);
 			markScrolled();
-			if (freeMode()) revealSelection(selectedIndex());
 		}
 
 		return true;
 	}
 
-	/**
-	 * Selects the requested row on page zero without browsing. The session
-	 * calls this once when the first usable layout becomes available; it never
-	 * freezes discovery ordering or confirms a pending fallback.
-	 */
+	/** Selects the requested row on page zero without browsing. */
 	public void initializeSelection(int index) {
 		if (!open || rows.isEmpty()) return;
 		int firstScreenRows = Math.min(rows.size(), visibleRows);
-		int target = Math.max(0, Math.min(index, firstScreenRows - 1));
-		selectedKey = rows.get(target).key;
-		if (freeMode()) windowFirst = 0;
+		int target = Math.clamp(index, 0, firstScreenRows - 1);
+		setPosition(freeMode() ? 0 : target);
+		if (freeMode()) pointAt(target, false);
 	}
 
-	/** Moves the selection by whole rows; returns the rows actually moved. */
-	public int glide(int steps) {
-		return moveSelection(steps);
+	/** Non-input Free positioning, e.g. to expose a partially visible row. */
+	public boolean setWindowStart(double start) {
+		if (!freeMode() || !Double.isFinite(start)) return false;
+		double before = position;
+		setPosition(start);
+		return position != before;
 	}
 
 	/**
-	 * Adds a fractional wheel row delta, applies any whole rows, and returns
-	 * the rows actually moved. Suppressed entirely while a Back hover is
-	 * focused, so no stale remainder is kept.
+	 * Positive deltas move down. Free moves only the window; Full Mapping moves
+	 * the pointer's row coordinate even if there are no hidden rows.
 	 */
+	public boolean scrollBy(double rows) {
+		if (this.rows.isEmpty() || !Double.isFinite(rows) || rows == 0) return false;
+		double before = position;
+		// Compensate only for addition roundoff (e.g. ten 0.1-row inputs).
+		// Settle at exact half/whole rows, including both endpoints, so no
+		// accumulated error or excess travel is owed on reversal or growth.
+		double delta = rows - additionError;
+		if (!freeMode()) markScrolled();
+		setPosition(before + delta);
+		if (position * 2 != Math.rint(position * 2)) additionError = (position - before) - delta;
+		if (freeMode() && position != before) {
+			// Item and fluid groups are contiguous. The span's ends cover both
+			// groups even if the pointer is outside the list during a long scroll.
+			int first = (int) Math.floor(Math.min(before, position));
+			int last = (int) Math.ceil(Math.max(before, position)) + visibleRows - 1;
+			scrolledKinds.add(this.rows.get(first).resourceKind);
+			scrolledKinds.add(this.rows.get(last).resourceKind);
+		} else {
+			markScrolled();
+		}
+		return position != before;
+	}
+
+	private double limit() {
+		return Math.max(0, rows.size() - (freeMode() ? visibleRows : 1));
+	}
+
+	private void setPosition(double target) {
+		position = Math.clamp(target, 0, limit());
+		additionError = 0;
+		if (!freeMode()) selectedKey = keyAt((int) Math.round(position));
+	}
+
+	/** Compatibility inputs report the integer window or selected-row boundaries crossed. */
+	public int glide(int steps) {
+		return scrollRows(steps);
+	}
+
 	public int wheel(float rowDelta) {
-		if (backHoverFocused) {
-			return 0;
-		}
-		if (freeMode() && !Float.isFinite(rowDelta)) return 0;
-		if (rowDelta != 0.0f) markScrolled();
-		if (rows.isEmpty()) return 0;
+		// Back suppresses manual wheel input, not a Free edge scroll at the same Y.
+		return backHoverFocused ? 0 : scrollRows(rowDelta);
+	}
 
-		wheelRemainder += rowDelta;
-		int steps = (int) wheelRemainder;
-		wheelRemainder -= steps;
-
-		if (steps == 0) {
-			return 0;
-		}
-
-		return moveSelection(steps);
+	private int scrollRows(double delta) {
+		int before = freeMode() ? windowFirst() : selectedIndex();
+		if (!scrollBy(delta)) return 0;
+		return (freeMode() ? windowFirst() : selectedIndex()) - before;
 	}
 
 	public void setBackHoverFocused(boolean focused) {
@@ -456,36 +493,19 @@ public final class InventoryListModel {
 
 	/** A fractional or boundary-limited vertical scroll still freezes discovery positions. */
 	public void markScrolled() {
-		if (open) {
-			@Nullable Row selected = byKey.get(selectedKey);
-			if (selected != null) scrolledKinds.add(selected.resourceKind);
-			else scrolledKinds.addAll(EnumSet.allOf(InventoryResourceKind.class));
-		}
+		@Nullable Row selected = selectedKey == null ? null : byKey.get(selectedKey);
+		if (selected != null) scrolledKinds.add(selected.resourceKind);
 	}
 
 	public boolean isBackHoverFocused() {
 		return backHoverFocused;
 	}
 
-	/** Whether a fallback row still awaits a genuine user confirmation. */
-	public boolean needsConfirmation() {
-		return freeMode() && confirmationPending;
-	}
-
-	/**
-	 * Explicitly confirms the current fallback after genuine user input. Only
-	 * an existing row can clear the pending state; programmatic selection and
-	 * scrolling never call this on the user's behalf.
-	 */
-	public void confirmSelection() {
-		if (freeMode() && !rows.isEmpty() && selectedIndex() >= 0) confirmationPending = false;
-	}
-
-	public void setStatus(Status status) {
+	public void setStatus(@NotNull Status status) {
 		this.status = Objects.requireNonNull(status, "status");
 	}
 
-	public Status status() {
+	public @NotNull Status status() {
 		return status;
 	}
 
@@ -516,27 +536,26 @@ public final class InventoryListModel {
 		return selectedKey;
 	}
 
-	/** First visible row: free keeps its explicit slot window; full mapping centers selection. */
-	public int windowFirst() {
-		if (!freeMode()) {
-			if (rows.isEmpty() || rows.size() <= visibleRows) {
-				return 0;
-			}
-
-			int index = Math.max(0, selectedIndex());
-			int maxFirst = rows.size() - visibleRows;
-			return Math.max(0, Math.min(index - visibleRows / 2, maxFirst));
-		}
-		if (rows.isEmpty() || rows.size() <= visibleRows) return 0;
-		return Math.max(0, Math.min(windowFirst, rows.size() - visibleRows));
+	/** Continuous pointer coordinate for Full Mapping. */
+	public double mappedPosition() {
+		return freeMode() ? Math.max(0, selectedIndex()) : position;
 	}
 
-	public Direction direction() {
+	public double windowStart() {
+		if (freeMode()) return position;
+		return Math.clamp(position - (visibleRows - 1) * 0.5, 0, Math.max(0, rows.size() - visibleRows));
+	}
+
+	public int windowFirst() {
+		return (int) Math.floor(windowStart());
+	}
+
+	public @NotNull Direction direction() {
 		return direction;
 	}
 
 	/** The frozen return-side rule: vertical parents keep Back left. */
-	public static Direction directionFor(double parentBearingDegrees) {
+	public static @NotNull Direction directionFor(double parentBearingDegrees) {
 		double bearing = normalize(parentBearingDegrees);
 		boolean vertical = bearing < 3.0 || bearing > 357.0 || Math.abs(bearing - 180.0) < 3.0;
 
@@ -552,10 +571,10 @@ public final class InventoryListModel {
 	}
 
 	/** Immutable snapshot of the current rows and selection state. */
-	public Snapshot snapshot() {
-		List<Entry> entries = new ArrayList<>(rows.size());
+	public @NotNull Snapshot snapshot() {
+		@NotNull List<@NotNull Entry> entries = new ArrayList<>(rows.size());
 
-		for (Row row : rows) {
+		for (@NotNull Row row : rows) {
 			entries.add(new Entry(row.resourceKind, row.key, row.label, row.count, row.quality));
 		}
 
@@ -564,65 +583,25 @@ public final class InventoryListModel {
 			List.copyOf(entries),
 			selectedIndex(),
 			selectedKey,
-			windowFirst(),
+			windowStart(),
 			direction,
 			status,
 			axisX,
 			glideBaseY);
 	}
 
-	private boolean freeMode() {
+	boolean freeMode() {
 		return mode == InventoryInteractionMode.FREE;
-	}
-
-	private void revealSelection(int selectedIndex) {
-		if (!freeMode() || rows.isEmpty() || selectedIndex < 0 || selectedIndex >= rows.size()) return;
-		int capacity = Math.min(rows.size(), visibleRows);
-		int maxFirst = rows.size() - capacity;
-		int lower = Math.max(0, selectedIndex - capacity + 1);
-		int upper = Math.min(selectedIndex, maxFirst);
-		windowFirst = Math.max(lower, Math.min(windowFirst, upper));
-	}
-
-	private void selectFirstIfUnset() {
-		if (selectedKey == null && !rows.isEmpty()) {
-			selectedKey = rows.get(0).key;
-		}
-	}
-
-	private int moveSelection(int steps) {
-		if (steps == 0) {
-			return 0;
-		}
-		// An attempted vertical scroll freezes positions even at an end stop or
-		// before the first partial batch arrives.
-		markScrolled();
-		if (rows.isEmpty()) {
-			if (freeMode()) windowFirst = 0;
-			return 0;
-		}
-
-		int current = Math.max(0, selectedIndex());
-		int target = (int) Math.max(0L, Math.min((long) current + steps, rows.size() - 1L));
-		int moved = target - current;
-
-		if (moved != 0) {
-			selectedKey = rows.get(target).key;
-			markScrolled();
-		}
-		if (freeMode()) revealSelection(target);
-
-		return moved;
 	}
 
 	private void sortByQuantity() {
 		rows.sort(byQuantity());
 	}
 
-	private static Comparator<Row> byQuantity() {
-		return Comparator.comparing((Row row) -> row.resourceKind)
-			.thenComparing(Comparator.comparingLong((Row row) -> row.count).reversed())
-			.thenComparingLong(row -> row.sequence);
+	private static @NotNull Comparator<@NotNull Row> byQuantity() {
+		return Comparator.comparing((@NotNull Row row) -> row.resourceKind)
+			.thenComparing(Comparator.comparingLong((@NotNull Row row) -> row.count).reversed())
+			.thenComparingLong((@NotNull Row row) -> row.sequence);
 	}
 
 	private static double normalize(double degrees) {
