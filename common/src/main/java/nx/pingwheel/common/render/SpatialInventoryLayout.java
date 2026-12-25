@@ -9,35 +9,45 @@ import net.minecraft.network.chat.FormattedText;
 import nx.pingwheel.common.client.spatial.InventoryListModel;
 import nx.pingwheel.common.config.SpatialSelectorSettings;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 
-/** Pure GUI-space geometry. No independently chosen viewport or row ordering. */
-public record SpatialInventoryLayout(int first, int count, double centerX, double centerY,
+/** Pure GUI-space geometry. The strip spans {@code count} row heights, even between whole rows. */
+@NotNullByDefault
+public record SpatialInventoryLayout(double windowStart, int count, double centerX, double centerY,
 	double width, double height, double headerHeight, double rowHeight, double footerHeight) {
 
 	public static final int ITEM_ICON_SIZE = 16;
 	static final int SCROLL_GUTTER = 6;
 	static final @NotNull String SCROLL_HINT = "pingforit.spatial.inventory.scroll_hint";
-	static final @NotNull String RESELECT = "pingforit.spatial.inventory.reselect";
 	static final @NotNull String FORWARD = "pingforit.spatial.inventory.forward";
 
 	/** Shared unanimated metrics for input, row capacity and paint, in scaled GUI pixels. */
+	@NotNullByDefault
 	public record Metrics(int visibleRows, double width, double headerHeight, double rowHeight, double footerHeight) {
-		public SpatialInventoryLayout layout(SpatialInventoryView view, double guiCenterX, double guiCenterY) {
+		public @NotNull SpatialInventoryLayout layout(@NotNull SpatialInventoryView view, double guiCenterX, double guiCenterY) {
 			return of(window(view), guiCenterX, guiCenterY, width, headerHeight, rowHeight, footerHeight);
 		}
 
 		/** Rewindow detached/independent views too: a retained old capacity cannot bypass a resize. */
 		public @NotNull SpatialInventoryView window(@NotNull SpatialInventoryView view) {
 			int capacity = Math.min(view.visibleRows(), visibleRows);
-			int first = view.windowFirst();
-			if (capacity != view.visibleRows()) {
-				first = view.free()
-					? InventoryListModel.restoredFirst(view.selectedIndex(), view.selectedIndex() - first, view.rows().size(), capacity)
-					: Math.max(0, Math.min(Math.max(0, view.selectedIndex()) - capacity / 2,
-						Math.max(0, view.rows().size() - capacity)));
+			if (capacity == view.visibleRows()) return view;
+			double start = view.windowStart();
+			int selected = view.selectedIndex(), total = view.rows().size();
+			if (selected >= 0 && selected < total) {
+				if (view.free()) {
+					start = InventoryListModel.restoredStart(selected, selected - start, total, capacity);
+				} else {
+					// An interior fractional window identifies the continuous mapped center.
+					// Whole-row and endpoint projections retain their compatibility centering.
+					double center = start + (view.visibleRows() - 1) * 0.5;
+					start = start != view.windowFirst() && Math.abs(center - selected) <= 0.5
+						? center - (capacity - 1) * 0.5 : selected - capacity / 2;
+					start = Math.clamp(start, 0, Math.max(0, total - capacity));
+				}
 			}
-			return view.withWindow(first, capacity);
+			return view.withWindow(start, capacity);
 		}
 	}
 
@@ -49,14 +59,14 @@ public record SpatialInventoryLayout(int first, int count, double centerX, doubl
 	 * minimum that would override the cap on ordinary Minecraft GUI viewports.
 	 * Zero viewport dimensions retain the dimensionless compatibility measure.
 	 */
-	public static Metrics measure(double guiWidth, double guiHeight, int fontLineHeight, double textScale) {
+	public static @NotNull Metrics measure(double guiWidth, double guiHeight, int fontLineHeight, double textScale) {
 		return measure(guiWidth, guiHeight, fontLineHeight, textScale,
 			SpatialSelectorSettings.DEFAULT_INVENTORY_MAX_WIDTH_FRACTION.doubleValue(),
 			SpatialSelectorSettings.DEFAULT_INVENTORY_MAX_HEIGHT_FRACTION.doubleValue());
 	}
 
 	/** Explicit held proportions; the current viewport is measured again after a resize. */
-	public static Metrics measure(double guiWidth, double guiHeight, int fontLineHeight, double textScale,
+	public static @NotNull Metrics measure(double guiWidth, double guiHeight, int fontLineHeight, double textScale,
 		double maxWidthFraction, double maxHeightFraction) {
 		return measure(guiWidth, guiHeight, fontLineHeight, textScale, maxWidthFraction, maxHeightFraction, 0.0);
 	}
@@ -68,24 +78,24 @@ public record SpatialInventoryLayout(int first, int count, double centerX, doubl
 	 * Reserving the largest position label and Forward slot keeps scrolling,
 	 * Back focus and item retention from changing the panel's width.
 	 */
-	public static Metrics measure(SpatialInventoryView view, double guiWidth, double guiHeight,
-		int fontLineHeight, double textScale, ToIntFunction<FormattedText> widths) {
+	public static @NotNull Metrics measure(@NotNull SpatialInventoryView view, double guiWidth, double guiHeight,
+		int fontLineHeight, double textScale, @NotNull ToIntFunction<@NotNull FormattedText> widths) {
 		return measure(view, guiWidth, guiHeight, fontLineHeight, textScale,
 			SpatialSelectorSettings.DEFAULT_INVENTORY_MAX_WIDTH_FRACTION.doubleValue(),
 			SpatialSelectorSettings.DEFAULT_INVENTORY_MAX_HEIGHT_FRACTION.doubleValue(), widths);
 	}
 
-	public static Metrics measure(@Nullable SpatialInventoryView view, double guiWidth, double guiHeight,
+	public static @NotNull Metrics measure(@Nullable SpatialInventoryView view, double guiWidth, double guiHeight,
 		int fontLineHeight, double textScale, double maxWidthFraction, double maxHeightFraction,
-		ToIntFunction<FormattedText> widths) {
+		@NotNull ToIntFunction<@NotNull FormattedText> widths) {
 		return measure(view, guiWidth, guiHeight, fontLineHeight, textScale, maxWidthFraction, maxHeightFraction, widths, null);
 	}
 
 	/** The input port can remeasure inside navigation. Identify only the row actually being measured. */
-	public static Metrics measureForInput(SpatialInventoryView view, double guiWidth, double guiHeight,
+	public static @NotNull Metrics measureForInput(@NotNull SpatialInventoryView view, double guiWidth, double guiHeight,
 		int fontLineHeight, double textScale, double maxWidthFraction, double maxHeightFraction,
-		ToIntFunction<FormattedText> widths) {
-		var measurement = new WheelRenderAttempt();
+		@NotNull ToIntFunction<@NotNull FormattedText> widths) {
+		@NotNull WheelRenderAttempt measurement = new WheelRenderAttempt();
 		try {
 			return measure(view, guiWidth, guiHeight, fontLineHeight, textScale, maxWidthFraction, maxHeightFraction, widths, measurement);
 		} catch (RuntimeException | LinkageError | AssertionError failure) {
@@ -110,23 +120,22 @@ public record SpatialInventoryLayout(int first, int count, double centerX, doubl
 			else if (statusKey != null)
 				naturalWidth = Math.max(naturalWidth, 8.0 + widths.applyAsInt(Component.translatable(statusKey)) * textScale);
 			if (view.free()) {
-				// Reserve both sides even before a second row arrives. Neither a newly
-				// visible hint nor confirmation may move a side boundary under the pointer.
-				int action = Math.max(widths.applyAsInt(Component.translatable(FORWARD)), widths.applyAsInt(Component.translatable(RESELECT)));
+				// Reserve both sides even before a second row arrives or a row is selected.
+				int action = widths.applyAsInt(Component.translatable(FORWARD));
 				int hint = widths.applyAsInt(Component.translatable(SCROLL_HINT));
 				naturalWidth = Math.max(naturalWidth, 12.0 + (action + (double) hint) * textScale);
-				if (total == 0 && discovering)
+				if (discovering)
 					naturalWidth = Math.max(naturalWidth, 8.0 + widths.applyAsInt(position(-1, total, true)) * textScale);
 			} else if (view.forwardAvailable() || view.retainedRowKey() != null) {
 				naturalWidth = Math.max(naturalWidth, 16.0 + 2.0 * widths.applyAsInt(Component.translatable(FORWARD)) * textScale);
 			}
 			for (int index = 0; index < total; index++) {
-				var row = view.rows().get(index);
+				SpatialInventoryView.@NotNull Row row = view.rows().get(index);
 				if (attempt != null) attempt.row = row;
 				naturalWidth = Math.max(naturalWidth,
 					8.0 + widths.applyAsInt(position(index, total, discovering)) * textScale);
 				SpatialInventoryView.@Nullable RowDisplay display = row.display();
-				Component name = display == null ? Component.translatable(row.label()) : display.name();
+				@NotNull Component name = display == null ? Component.translatable(row.label()) : display.name();
 				double icon = display != null && display.hasIcon() ? ITEM_ICON_SIZE + 3.0 : 0.0;
 				double quantity = widths.applyAsInt(quantity(row)) * textScale;
 				double nameWidth = widths.applyAsInt(name) * textScale;
@@ -147,14 +156,14 @@ public record SpatialInventoryLayout(int first, int count, double centerX, doubl
 	static @NotNull Component position(int index, int total, boolean discovering) {
 		boolean selected = index >= 0 && index < total;
 		if (!discovering) return Component.literal(selected ? (index + 1) + " / " + total : "");
-		@NotNull Component discovered = Component.translatable("pingforit.spatial.inventory.discovered", total);
-		return selected ? Component.literal((index + 1) + " / ").append(discovered) : discovered;
+		return selected ? Component.translatable("pingforit.spatial.inventory.discovered_position", index + 1, total)
+			: Component.translatable("pingforit.spatial.inventory.discovered", total);
 	}
 
-	public static Component quantity(Long count) {
+	public static @NotNull Component quantity(@Nullable Long count) {
 		return count == null ? Component.empty() : Component.literal("x" + count);
 	}
-	public static Component quantity(SpatialInventoryView.Row row) {
+	public static @NotNull Component quantity(SpatialInventoryView.@NotNull Row row) {
 		return nx.pingwheel.common.presentation.inventory.client.InventoryQuantityFormat.quantity(row.resourceKind(), row.count());
 	}
 
@@ -192,7 +201,7 @@ public record SpatialInventoryLayout(int first, int count, double centerX, doubl
 			.setScale(0, RoundingMode.FLOOR).doubleValue();
 	}
 
-	public static SpatialInventoryLayout of(SpatialInventoryView view, double guiCenterX, double guiCenterY,
+	public static @NotNull SpatialInventoryLayout of(@NotNull SpatialInventoryView view, double guiCenterX, double guiCenterY,
 		double width, double headerHeight, double rowHeight, double footerHeight) {
 		if (!Double.isFinite(width) || width <= 0.0 || !Double.isFinite(rowHeight) || rowHeight <= 0.0
 			|| !Double.isFinite(headerHeight) || headerHeight < 0.0
@@ -202,15 +211,26 @@ public record SpatialInventoryLayout(int first, int count, double centerX, doubl
 		int total = view.rows().size();
 		int first = Math.max(0, Math.min(view.windowFirst(), Math.max(0, total - 1)));
 		int count = Math.min(view.visibleRows(), total - first);
+		// A detached caller may request only the tail. Never expose a fraction of a nonexistent row.
+		double start = Math.clamp(view.windowStart(), first, total - count);
 		double height = headerHeight + count * rowHeight + footerHeight;
 		double centerY = guiCenterY + view.glideBaseY();
 		if (!Double.isNaN(view.selectedRowCenterY()) && view.selectedIndex() >= first
-			&& view.selectedIndex() < first + count) {
-			double selectedOffset = -height / 2.0 + headerHeight + (view.selectedIndex() - first + 0.5) * rowHeight;
+			&& view.selectedIndex() < endExclusive(start, count)) {
+			double selectedOffset = -height / 2.0 + headerHeight + (view.selectedIndex() - start + 0.5) * rowHeight;
 			centerY = guiCenterY + view.selectedRowCenterY() - selectedOffset;
 		}
-		return new SpatialInventoryLayout(first, count, guiCenterX + view.axisX(), centerY,
+		return new SpatialInventoryLayout(start, count, guiCenterX + view.axisX(), centerY,
 			width, height, headerHeight, rowHeight, footerHeight);
+	}
+
+	/** The intersecting indices are [first, endExclusive), including both partially exposed rows. */
+	public int first() { return (int) Math.floor(windowStart); }
+	public int endExclusive() { return endExclusive(windowStart, count); }
+
+	private static int endExclusive(double start, int count) {
+		// Round before adding count so a small positive fraction cannot disappear in the sum.
+		return count == 0 ? (int) Math.floor(start) : (int) Math.ceil(start) + count;
 	}
 
 	/** Unanimated data area in the layout's own coordinates, excluding header and footer. */
@@ -218,21 +238,38 @@ public record SpatialInventoryLayout(int first, int count, double centerX, doubl
 	public double rowsBottom() { return rowsTop() + count * rowHeight; }
 	public boolean containsRowY(double y) { return y >= rowsTop() && y < rowsBottom(); }
 
+	/** Direct hits require both the full panel width (inclusive) and the half-open row strip. */
+	public int hitRow(double x, double y) {
+		return x >= centerX - width / 2.0 && x <= centerX + width / 2.0 && containsRowY(y) ? rowAt(y) : -1;
+	}
+
 	/** Saturate to the visible window. Compare actual edges to avoid rounding a point just below a seam up. */
 	public int rowAt(double y) {
 		if (count == 0 || !Double.isFinite(y)) return -1;
-		int low = 0, high = count;
+		int low = first(), high = endExclusive();
 		while (low + 1 < high) {
 			int middle = low + (high - low) / 2;
-			if (y < rowsTop() + middle * rowHeight) high = middle;
+			if (y < rowTop(middle)) high = middle;
 			else low = middle;
 		}
-		return first + low;
+		return low;
 	}
 
-	/** Absolute GUI Y; subtract GUI height / 2 exactly once before controller use. */
+	/** Logical row edges, before clipping to the strip. */
+	public double rowTop(int index) { return rowsTop() + (index - windowStart) * rowHeight; }
+
+	/** Absolute GUI Y of the full row, not the midpoint of the visible fragment. */
 	public double rowCenterY(int index) {
-		return index < first || index >= first + count ? Double.NaN
-			: rowsTop() + (index - first + 0.5) * rowHeight;
+		return index < first() || index >= endExclusive() ? Double.NaN
+			: rowsTop() + (index - windowStart + 0.5) * rowHeight;
+	}
+
+	/** Work in row units so translation and scale cannot change edge opacity. */
+	public double visibleFraction(int index) {
+		int first = first();
+		if (index < first || index >= endExclusive()) return 0.0;
+		double clipped = windowStart - first;
+		if (index == first) return 1.0 - clipped;
+		return index == first + count ? clipped : 1.0;
 	}
 }
