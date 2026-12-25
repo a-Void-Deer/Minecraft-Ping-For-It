@@ -313,7 +313,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 	private @Nullable WheelReveal wheelReveal;
 	private static final long ROW_REVEAL_MILLIS = 200;
 
-	/** Offset relative to the fully exposed slot, so an insertion can shift both endpoints together. */
+	/** Measure the window offset from the position that fully reveals the row. Insertions shift both positions together. */
 	@NotNullByDefault
 	private record RowReveal(@NotNull String key, long began, double offset) {}
 
@@ -585,7 +585,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		return wheelReveal == null ? list.windowStart() : wheelReveal.windowStart();
 	}
 
-	/** Every interruption continues from the page the player actually sees. */
+	/** Save the displayed window position in the model so the next input starts there. */
 	private void settleWheelReveal() {
 		if (wheelReveal == null) return;
 		list.setWindowStart(wheelReveal.windowStart());
@@ -735,8 +735,12 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 			if (!itemAvailable(itemKey)) radial.backProgrammatically(nowMillis);
 			else radial.replaceExternalMenu(buildItemMenu(itemKey), nowMillis);
 		}
-		if (wheelReveal != null && (update.reset() || previousSize != list.size() || previousIndex != list.selectedIndex()
-			|| previous == null || !Objects.equals(previous.key(), list.selectedKey()))) settleWheelReveal();
+		if (wheelReveal != null) {
+			boolean grewAtEnd = previousSize < list.size() && previous != null
+				&& previous.panel().windowStart() >= previousSize - previous.panel().count();
+			if (update.reset() || previousSize > list.size() || grewAtEnd || previousIndex != list.selectedIndex()
+				|| previous == null || !Objects.equals(previous.key(), list.selectedKey())) settleWheelReveal();
+		}
 		if (!freeList && (previousSize != list.size() || previousIndex != list.selectedIndex())) listAlignmentPending = true;
 		synchronizeNavigation(nowMillis, previous);
 		return true;
@@ -1075,13 +1079,14 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		}
 		@Nullable String key = list.selectedKey();
 		if (key == null || !itemAvailable(key)) return;
+		// Forward can complete at a screen edge without moving the pointer.
+		resetPointerInput();
 		if (freeList && list.setWindowStart(exposedWindow(layout, list.selectedIndex()))) layout = listLayout();
 		double y = layout.rowCenterY(list.selectedIndex());
 		if (!Double.isFinite(y)) return;
 		double sign = list.direction().forward() == InventoryListModel.Side.RIGHT ? 1 : -1;
 		@NotNull Point anchor = new Point(layout.centerX(), y);
 		@NotNull Point origin = itemOrigin(anchor.x(), y, sign);
-		resetPointerInput();
 		forwardKey = null;
 		reveal = null;
 		pendingInitialX = false;
@@ -1275,8 +1280,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 			listAlignmentPending = false;
 			list.close(); listWasActive = false; itemKey = null; itemAnchorY = Double.NaN;
 			inventoryDiagnostics.clear(); inventoryProjectionDirty = false;
-			// A user return already rigidly placed the returned parent at the
-			// pointer; only a programmatic exit keeps the old circumference path.
+			// Back moves Details to the pointer. Only an automatic return moves the pointer instead.
 			if (listExited && !userReturn) returnToContent(nowMillis);
 			inventoryEntryBearing = Double.NaN;
 			return;
@@ -1328,13 +1332,11 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 	}
 
 	/**
-	 * After the inventory surface closes, the pointer returns to the parent
-	 * Content menu's inclusive deadzone circumference on the frozen
-	 * InventoryDisplay slot-centre bearing, so a stationary release abandons
-	 * instead of repeating the old direction and the list cannot reopen by
-	 * itself. The controller applies the exact point immediately or retains it
-	 * until the published projection can show it. Only the surface-to-Content
-	 * exit qualifies: an item submenu's Back return stays on the list.
+	 * An automatic return to Details targets the edge of its deadzone. Free uses
+	 * the direction recorded on entry. Full Mapping uses the current center of
+	 * the InventoryDisplay sector. Even after reaching the target, Free keeps it
+	 * until the player moves the pointer. A resize can then clip the pointer
+	 * without selecting a parent choice. Back from a row menu returns only to the list.
 	 */
 	private void returnToContent(long nowMillis) {
 		SpatialController.@Nullable MenuView parent = activeMenu();
