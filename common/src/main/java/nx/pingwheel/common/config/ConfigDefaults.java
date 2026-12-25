@@ -107,7 +107,7 @@ public final class ConfigDefaults {
 			public static final boolean HIGH_CONTRAST_ENABLED = false;
 			public static final int PRECISE_CAPTURE_PERIOD_TICKS = 1;
 			public static final boolean CONTENT_INTENT_ENABLED = false;
-			/** Fresh and recovered clients use the visible-row free interaction. */
+			/** By default, players select the row under the pointer. */
 			public static final @NotNull InventoryInteractionMode INVENTORY_INTERACTION_MODE =
 				InventoryInteractionMode.FREE;
 			public static final boolean INVENTORY_SELECTION_STAY_OPEN_ENABLED = false;
@@ -116,11 +116,11 @@ public final class ConfigDefaults {
 			public static final boolean GESTURE_AWARENESS_ENABLED = false;
 			/** Exact local virtual-pointer sensitivity; not quantized to the selector stops. */
 			public static final BigDecimal VIRTUAL_POINTER_SENSITIVITY = BigDecimal.ONE;
-			/** Exact local inventory edge-scroll rate; shares the pointer scale range without quantization. */
+			/** Multiplier for automatic scrolling above and below the inventory rows. */
 			public static final @NotNull BigDecimal INVENTORY_EDGE_SCROLL_RATE = BigDecimal.ONE;
-			/** Exact local inventory-wheel sensitivity; shares the pointer scale range without quantization. */
+			/** Rows per wheel step before acceleration. */
 			public static final @NotNull BigDecimal INVENTORY_WHEEL_SENSITIVITY = BigDecimal.ONE;
-			/** Local inventory-wheel acceleration percentage; zero turns acceleration off. */
+			/** Maximum extra travel per wheel step, in percent. Zero turns acceleration off. */
 			public static final @NotNull BigDecimal INVENTORY_WHEEL_ACCELERATION = new BigDecimal("100");
 
 			private SpatialSelector() {}

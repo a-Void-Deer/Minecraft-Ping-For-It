@@ -9,14 +9,8 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * The confirmed ordered inventory-wheel acceleration stops in percent. The
- * table starts at 0% (acceleration off) and reaches 100% at its 21st stop.
- * This table is the single source for those stops; a persisted percentage is
- * clamped to the endpoint range but is never quantized to a stop.
- *
- * <p>{@link #valueAt(int)} clamps an out-of-range position, while
- * {@link #nearestIndex(BigDecimal)} selects the exact nearest stop and gives an
- * exact midpoint to the higher stop.
+ * The wheel acceleration slider runs from Off to 300%, with 100% in the middle.
+ * The handle follows the nearest stop while the setting keeps the exact percentage.
  */
 @NotNullByDefault
 public final class InventoryWheelAccelerationScale {
@@ -38,14 +32,14 @@ public final class InventoryWheelAccelerationScale {
 
 	private InventoryWheelAccelerationScale() {}
 
-	/** The stop at an ordered position; out-of-range positions saturate at the endpoints. */
+	/** Returns the percentage at this index or the nearest endpoint if the index is out of range. */
 	public static @NotNull BigDecimal valueAt(int index) {
 		return STOPS.get(Math.clamp(index, 0, LAST_INDEX));
 	}
 
 	/**
-	 * The index of the exact nearest stop. Out-of-range values saturate at the
-	 * endpoint indices, and an exact midpoint selects the higher stop.
+	 * Returns the index of the nearest stop. Out-of-range values saturate at
+	 * the endpoint indices, and an exact midpoint selects the higher stop.
 	 */
 	public static int nearestIndex(@NotNull BigDecimal value) {
 		int index = Collections.binarySearch(STOPS, value);
@@ -54,7 +48,8 @@ public final class InventoryWheelAccelerationScale {
 		if (upper == 0) return 0;
 		if (upper > LAST_INDEX) return LAST_INDEX;
 		int lower = upper - 1;
-		// Subtracting a tiny hand-written value from a stop could expand its entire exponent.
+		// Compare against the midpoint. Subtracting a value such as 1E-2147483647
+		// from a whole percentage would require billions of digits.
 		@NotNull BigDecimal midpoint = STOPS.get(lower).add(STOPS.get(upper)).divide(BigDecimal.TWO);
 		return value.compareTo(midpoint) < 0 ? lower : upper;
 	}

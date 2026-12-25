@@ -169,7 +169,7 @@ public class OptionUtils {
 	/** Formats a grid value without float noise or a redundant trailing zero. */
 	public static @NotNull String formatDecimal(@NotNull BigDecimal value) {
 		@NotNull BigDecimal exact = value.stripTrailingZeros();
-		// Keep tiny hand-written percentages readable without expanding an unbounded run of zeros.
+		// Keep tiny values readable in scientific notation instead of printing an unbounded run of zeros.
 		if (exact.signum() != 0 && exact.doubleValue() == 0.0) return exact.toString();
 		return exact.toPlainString();
 	}

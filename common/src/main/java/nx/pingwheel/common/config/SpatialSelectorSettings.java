@@ -80,7 +80,7 @@ public final class SpatialSelectorSettings {
 	/** Content property/item intent menus are opt-in and disabled by default. */
 	public static final boolean DEFAULT_CONTENT_INTENT_ENABLED = ConfigDefaults.Client.SpatialSelector.CONTENT_INTENT_ENABLED;
 
-	/** Visible-row interaction is the default; unknown or missing values recover to it. */
+	/** New configurations and unrecognized modes use Free. */
 	public static final @NotNull InventoryInteractionMode DEFAULT_INVENTORY_INTERACTION_MODE =
 		ConfigDefaults.Client.SpatialSelector.INVENTORY_INTERACTION_MODE;
 
@@ -117,15 +117,15 @@ public final class SpatialSelectorSettings {
 	public static final BigDecimal DEFAULT_VIRTUAL_POINTER_SENSITIVITY =
 		ConfigDefaults.Client.SpatialSelector.VIRTUAL_POINTER_SENSITIVITY;
 
-	/** Local inventory edge-scroll rate; shares the virtual-pointer stops and exact validation. */
+	/** Scales automatic scrolling when the pointer moves above or below the list in Free. */
 	public static final @NotNull BigDecimal DEFAULT_INVENTORY_EDGE_SCROLL_RATE =
 		ConfigDefaults.Client.SpatialSelector.INVENTORY_EDGE_SCROLL_RATE;
 
-	/** Local inventory-wheel sensitivity; shares the virtual-pointer stops and exact validation. */
+	/** Sets how far one wheel step moves the list in Free before acceleration. */
 	public static final @NotNull BigDecimal DEFAULT_INVENTORY_WHEEL_SENSITIVITY =
 		ConfigDefaults.Client.SpatialSelector.INVENTORY_WHEEL_SENSITIVITY;
 
-	/** Inventory-wheel acceleration percentage; stored values are not quantized to these stops. */
+	/** Zero disables wheel acceleration. A positive percentage sets the maximum extra distance per step. */
 	public static final @NotNull BigDecimal MIN_INVENTORY_WHEEL_ACCELERATION =
 		InventoryWheelAccelerationScale.valueAt(0);
 	public static final @NotNull BigDecimal MAX_INVENTORY_WHEEL_ACCELERATION =
@@ -252,7 +252,7 @@ public final class SpatialSelectorSettings {
 		return clampInventoryWheelAcceleration(inventoryWheelAcceleration);
 	}
 
-	/** Always non-null; missing, null or unknown persisted values recover to {@link InventoryInteractionMode#FREE}. */
+	/** Returns {@link InventoryInteractionMode#FREE} for a missing, null or unknown mode. */
 	public @NotNull InventoryInteractionMode getInventoryInteractionMode() {
 		return InventoryInteractionMode.effective(inventoryInteractionMode);
 	}
@@ -319,23 +319,23 @@ public final class SpatialSelectorSettings {
 		return clampMultiplier(value, ConfigDefaults.Client.SpatialSelector.VIRTUAL_POINTER_SENSITIVITY);
 	}
 
-	/** Missing or null values gain the exact default; interior values stay exact. */
+	/** Uses the default edge scroll rate when the value is missing. */
 	public static @NotNull BigDecimal clampInventoryEdgeScrollRate(@Nullable BigDecimal value) {
 		return clampMultiplier(value, DEFAULT_INVENTORY_EDGE_SCROLL_RATE);
 	}
 
-	/** Missing or null values gain the exact default; interior values stay exact. */
+	/** Uses the default wheel sensitivity when the value is missing. */
 	public static @NotNull BigDecimal clampInventoryWheelSensitivity(@Nullable BigDecimal value) {
 		return clampMultiplier(value, DEFAULT_INVENTORY_WHEEL_SENSITIVITY);
 	}
 
-	/** Missing or null values gain the exact default; interior percentages stay exact. */
+	/** Keeps fractional percentages within the allowed range. */
 	public static @NotNull BigDecimal clampInventoryWheelAcceleration(@Nullable BigDecimal value) {
 		return clampMultiplier(value, DEFAULT_INVENTORY_WHEEL_ACCELERATION,
 			MIN_INVENTORY_WHEEL_ACCELERATION, MAX_INVENTORY_WHEEL_ACCELERATION);
 	}
 
-	/** Shared exact multiplier validation for the single virtual-pointer sensitivity scale. */
+	/** Pointer sensitivity, edge scroll rate and wheel sensitivity share this range. */
 	private static @NotNull BigDecimal clampMultiplier(
 		@Nullable BigDecimal value, @NotNull BigDecimal defaultValue
 	) {
@@ -343,7 +343,7 @@ public final class SpatialSelectorSettings {
 			MIN_VIRTUAL_POINTER_SENSITIVITY, MAX_VIRTUAL_POINTER_SENSITIVITY);
 	}
 
-	/** Shared exact decimal validation: null defaults, endpoints clamp, interior values stay exact. */
+	/** Uses the default for null and clamps out-of-range values without rounding to slider stops. */
 	private static @NotNull BigDecimal clampMultiplier(
 		@Nullable BigDecimal value, @NotNull BigDecimal defaultValue,
 		@NotNull BigDecimal minimum, @NotNull BigDecimal maximum
@@ -422,8 +422,7 @@ public final class SpatialSelectorSettings {
 		@NotNull BigDecimal inventoryWheelAcceleration) {
 
 		/**
-		 * Previous full snapshot form; inventory-wheel sensitivity and acceleration
-		 * keep their defaults independently of the other multipliers.
+		 * Supplies the default wheel sensitivity and acceleration.
 		 */
 		public Snapshot(int deadzone, int stroke, int dwellMillis, int rootDistance,
 			boolean backGestureAwarenessDisabled, int hoverMillis,
@@ -445,8 +444,7 @@ public final class SpatialSelectorSettings {
 		}
 
 		/**
-		 * Previous full snapshot form; the inventory edge-scroll rate keeps its
-		 * exact default independently of the pointer sensitivity.
+		 * Supplies the defaults for all three inventory scrolling settings.
 		 */
 		public Snapshot(int deadzone, int stroke, int dwellMillis, int rootDistance,
 			boolean backGestureAwarenessDisabled, int hoverMillis,
@@ -471,8 +469,7 @@ public final class SpatialSelectorSettings {
 		}
 
 		/**
-		 * Previous full snapshot form; the confirmed default inventory
-		 * interaction mode is free selection.
+		 * Uses Free with the default inventory scrolling settings.
 		 */
 		public Snapshot(int deadzone, int stroke, int dwellMillis, int rootDistance,
 			boolean backGestureAwarenessDisabled, int hoverMillis,
