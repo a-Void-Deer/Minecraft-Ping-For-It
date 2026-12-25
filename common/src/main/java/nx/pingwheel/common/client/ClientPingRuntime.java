@@ -609,7 +609,6 @@ public final class ClientPingRuntime {
 	/** Handles a claimed physical press immediately on the client thread. */
 	public void onPress(long eventTimeMillis) {
 		if (!observeInteractionLifecycle()) return;
-		parkFreeInventoryMotion();
 		// An expired compatibility press can release the old virtual wheel and replay the new edge.
 		if (preparingWheel != null && preparingWheel == baselineToken) return;
 		if (handleInventoryStayOpenPress(eventTimeMillis)) return;
@@ -647,7 +646,6 @@ public final class ClientPingRuntime {
 	 */
 	public void onRelease() {
 		if (!observeInteractionLifecycle()) return;
-		parkFreeInventoryMotion();
 		// A nested release cannot adjudicate a partially measured or not-yet-installed wheel.
 		if (preparingWheel != null && preparingWheel == baselineToken) { abort(); return; }
 		checkInventoryStayPath();
@@ -884,19 +882,12 @@ public final class ClientPingRuntime {
 		return opened != null && navigateWheel(baselineToken, () -> opened.refreshContent(now));
 	}
 
-	/** Even a Ping edge swallowed by compatibility stops scrolling without changing the logical hold. */
-	private void parkFreeInventoryMotion() {
-		if (selector != null && isFreeInventoryMode()) selector.resetPointerInput();
-	}
-
 	private LongPressCompatibilityController.BaselineOutcome baselineRelease() {
 		@Nullable InteractionToken releasing = baselineToken;
 		baselineHeld = false;
 		gestureSkipHold.reset();
 		if (preciseRefresh != null) preciseRefresh.leave();
 		long now = timeSource.nowMillis();
-		// Virtual hold expiry can hand off to stay-open without a physical release.
-		if (willReleaseKeepInventoryOpen()) parkFreeInventoryMotion();
 		boolean releasePrepared = false;
 		NativeSelectorInput.@Nullable Frame releaseFrame = null;
 		Optional<PingInteractionAction> action;
@@ -1041,7 +1032,6 @@ public final class ClientPingRuntime {
 		if (checkInventoryStayPath()) return true;
 		if (!inventorySelectionStay.press(now)) return false;
 		if (isFreeInventoryMode() && inventorySelectionStay.active()) {
-			parkFreeInventoryMotion();
 			if (selector != null && selector.inventoryPathActive()) {
 				@Nullable var opened = selector;
 				var frame = wheelInputFrame();
@@ -1066,7 +1056,7 @@ public final class ClientPingRuntime {
 		}
 		// Consume the latest authorized content before committing so a revoked
 		// preview or removed row can never submit its stale reference.
-		if (!isFreeInventoryMode() && selector != null && !tickSelector(now)) return;
+		if (!isFreeInventoryMode() && selector != null && !refreshSelectorContent(now)) return;
 		if (!staySelectorAvailable()) {
 			cancelInventoryStay();
 			return;
@@ -1110,7 +1100,7 @@ public final class ClientPingRuntime {
 					if (!prepareInventoryGeometry(frame.get(), now, true)) return;
 				} else if (!refreshSelectorContent(now)) return;
 			}
-		} else if (selector != null && !tickSelector(now)) return;
+		} else if (selector != null && !refreshSelectorContent(now)) return;
 		checkInventoryStayPath();
 	}
 
@@ -1189,7 +1179,10 @@ public final class ClientPingRuntime {
 				if (!prepareInventoryGeometry(frame, frameTimeMillis, freeInventory)
 					|| !projectSelector(frame, frameTimeMillis, false)) return noSelection();
 				if (freeInventory && selector != null && selector.inventoryPathActive()) {
-					if (!tickSelectorAfterContent(frameTimeMillis)) return noSelection();
+					// A stay-open or virtual hold need not have a physical key down.
+					// Only ownership of the current window admits timed list motion.
+					boolean owned = selectorInput != null && selectorInput.ownsInput() && ownsPointer(frame);
+					if (!tickSelectorAfterContent(frameTimeMillis, owned)) return noSelection();
 				} else if (!freeInventory && !tickSelector(frameTimeMillis)) return noSelection();
 				if (!projectSelector(frame, frameTimeMillis, true)) return noSelection();
 			}
@@ -1505,9 +1498,9 @@ public final class ClientPingRuntime {
 		return opened != null && navigateWheel(baselineToken, () -> opened.tick(now));
 	}
 
-	private boolean tickSelectorAfterContent(long now) {
-		@Nullable var opened = selector;
-		return opened != null && navigateWheel(baselineToken, () -> opened.tickAfterContent(now));
+	private boolean tickSelectorAfterContent(long now, boolean pointerOwned) {
+		@Nullable SpatialSelectorSession<ClientInventory.@NotNull PreviewEntryReference> opened = selector;
+		return opened != null && navigateWheel(baselineToken, () -> opened.tickAfterContent(now, pointerOwned));
 	}
 
 	private @NotNull Optional<NativeSelectorInput.@NotNull Frame> wheelInputFrame() {
@@ -1544,13 +1537,13 @@ public final class ClientPingRuntime {
 	}
 
 	/** The interaction frame samples the pan once. Navigation retargets that projection, paint only consumes it. */
-	private boolean projectSelector(NativeSelectorInput.Frame frame, long nowMillis, boolean retarget) {
-		@Nullable var snapshot = prepareWheel(baselineToken, Stage.SNAPSHOT, selector::snapshot);
+	private boolean projectSelector(NativeSelectorInput.@NotNull Frame frame, long nowMillis, boolean retarget) {
+		SpatialController.@Nullable Snapshot snapshot = prepareWheel(baselineToken, Stage.SNAPSHOT, selector::radialSnapshot);
 		if (snapshot == null) return false;
 		long nanos = java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(nowMillis);
 		return prepareWheel(baselineToken, Stage.VIEWPORT, () -> {
-			selector.constrainPointer(retarget ? selectorPaint.retargetViewport(snapshot.radial(), selectorStyle, nanos)
-				: selectorPaint.prepareViewport(snapshot.radial(), frame.guiWidth(), frame.guiHeight(), selectorStyle, nanos), nowMillis);
+			selector.constrainPointer(retarget ? selectorPaint.retargetViewport(snapshot, selectorStyle, nanos)
+				: selectorPaint.prepareViewport(snapshot, frame.guiWidth(), frame.guiHeight(), selectorStyle, nanos), nowMillis);
 			return true;
 		}) != null;
 	}
@@ -1890,8 +1883,12 @@ public final class ClientPingRuntime {
 		return input.onScroll(window, horizontal, vertical, current, now);
 	}
 
-	private static boolean ownsScroll(NativeSelectorInput.Frame frame, long window) {
-		return window == frame.window() && frame.focused() && !frame.grabbed() && frame.nativeOwned();
+	private static boolean ownsScroll(NativeSelectorInput.@NotNull Frame frame, long window) {
+		return window == frame.window() && ownsPointer(frame);
+	}
+
+	private static boolean ownsPointer(NativeSelectorInput.@NotNull Frame frame) {
+		return frame.focused() && !frame.grabbed() && frame.nativeOwned();
 	}
 
 	private final class RuntimeInteractionPort implements LongPressCompatibilityController.InteractionPort {

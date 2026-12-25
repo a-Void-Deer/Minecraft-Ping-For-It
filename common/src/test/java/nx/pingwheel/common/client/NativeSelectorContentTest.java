@@ -24,6 +24,7 @@ import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Unmodifiable;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -231,25 +232,24 @@ class NativeSelectorContentTest {
 	}
 
 	@Test void freeFluidHitFollowsItsSlotAcrossAnItemInsertionAndDispatchesTheReplacementBaseline() {
-		@NotNull MixedInventorySession fixture = new MixedInventorySession(InventoryInteractionMode.FREE);
+		@NotNull MixedInventorySession fixture = new MixedInventorySession(InventoryInteractionMode.FREE, InventoryS2CPacket.Status.UPDATING);
 		assertEquals("ITEM:opaque:B", fixture.session.snapshot().inventory().selectedKey());
 		fixture.session.updateListGeometry(new SpatialSelectorSession.ListGeometry(3, 180, 17, 23, 19, 85), 272);
 		fixture.session.moveGui(0, 22, 273); // Last visible row: Water, not the item with the same opaque key.
 		SpatialController.@NotNull Point pointer = fixture.session.snapshot().radial().pointer();
 		assertEquals("FLUID:opaque:A", fixture.session.snapshot().inventory().selectedKey());
-		fixture.publish(InventoryResourceKind.ITEM, 9, 1, 2, InventoryS2CPacket.Status.READY,
+		fixture.publish(InventoryResourceKind.ITEM, 9, 1, 2, InventoryS2CPacket.Status.UPDATING,
 			List.of(new InventoryS2CPacket.Entry("new", "minecraft:gold_ingot", "Gold", null, 1000, 1, false, null)));
 		fixture.session.refreshContent(280);
 		assertEquals("ITEM:new", fixture.session.snapshot().inventory().entries().getFirst().key(),
 			"hitting a fluid must not freeze item discovery");
 		assertEquals(3, fixture.session.snapshot().inventory().selectedIndex());
-		assertEquals(1, fixture.session.snapshot().inventoryView().windowFirst());
+		assertEquals(1, fixture.session.snapshot().inventoryView().windowStart(), 1e-9);
 		assertEquals(pointer, fixture.session.snapshot().radial().pointer());
 		fixture.publish(InventoryResourceKind.FLUID, 10, 2, 2, InventoryS2CPacket.Status.READY,
 			List.of(MixedInventorySession.water()));
 		fixture.session.refreshContent(290);
 		assertEquals("FLUID:opaque:A", fixture.session.snapshot().inventory().selectedKey());
-		assertFalse(fixture.session.snapshot().inventoryView().needsConfirmation());
 		assertTrue(fixture.session.snapshot().inventoryView().selectedRowCommittable());
 		@NotNull InventoryC2SPacket selected = fixture.releaseAndDispatch(InventoryResourceKind.FLUID, "opaque:A", 291);
 		assertEquals(10, selected.baselineId());
@@ -257,36 +257,53 @@ class NativeSelectorContentTest {
 	}
 
 	@ParameterizedTest @ValueSource(booleans = {false, true})
-	void freeLossOfItemDoesNotAuthorizeTheSameOpaqueKeyInAnotherLane(boolean confirmAtEndpoint) {
+	void freeLaneInvalidationDispatchesTheSurvivingFluidOnlyIfThePointerHitsIt(boolean singleSlot) {
 		@NotNull MixedInventorySession fixture = new MixedInventorySession(InventoryInteractionMode.FREE);
 		fixture.session.moveGui(0, -24, 272);
+		// A single slot keeps the pointer over the remaining row. In the taller list
+		// the pointer was on the first of three rows and ends up above the new row.
+		if (singleSlot) fixture.session.updateListGeometry(new SpatialSelectorSession.ListGeometry(1, 180, 17, 23, 19, 85), 273);
 		assertEquals("ITEM:opaque:A", fixture.session.snapshot().inventory().selectedKey());
 		fixture.publish(InventoryResourceKind.ITEM, 10, 2, 2, InventoryS2CPacket.Status.INVALID, List.of());
 		fixture.session.refreshContent(280);
-		assertEquals("FLUID:opaque:A", fixture.session.snapshot().inventory().selectedKey());
-		assertTrue(fixture.session.snapshot().inventoryView().needsConfirmation());
-		assertFalse(fixture.session.snapshot().inventoryView().selectedRowCommittable());
-		assertFalse(fixture.session.snapshot().inventoryView().forwardAvailable());
-		fixture.session.scrollRows(0.75, 281);
-		assertTrue(fixture.session.snapshot().inventoryView().needsConfirmation());
-		if (confirmAtEndpoint) {
-			fixture.session.scrollRows(0.25, 282);
-			assertFalse(fixture.session.snapshot().inventoryView().needsConfirmation());
-			assertTrue(fixture.session.snapshot().inventoryView().forwardAvailable());
-			fixture.releaseAndDispatch(InventoryResourceKind.FLUID, "opaque:A", 283);
+		assertEquals(singleSlot, fixture.session.snapshot().inventoryView().selectedRowCommittable());
+		assertEquals(singleSlot, fixture.session.snapshot().inventoryView().forwardAvailable());
+		if (singleSlot) {
+			assertEquals("FLUID:opaque:A", fixture.session.snapshot().inventory().selectedKey());
+			@NotNull InventoryC2SPacket selected = fixture.releaseAndDispatch(InventoryResourceKind.FLUID, "opaque:A", 281);
+			assertEquals(9, selected.baselineId(), "use the surviving fluid grant, not the invalid item baseline");
+			assertEquals(1, selected.stateRevision());
 		} else {
-			assertInstanceOf(SelectorIntent.None.class, fixture.session.releaseIntent(282));
+			assertNull(fixture.session.snapshot().inventory().selectedKey());
+			assertInstanceOf(SelectorIntent.None.class, fixture.session.releaseIntent(281));
 			fixture.content.close();
 		}
 	}
 
+	@Test void browsingCompletedPreviewKeepsTheSameRequestAndReferenceUntilRelease() {
+		@NotNull MixedInventorySession fixture = new MixedInventorySession(InventoryInteractionMode.FREE);
+		long request = lastOpenRequest(fixture.sent);
+		assertEquals(Status.READY, fixture.session.snapshot().inventoryView().status());
+		fixture.session.moveGui(0, 22, 280);
+		for (int interval = 0; interval < 2; interval++) {
+			fixture.now += InventoryPreviewLifecycle.MIN_INACTIVITY_MILLIS + InventoryPreviewLifecycle.RETRY_DELAY_MILLIS;
+			fixture.inventory.tick(true);
+			fixture.session.tick(fixture.now);
+			assertEquals(Status.READY, fixture.session.snapshot().inventoryView().status());
+		}
+		assertEquals(1, fixture.sent.stream().filter(packet -> packet instanceof InventoryC2SPacket p
+			&& p.kind() == InventoryC2SPacket.Kind.OPEN).count());
+		assertEquals(request, fixture.releaseAndDispatch(InventoryResourceKind.FLUID, "opaque:A", fixture.now + 1).requestId());
+	}
+
 	@org.jetbrains.annotations.NotNullByDefault
 	private static final class MixedInventorySession {
-		final List<IPacket> sent = new ArrayList<>();
-		final ClientInventory inventory = new ClientInventory(sent::add);
-		final CapturedPingContext capture = capture();
-		final NativeSelectorContent content;
-		final SpatialSelectorSession<ClientInventory.PreviewEntryReference> session;
+		final @NotNull List<@NotNull IPacket> sent = new ArrayList<>();
+		long now;
+		final @NotNull ClientInventory inventory = new ClientInventory(sent::add, () -> now);
+		final @NotNull CapturedPingContext capture = capture();
+		final @NotNull NativeSelectorContent content;
+		final @NotNull SpatialSelectorSession<ClientInventory.@NotNull PreviewEntryReference> session;
 
 		MixedInventorySession() {
 			this(InventoryInteractionMode.FULL_MAPPING);
@@ -294,13 +311,17 @@ class NativeSelectorContentTest {
 		}
 
 		MixedInventorySession(@NotNull InventoryInteractionMode mode) {
+			this(mode, InventoryS2CPacket.Status.READY);
+		}
+
+		MixedInventorySession(@NotNull InventoryInteractionMode mode, InventoryS2CPacket.@NotNull Status initialItems) {
 			ready(inventory);
 			inventory.accept(InventoryS2CPacket.policy(InventoryResourceKind.FLUID, 7, 100, 1, Set.of("entity_block")));
 			content = new NativeSelectorContent(capture, null, () -> inventory, ignored -> List.of(ping("attention")),
 				ref -> Component.literal(ref.fieldId()), json -> Component.literal("Chest"));
 			content.begin(new Object());
 			opened(inventory, content.requestId());
-			publish(InventoryResourceKind.ITEM, 9, 1, 1, InventoryS2CPacket.Status.READY, List.of(
+			publish(InventoryResourceKind.ITEM, 9, 1, 1, initialItems, List.of(
 				new InventoryS2CPacket.Entry("opaque:A", "minecraft:stone", "Stone", null, 50, 1, false, null),
 				new InventoryS2CPacket.Entry("opaque:B", "minecraft:diamond", "Diamond", null, 30, 1, false, null)));
 			publish(InventoryResourceKind.FLUID, 9, 1, 1, InventoryS2CPacket.Status.READY, List.of(water()));
@@ -316,13 +337,13 @@ class NativeSelectorContentTest {
 		static InventoryS2CPacket.Entry water() {
 			return new InventoryS2CPacket.Entry("opaque:A", "minecraft:water", "Water", null, 999945, 1, false, null);
 		}
-		void publish(InventoryResourceKind kind, long baseline, long stateRevision, long watermark,
-			InventoryS2CPacket.Status status, List<InventoryS2CPacket.Entry> entries) {
+		void publish(@NotNull InventoryResourceKind kind, long baseline, long stateRevision, long watermark,
+			InventoryS2CPacket.@NotNull Status status, @NotNull @Unmodifiable List<InventoryS2CPacket.@NotNull Entry> entries) {
 			inventory.accept(InventoryS2CPacket.data(kind, InventoryS2CPacket.Kind.PREVIEW, 7, content.requestId(), null,
-				baseline, stateRevision, watermark, 0, 1, true, status, 0, entries).stamp(100, 1));
+				baseline, stateRevision, watermark, 0, 1, status != InventoryS2CPacket.Status.UPDATING, status, 0, entries).stamp(100, 1));
 		}
-		@NotNull InventoryC2SPacket releaseAndDispatch(@NotNull InventoryResourceKind kind, @NotNull String opaqueKey, long now) {
-			@NotNull SelectorIntent<ClientInventory.@NotNull PreviewEntryReference> intent = session.releaseIntent(now);
+		@NotNull InventoryC2SPacket releaseAndDispatch(@NotNull InventoryResourceKind kind, @NotNull String opaqueKey, long releaseAt) {
+			@NotNull SelectorIntent<ClientInventory.@NotNull PreviewEntryReference> intent = session.releaseIntent(releaseAt);
 			assertInstanceOf(SelectorIntent.SelectInventory.class, intent);
 			if (intent instanceof SelectorIntent.SelectInventory<ClientInventory.PreviewEntryReference> selection) {
 				assertEquals(kind, selection.reference().resourceKind());
@@ -332,7 +353,7 @@ class NativeSelectorContentTest {
 				}));
 			}
 			content.close();
-			@org.jetbrains.annotations.Unmodifiable List<InventoryC2SPacket> selected = sent.stream().filter(packet -> packet instanceof InventoryC2SPacket p
+			@NotNull @Unmodifiable List<@NotNull InventoryC2SPacket> selected = sent.stream().filter(packet -> packet instanceof InventoryC2SPacket p
 				&& p.kind() == InventoryC2SPacket.Kind.SELECT).map(InventoryC2SPacket.class::cast).toList();
 			assertEquals(1, selected.size());
 			assertEquals(kind, selected.getFirst().resourceKind());
@@ -585,9 +606,10 @@ class NativeSelectorContentTest {
 			InventoryS2CPacket.Status.READY, 0, List.of(entry("fresh", 5, false, 0))).stamp(100, 2));
 		session.tick(320);
 		assertEquals(List.of("ITEM:fresh"), session.snapshot().inventoryView().rows().stream().map(nx.pingwheel.common.render.SpatialInventoryView.Row::key).toList());
-		assertTrue(session.snapshot().inventoryView().needsConfirmation(), "an empty projection did not end the list visit");
-		assertFalse(session.snapshot().inventoryView().forwardAvailable());
-		assertInstanceOf(SelectorIntent.None.class, session.releaseIntent(321));
+		assertTrue(session.snapshot().inventoryView().selectedRowCommittable());
+		assertTrue(session.snapshot().inventoryView().forwardAvailable());
+		assertEquals(new ClientInventory.PreviewEntryReference(InventoryResourceKind.ITEM, wire, 10, 1, "fresh"),
+			assertInstanceOf(SelectorIntent.SelectInventory.class, session.releaseIntent(321)).reference());
 		content.close();
 	}
 
@@ -913,6 +935,8 @@ class NativeSelectorContentTest {
 	private static SpatialSelectorSettings.@NotNull Snapshot inventorySettings(@NotNull InventoryInteractionMode mode) {
 		@NotNull SpatialSelectorSettings settings = new SpatialSelectorSettings();
 		settings.setInventoryInteractionMode(mode);
+		settings.setInventoryWheelSensitivity(BigDecimal.ONE);
+		settings.setInventoryWheelAcceleration(BigDecimal.ZERO);
 		settings.setStroke(90);
 		settings.setDeadzone(30);
 		settings.setDwellMillis(120);

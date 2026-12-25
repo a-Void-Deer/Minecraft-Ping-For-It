@@ -69,13 +69,13 @@ class SpatialSelectorSessionTest {
 		assertPointer(session, 48.5, -47.5, "all of the first reverse sample moves inward at 2x");
 	}
 
-	@Test void inventoryWheelRowsAndSignedUnlockStayRawAndOnlyTheRemainderMovesActualY() {
-		var session = openedList(doubleSensitivity(false), InventoryListModel.Side.LEFT);
+	@Test void fractionalWheelMovesTheMappedPointerButOnlyExcessRawUnlockTravelIsScaled() {
+		@NotNull SpatialSelectorSession<@NotNull String> session = openedList(doubleSensitivity(false), InventoryListModel.Side.LEFT);
 		// Three rows in a 41-pixel viewport have representatives at -20, 0 and 20.
 		session.constrainPointer(new SpatialController.Viewport(1200, 41, -360, -0.5), 410);
 		session.scrollRows(0.75, 411);
-		assertEquals("a", session.snapshot().inventory().selectedKey(), "2x is not applied to fractional wheel rows");
-		assertPointer(session, 360, -20);
+		assertPointer(session, 360, -5, "three quarters of a row, independent of mouse sensitivity");
+		assertEquals("b", session.snapshot().inventory().selectedKey(), "the nearer row wins even when all rows fit");
 		session.scrollRows(0.25, 412);
 		assertEquals("b", session.snapshot().inventory().selectedKey(), "one total wheel row still advances exactly one row");
 		assertPointer(session, 360, 0);
@@ -233,13 +233,22 @@ class SpatialSelectorSessionTest {
 		session.moveGui(0, 160, 280);
 		assertPointer(session, 360, 60);
 		assertEquals(8, session.snapshot().inventory().selectedIndex());
+		// Four visible rows put the middle halfway between the second and third centers.
+		assertEquals(6.5, session.snapshot().inventoryView().windowStart(), 1e-9);
 		assertEquals(6, session.snapshot().inventoryView().windowFirst());
 		for (long now = 305; now <= 780; now += 25) session.tick(now);
 		assertEquals("new5", session.snapshot().inventory().selectedKey());
-		session.scrollRows(-1, 781);
-		assertPointer(session, 360, 40);
+		assertEquals(6.5, session.snapshot().inventory().windowStart(), 1e-9);
+		session.scrollRows(-0.5, 781);
+		assertPointer(session, 360, 50);
+		assertEquals("new5", session.snapshot().inventory().selectedKey(), "a tie selects the lower row");
+		assertEquals(6, session.snapshot().inventoryView().windowStart(), 1e-9);
+		session.scrollRows(-0.25, 782);
+		assertPointer(session, 360, 45);
+		assertEquals(5.75, session.snapshot().inventory().windowStart(), 1e-9);
+		assertEquals(5.75, session.snapshot().inventoryView().windowStart(), 1e-9);
 		assertEquals(5, session.snapshot().inventoryView().windowFirst());
-		assertEquals("opaque:new4", assertInstanceOf(SelectorIntent.SelectInventory.class, session.releaseIntent(782)).reference());
+		assertEquals("opaque:new4", assertInstanceOf(SelectorIntent.SelectInventory.class, session.releaseIntent(783)).reference());
 	}
 
 	@Test void unchangedViewportDoesNotSnapMouseAndDiscoveryAlignsRetainedKeyWithoutFreezingOrdering() {
@@ -255,7 +264,8 @@ class SpatialSelectorSessionTest {
 		session.updateContent(inventory(target, 2, false, List.of(row("d", 1000L))), 290);
 		assertEquals(List.of("a", "b", "c", "d"), session.snapshot().inventory().entries().stream().map(InventoryListModel.Entry::key).toList());
 		assertEquals("a", session.snapshot().inventory().selectedKey());
-		assertEquals(-100, session.snapshot().radial().pointer().y(), 1e-9);
+		// The same 0.13 row now spans 13% of one third of the screen, not one half.
+		assertPointer(session, 360, -100 + 26.0 / 3);
 		assertTrue(session.snapshot().radial().trailEpoch() > epoch);
 		var pristine = openedList(false, new Content());
 		pristine.updateContent(inventory(target, 2, false, List.of(row("d", 1000L))), 280);
@@ -634,6 +644,8 @@ class SpatialSelectorSessionTest {
 		@NotNull SpatialSelectorSettings live = new SpatialSelectorSettings();
 		live.setInventoryInteractionMode(InventoryInteractionMode.FULL_MAPPING);
 		live.setVirtualPointerSensitivity(BigDecimal.ONE);
+		live.setInventoryWheelSensitivity(BigDecimal.ONE);
+		live.setInventoryWheelAcceleration(BigDecimal.ZERO);
 		live.setGestureAwarenessEnabled(false);
 		return live;
 	}
