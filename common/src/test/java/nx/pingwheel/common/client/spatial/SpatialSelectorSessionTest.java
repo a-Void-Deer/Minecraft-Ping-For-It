@@ -14,6 +14,7 @@ import net.minecraft.server.Bootstrap;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import org.apache.logging.log4j.Level;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 import org.junit.jupiter.api.Test;
@@ -23,6 +24,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import nx.pingwheel.common.config.InventoryInteractionMode;
 import nx.pingwheel.common.config.SpatialSelectorSettings;
 import nx.pingwheel.common.diagnostics.LoggingProfile;
 import nx.pingwheel.common.domain.BlockFace;
@@ -67,13 +69,13 @@ class SpatialSelectorSessionTest {
 		assertPointer(session, 48.5, -47.5, "all of the first reverse sample moves inward at 2x");
 	}
 
-	@Test void inventoryWheelRowsAndSignedUnlockStayRawAndOnlyTheRemainderMovesActualY() {
-		var session = openedList(doubleSensitivity(false), InventoryListModel.Side.LEFT);
+	@Test void fractionalWheelMovesTheMappedPointerButOnlyExcessRawUnlockTravelIsScaled() {
+		@NotNull SpatialSelectorSession<@NotNull String> session = openedList(doubleSensitivity(false), InventoryListModel.Side.LEFT);
 		// Three rows in a 41-pixel viewport have representatives at -20, 0 and 20.
 		session.constrainPointer(new SpatialController.Viewport(1200, 41, -360, -0.5), 410);
 		session.scrollRows(0.75, 411);
-		assertEquals("a", session.snapshot().inventory().selectedKey(), "2x is not applied to fractional wheel rows");
-		assertPointer(session, 360, -20);
+		assertPointer(session, 360, -5, "three quarters of a row, independent of mouse sensitivity");
+		assertEquals("b", session.snapshot().inventory().selectedKey(), "the nearer row wins even when all rows fit");
 		session.scrollRows(0.25, 412);
 		assertEquals("b", session.snapshot().inventory().selectedKey(), "one total wheel row still advances exactly one row");
 		assertPointer(session, 360, 0);
@@ -208,6 +210,7 @@ class SpatialSelectorSessionTest {
 
 	@Test void absoluteSelectionKeepsSmallPointerSamplesAndEndpointReversal() {
 		var session = openedList(false, new Content());
+		assertEquals(InventoryInteractionMode.FULL_MAPPING, session.snapshot().inventoryView().interactionMode());
 		assertPointer(session, 360, -100);
 		var trail = session.snapshot().radial().trail();
 		for (int i = 0; i < 49; i++) session.moveGui(0, 1, 280 + i);
@@ -219,6 +222,33 @@ class SpatialSelectorSessionTest {
 		session.moveGui(0, -1, 350); assertPointer(session, 360, 99);
 		session.moveGui(0, -Double.MAX_VALUE, 360); assertPointer(session, 360, -100);
 		assertEquals("a", session.snapshot().inventory().selectedKey()); assertEquals(trail, session.snapshot().radial().trail());
+	}
+
+	@Test void fullMappingCentersTheWindowAndNeverCoastsWhenScreenYIsBelowTheRowArea() {
+		@NotNull SpatialSelectorSession<@NotNull String> session = openedList(false, new Content());
+		SpatialSelectorSession.@NotNull CapturedTarget target = target("ordinary", "entity_block", true);
+		assertTrue(session.updateContent(inventory(target, 2, false,
+			IntStream.range(0, 8).mapToObj(i -> row("new" + i, 8L - i)).toList()), 272));
+		// Eleven rows span 200 GUI units. The representative for index 8 is below the four-row panel.
+		session.moveGui(0, 160, 280);
+		assertPointer(session, 360, 60);
+		assertEquals(8, session.snapshot().inventory().selectedIndex());
+		// Four visible rows put the middle halfway between the second and third centers.
+		assertEquals(6.5, session.snapshot().inventoryView().windowStart(), 1e-9);
+		assertEquals(6, session.snapshot().inventoryView().windowFirst());
+		for (long now = 305; now <= 780; now += 25) session.tick(now);
+		assertEquals("new5", session.snapshot().inventory().selectedKey());
+		assertEquals(6.5, session.snapshot().inventory().windowStart(), 1e-9);
+		session.scrollRows(-0.5, 781);
+		assertPointer(session, 360, 50);
+		assertEquals("new5", session.snapshot().inventory().selectedKey(), "a tie selects the lower row");
+		assertEquals(6, session.snapshot().inventoryView().windowStart(), 1e-9);
+		session.scrollRows(-0.25, 782);
+		assertPointer(session, 360, 45);
+		assertEquals(5.75, session.snapshot().inventory().windowStart(), 1e-9);
+		assertEquals(5.75, session.snapshot().inventoryView().windowStart(), 1e-9);
+		assertEquals(5, session.snapshot().inventoryView().windowFirst());
+		assertEquals("opaque:new4", assertInstanceOf(SelectorIntent.SelectInventory.class, session.releaseIntent(783)).reference());
 	}
 
 	@Test void unchangedViewportDoesNotSnapMouseAndDiscoveryAlignsRetainedKeyWithoutFreezingOrdering() {
@@ -234,7 +264,8 @@ class SpatialSelectorSessionTest {
 		session.updateContent(inventory(target, 2, false, List.of(row("d", 1000L))), 290);
 		assertEquals(List.of("a", "b", "c", "d"), session.snapshot().inventory().entries().stream().map(InventoryListModel.Entry::key).toList());
 		assertEquals("a", session.snapshot().inventory().selectedKey());
-		assertEquals(-100, session.snapshot().radial().pointer().y(), 1e-9);
+		// The same 0.13 row now spans 13% of one third of the screen, not one half.
+		assertPointer(session, 360, -100 + 26.0 / 3);
 		assertTrue(session.snapshot().radial().trailEpoch() > epoch);
 		var pristine = openedList(false, new Content());
 		pristine.updateContent(inventory(target, 2, false, List.of(row("d", 1000L))), 280);
@@ -376,7 +407,7 @@ class SpatialSelectorSessionTest {
 	@CsvSource({"LEFT, false", "RIGHT, false", "LEFT, true", "RIGHT, true"})
 	void listExteriorBoundariesUseTheHeldNondefaultSnapshotOnBothNavigationSides(
 		InventoryListModel.Side backSide, boolean forward) {
-		var live = new SpatialSelectorSettings();
+		@NotNull SpatialSelectorSettings live = fullMappingPreferences();
 		live.setDeadzone(16); live.setStroke(64); live.setDwellMillis(120);
 		live.setGestureAwarenessEnabled(false); live.setHoverMillis(257); live.setContentIntentEnabled(true);
 		var held = live.snapshot();
@@ -608,8 +639,18 @@ class SpatialSelectorSessionTest {
 		return new Candidate(0, new ResolvedTarget(externalBlock("opaque-locator"), classification), new WorldVector(x, 2, 3), 1,
 			Optional.empty(), face, new CaptureEquivalenceKey.ExternalKey("minecraft:overworld", "sable", "opaque-locator", "minecraft:chest"));
 	}
-	private static SpatialSelectorSettings.Snapshot settings(boolean hover) {
-		return settings(hover, 30);
+	/** These fixtures exercise the screen endpoints, first-row entry and centered window. */
+	private static @NotNull SpatialSelectorSettings fullMappingPreferences() {
+		@NotNull SpatialSelectorSettings live = new SpatialSelectorSettings();
+		live.setInventoryInteractionMode(InventoryInteractionMode.FULL_MAPPING);
+		live.setVirtualPointerSensitivity(BigDecimal.ONE);
+		live.setInventoryWheelSensitivity(BigDecimal.ONE);
+		live.setInventoryWheelAcceleration(BigDecimal.ZERO);
+		live.setGestureAwarenessEnabled(false);
+		return live;
+	}
+	private static SpatialSelectorSettings.@NotNull Snapshot settings(boolean hover) {
+		return settings(hover, 30, true);
 	}
 	private static SpatialSelectorSettings.Snapshot doubleSensitivity(boolean hover) {
 		return listGestureSettings(BigDecimal.valueOf(2), 30, hover);
@@ -618,7 +659,7 @@ class SpatialSelectorSessionTest {
 		return listGestureSettings(sensitivity, deadzone, 64, hover);
 	}
 	private static SpatialSelectorSettings.Snapshot listGestureSettings(BigDecimal sensitivity, int deadzone, int stroke, boolean hover) {
-		var live = new SpatialSelectorSettings();
+		@NotNull SpatialSelectorSettings live = fullMappingPreferences();
 		live.setVirtualPointerSensitivity(sensitivity);
 		live.setStroke(stroke);
 		live.setDeadzone(deadzone);
@@ -636,7 +677,7 @@ class SpatialSelectorSessionTest {
 
 	private static SpatialSelectorSettings.Snapshot backGestureSettings(boolean awareness, boolean exception, int backDwell,
 		BigDecimal sensitivity) {
-		var preferences = new SpatialSelectorSettings();
+		@NotNull SpatialSelectorSettings preferences = fullMappingPreferences();
 		preferences.setStroke(64);
 		preferences.setDeadzone(24);
 		preferences.setDwellMillis(120);
@@ -759,7 +800,7 @@ class SpatialSelectorSessionTest {
 		var target = target("ordinary", "entity_block", true);
 		var port = new Content();
 		port.next = inventory(target, 1, false, List.of(row("a", 50L)));
-		var settings = new SpatialSelectorSettings();
+		@NotNull SpatialSelectorSettings settings = fullMappingPreferences();
 		settings.setStroke(40);
 		settings.setDeadzone(10);
 		settings.setDwellMillis(120);
@@ -927,17 +968,18 @@ class SpatialSelectorSessionTest {
 		assertEquals(key, session.snapshot().inventoryView().retainedRowKey());
 		assertNull(session.snapshot().radial().dwellWindow(), "the old list Back deadline is not attached to the row submenu");
 	}
-	/** Explicit content-intent ON for the established property/item intent fixtures. */
-	private static SpatialSelectorSettings.Snapshot settings(boolean hover, int deadzone) {
-		return new SpatialSelectorSettings.Snapshot(deadzone, 90, 120, 140, hover, hover ? 250 : 120, true, false,
-			SpatialSelectorSettings.DEFAULT_PRECISE_CAPTURE_PERIOD_TICKS, SpatialSelectorSettings.DEFAULT_SUBMENU_RADIUS_SCALE,
-			SpatialSelectorSettings.DEFAULT_TRAIL_LENGTH, SpatialSelectorSettings.DEFAULT_TRAIL_OPACITY, true);
-	}
-	/** Explicit content-intent OFF for the default direct-Attention fixtures. */
-	private static SpatialSelectorSettings.Snapshot settingsOff(boolean hover, int deadzone) {
-		return new SpatialSelectorSettings.Snapshot(deadzone, 90, 120, 140, hover, hover ? 250 : 120, true, false,
-			SpatialSelectorSettings.DEFAULT_PRECISE_CAPTURE_PERIOD_TICKS, SpatialSelectorSettings.DEFAULT_SUBMENU_RADIUS_SCALE,
-			SpatialSelectorSettings.DEFAULT_TRAIL_LENGTH, SpatialSelectorSettings.DEFAULT_TRAIL_OPACITY, false);
+	/** Keep the historical release and dwell variants independent of the live defaults. */
+	private static SpatialSelectorSettings.@NotNull Snapshot settings(boolean hover, int deadzone, boolean contentIntent) {
+		@NotNull SpatialSelectorSettings live = fullMappingPreferences();
+		live.setStroke(90);
+		live.setDeadzone(deadzone);
+		live.setDwellMillis(120);
+		live.setBackGestureAwarenessDisabled(hover);
+		live.setHoverMillis(hover ? 250 : 120);
+		live.setShowTrail(true);
+		live.setReduceMotion(false);
+		live.setContentIntentEnabled(contentIntent);
+		return live.snapshot();
 	}
 	private static SpatialSelectorSession.ContentFence fence(SpatialSelectorSession.CapturedTarget target) {
 		return new SpatialSelectorSession.ContentFence(31, 42, 53, target.candidateId());
@@ -948,11 +990,11 @@ class SpatialSelectorSessionTest {
 	}
 	private static SpatialSelectorSession<String> session(SpatialSelectorSession.CapturedTarget target,
 		Map<String, SpatialSelectorSession.CapturedTarget> precise, boolean hover, Content port, int deadzone) {
-		return new SpatialSelectorSession<>(target, precise, settings(hover, deadzone), fence(target), port, GEOMETRY);
+		return new SpatialSelectorSession<>(target, precise, settings(hover, deadzone, true), fence(target), port, GEOMETRY);
 	}
 	/** Explicit content-intent OFF with an enabled Back-hover variant when requested. */
 	private static SpatialSelectorSession<String> sessionOff(SpatialSelectorSession.CapturedTarget target, boolean hover, Content port) {
-		return new SpatialSelectorSession<>(target, Map.of(), settingsOff(hover, 30), fence(target), port, GEOMETRY);
+		return new SpatialSelectorSession<>(target, Map.of(), settings(hover, 30, false), fence(target), port, GEOMETRY);
 	}
 	private static SpatialController.MenuView current(SpatialSelectorSession<?> session) {
 		return session.snapshot().radial().menus().getLast();

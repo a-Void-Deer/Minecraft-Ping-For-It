@@ -7,6 +7,9 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FormattedText;
 import nx.pingwheel.common.domain.PingTypeCatalog;
 import nx.pingwheel.common.client.spatial.SpatialController;
+import nx.pingwheel.common.config.InventoryInteractionMode;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Unmodifiable;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -75,6 +78,21 @@ class SpatialInventoryBorderTest {
 		var retained = paint(view().withNavigation("a", false, false));
 		assertEquals(1, retained.size()); assertNull(retained.getFirst().outlineColor());
 		assertNull(paint(view().withNavigation(null, true, false)).getFirst().outlineColor());
+	}
+
+	@Test void aFreeWindowWithoutAPointerHitHasNoSelectionOrFallbackStripeEvenAcrossTwoPartialRows() {
+		@NotNull SpatialInventoryView original = view();
+		@NotNull SpatialInventoryView missed = new SpatialInventoryView("list", true, original.rows(), -1, 0.5, 1, true,
+			SpatialInventoryView.Status.READY, 0, 0).withInteraction(InventoryInteractionMode.FREE).withNavigation(null, false, false);
+		@NotNull @Unmodifiable List<SpatialOverlayRenderer.@NotNull RowPaint> visible = List.copyOf(paint(missed));
+		assertEquals(List.of("a", "b"), visible.stream().map(row -> row.row().key()).toList());
+		for (SpatialOverlayRenderer.@NotNull RowPaint row : visible) {
+			assertNotNull(row.row().outlineColor(), "each row independently allows an annotation");
+			assertFalse(row.selected());
+			assertNull(row.outlineColor());
+			SpatialOverlayRenderer.paintRowFills(row, STYLE, 0.5, 0,
+				(left, top, right, bottom, color) -> fail("neither half may receive a selection stripe"));
+		}
 	}
 
 	@Test void clippedFullSizeQuantityNeverChangesTheSelectedOnlyAnnotationBorder() {

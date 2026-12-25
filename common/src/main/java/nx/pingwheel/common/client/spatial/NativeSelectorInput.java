@@ -2,12 +2,17 @@ package nx.pingwheel.common.client.spatial;
 
 import java.util.Objects;
 
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+
 /** Absolute window callbacks to owned GUI deltas; no Minecraft or native callback dependency. */
 public final class NativeSelectorInput {
 
 	public interface Sink {
 		void moveGui(double deltaX, double deltaY, long nowMillis);
 		void scrollRows(double rows, long nowMillis);
+		/** Discard motion derived from the previous pointer baseline, not wheel input or selection. */
+		default void resetPointerInput() {}
 	}
 
 	/** A changed window, scale, focus or capture state invalidates the previous sample. */
@@ -23,39 +28,44 @@ public final class NativeSelectorInput {
 		}
 	}
 
-	private final Sink sink;
+	private final @NotNull Sink sink;
 	private boolean owned;
-	private Frame frame;
+	private @Nullable Frame frame;
 	private boolean primed;
 	private double lastX;
 	private double lastY;
 
-	public NativeSelectorInput(Sink sink) { this.sink = Objects.requireNonNull(sink); }
+	public NativeSelectorInput(@NotNull Sink sink) { this.sink = Objects.requireNonNull(sink); }
 
 	/** Call after open or any ownership/cursor warp; the first accepted position has zero travel. */
 	public void open() { owned = true; rePrime(); }
 	public void release() { owned = false; rePrime(); }
-	public void rePrime() { primed = false; frame = null; }
+	public void rePrime() {
+		primed = false;
+		frame = null;
+		sink.resetPointerInput();
+	}
 	public boolean ownsInput() { return owned; }
 
 	/** Sample the settled native virtual coordinates so the first actual movement is not discarded. */
-	public void prime(double x, double y, Frame current) {
+	public void prime(double x, double y, @NotNull Frame current) {
 		rePrime();
 		onMove(current.window(), x, y, current, 0);
 	}
 
 	/** Also call on focus/capture/resize changes when no mouse callback is delivered. */
-	public void synchronize(Frame current) {
+	public void synchronize(@NotNull Frame current) {
 		Objects.requireNonNull(current);
-		if (!current.equals(frame)) { primed = false; frame = current; }
-		if (!current.focused() || current.grabbed() || !current.nativeOwned()) primed = false;
+		if (current.equals(frame)) return;
+		if (frame != null) rePrime();
+		frame = current;
 	}
 
 	/** Return true only for the current window while input is actually owned. */
-	public boolean onMove(long window, double x, double y, Frame current, long nowMillis) {
+	public boolean onMove(long window, double x, double y, @NotNull Frame current, long nowMillis) {
 		synchronize(current);
 		if (!owned || window != current.window() || !current.focused() || current.grabbed() || !current.nativeOwned()) return false;
-		if (!Double.isFinite(x) || !Double.isFinite(y)) { primed = false; return true; }
+		if (!Double.isFinite(x) || !Double.isFinite(y)) { rePrime(); return true; }
 		if (!primed) { lastX = x; lastY = y; primed = true; return true; }
 		double dx = (x - lastX) * current.guiWidth() / current.windowWidth();
 		double dy = (y - lastY) * current.guiHeight() / current.windowHeight();
@@ -65,7 +75,7 @@ public final class NativeSelectorInput {
 	}
 
 	/** Native positive-up vertical units become positive-down rows exactly once, only when owned. */
-	public boolean onScroll(long window, double horizontal, double vertical, Frame current, long nowMillis) {
+	public boolean onScroll(long window, double horizontal, double vertical, @NotNull Frame current, long nowMillis) {
 		synchronize(current);
 		if (!owned || window != current.window() || !current.focused() || current.grabbed() || !current.nativeOwned()) return false;
 		if (Double.isFinite(vertical) && vertical != 0.0) sink.scrollRows(-vertical, nowMillis);

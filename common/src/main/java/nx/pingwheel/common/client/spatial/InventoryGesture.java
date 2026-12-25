@@ -1,24 +1,34 @@
 package nx.pingwheel.common.client.spatial;
 
+import java.math.BigDecimal;
 import java.util.Objects;
 
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 
 import nx.pingwheel.common.client.spatial.SpatialController.Point;
 import nx.pingwheel.common.client.spatial.SpatialController.Viewport;
+import nx.pingwheel.common.config.ConfigDefaults;
+import nx.pingwheel.common.render.SpatialInventoryLayout;
 
 /**
  * List-only gesture state. The controller remains the sole pointer owner: this
- * adapter retains exterior-side progress, physical Back evidence and the
- * independent wheel fraction/lock. Geometry is unanimated controller space.
+ * adapter retains exterior-side progress, physical Back evidence and wheel
+ * acceleration. Only Full Mapping locks Y after scrolling. Free edge motion
+ * has an independent frame clock. Geometry is unanimated controller space.
  */
+@NotNullByDefault
 public final class InventoryGesture {
 
+	@NotNullByDefault
 	public enum Action { NONE, FORWARD }
 
 	private static final double WHEEL_UNLOCK = 14.0;
 	private static final double CONE_TANGENT = Math.tan(Math.toRadians(25.0));
-	private final InventoryListModel list;
+	private final @NotNull InventoryListModel list;
+	private final @NotNull InventoryEdgeScroll edge;
+	private final @NotNull InventoryWheelMotion wheel;
 	private final double deadzone;
 	private final double stroke;
 	private final boolean backGesturesEnabled;
@@ -30,7 +40,6 @@ public final class InventoryGesture {
 	private double visibleBackEdge = Double.NaN;
 	private double coordinateRoundoff;
 	private double progressRoundoff;
-	private double wheelRemainder;
 	private double wheelUnlockTravel;
 	private boolean wheelLocked;
 	private double physicalBackTravel;
@@ -39,8 +48,23 @@ public final class InventoryGesture {
 	private @Nullable Point backApproach;
 	private @Nullable Point backCorner;
 
-	public InventoryGesture(InventoryListModel list, double deadzone, double stroke, boolean backGesturesEnabled) {
+	public InventoryGesture(@NotNull InventoryListModel list, double deadzone, double stroke, boolean backGesturesEnabled) {
+		this(list, deadzone, stroke, backGesturesEnabled, ConfigDefaults.Client.SpatialSelector.INVENTORY_EDGE_SCROLL_RATE);
+	}
+
+	InventoryGesture(@NotNull InventoryListModel list, double deadzone, double stroke, boolean backGesturesEnabled,
+		@NotNull BigDecimal edgeScrollRate) {
+		this(list, deadzone, stroke, backGesturesEnabled, edgeScrollRate,
+			ConfigDefaults.Client.SpatialSelector.INVENTORY_WHEEL_SENSITIVITY,
+			ConfigDefaults.Client.SpatialSelector.INVENTORY_WHEEL_ACCELERATION);
+	}
+
+	public InventoryGesture(@NotNull InventoryListModel list, double deadzone, double stroke, boolean backGesturesEnabled,
+		@NotNull BigDecimal edgeScrollRate, @NotNull BigDecimal wheelSensitivity, @NotNull BigDecimal wheelAcceleration) {
 		this.list = Objects.requireNonNull(list, "list");
+		edge = new InventoryEdgeScroll(list, Objects.requireNonNull(edgeScrollRate, "edgeScrollRate"));
+		wheel = new InventoryWheelMotion(Objects.requireNonNull(wheelSensitivity, "wheelSensitivity"),
+			Objects.requireNonNull(wheelAcceleration, "wheelAcceleration"));
 		if (!Double.isFinite(deadzone) || deadzone < 0 || !Double.isFinite(stroke) || stroke <= 0 || stroke < deadzone)
 			throw new IllegalArgumentException("invalid side thresholds");
 		this.deadzone = deadzone;
@@ -48,22 +72,28 @@ public final class InventoryGesture {
 		this.backGesturesEnabled = backGesturesEnabled;
 	}
 
-	public void begin(InventoryListModel.Direction direction) {
+	public void begin(InventoryListModel.@NotNull Direction direction) {
 		backSign = Objects.requireNonNull(direction).back() == InventoryListModel.Side.LEFT ? -1 : 1;
 		rebase();
 	}
 
 	/** A surface handoff is not physical movement and never releases held Back. */
 	public void rebase() {
+		resetSideProgress();
+		wheel.reset();
+		wheelUnlockTravel = 0;
+		wheelLocked = false;
+		cancelEdge();
+	}
+
+	/** Initial panel centering ends an exterior approach without changing wheel ownership. */
+	void resetSideProgress() {
 		horizontalProgress = 0;
 		beyondSharedThreshold = false;
 		lastPointerX = Double.NaN;
 		visibleBackEdge = Double.NaN;
 		coordinateRoundoff = 0;
 		progressRoundoff = 0;
-		wheelRemainder = 0;
-		wheelUnlockTravel = 0;
-		wheelLocked = false;
 		resetBackEvidence();
 	}
 
@@ -82,8 +112,8 @@ public final class InventoryGesture {
 	}
 
 	/** Applies a one-to-one mapping between raw GUI input and pointer displacement. */
-	public Action moveHorizontal(double rawDx, double beforeX, double afterX, double panelLeft, double panelRight,
-		@Nullable SpatialController.Viewport viewport) {
+	public @NotNull Action moveHorizontal(double rawDx, double beforeX, double afterX, double panelLeft, double panelRight,
+		@Nullable Viewport viewport) {
 		return moveHorizontal(rawDx, rawDx, beforeX, afterX, panelLeft, panelRight, viewport, 1.0);
 	}
 
@@ -92,8 +122,8 @@ public final class InventoryGesture {
 	 * corresponding screen edge. An unreachable panel edge uses that screen edge
 	 * as its boundary. Alignment never calls this method.
 	 */
-	Action moveHorizontal(double rawDx, double requestedDx, double beforeX, double afterX,
-		double panelLeft, double panelRight, @Nullable SpatialController.Viewport viewport, double pointerSensitivity) {
+	@NotNull Action moveHorizontal(double rawDx, double requestedDx, double beforeX, double afterX,
+		double panelLeft, double panelRight, @Nullable Viewport viewport, double pointerSensitivity) {
 		boolean scaled = pointerSensitivity != 1.0;
 		boolean sharedThreshold = deadzone == stroke;
 		boolean trackRoundoff = scaled || sharedThreshold;
@@ -212,9 +242,9 @@ public final class InventoryGesture {
 	 * screen-edge extrapolation. Frozen Y can contribute direction evidence but
 	 * is never written to the pointer or passed to the wheel unlock.
 	 */
-	boolean sampleBack(Point before, Point after, double requestedDx, double requestedDy, boolean wasBackFocused, Action navigation,
-		double panelLeft, double panelRight, double panelCenterY, double parentDistance, @Nullable Viewport viewport,
-		long nowMillis) {
+	boolean sampleBack(@NotNull Point before, @NotNull Point after, double requestedDx, double requestedDy,
+		boolean wasBackFocused, @NotNull Action navigation, double panelLeft, double panelRight, double panelCenterY,
+		double parentDistance, @Nullable Viewport viewport, long nowMillis) {
 		if (!backGesturesEnabled) return false;
 		double outward = backSign * (after.x() - before.x());
 		if (navigation == Action.FORWARD || !Double.isFinite(outward)) {
@@ -245,8 +275,8 @@ public final class InventoryGesture {
 		}
 		backDirectionY = focused ? afterY : Double.NaN;
 
-		var previous = new Point(beforeTravel, beforeY);
-		var current = new Point(physicalBackTravel, afterY);
+		@NotNull Point previous = new Point(beforeTravel, beforeY);
+		@NotNull Point current = new Point(physicalBackTravel, afterY);
 		if (backApproach == null && physicalBackTravel > beforeTravel) {
 			// Interpolate the actual approach at the panel crossing. Off-centre
 			// strokes have their own inbound bearing; re-entry can start exterior.
@@ -258,7 +288,7 @@ public final class InventoryGesture {
 			&& backApproach != null) {
 			if (backCorner == null) backCorner = previous;
 			// Unlike retrace, the outbound segment may end inside the panel.
-			var tip = new Point(beforeTravel + outward, afterY);
+			@NotNull Point tip = new Point(beforeTravel + outward, afterY);
 			if (SpatialController.hasTurnSegment(backCorner, tip)) {
 				turn = SpatialController.turns(backApproach, backCorner, tip);
 				// The qualified-length segment was straight, so none of it belongs
@@ -287,7 +317,7 @@ public final class InventoryGesture {
 			return 0;
 		}
 		if (!wheelLocked) return dy;
-		double net = wheelUnlockTravel + dy;
+		double net = Math.clamp(wheelUnlockTravel + dy, -Double.MAX_VALUE, Double.MAX_VALUE);
 		if (Math.abs(net) < WHEEL_UNLOCK) {
 			wheelUnlockTravel = net;
 			return 0;
@@ -297,33 +327,79 @@ public final class InventoryGesture {
 		return net - Math.copySign(WHEEL_UNLOCK, net);
 	}
 
-	/** Physical Y selection never snaps the pointer back to its row representative. */
-	public void selectAt(double pointerY, SpatialController.Viewport viewport) {
-		if (viewport == null || list.size() == 0 || viewport.height() <= 1) return;
-		double screenY = pointerY + viewport.centerY() + viewport.viewY();
-		double fraction = Math.clamp(screenY / (viewport.height() - 1.0), 0, 1);
-		list.select((int) Math.round(fraction * (list.size() - 1.0)));
+	/** Full mapping: physical Y selection never snaps the pointer back to its row representative. */
+	public void selectAt(double pointerY, @Nullable Viewport viewport) {
+		if (viewport == null || list.size() == 0 || viewport.height() <= 1 || !Double.isFinite(pointerY)) return;
+		double last = list.size() - 1.0;
+		if (last == 0) {
+			list.selectMapped(0);
+			return;
+		}
+		double pixels = viewport.height() - 1.0;
+		double screenY = Math.clamp(pointerY + viewport.viewY() + viewport.centerY(), 0, pixels);
+		double position = screenY * last / pixels;
+		double halfStep = Math.rint(position * 2) * 0.5;
+		list.selectMapped(preserveSide(pointerY, pointerAt(halfStep, last, viewport), position, halfStep));
 	}
 
-	/** System alignment: first/last representatives are the inclusive screen endpoints. */
-	public double selectedY(SpatialController.Viewport viewport) {
-		double fraction = list.size() <= 1 ? 0 : Math.max(0, list.selectedIndex()) / (list.size() - 1.0);
-		return fraction * (viewport.height() - 1.0) - viewport.centerY() - viewport.viewY();
+	/** Full mapping: first/last representatives are the inclusive screen endpoints. */
+	public double selectedY(@NotNull Viewport viewport) {
+		double top = -viewport.centerY() - viewport.viewY();
+		if (list.size() <= 1 || viewport.height() <= 1) return top;
+		double last = list.size() - 1.0;
+		double position = list.mappedPosition();
+		double halfStep = Math.rint(position * 2) * 0.5;
+		double y = preserveSide(position, halfStep, pointerAt(position, last, viewport), pointerAt(halfStep, last, viewport));
+		return Math.clamp(y, top, viewport.height() - 1.0 - viewport.centerY() - viewport.viewY());
 	}
 
-	/** Whole row steps synchronize Y at the caller; signed fractional wheel input survives. */
+	private static double pointerAt(double position, double last, @NotNull Viewport viewport) {
+		// Subtract the screen center before division so a small controller offset isn't lost.
+		return Math.fma(position, viewport.height() - 1.0, -viewport.centerY() * last) / last - viewport.viewY();
+	}
+
+	/**
+	 * Converting between pointer Y and row position can round a value across a
+	 * selection boundary. Compare with the mark in the original coordinates and
+	 * use the nearest double on the correct side after conversion. Check row
+	 * centers too, since a half-step from a center lands exactly on a boundary.
+	 */
+	private static double preserveSide(double source, double mark, double projected, double projectedMark) {
+		if (source == mark) return projectedMark;
+		if (source < mark && projected >= projectedMark) return Math.nextDown(projectedMark);
+		if (source > mark && projected <= projectedMark) return Math.nextUp(projectedMark);
+		return projected;
+	}
+
+	/** Records when edge scrolling starts or changes direction. The next frame applies the movement. */
+	void observeEdge(@NotNull Point pointer, @NotNull SpatialInventoryLayout layout, @Nullable Viewport viewport, long nowMillis) {
+		edge.observe(pointer.y(), layout, viewport, nowMillis);
+	}
+
+	/** Only the active free list may advance, after navigation and release have had priority. */
+	boolean tickEdge(@NotNull Point pointer, @NotNull SpatialInventoryLayout layout, @Nullable Viewport viewport, long nowMillis) {
+		return edge.tick(pointer.y(), layout, viewport, nowMillis);
+	}
+
+	/** Invalidates only the edge clock, not the window, wheel history, side or Back state. */
+	void cancelEdge() {
+		edge.cancel();
+	}
+
+	/** Treats an untimed wheel callback as occurring at timestamp 0. Live input supplies the interaction clock. */
 	public boolean wheelRows(double rows) {
-		if (!Double.isFinite(rows) || isBackSideFocused()) return false;
-		if (rows != 0) list.markScrolled();
-		double travel = wheelRemainder + rows;
-		int steps = (int) travel;
-		wheelRemainder = Double.isFinite(travel) ? travel % 1.0 : 0;
-		if (steps == 0) return false;
+		return wheelRows(rows, 0);
+	}
+
+	/** Returns whether the Free window or the Full Mapping position actually changed. */
+	public boolean wheelRows(double rows, long nowMillis) {
+		if (isBackSideFocused() || !Double.isFinite(rows) || rows == 0) return false;
+		if (list.freeMode()) return list.scrollBy(wheel.displacement(rows, nowMillis));
+
 		wheelLocked = true;
 		wheelUnlockTravel = 0;
 		resetBackEvidence();
-		list.glide(steps);
-		return true;
+		return list.scrollBy(rows);
 	}
 
 	public boolean sideIntent() { return beyondSharedThreshold || Math.abs(horizontalProgress) > deadzone; }

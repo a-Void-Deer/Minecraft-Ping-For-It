@@ -335,6 +335,65 @@ brighten the base texture or glint beyond full strength. Its failure cases check
 the order of submission, disposal and state restoration. They cover both a
 distinct cleanup failure and reuse of the original exception instance.
 
+`SpatialInventoryLayoutTest` compares calculated row positions with the
+pointer coordinates that select them. It covers both modes:
+
+- Scrolling partway through a row keeps the panel center and height fixed.
+  Even when a row's center lies in the footer, its visible part can still be
+  selected. The line between two half rows belongs to the lower one.
+- The cases include different header and footer heights, an empty list and
+  non-finite coordinates. They distinguish finding the nearest row from
+  checking whether the pointer is actually over a row.
+- In Free, the right-hand strip is outside every row, even when the scrollbar
+  is hidden or Back is on the right. The panel edges stay put. Without that
+  strip, the right edge belongs to the row.
+- After a resize, a view without a selection keeps its fractional position
+  and ignores an old row anchor. Free keeps the selected row in place where
+  it fits. Full Mapping keeps the mapped position near the center.
+- The width checks cover the first row that makes a scrollbar necessary,
+  the space reserved for that bar in Free and the widest translation of the
+  scanning title with or without a selection.
+
+`SpatialInventoryMotionTest` records drawing commands and clipping calls:
+
+- **Scrollbar.** The thumb follows the window immediately, even after a jump
+  to the end followed by a fractional scroll. The thumb and rows stay still
+  during idle frames. The track and thumb fit beside the rows, stop at the
+  footer and leave the drawing transform intact. Neither appears in Full
+  Mapping, when all rows fit or when a row menu is open.
+- **Rows.** Rows stay between the header and footer as the panel opens and
+  closes. Their opacity depends on the panel fade and the portion of each
+  row in view. Full Mapping also scales the panel. Reordering leaves only the
+  current rows. Only the selected row can have an outline. A row menu keeps
+  just its own row, without an outline, and hides the footer hints and list
+  Back. Closing at this point fades that row alone. Reopening restores the
+  current window.
+- **Clipping.** Tests move and scale the panel with half a row at either end.
+  They check the limits passed to the renderer for text, fills, borders and
+  icons. The original border ends at the clip without adding a line across
+  the cut. For an odd row height, the test compares the actual fill and
+  border vertices with the edge of the next row and the start of the footer.
+- **Icons.** Item and fluid icons fade without changing tint. At several
+  fractional positions, the tests compare the submitted vertices with the
+  clip around the icon. It must contain the full 16×16 icon on a complete
+  row and keep an oversized model inside the same slot. Later rectangles
+  draw outside the row clip. If an item fails to draw, the queue stays
+  unflushed. The test checks clip recovery at a known unmanaged HUD entry.
+- **Text.** The tests record the font mode, vertex color and shader color
+  for a partial row. They check the combined opacity at low and high settings,
+  including a value that rounds to zero. They simulate switching fonts and
+  failures while drawing or submitting glyphs. They check that the renderer
+  restores color and depth settings without retrying incomplete text. The
+  next full row, header and footer use the ordinary font mode.
+- **Footer.** The wheel hint and Forward fit on opposite sides. The hint
+  shrinks when space is tight and dims when Back has focus. The tests check
+  the footer with all rows visible, with no rows and with no row selected.
+- **Header.** During a scan, the recorded header in Free includes the number
+  of rows found so far. As the header narrows, the renderer drops the selected
+  row number first. Even with a status message, the recorded label retains
+  `+` when only one character fits. The tests compare this with completed
+  scans and Full Mapping.
+
 `SpatialInventoryBackTest`, `SpatialInventoryClearanceTest` and
 `SpatialInventoryNavigationIntegrationTest` cover Back navigation, clearance
 geometry and native-normalized list input. `SpatialOverlayRendererAncestorBreadcrumbTest`
@@ -363,6 +422,37 @@ Back likewise starts its own progress only after full stroke. In the resource
 submenu it checks the list Back's exit and loss of progress, the resource menu's
 own Back, the retained row and panel furniture. On return it checks that the list
 Back reappears with the same window and selection.
+
+The navigation tests also send mouse input through the native adapter and
+compare the session's selection with the renderer's drawing commands:
+
+- In Free, the pointer stays over the center row during entry. A wheel step
+  exposes another row at the bottom. Moving across a boundary between rows
+  changes the highlight and release target together. A replacement row under
+  a stationary pointer uses its own permissions and reference.
+- Releasing Ping can select a partly visible row immediately. With the pointer
+  still, the row comes fully into view after 200 ms, or immediately with
+  reduced motion. Once the pointer leaves the row on its way to Forward,
+  releasing before the menu opens selects nothing. Completing the gesture
+  brings the row fully into view and uses its final center as the menu anchor.
+- In Free, placing the pointer beside the footer starts scrolling on the first
+  frame without selecting a row.
+- In Full Mapping, a fractional wheel step moves the recorded crosshair
+  position. Small vertical mouse movements do not undo that change. Releasing
+  Ping selects the nearest row.
+- In Full Mapping, entries arrive above or below the selected row without
+  changing the panel width. The tests add them just before the first frame
+  of the row menu and again in a separate run after the menu settles. They
+  compare the row's recorded center with the return point immediately after
+  the update, midway through the transition and at the end.
+- Jumping to another page removes the previous rows and their outlines.
+  Reversing the wheel restores one outline on the original page. Closing
+  fades only the current rows and their selection border.
+- Returning from a row menu either soon after entry or after it settles
+  restores the original window. The departing menu's Back stays clear of the
+  panel. The list's own Back frame and semicircle stay at the midpoint of the
+  same side. Closing mid-transition fades the panel without bringing either
+  part of Back into view again.
 
 `SpatialOverlayRendererFollowerTest`, `SpatialVisualTrailTest` and
 `SpatialOverlayRendererTrailTest` cover crosshair and connector visibility,
@@ -415,7 +505,9 @@ planning, node layout, bounded avoidance and frame recording, including localize
 titles and previews.
 
 The checks above record paint and submissions or inspect CPU geometry. They do
-not create a GL context or measure final pixels.
+not create a GL context or measure final pixels. See
+[inventory page interaction](manual-integration.md#inventory-page-interaction)
+for live client checks of the scrollbar, clipped rows and footer text.
 
 ### Offscreen frame checks
 

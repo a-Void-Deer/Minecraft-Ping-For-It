@@ -6,6 +6,8 @@ import java.util.ArrayList;
 import nx.pingwheel.common.presentation.inventory.InventoryFailureReason;
 import nx.pingwheel.common.presentation.inventory.InventoryResourceKind;
 import nx.pingwheel.common.presentation.inventory.client.ClientInventoryDiagnostics;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 import java.util.HashMap;
@@ -17,7 +19,11 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 
+import nx.pingwheel.common.client.spatial.SpatialController.Point;
+import nx.pingwheel.common.client.spatial.SpatialController.Viewport;
+import nx.pingwheel.common.config.InventoryInteractionMode;
 import nx.pingwheel.common.config.SpatialSelectorSettings;
 import nx.pingwheel.common.domain.BlockFace;
 import nx.pingwheel.common.domain.PingType;
@@ -213,7 +219,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 	 */
 	@FunctionalInterface
 	public interface ContentPort<R> {
-		ContentProjection<R> read(CapturedTarget target, ContentFence fence);
+		@Nullable ContentProjection<@NotNull R> read(@NotNull CapturedTarget target, @NotNull ContentFence fence);
 	}
 
 	/** Immutable layout supplied by the native layout owner, not prototype row literals. */
@@ -260,38 +266,86 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 	private InteractionToken liveToken;
 	private Object liveLevel;
 	private PreciseFrame preciseFrame, issuedPreciseFrame, presentedPreciseFrame;
-	private final SpatialSelectorSettings.Snapshot settings;
+	private final SpatialSelectorSettings.@NotNull Snapshot settings;
 	private final double pointerSensitivity;
 	private final ContentFence fence;
-	private final ContentPort<R> contentPort;
-	private ListGeometry geometry;
-	private final InventoryListModel list;
-	private final InventoryGesture gesture;
-	private final SpatialController radial;
+	private final @NotNull ContentPort<@NotNull R> contentPort;
+	private @NotNull ListGeometry geometry;
+	private final @NotNull InventoryListModel list;
+	private final boolean freeList;
+	private final @NotNull InventoryGesture gesture;
+	private final @NotNull SpatialController radial;
 	private final String sessionKey;
 	private final String contentMenu;
 	private final String inventoryMenu;
 	private final Map<String, SelectorIntent<R>> actions = new HashMap<>();
-	private final Map<String, InventoryRow<R>> rows = new LinkedHashMap<>();
-	private final Map<String, PreparedDisplay> displays = new HashMap<>();
-	private Function<SpatialInventoryView.Row, SpatialInventoryView.RowDisplay> displayProjection;
-	private Function<SpatialInventoryView, ListGeometry> geometryMeasurement;
-	private record PreparedDisplay(String itemId, String label, String json, SpatialInventoryView.RowDisplay display) {}
-	private ContentProjection<R> projection;
-	private @Nullable InventoryPreview<R> preview;
+	private final @NotNull Map<@NotNull String, @NotNull InventoryRow<@NotNull R>> rows = new LinkedHashMap<>();
+	private final @NotNull Map<@NotNull String, @NotNull PreparedDisplay> displays = new HashMap<>();
+	/** Detached row data and the list origin are stable across input, measurement and scrolling. */
+	@NotNullByDefault
+	private record ProjectedRows(@NotNull @Unmodifiable List<SpatialInventoryView.@NotNull Row> rows,
+		double axisX, double glideBaseY) {}
+	private @Nullable ProjectedRows projectedRows;
+	private @Nullable Function<SpatialInventoryView.@NotNull Row, SpatialInventoryView.@Nullable RowDisplay> displayProjection;
+	private @Nullable Function<@NotNull SpatialInventoryView, @NotNull ListGeometry> geometryMeasurement;
+	private record PreparedDisplay(@Nullable String itemId, @NotNull String label, @Nullable String json,
+		SpatialInventoryView.@Nullable RowDisplay display) {}
+	private @Nullable ContentProjection<@NotNull R> projection;
+	private @Nullable InventoryPreview<@NotNull R> preview;
 	private boolean opened;
 	private boolean active;
 	private boolean revisionSeen;
 	private long revision;
 	private boolean listWasActive;
-	private String itemKey;
+	private @Nullable String itemKey;
 	private double itemAnchorY = Double.NaN;
 	private double itemClearance;
 	private long returnSequence;
 	private double returnTranslationX;
 	private double returnTranslationY;
-	private SpatialController.Viewport viewport;
+	private @Nullable Viewport viewport;
 	private boolean listAlignmentPending;
+	private boolean freeSelectionInitialized;
+	private @Nullable SpatialInventoryLayout listPanel;
+	/** A physical departure toward Forward can open a menu, never authorize a direct release. */
+	private @Nullable String forwardKey;
+	private @Nullable RowReveal reveal;
+	private @Nullable WheelReveal wheelReveal;
+	private static final long ROW_REVEAL_MILLIS = 200;
+
+	/** Measure the window offset from the position that fully reveals the row. Insertions shift both positions together. */
+	@NotNullByDefault
+	private record RowReveal(@NotNull String key, long began, double offset) {}
+
+	/**
+	 * Project the reveal over the model's compensated wheel position. Writing
+	 * it back between touchpad samples would both change the travel and
+	 * discard the addition error that keeps decimal inputs on exact seams.
+	 */
+	@NotNullByDefault
+	private record WheelReveal(double windowStart, boolean down, long sampledAt) {
+		boolean continues(double rows, long nowMillis) {
+			// After the normal reveal interval the displayed page is a fresh starting point.
+			return down == (rows > 0) && nowMillis >= sampledAt
+				&& Long.compareUnsigned(nowMillis - sampledAt, ROW_REVEAL_MILLIS) < 0;
+		}
+
+		@NotNull WheelReveal at(double start) {
+			return new WheelReveal(start, down, sampledAt);
+		}
+
+		/** If the reveal already moved farther in this direction, don't jump backwards. */
+		double resumeAt(double wheelStart, double target) {
+			return down ? Math.max(wheelStart, Math.min(windowStart, target))
+				: Math.min(wheelStart, Math.max(windowStart, target));
+		}
+	}
+
+	private double freeYRoundoff;
+	private boolean pendingInitialX;
+	/** A placement goal, not another pointer. Never chase an unreachable row along the screen edge. */
+	private double pendingListY = Double.NaN;
+	private double inventoryEntryBearing = Double.NaN;
 	/** Diagnostic-only transition key; never participates in content or navigation decisions. */
 	private @Nullable String loggedInventoryDisableKey;
 
@@ -318,12 +372,14 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		sessionKey = "selector:" + fence.selectorSession();
 		contentMenu = sessionKey + ":content";
 		inventoryMenu = contentMenu + ":inventory";
-		list = new InventoryListModel(geometry.visibleRows());
+		freeList = settings.inventoryInteractionMode() == InventoryInteractionMode.FREE;
+		list = new InventoryListModel(geometry.visibleRows(), settings.inventoryInteractionMode());
 		itemClearance = geometry.childClearance();
 		var tuning = new SpatialController.Tuning(settings.deadzone(), settings.stroke(),
 			settings.dwellMillis(), settings.backGestureAwarenessDisabled(), settings.effectiveBackDwellMillis(),
 			settings.trailLength(), settings.gestureAwarenessEnabled());
-		gesture = new InventoryGesture(list, tuning.deadzone(), tuning.stroke(), tuning.backGesturesEnabled());
+		gesture = new InventoryGesture(list, tuning.deadzone(), tuning.stroke(), tuning.backGesturesEnabled(),
+			settings.inventoryEdgeScrollRate(), settings.inventoryWheelSensitivity(), settings.inventoryWheelAcceleration());
 		radial = new SpatialController(buildRoot(), tuning, inventoryMenu);
 	}
 
@@ -334,19 +390,30 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		inventoryDiagnostics.clear();
 		inventoryProjectionDirty = false;
 		radial.start(nowMillis);
-		pollContent(nowMillis);
+		refreshContent(nowMillis);
 		return true;
 	}
 
 	/** Publish the frame's exact projection, or updated dimensions with its last published offset. */
-	public void constrainPointer(SpatialController.Viewport viewport, long nowMillis) {
-		@Nullable SpatialController.Viewport previous = this.viewport;
-		var pointer = radial.snapshot().pointer();
+	public void constrainPointer(@NotNull Viewport viewport, long nowMillis) {
+		@Nullable Viewport previous = this.viewport;
+		@NotNull Point pointer = Objects.requireNonNull(radial.snapshot().pointer());
 		this.viewport = Objects.requireNonNull(viewport);
-		boolean corrected = radial.constrainPointer(viewport, nowMillis);
-		if (corrected && isListActive()) gesture.resetBackEvidence();
-		if (previous == null || previous.height() != viewport.height()) listAlignmentPending = true;
-		else if (isListActive() && !listAlignmentPending && previous.viewY() != viewport.viewY()) {
+		boolean corrected = radial.constrainPointer(viewport, nowMillis, freeList);
+		if (!isListActive()) return;
+		if (corrected) gesture.resetBackEvidence();
+		if (freeList) {
+			if (corrected || previous == null || previous.width() != viewport.width() || previous.height() != viewport.height()) {
+				freeYRoundoff = 0;
+				settleWheelReveal();
+			}
+			// Pure panning moves the list and the pointer together. Only a real clip
+			// can displace a point that was inside the selected row.
+			double confinedY = corrected ? viewport.confine(pointer).y() : pointer.y();
+			if (confinedY != pointer.y() && freeSelectionInitialized && !Double.isFinite(pendingListY)
+				&& listLayout().hitRow(pointer.x(), pointer.y()) >= 0) pendingListY = pointer.y();
+		} else if (previous == null || previous.height() != viewport.height()) listAlignmentPending = true;
+		else if (!listAlignmentPending && previous.viewY() != viewport.viewY()) {
 			// A projection translation changes coordinates, not the actual screen Y
 			// or the physical displacement already earned inside the selected bin.
 			alignListY(pointer.y() + previous.viewY() - viewport.viewY(), viewport, nowMillis);
@@ -356,7 +423,10 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 
 	private void alignListPointer(long nowMillis) {
 		if (!isListActive()) return;
-		if (listAlignmentPending && viewport != null) {
+		if (freeList) {
+			alignFreePointer(nowMillis);
+			syncFreeHit(Objects.requireNonNull(radial.snapshot().pointer()), false, nowMillis);
+		} else if (listAlignmentPending && viewport != null) {
 			alignListY(gesture.selectedY(viewport), viewport, nowMillis);
 			listAlignmentPending = false;
 		}
@@ -365,12 +435,59 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		radial.alignExternalBack(backFocused, gesture.backStrokeReached());
 	}
 
-	private void alignListY(double y, SpatialController.Viewport currentViewport, long nowMillis) {
-		var pointer = radial.snapshot().pointer();
-		var aligned = currentViewport.confine(new SpatialController.Point(pointer.x(), y));
+	private void alignFreePointer(long nowMillis) {
+		if (list.size() == 0) {
+			pendingInitialX = false;
+			pendingListY = Double.NaN;
+			listAlignmentPending = false;
+			return;
+		}
+		if (viewport == null) return;
+		if (listAlignmentPending || !freeSelectionInitialized) {
+			@NotNull SpatialInventoryLayout panel = listLayout();
+			boolean initial = !freeSelectionInitialized;
+			pendingInitialX = initial;
+			if (initial) {
+				int hit = panel.rowAt(panel.centerY());
+				pendingListY = panel.containsRowY(panel.centerY()) ? panel.centerY() : panel.rowCenterY(hit);
+			} else pendingListY = panel.rowCenterY(list.selectedIndex());
+			freeSelectionInitialized = true;
+			listAlignmentPending = false;
+		}
+		if (!pendingInitialX && !Double.isFinite(pendingListY)) return;
+		// Only the first nonempty page takes X. Each unreachable axis waits
+		// without chasing the pan. A wheel input never moves either axis.
+		@NotNull Point pointer = Objects.requireNonNull(radial.snapshot().pointer());
+		double x = pendingInitialX ? listLayout().centerX() : pointer.x();
+		double y = Double.isFinite(pendingListY) ? pendingListY : pointer.y();
+		@NotNull Point confined = viewport.confine(new Point(x, y));
+		if (pendingInitialX && confined.x() == x) {
+			pendingInitialX = false;
+			gesture.resetSideProgress();
+		}
+		if (confined.y() == y) pendingListY = Double.NaN;
+		alignListPoint(pointer, new Point(pendingInitialX ? pointer.x() : x, Double.isFinite(pendingListY) ? pointer.y() : y), nowMillis);
+	}
+
+	private void alignListY(double y, @NotNull Viewport currentViewport, long nowMillis) {
+		@NotNull Point pointer = Objects.requireNonNull(radial.snapshot().pointer());
+		alignListPoint(pointer, currentViewport.confine(new Point(pointer.x(), y)), nowMillis);
+	}
+
+	private void alignListPoint(@NotNull Point pointer, @NotNull Point aligned, long nowMillis) {
+		freeYRoundoff = 0;
 		if (aligned.equals(pointer)) return;
+		settleWheelReveal();
 		radial.alignExternalPointer(aligned.x(), aligned.y(), nowMillis);
 		gesture.resetBackEvidence();
+	}
+
+	/** A native baseline discards elapsed edge time, not the current position or any wheel input. */
+	@Override
+	public void resetPointerInput() {
+		freeYRoundoff = 0;
+		settleWheelReveal();
+		gesture.cancelEdge();
 	}
 
 	/** Settles raw GUI movement from either the pre-open trajectory or owned live input. */
@@ -379,27 +496,35 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		if (!active || !Double.isFinite(deltaX) || !Double.isFinite(deltaY)) return;
 		if (isListActive()) {
 			alignListPointer(nowMillis);
-			var before = radial.snapshot().pointer();
+			@NotNull Point before = Objects.requireNonNull(radial.snapshot().pointer());
 			boolean wasBackFocused = gesture.isBackSideFocused();
 			double rawDx = gesture.horizontalDelta(deltaX, deltaY);
 			double requestedDx = scalePointerDelta(rawDx);
-			var effective = radial.moveExternalPointerWithoutTrail(requestedDx, 0, nowMillis);
-			var state = radial.snapshot();
-			var after = state.pointer();
-			var panel = listLayout();
+			@NotNull Point effective = radial.moveExternalPointerWithoutTrail(requestedDx, 0, nowMillis);
+			SpatialController.@NotNull Snapshot state = radial.snapshot();
+			@NotNull Point after = Objects.requireNonNull(state.pointer());
+			@NotNull SpatialInventoryLayout panel = listLayout();
 			double left = panel.centerX() - panel.width() / 2, right = panel.centerX() + panel.width() / 2;
-			@Nullable SpatialController.Viewport currentViewport = viewport;
-			InventoryGesture.Action navigation = gesture.moveHorizontal(rawDx, requestedDx, before.x(), after.x(), left, right,
+			@Nullable Viewport currentViewport = viewport;
+			InventoryGesture.@NotNull Action navigation = gesture.moveHorizontal(rawDx, requestedDx, before.x(), after.x(), left, right,
 				currentViewport, pointerSensitivity);
-			if (currentViewport != null) {
-				double admittedRawDy = gesture.verticalDelta(deltaY);
-				var vertical = radial.moveExternalPointerWithoutTrail(0, scalePointerDelta(admittedRawDy), nowMillis);
-				if (vertical.y() != 0) {
-					after = radial.snapshot().pointer();
-					gesture.selectAt(after.y(), currentViewport);
+			if (currentViewport != null) after = moveListY(after, currentViewport, deltaY, nowMillis);
+			if (freeList) {
+				boolean moved = effective.x() != 0 || before.y() != after.y();
+				if (moved) {
+					settleWheelReveal();
+					pendingInitialX = false;
+					pendingListY = Double.NaN;
 				}
+				// The scrollbar gutter ends a direct hit before the outer panel edge
+				// starts earning side travel. Keep only the actual departure row.
+				boolean forward = list.direction().forward() == InventoryListModel.Side.RIGHT ? rawDx > 0 : rawDx < 0;
+				if (forward && !panel.containsRowX(after.x()) && panel.hitRow(before.x(), before.y()) >= 0
+					&& itemAvailable(list.selectedKey()))
+					forwardKey = list.selectedKey();
+				syncFreeHit(after, before.y() != after.y(), nowMillis);
 			}
-			var menu = state.menus().getLast();
+			SpatialController.@NotNull MenuView menu = state.menus().getLast();
 			double parentDistance = Math.hypot(menu.parentOrigin().x() - menu.origin().x(), menu.parentOrigin().y() - menu.origin().y());
 			boolean backHit = gesture.sampleBack(before, after, requestedDx, scalePointerDelta(deltaY), wasBackFocused, navigation,
 				left, right, panel.centerY(), parentDistance, currentViewport, nowMillis);
@@ -407,10 +532,28 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 			list.setBackHoverFocused(backFocused);
 			// Raw screen-edge extrapolation is navigation progress, not a physical
 			// leave of Back. Only actual filtered X movement can release its latch.
-			if (!radial.updateExternalBack(backFocused, gesture.backStrokeReached(), nowMillis, effective.x() != 0, backHit)
-				&& navigation == InventoryGesture.Action.FORWARD) enterItem(nowMillis);
+			if (!radial.updateExternalBack(backFocused, gesture.backStrokeReached(), nowMillis, effective.x() != 0, backHit)) {
+				if (navigation == InventoryGesture.Action.FORWARD) enterItem(nowMillis);
+				if (freeList && itemKey == null) return; // No surface or measurement changed.
+			}
 		} else radial.movePhysical(scalePointerDelta(deltaX), scalePointerDelta(deltaY), nowMillis);
 		synchronizeNavigation(nowMillis);
+	}
+
+	private @NotNull Point moveListY(@NotNull Point pointer, @NotNull Viewport viewport, double rawDy, long nowMillis) {
+		double dy = scalePointerDelta(gesture.verticalDelta(rawDy));
+		if (dy == 0) return pointer;
+		double requested = freeList ? dy + freeYRoundoff : dy;
+		double moved = radial.moveExternalPointerWithoutTrail(0, requested, nowMillis).y();
+		@NotNull Point after = moved == 0 ? pointer : Objects.requireNonNull(radial.snapshot().pointer());
+		if (freeList) {
+			// Compensate only the controller's addition error across split samples.
+			// At either screen edge discard the entire difference, including clipped travel.
+			double top = -viewport.centerY() - viewport.viewY();
+			double bottom = viewport.height() - 1.0 - viewport.centerY() - viewport.viewY();
+			freeYRoundoff = after.y() > top && after.y() < bottom ? requested - moved : 0;
+		} else if (moved != 0) gesture.selectAt(after.y(), viewport);
+		return after;
 	}
 
 	private double scalePointerDelta(double rawDelta) {
@@ -420,59 +563,166 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 
 	@Override
 	public void scrollRows(double rowDelta, long nowMillis) {
-		if (!active || !isListActive() || !Double.isFinite(rowDelta)) return;
-		if (gesture.wheelRows(rowDelta)) {
+		if (!isListActive() || !Double.isFinite(rowDelta) || rowDelta == 0 || gesture.isBackSideFocused()) return;
+		double displayed = visibleWindowStart();
+		if (wheelReveal != null && wheelReveal.continues(rowDelta, nowMillis)) wheelReveal = null;
+		else settleWheelReveal();
+		boolean changed = gesture.wheelRows(rowDelta, nowMillis);
+		if (freeList) {
+			reveal = null;
+			forwardKey = null;
+			pendingInitialX = false;
+			pendingListY = Double.NaN;
+			syncFreeHit(Objects.requireNonNull(radial.snapshot().pointer()), changed, nowMillis,
+				new WheelReveal(displayed, rowDelta > 0, nowMillis));
+		} else if (changed) {
 			listAlignmentPending = true;
 			alignListPointer(nowMillis);
 		}
 	}
 
+	private double visibleWindowStart() {
+		return wheelReveal == null ? list.windowStart() : wheelReveal.windowStart();
+	}
+
+	/** Save the displayed window position in the model so the next input starts there. */
+	private void settleWheelReveal() {
+		if (wheelReveal == null) return;
+		list.setWindowStart(wheelReveal.windowStart());
+		wheelReveal = null;
+	}
+
+	/** One hit test for motion, page changes and non-input layout corrections. Never advances time. */
+	private void syncFreeHit(@NotNull Point pointer, boolean browse, long nowMillis) {
+		syncFreeHit(pointer, browse, nowMillis, null);
+	}
+
+	private void syncFreeHit(@NotNull Point pointer, boolean browse, long nowMillis, @Nullable WheelReveal wheel) {
+		@NotNull SpatialInventoryLayout panel = listLayout();
+		int hit = panel.hitRow(pointer.x(), pointer.y());
+		list.pointAt(hit, browse);
+		gesture.observeEdge(pointer, panel, viewport, nowMillis);
+		if (forwardKey != null) {
+			boolean forwardSide = list.direction().forward() == InventoryListModel.Side.RIGHT
+				? pointer.x() > panel.centerX() : pointer.x() < panel.centerX();
+			if (hit >= 0 || !forwardSide || !forwardKey.equals(list.keyAt(panel.hitRow(panel.centerX(), pointer.y())))
+				|| allowedFor(forwardKey).isEmpty()) forwardKey = null;
+		}
+		if (hit < 0) {
+			settleWheelReveal();
+			reveal = null;
+			return;
+		}
+		double target = exposedWindow(panel, hit);
+		double offset = panel.windowStart() - target;
+		if (wheel != null && offset != 0) {
+			double start = settings.reduceMotion() ? target : wheel.resumeAt(panel.windowStart(), target);
+			wheelReveal = wheel.at(start);
+			offset = start - target;
+		}
+		if (offset == 0 || settings.reduceMotion()) {
+			reveal = null;
+			if (offset != 0) list.setWindowStart(target);
+			return;
+		}
+		@NotNull String key = Objects.requireNonNull(list.selectedKey());
+		if (reveal == null || !reveal.key().equals(key) || Math.signum(reveal.offset()) != Math.signum(offset))
+			reveal = new RowReveal(key, nowMillis, offset);
+	}
+
+	/** Nearest window that contains the entire row, without centering it. */
+	private static double exposedWindow(@NotNull SpatialInventoryLayout panel, int index) {
+		return Math.clamp(panel.windowStart(), index + 1.0 - panel.count(), (double) index);
+	}
+
+	private void tickFreeList(long nowMillis) {
+		@NotNull Point pointer = Objects.requireNonNull(radial.snapshot().pointer());
+		@NotNull SpatialInventoryLayout panel = listLayout();
+		if (gesture.tickEdge(pointer, panel, viewport, nowMillis)) {
+			reveal = null;
+			pendingListY = Double.NaN;
+			syncFreeHit(pointer, true, nowMillis);
+			return;
+		}
+		@Nullable RowReveal current = reveal;
+		if (current == null || !current.key().equals(list.selectedKey())) return;
+		long elapsed = nowMillis - current.began();
+		if (elapsed <= 0) return;
+		int hit = panel.hitRow(pointer.x(), pointer.y());
+		if (!current.key().equals(list.keyAt(hit))) return;
+		double target = exposedWindow(panel, hit);
+		double remaining = Math.max(0, 1.0 - (double) elapsed / ROW_REVEAL_MILLIS);
+		double next = Math.fma(current.offset(), remaining, target);
+		// Repeated or older frame timestamps must not move an exposed row backwards.
+		next = current.offset() > 0 ? Math.min(panel.windowStart(), next) : Math.max(panel.windowStart(), next);
+		if (next == panel.windowStart()) return;
+		if (wheelReveal != null) wheelReveal = wheelReveal.at(next);
+		else list.setWindowStart(next);
+		syncFreeHit(pointer, false, nowMillis);
+	}
+
+	/** A packet or release refresh may prune revoked content, never pay a navigation or scrolling timer. */
+	public void refreshContent(long nowMillis) {
+		pollContent(nowMillis);
+	}
+
+	private boolean pollContent(long nowMillis) {
+		return active && updateContent(contentPort.read(ordinary, fence), nowMillis);
+	}
+
+	/** Only the interaction frame advances Back and then any remaining list motion. */
 	public void tick(long nowMillis) {
 		if (!active) return;
-		pollContent(nowMillis);
-		if (isListActive()) radial.updateExternalBack(gesture.isBackSideFocused(), gesture.backStrokeReached(), nowMillis, false, false);
-		else radial.tick(nowMillis);
+		@Nullable String previous = freeList ? activeMenuId() : null;
+		refreshContent(nowMillis);
+		if (freeList && !Objects.equals(previous, activeMenuId())) return;
+		tickAfterContent(nowMillis);
+	}
+
+	/** Advance a frame whose content was already merged with its current measurement ports. */
+	public void tickAfterContent(long nowMillis) {
+		tickAfterContent(nowMillis, true);
+	}
+
+	/** Native input can be unavailable while a still-open selector continues to receive frames. */
+	public void tickAfterContent(long nowMillis, boolean pointerOwned) {
+		if (!active) return;
+		if (isListActive()) {
+			boolean returned = radial.updateExternalBack(gesture.isBackSideFocused(), gesture.backStrokeReached(), nowMillis, false, false);
+			if (!returned && freeList) {
+				if (pointerOwned) tickFreeList(nowMillis);
+				else gesture.cancelEdge();
+				return;
+			}
+		} else radial.tick(nowMillis);
 		synchronizeNavigation(nowMillis);
 	}
 
 	/** Push an immutable port update; late/wrong-fence/non-advancing updates are inert. */
-	public boolean updateContent(@Nullable ContentProjection<R> update, long nowMillis) {
+	public boolean updateContent(@Nullable ContentProjection<@NotNull R> update, long nowMillis) {
 		if (!active || update == null || !fence.equals(update.fence())
 			|| (revisionSeen && update.revision() <= revision)) return false;
+		@Nullable FreePosition previous = freePosition();
 		int previousSize = list.size(), previousIndex = list.selectedIndex();
 		revisionSeen = true; revision = update.revision();
+		projectedRows = null;
 		inventoryProjectionDirty = true;
 		boolean unavailable = unavailable(update.status());
 		boolean sourceUnavailable = update.inventory() != null
 			&& update.inventory().terminalReason() == InventoryFailureReason.SOURCE_UNAVAILABLE;
 		boolean statusOnly = update.inventory() != null && unavailable(update.inventory().status())
 			&& update.inventory().statusMessage() != null;
-		if (update.reset() || unavailable || update.inventory() == null || unavailable(update.inventory().status())) {
+		boolean invalid = unavailable || update.inventory() == null || unavailable(update.inventory().status()) || sourceUnavailable;
+		if (update.reset() || invalid) {
 			rows.clear();
 			displays.clear();
 			if (statusOnly && !unavailable && !sourceUnavailable) list.applyProjection(List.of(), Set.of(), Set.of());
-			else { list.close(); inventoryDiagnostics.clear(); }
-			if (itemKey != null && itemMenu().equals(activeMenuId())) radial.backProgrammatically(nowMillis);
+			else if (!freeList || invalid) { list.close(); inventoryDiagnostics.clear(); }
+			if ((!freeList || invalid) && isItemActive()) radial.backProgrammatically(nowMillis);
 		}
 		projection = unavailable ? new ContentProjection<>(fence, revision, true, update.status(), List.of(), null) : update;
 		preview = projection.inventory();
-		if (preview != null && !unavailable(preview.status()) && inventoryEligible()) {
-			@Unmodifiable Set<InventoryResourceKind> reset = Set.of();
-			if (!preview.resourceGroups().isEmpty()) {
-				Set<InventoryResourceKind> present = preview.resourceGroups().stream().filter(group -> !unavailable(group.status()))
-					.map(InventoryGroup::resourceKind).collect(java.util.stream.Collectors.toSet());
-				reset = preview.resourceGroups().stream().filter(InventoryGroup::reset)
-					.map(InventoryGroup::resourceKind).collect(java.util.stream.Collectors.toUnmodifiableSet());
-				for (var iterator = rows.values().iterator(); iterator.hasNext();) {
-					InventoryRow<R> row = iterator.next();
-					if (!present.contains(row.resourceKind()) || reset.contains(row.resourceKind())) iterator.remove();
-				}
-			}
-			for (InventoryRow<R> row : preview.rows()) rows.put(row.key(), row);
-			displays.keySet().retainAll(rows.keySet());
-			list.applyProjection(listEntries(preview.rows()), rows.keySet(), reset);
-			list.setStatus(preview.status() == Status.READY ? InventoryListModel.Status.COMPLETE : InventoryListModel.Status.UPDATING);
-		}
+		if (!invalid && preview != null && inventoryEligible()) mergeInventory(preview, update.reset());
 		radial.replaceRoot(buildRoot(), nowMillis);
 		if (sourceUnavailable) {
 			// A terminally invalid inventory path leaves its external ancestry for
@@ -481,19 +731,52 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 			list.close(); listWasActive = false; itemKey = null; itemAnchorY = Double.NaN;
 			inventoryDiagnostics.clear();
 		}
-		if (itemKey != null && itemMenu().equals(activeMenuId())) {
-			if (!rows.containsKey(itemKey) || preview == null || allowedFor(itemKey).isEmpty()) radial.backProgrammatically(nowMillis);
+		if (itemKey != null && isItemActive()) {
+			if (!itemAvailable(itemKey)) radial.backProgrammatically(nowMillis);
 			else radial.replaceExternalMenu(buildItemMenu(itemKey), nowMillis);
 		}
-		if (previousSize != list.size() || previousIndex != list.selectedIndex()) listAlignmentPending = true;
-		synchronizeNavigation(nowMillis);
+		if (wheelReveal != null) {
+			boolean grewAtEnd = previousSize < list.size() && previous != null
+				&& previous.panel().windowStart() >= previousSize - previous.panel().count();
+			if (update.reset() || previousSize > list.size() || grewAtEnd || previousIndex != list.selectedIndex()
+				|| previous == null || !Objects.equals(previous.key(), list.selectedKey())) settleWheelReveal();
+		}
+		if (!freeList && (previousSize != list.size() || previousIndex != list.selectedIndex())) listAlignmentPending = true;
+		synchronizeNavigation(nowMillis, previous);
 		return true;
 	}
 
-	public Snapshot snapshot() {
+	/** Replace references first, then adjudicate the selected, lane-qualified key against the final batch only. */
+	private void mergeInventory(@NotNull InventoryPreview<@NotNull R> next, boolean resetAll) {
+		@NotNull @Unmodifiable Set<@NotNull InventoryResourceKind> reset = resetAll ? Set.of(InventoryResourceKind.values())
+			: next.resourceGroups().stream().filter(InventoryGroup::reset)
+				.map(InventoryGroup::resourceKind).collect(Collectors.toUnmodifiableSet());
+		@NotNull @Unmodifiable List<@NotNull InventoryRow<@NotNull R>> batch = next.rows();
+		if (!next.resourceGroups().isEmpty()) {
+			@NotNull @Unmodifiable Set<@NotNull InventoryResourceKind> present = next.resourceGroups().stream()
+				.filter(group -> !unavailable(group.status())).map(InventoryGroup::resourceKind).collect(Collectors.toUnmodifiableSet());
+			rows.values().removeIf(row -> !present.contains(row.resourceKind()) || reset.contains(row.resourceKind()));
+			batch = batch.stream().filter(row -> present.contains(row.resourceKind())).toList();
+		}
+		for (@NotNull InventoryRow<@NotNull R> row : batch) rows.put(row.key(), row);
+		displays.keySet().retainAll(rows.keySet());
+		list.applyProjection(listEntries(batch), rows.keySet(), reset);
+		list.setStatus(next.status() == Status.READY ? InventoryListModel.Status.COMPLETE : InventoryListModel.Status.UPDATING);
+	}
+
+	/** Viewport projection only needs the radial stack, not rows or a paint acknowledgement. */
+	public SpatialController.@NotNull Snapshot radialSnapshot() {
+		return radial.snapshot();
+	}
+
+	public @NotNull Snapshot snapshot() {
 		issuedPreciseFrame = preciseFrame;
+		InventoryListModel.@NotNull Snapshot inventory = list.snapshot();
+		if (wheelReveal != null) inventory = new InventoryListModel.Snapshot(inventory.open(), inventory.entries(),
+			inventory.selectedIndex(), inventory.selectedKey(), wheelReveal.windowStart(), inventory.direction(),
+			inventory.status(), inventory.axisX(), inventory.glideBaseY());
 		return new Snapshot(active, sessionKey, settings, fence,
-			projection == null ? Status.UNKNOWN : projection.status(), radial.snapshot(), list.snapshot(), inventoryView(), preciseFrame, viewport);
+			projection == null ? Status.UNKNOWN : projection.status(), radial.snapshot(), inventory, inventoryView(inventory), preciseFrame, viewport);
 	}
 
 	/** Production live mode starts empty; press-time precise attachments are not installed. */
@@ -550,20 +833,34 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		return snapshot.active() && !snapshot.menus().isEmpty() && (sessionKey + ":precise").equals(snapshot.menus().getLast().menuId());
 	}
 
-	public SelectorIntent<R> releaseIntent(long nowMillis) {
+	public @NotNull SelectorIntent<@NotNull R> releaseIntent(long nowMillis) {
 		if (!active) return new SelectorIntent.None<>();
-		SelectorIntent<R> result = new SelectorIntent.None<>();
+		gesture.cancelEdge();
+		@NotNull SelectorIntent<@NotNull R> result = new SelectorIntent.None<>();
 		boolean livePrecise = liveToken != null && isPreciseBranchActive();
-		String preciseFocus = livePrecise ? radial.snapshot().focusId() : null;
+		@Nullable String preciseFocus = livePrecise ? radial.snapshot().focusId() : null;
 		if (isListActive()) {
-			if (!gesture.isBackSideFocused() && preview != null && list.selectedKey() != null)
-				result = inventoryIntent(list.selectedKey(), directItemType());
+			if (freeList) {
+				@NotNull Point pointer = Objects.requireNonNull(radial.snapshot().pointer());
+				list.pointAt(listLayout().hitRow(pointer.x(), pointer.y()), false);
+			}
+			if (selectedRowCommittable()) result = inventoryIntent(list.selectedKey(), directItemType());
 			radial.cancel();
 		} else if (radial.release(nowMillis) instanceof SpatialController.Release.Committed committed) {
-			result = actions.getOrDefault(committed.action(), new SelectorIntent.None<>());
+			// Item actions never cache the reference from when Forward opened the menu.
+			if (itemKey == null) result = actions.getOrDefault(committed.action(), new SelectorIntent.None<>());
+			else if (itemAvailable(itemKey)) {
+				@NotNull String menu = itemMenu(itemKey);
+				for (@NotNull PingType type : allowedFor(itemKey)) {
+					if (committed.action().equals(menu + ":" + type.id())) {
+						result = inventoryIntent(itemKey, type);
+						break;
+					}
+				}
+			}
 		}
 		if (livePrecise) {
-			CapturedTarget painted = presentedPreciseFrame == null || preciseFocus == null ? null : presentedPreciseFrame.choices().get(preciseFocus);
+			@Nullable CapturedTarget painted = presentedPreciseFrame == null || preciseFocus == null ? null : presentedPreciseFrame.choices().get(preciseFocus);
 			result = painted == null ? new SelectorIntent.None<>() : new SelectorIntent.CreateTarget<>(painted,
 				painted.resolvedTarget().targetType().defaultPingType(), Admission.PRECISE_PRESENTED, presentedPreciseFrame.revision());
 		}
@@ -575,14 +872,21 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 	public void abort() { opened = true; radial.cancel(); finish(); }
 
 	private void finish() {
+		gesture.rebase();
+		forwardKey = null;
+		reveal = null;
+		wheelReveal = null;
+		freeYRoundoff = 0;
+		listPanel = null;
+		projectedRows = null;
+		pendingInitialX = false;
+		pendingListY = Double.NaN;
 		active = false; list.close(); rows.clear(); actions.clear(); projection = null; preview = null;
 		displays.clear(); geometryMeasurement = null; displayProjection = null;
 		itemKey = null; itemAnchorY = Double.NaN; listWasActive = false;
 		inventoryDiagnostics.clear(); inventoryProjectionDirty = false;
 		precise = Map.of(); preciseFrame = null; issuedPreciseFrame = null; presentedPreciseFrame = null; liveToken = null; liveLevel = null;
 	}
-
-	private void pollContent(long nowMillis) { updateContent(contentPort.read(ordinary, fence), nowMillis); }
 
 	private SpatialMenu buildRoot() {
 		actions.clear();
@@ -643,7 +947,6 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 			else {
 				result.add(SpatialMenu.Choice.branch(inventoryMenu, currentPreview.labelKey(),
 					SpatialMenu.of(inventoryMenu, SpatialMenu.Choice.reserved(inventoryMenu + ":surface", currentPreview.labelKey()))));
-				if (itemKey != null && rows.containsKey(itemKey)) buildItemMenu(itemKey);
 			}
 		} else loggedInventoryDisableKey = null;
 		return result;
@@ -746,35 +1049,51 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 			PresentationPropertyIntent.of(property.ref(), property.observedValue(), type.id()));
 	}
 
-	private SelectorIntent<R> inventoryIntent(String key, PingType type) {
-		InventoryRow<R> row = rows.get(key);
-		if (row == null || preview == null || type == null || !allowedFor(key).contains(type)) return new SelectorIntent.None<>();
+	private @NotNull SelectorIntent<@NotNull R> inventoryIntent(@Nullable String key, @Nullable PingType type) {
+		@Nullable InventoryRow<@NotNull R> row = rows.get(key);
+		if (row == null || !list.isOpen() || !row.key().equals(list.selectedKey())
+			|| type == null || !allowedFor(key).contains(type)) return new SelectorIntent.None<>();
 		return new SelectorIntent.SelectInventory<>(ordinary, fence, row.reference(),
 			ordinary.resolvedTarget().targetType().defaultPingType(), type);
 	}
 
-	private SpatialMenu buildItemMenu(String key) {
-		List<SpatialMenu.Choice> choices = new ArrayList<>();
-		String menu = inventoryMenu + ":item:" + menuToken(key);
-		for (PingType type : allowedFor(key)) {
-			String action = menu + ":" + type.id();
-			actions.put(action, inventoryIntent(key, type));
+	private @NotNull SpatialMenu buildItemMenu(@NotNull String key) {
+		@NotNull List<SpatialMenu.@NotNull Choice> choices = new ArrayList<>();
+		@NotNull String menu = itemMenu(key);
+		for (@NotNull PingType type : allowedFor(key)) {
+			@NotNull String action = menu + ":" + type.id();
 			choices.add(SpatialMenu.Choice.leaf(action, type.displayKey(), action).withOutlineColor(type.outlineColor()));
 		}
 		return new SpatialMenu(menu, choices);
 	}
 
 	private void enterItem(long nowMillis) {
-		if (!settings.contentIntentEnabled() || list.selectedKey() == null || preview == null) return;
-		SpatialInventoryLayout layout = listLayout();
+		@NotNull SpatialInventoryLayout layout = listLayout();
+		if (freeList && forwardKey != null) {
+			// Outside the rows there is no direct selection. Restore the departure
+			// key only on completing Forward, and only if it still owns that row.
+			@NotNull Point pointer = Objects.requireNonNull(radial.snapshot().pointer());
+			int index = layout.hitRow(layout.centerX(), pointer.y());
+			if (!forwardKey.equals(list.keyAt(index)) || allowedFor(forwardKey).isEmpty()) return;
+			list.pointAt(index, false);
+		}
+		@Nullable String key = list.selectedKey();
+		if (key == null || !itemAvailable(key)) return;
+		// Forward can complete at a screen edge without moving the pointer.
+		resetPointerInput();
+		if (freeList && list.setWindowStart(exposedWindow(layout, list.selectedIndex()))) layout = listLayout();
 		double y = layout.rowCenterY(list.selectedIndex());
 		if (!Double.isFinite(y)) return;
 		double sign = list.direction().forward() == InventoryListModel.Side.RIGHT ? 1 : -1;
-		SpatialController.Point anchor = new SpatialController.Point(layout.centerX(), y);
-		SpatialController.Point origin = itemOrigin(anchor.x(), y, sign);
-		itemKey = list.selectedKey();
+		@NotNull Point anchor = new Point(layout.centerX(), y);
+		@NotNull Point origin = itemOrigin(anchor.x(), y, sign);
+		forwardKey = null;
+		reveal = null;
+		pendingInitialX = false;
+		pendingListY = Double.NaN;
+		itemKey = key;
 		itemAnchorY = y;
-		radial.enterExternal(buildItemMenu(itemKey), origin, anchor, nowMillis);
+		radial.enterExternal(buildItemMenu(key), origin, anchor, nowMillis);
 	}
 
 	/**
@@ -811,38 +1130,104 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 	 * is refreshed again after discovery/navigation so the first input on a new
 	 * surface and the ensuing paint cannot consume different content widths.
 	 */
-	public void prepareInventoryGeometry(Function<SpatialInventoryView, ListGeometry> measurement,
-		Function<SpatialInventoryView.Row, SpatialInventoryView.RowDisplay> displayProjection, long nowMillis) {
-		this.geometryMeasurement = Objects.requireNonNull(measurement);
-		this.displayProjection = Objects.requireNonNull(displayProjection);
-		refreshInventoryGeometry(nowMillis);
+	public void prepareInventoryGeometry(@NotNull Function<@NotNull SpatialInventoryView, @NotNull ListGeometry> measurement,
+		@NotNull Function<SpatialInventoryView.@NotNull Row, SpatialInventoryView.@Nullable RowDisplay> displayProjection, long nowMillis) {
+		prepareInventoryGeometry(measurement, displayProjection, nowMillis, false);
 	}
 
-	private void refreshInventoryGeometry(long nowMillis) {
-		if (geometryMeasurement != null) updateListGeometry(geometryMeasurement.apply(inventoryView()), nowMillis);
+	/** A simultaneous resize and batch must see the old slot once and the new content and capacity together. */
+	public void prepareInventoryGeometry(@NotNull Function<@NotNull SpatialInventoryView, @NotNull ListGeometry> measurement,
+		@NotNull Function<SpatialInventoryView.@NotNull Row, SpatialInventoryView.@Nullable RowDisplay> displayProjection,
+		long nowMillis, boolean refreshContent) {
+		this.geometryMeasurement = Objects.requireNonNull(measurement);
+		if (this.displayProjection == null) projectedRows = null;
+		this.displayProjection = Objects.requireNonNull(displayProjection);
+		// An accepted projection already measures the retained list during navigation sync.
+		if (refreshContent && pollContent(nowMillis) && list.isOpen()) return;
+		refreshInventoryGeometry(null, nowMillis);
+	}
+
+	/** Pre-merge state in controller space. The old window may clamp twice before the final capacity is known. */
+	@NotNullByDefault
+	private record FreePosition(@Nullable String key, int index, @NotNull SpatialInventoryLayout panel, double y) {
+		double slot() { return index - panel.windowStart(); }
+
+		double targetY(@NotNull SpatialInventoryLayout next, int selected) {
+			double fraction = Math.clamp((y - panel.rowTop(index)) / panel.rowHeight(), 0, 1);
+			double top = next.rowTop(selected);
+			double bottom = Math.min(next.rowsBottom(), next.rowTop(selected + 1));
+			// An almost-bottom sample must stay on this side of a half-open boundary after scaling.
+			return Math.max(next.rowsTop(), Math.min(Math.fma(fraction, next.rowHeight(), top), Math.nextDown(bottom)));
+		}
+	}
+
+	private @Nullable FreePosition freePosition() {
+		if (!freeList || !list.isOpen()) return null;
+		double y = itemKey == null ? Objects.requireNonNull(radial.snapshot().pointer()).y() : Double.NaN;
+		return new FreePosition(list.selectedKey(), list.selectedIndex(), listLayout(), y);
+	}
+
+	private void restoreFreePosition(@NotNull FreePosition previous) {
+		if (wheelReveal != null) return; // Unchanged geometry and order, e.g. a count-only update.
+		if (!freeSelectionInitialized || previous.key() == null || !previous.key().equals(list.selectedKey())) {
+			// Before initialization or with no surviving hit, preserve the page. The current pointer alone
+			// decides whether there is a replacement, including after a lane reset.
+			if (previous.panel().windowStart() != list.windowStart()) list.setWindowStart(previous.panel().windowStart());
+			return;
+		}
+		list.restoreSlot(previous.slot());
+		if (itemKey != null || listAlignmentPending) {
+			// A slot that still intersects a smaller panel can leave the retained
+			// row's center in the footer. Expose it before anchoring or returning.
+			list.setWindowStart(exposedWindow(listLayout(), list.selectedIndex()));
+			return;
+		}
+		if (!isListActive() || Double.isFinite(pendingListY)
+			|| !Double.isFinite(previous.y())) return;
+		int index = list.selectedIndex();
+		@NotNull SpatialInventoryLayout panel = listLayout();
+		if (!panel.containsRowY(previous.y()) || panel.rowAt(previous.y()) != index)
+			pendingListY = previous.targetY(panel, index);
+	}
+
+	private void refreshInventoryGeometry(@Nullable FreePosition previous, long nowMillis) {
+		@Nullable ListGeometry measured = geometryMeasurement == null ? null : Objects.requireNonNull(geometryMeasurement.apply(inventoryView(null)));
+		settleInventoryGeometry(measured, previous, nowMillis);
 	}
 
 	/** Refresh shared metrics without reopening the list or altering its focus or wheel state. */
-	public void updateListGeometry(ListGeometry next, long nowMillis) {
-		Objects.requireNonNull(next, "geometry");
-		if (next.equals(geometry) && next.childClearance() == itemClearance) return;
-		// The active panel keeps its center. Only a width change moves the Back
-		// edge; row/capacity/clearance changes leave this physical candidate intact.
-		if (next.width() != geometry.width() && isListActive()) gesture.resetBackEvidence();
-		geometry = next;
-		list.setVisibleRows(next.visibleRows());
-		itemClearance = next.childClearance();
-		repositionItem(nowMillis);
+	public void updateListGeometry(@NotNull ListGeometry next, long nowMillis) {
+		settleInventoryGeometry(Objects.requireNonNull(next, "geometry"), null, nowMillis);
+	}
+
+	/** Install the final measurement and window before doing at most one non-input Y placement. */
+	private void settleInventoryGeometry(@Nullable ListGeometry next, @Nullable FreePosition previous, long nowMillis) {
+		if (next != null && (!next.equals(geometry) || next.childClearance() != itemClearance)) {
+			if (previous == null) previous = freePosition();
+			settleWheelReveal();
+			// Row count and capacity do not move the logical Back edge. Only an
+			// actual pointer correction or a changed side boundary invalidates it.
+			if (next.width() != geometry.width() && isListActive()) gesture.resetBackEvidence();
+			geometry = next;
+			listPanel = null;
+			list.setVisibleRows(next.visibleRows());
+			itemClearance = next.childClearance();
+			repositionItem(nowMillis);
+		}
+		if (list.isOpen()) {
+			if (previous != null) restoreFreePosition(previous);
+			alignListPointer(nowMillis);
+		}
 	}
 
 	private void repositionItem(long nowMillis) {
 		if (!isItemActive()) return;
-		InventoryListModel.Snapshot state = list.snapshot();
+		InventoryListModel.@NotNull Snapshot state = list.snapshot();
 		double sign = state.direction().forward() == InventoryListModel.Side.RIGHT ? 1.0 : -1.0;
 		double axisX = state.axisX();
-		var origin = itemOrigin(axisX, itemAnchorY, sign);
-		var anchor = new SpatialController.Point(axisX, itemAnchorY);
-		var menu = activeMenu();
+		@NotNull Point origin = itemOrigin(axisX, itemAnchorY, sign);
+		@NotNull Point anchor = new Point(axisX, itemAnchorY);
+		SpatialController.@NotNull MenuView menu = Objects.requireNonNull(activeMenu());
 		if (origin.equals(menu.origin()) && anchor.equals(menu.parentOrigin())) return;
 		radial.repositionExternal(origin, anchor, nowMillis);
 	}
@@ -856,7 +1241,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 	 * @return whether a new user return was observed (even for a zero vector)
 	 */
 	private boolean consumeUserReturn() {
-		SpatialController.UserReturnPlacement placement = radial.userReturnPlacement();
+		SpatialController.@NotNull UserReturnPlacement placement = radial.userReturnPlacement();
 		if (placement.sequence() == returnSequence) return false;
 		double deltaX = placement.totalTranslation().x() - returnTranslationX;
 		double deltaY = placement.totalTranslation().y() - returnTranslationY;
@@ -865,54 +1250,74 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		returnTranslationY = placement.totalTranslation().y();
 		if (isListActive() && list.isOpen()) {
 			list.translate(deltaX, deltaY);
+			listPanel = null;
+			projectedRows = null;
 			if (Double.isFinite(itemAnchorY)) itemAnchorY += deltaY;
 		}
 		return true;
 	}
 
 	private void synchronizeNavigation(long nowMillis) {
+		synchronizeNavigation(nowMillis, null);
+	}
+
+	private void synchronizeNavigation(long nowMillis, @Nullable FreePosition previous) {
 		boolean userReturn = consumeUserReturn();
-		boolean hasList = radial.snapshot().menus().stream().anyMatch(menu -> menu.menuId().equals(inventoryMenu));
+		@NotNull @Unmodifiable List<SpatialController.@NotNull MenuView> menus = radial.snapshot().menus();
+		boolean hasList = menus.stream().anyMatch(menu -> menu.menuId().equals(inventoryMenu));
 		if (!hasList) {
-			boolean listExited = listWasActive;
+			boolean listExited = listWasActive || Double.isFinite(inventoryEntryBearing);
+			if (listExited) gesture.rebase();
+			listPanel = null;
+			projectedRows = null;
+			forwardKey = null;
+			reveal = null;
+			wheelReveal = null;
+			freeYRoundoff = 0;
+			freeSelectionInitialized = false;
+			pendingInitialX = false;
+			pendingListY = Double.NaN;
+			listAlignmentPending = false;
 			list.close(); listWasActive = false; itemKey = null; itemAnchorY = Double.NaN;
 			inventoryDiagnostics.clear(); inventoryProjectionDirty = false;
-			// A user return already rigidly placed the returned parent at the
-			// pointer; only a programmatic exit keeps the old circumference path.
+			// Back moves Details to the pointer. Only an automatic return moves the pointer instead.
 			if (listExited && !userReturn) returnToContent(nowMillis);
+			inventoryEntryBearing = Double.NaN;
 			return;
 		}
 		if (isListActive()) {
 			if (!list.isOpen()) {
-				var menu = activeMenu();
+				SpatialController.@NotNull MenuView menu = menus.getLast();
+				if (freeList) inventoryEntryBearing = inventoryBearing(menus.get(menus.size() - 2));
+				listPanel = null;
+				projectedRows = null;
 				list.open(listEntries(new ArrayList<>(rows.values())), menu.origin().x(), menu.origin().y(),
 					bearing(menu.origin(), menu.parentOrigin()));
-				list.setStatus(preview.status() == Status.READY ? InventoryListModel.Status.COMPLETE : InventoryListModel.Status.UPDATING);
+				list.setStatus(previewStatus() == Status.READY ? InventoryListModel.Status.COMPLETE : InventoryListModel.Status.UPDATING);
 				gesture.begin(list.direction());
 				radial.useExternalSurface();
 				radial.rebase(menu.origin().x(), menu.origin().y(), nowMillis);
-				listAlignmentPending = true;
+				listAlignmentPending = !freeList;
+				freeSelectionInitialized = false;
+				pendingListY = Double.NaN;
 				inventoryProjectionDirty = true;
-			} else if (userReturn) {
-				// Item-to-list return: the model was translated by the applied
-				// rigid vector; rebase the gesture without reopening the model.
+			} else if (userReturn || !listWasActive) {
+				// Only the user-return path already translated the entire pattern.
+				// Neither path reopens the model or rearms the shared held-Back latch.
 				gesture.rebase();
 				list.setBackHoverFocused(false);
 				radial.alignExternalBack(false, false);
-				listAlignmentPending = true;
-			} else if (!listWasActive) {
-				SpatialController.Point pointer = radial.snapshot().pointer();
-				gesture.rebase();
-				list.setBackHoverFocused(false);
-				radial.rebase(pointer.x(), pointer.y(), nowMillis);
-				listAlignmentPending = true;
+				if (!userReturn && !freeList) {
+					@NotNull Point pointer = Objects.requireNonNull(radial.snapshot().pointer());
+					radial.rebase(pointer.x(), pointer.y(), nowMillis);
+				}
+				listAlignmentPending = !freeList || userReturn;
 			}
 			itemKey = null;
 			itemAnchorY = Double.NaN;
 			listWasActive = true;
-			alignListPointer(nowMillis);
 		} else listWasActive = false;
-		refreshInventoryGeometry(nowMillis);
+		refreshInventoryGeometry(previous, nowMillis);
 		if (list.isOpen()) {
 			if (inventoryProjectionDirty) {
 				inventoryProjectionDirty = false;
@@ -927,54 +1332,66 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 	}
 
 	/**
-	 * After the inventory surface closes, the pointer returns to the parent
-	 * Content menu's inclusive deadzone circumference on the frozen
-	 * InventoryDisplay slot-centre bearing, so a stationary release abandons
-	 * instead of repeating the old direction and the list cannot reopen by
-	 * itself. The controller applies the exact point immediately or retains it
-	 * until the published projection can show it. Only the surface-to-Content
-	 * exit qualifies: an item submenu's Back return stays on the list.
+	 * An automatic return to Details targets the edge of its deadzone. Free uses
+	 * the direction recorded on entry. Full Mapping uses the current center of
+	 * the InventoryDisplay sector. Even after reaching the target, Free keeps it
+	 * until the player moves the pointer. A resize can then clip the pointer
+	 * without selecting a parent choice. Back from a row menu returns only to the list.
 	 */
 	private void returnToContent(long nowMillis) {
-		SpatialController.MenuView parent = activeMenu();
+		SpatialController.@Nullable MenuView parent = activeMenu();
 		if (parent == null || !contentMenu.equals(parent.menuId())) return;
-		SpatialController.ChoiceView inventory = null;
-		for (SpatialController.ChoiceView choice : parent.choices()) {
-			if (inventoryMenu.equals(choice.id())) { inventory = choice; break; }
-		}
-		if (inventory == null || inventory.disabled() || !(inventory.spanDegrees() > 0.0)) return;
+		double degrees = freeList ? inventoryEntryBearing : inventoryBearing(parent);
+		if (!Double.isFinite(degrees)) return;
 		double radius = radial.snapshot().deadzone();
-		if (!(radius > 0.0)) return;
-		double radians = Math.toRadians(inventory.startDegrees() + inventory.spanDegrees() / 2.0);
-		radial.placeReturn(new SpatialController.Point(parent.origin().x() + Math.sin(radians) * radius,
-			parent.origin().y() - Math.cos(radians) * radius), nowMillis);
+		if (!freeList && !(radius > 0.0)) return;
+		double radians = Math.toRadians(degrees);
+		radial.placeReturn(new Point(parent.origin().x() + Math.sin(radians) * radius,
+			parent.origin().y() - Math.cos(radians) * radius), nowMillis, freeList);
 	}
 
-	private SpatialInventoryView inventoryView() {
-		InventoryListModel.Snapshot state = list.snapshot();
-		SpatialInventoryView view = new SpatialInventoryView(listKey(), active && state.open(), paintRows(),
-			state.selectedIndex(), state.windowFirst(), geometry.visibleRows(),
-			state.direction().back() == InventoryListModel.Side.LEFT, previewStatus(), state.axisX(), state.glideBaseY());
+	private double inventoryBearing(SpatialController.@NotNull MenuView parent) {
+		for (SpatialController.@NotNull ChoiceView choice : parent.choices()) {
+			if (inventoryMenu.equals(choice.id()) && !choice.disabled() && choice.spanDegrees() > 0.0)
+				return choice.startDegrees() + choice.spanDegrees() / 2.0;
+		}
+		return Double.NaN;
+	}
+
+	private @NotNull SpatialInventoryView baseInventoryView(InventoryListModel.@Nullable Snapshot state) {
+		if (projectedRows == null) {
+			if (state == null) state = list.snapshot();
+			projectedRows = new ProjectedRows(paintRows(state), state.axisX(), state.glideBaseY());
+		}
+		return new SpatialInventoryView(listKey(), active && list.isOpen(), projectedRows.rows(),
+			state == null ? list.selectedIndex() : state.selectedIndex(), visibleWindowStart(), geometry.visibleRows(),
+			list.direction().back() == InventoryListModel.Side.LEFT, previewStatus(), projectedRows.axisX(), projectedRows.glideBaseY())
+			.withInteraction(settings.inventoryInteractionMode());
+	}
+
+	private @NotNull SpatialInventoryView inventoryView(InventoryListModel.@Nullable Snapshot state) {
+		@NotNull SpatialInventoryView view = baseInventoryView(state);
 		if (preview != null) view = view.withResourceGroups(preview.resourceGroups().stream()
 			.map(group -> new SpatialInventoryView.ResourceGroup(group.resourceKind(), group.labelKey(), group.status(), group.statusMessage())).toList())
 			.withStatusMessage(preview.statusMessage());
 		boolean backFocused = isListActive() && gesture.isBackSideFocused();
 		view = view.withBackAffordance(backFocused);
 		if (itemKey != null) view = view.withSelectedRowCenterY(itemAnchorY);
-		return view.withNavigation(isItemActive() ? itemKey : null, forwardAvailable(), selectedRowCommittable());
+		return view.withNavigation(isItemActive() ? itemKey : null, forwardAvailable(view), selectedRowCommittable());
 	}
 
-	private List<SpatialInventoryView.Row> paintRows() {
-		List<SpatialInventoryView.Row> paintRows = new ArrayList<>();
-		for (InventoryListModel.Entry entry : list.snapshot().entries()) {
-			InventoryRow<R> row = rows.get(entry.key());
+	private @NotNull @Unmodifiable List<SpatialInventoryView.@NotNull Row> paintRows(InventoryListModel.@NotNull Snapshot state) {
+		@NotNull List<SpatialInventoryView.@NotNull Row> paintRows = new ArrayList<>(state.entries().size());
+		for (InventoryListModel.@NotNull Entry entry : state.entries()) {
+			@Nullable InventoryRow<@NotNull R> row = rows.get(entry.key());
 			if (row == null) continue;
 			@Nullable PingType type = directItemType(row.key());
 			@Nullable Integer outline = type != null && allowedFor(row.key()).contains(type) ? type.outlineColor() : null;
-			var paint = new SpatialInventoryView.Row(row.resourceKind(), row.key(), row.label(), row.count(), row.itemId(), row.displayJson(), row.quality(), outline, null);
-			PreparedDisplay prepared = displays.get(row.key());
+			@Nullable PreparedDisplay prepared = displays.get(row.key());
 			if (displayProjection != null && (prepared == null || !Objects.equals(prepared.itemId(), row.itemId())
 				|| !prepared.label().equals(row.label()) || !Objects.equals(prepared.json(), row.displayJson()))) {
+				SpatialInventoryView.@NotNull Row paint = new SpatialInventoryView.Row(row.resourceKind(), row.key(), row.label(),
+					row.count(), row.itemId(), row.displayJson(), row.quality(), outline, null);
 				prepared = new PreparedDisplay(row.itemId(), row.label(), row.displayJson(), displayProjection.apply(paint));
 				displays.put(row.key(), prepared);
 				SpatialInventoryView.@Nullable RowDisplay display = prepared.display();
@@ -983,16 +1400,16 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 			paintRows.add(new SpatialInventoryView.Row(row.resourceKind(), row.key(), row.label(), row.count(), row.itemId(), row.displayJson(),
 				row.quality(), outline, prepared == null ? null : prepared.display()));
 		}
-		return paintRows;
+		return List.copyOf(paintRows);
 	}
 
 	/** Complete logical panel layout; navigation flags are never layout inputs. */
-	private SpatialInventoryLayout listLayout() {
-		InventoryListModel.Snapshot state = list.snapshot();
-		SpatialInventoryView bare = new SpatialInventoryView(listKey(), active && state.open(), paintRows(),
-			state.selectedIndex(), state.windowFirst(), geometry.visibleRows(),
-			state.direction().back() == InventoryListModel.Side.LEFT, previewStatus(), state.axisX(), state.glideBaseY());
-		return geometry.layout(bare);
+	private @NotNull SpatialInventoryLayout listLayout() {
+		// Relayout and translation invalidate the panel. Fractional scrolling
+		// changes just its window, never the measured content or display rows.
+		if (listPanel == null || listPanel.windowStart() != visibleWindowStart() || listPanel.count() != Math.min(list.size(), geometry.visibleRows()))
+			listPanel = geometry.layout(baseInventoryView(null));
+		return listPanel;
 	}
 
 	private String listKey() {
@@ -1018,9 +1435,9 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		if (settings.contentIntentEnabled()) return preview.defaultType(row.resourceKind());
 		return attentionType(allowedFor(key));
 	}
-	private @Unmodifiable List<PingType> allowedFor(@Nullable String key) {
-		@Nullable InventoryRow<R> row = rows.get(key);
-		return preview == null || row == null ? List.of() : preview.allowed(row.resourceKind());
+	private @NotNull @Unmodifiable List<@NotNull PingType> allowedFor(@Nullable String key) {
+		@Nullable InventoryRow<@NotNull R> row = rows.get(key);
+		return preview == null || unavailable(preview.status()) || row == null ? List.of() : preview.allowed(row.resourceKind());
 	}
 
 	private static PingType attentionType(List<PingType> allowedTypes) {
@@ -1029,16 +1446,17 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 	}
 
 	/**
-	 * True only when the frozen content-intent toggle is ON and the current
-	 * selected row can actually enter its item menu under the existing
-	 * preview/selection gates. Back focus does not remove this affordance.
+	 * A Free departure can retain the Forward affordance while the direct
+	 * selection is empty. It cannot be used to draw a selected-row border.
 	 */
-	private boolean forwardAvailable() {
-		if (!settings.contentIntentEnabled() || !isListActive() || !list.isOpen()) return false;
-		String key = list.selectedKey();
-		if (key == null || !rows.containsKey(key) || preview == null || unavailable(preview.status())
-			|| allowedFor(key).isEmpty()) return false;
-		return Double.isFinite(listLayout().rowCenterY(list.selectedIndex()));
+	private boolean forwardAvailable(@NotNull SpatialInventoryView view) {
+		return isListActive() && (forwardKey != null || itemAvailable(list.selectedKey())
+			&& Double.isFinite(geometry.layout(view).rowCenterY(view.selectedIndex())));
+	}
+
+	private boolean itemAvailable(@Nullable String key) {
+		return settings.contentIntentEnabled() && list.isOpen()
+			&& key != null && key.equals(list.selectedKey()) && !allowedFor(key).isEmpty();
 	}
 
 	/**
@@ -1048,17 +1466,17 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 	 */
 	private boolean selectedRowCommittable() {
 		if (!isListActive() || !list.isOpen() || gesture.isBackSideFocused()) return false;
-		String key = list.selectedKey();
+		@Nullable String key = list.selectedKey();
 		if (key == null || !rows.containsKey(key)) return false;
-		PingType type = directItemType();
+		@Nullable PingType type = directItemType();
 		return type != null && preview != null && allowedFor(key).contains(type);
 	}
 
 	private boolean isItemActive() {
-		return active && itemKey != null && itemMenu().equals(activeMenuId());
+		return active && itemKey != null && itemMenu(itemKey).equals(activeMenuId());
 	}
 
-	private List<InventoryListModel.Entry> listEntries(List<InventoryRow<R>> batch) {
+	private @NotNull @Unmodifiable List<InventoryListModel.@NotNull Entry> listEntries(@NotNull List<@NotNull InventoryRow<@NotNull R>> batch) {
 		return batch.stream().map(row -> new InventoryListModel.Entry(row.resourceKind(), row.key(), row.label(),
 			row.count() == null ? -1 : row.count(), row.quality().name())).toList();
 	}
@@ -1073,15 +1491,18 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 	 */
 	public boolean inventoryPathActive() {
 		if (!active) return false;
-		String activeMenu = activeMenuId();
+		@Nullable String activeMenu = activeMenuId();
 		return activeMenu != null && (activeMenu.equals(inventoryMenu)
 			|| activeMenu.startsWith(inventoryMenu + ":item:"));
 	}
 	private boolean isListActive() { return active && inventoryMenu.equals(activeMenuId()); }
-	private String itemMenu() { return inventoryMenu + ":item:" + menuToken(itemKey); }
-	private String activeMenuId() { var menu = activeMenu(); return menu == null ? null : menu.menuId(); }
-	private SpatialController.MenuView activeMenu() {
-		List<SpatialController.MenuView> menus = radial.snapshot().menus();
+	private @NotNull String itemMenu(@NotNull String key) { return inventoryMenu + ":item:" + menuToken(key); }
+	private @Nullable String activeMenuId() {
+		SpatialController.@Nullable MenuView menu = activeMenu();
+		return menu == null ? null : menu.menuId();
+	}
+	private SpatialController.@Nullable MenuView activeMenu() {
+		@NotNull @Unmodifiable List<SpatialController.@NotNull MenuView> menus = radial.snapshot().menus();
 		return menus.isEmpty() ? null : menus.get(menus.size() - 1);
 	}
 	private static boolean unavailable(Status status) {

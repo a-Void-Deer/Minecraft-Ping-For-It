@@ -1,19 +1,25 @@
 package nx.pingwheel.common.render;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.stream.IntStream;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.StringSplitter;
+import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FormattedText;
 import net.minecraft.network.chat.contents.TranslatableContents;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 import org.junit.jupiter.api.Test;
@@ -26,12 +32,15 @@ import nx.pingwheel.common.client.spatial.NativeSelectorInput;
 import nx.pingwheel.common.client.spatial.SelectorIntent;
 import nx.pingwheel.common.client.spatial.SpatialController;
 import nx.pingwheel.common.client.spatial.SpatialSelectorSession;
+import nx.pingwheel.common.config.InventoryInteractionMode;
 import nx.pingwheel.common.config.SpatialSelectorSettings;
 import nx.pingwheel.common.domain.BlockFace;
+import nx.pingwheel.common.domain.PingType;
 import nx.pingwheel.common.domain.PingTypeCatalog;
 import nx.pingwheel.common.domain.ResolvedTarget;
 import nx.pingwheel.common.domain.Target;
 import nx.pingwheel.common.domain.TargetTypeCatalog;
+import nx.pingwheel.common.presentation.InventoryItemPingTypes;
 import nx.pingwheel.common.presentation.PresentationPropertyRef;
 import nx.pingwheel.common.presentation.PresentationValue;
 import nx.pingwheel.common.presentation.inventory.InventoryResourceKind;
@@ -42,7 +51,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /** Real session, native normalization, frame projection and recorded production paint; no GLFW or GPU. */
 class SpatialInventoryNavigationIntegrationTest {
 
-	private record RowFrame(String key, Integer outlineColor, boolean present, double alpha) {}
+	private record RowFrame(@NotNull String key, @Nullable Integer outlineColor, boolean present, double alpha) {}
 	private record Draw(SpatialOverlayTransitions.State<SpatialOverlayRenderer.VisualKey, SpatialOverlayRenderer.Paint> state,
 		SpatialOverlayRenderer.NodeLayout layout) {}
 	private record Bounds(double left, double top, double right, double bottom) {
@@ -53,24 +62,29 @@ class SpatialInventoryNavigationIntegrationTest {
 
 	private static final class Painter implements SpatialOverlayRenderer.FramePainter {
 		private static final StringSplitter FONT = new StringSplitter((point, style) -> 6.0f);
-		final List<String> selectedRows = new ArrayList<>();
-		final List<RowFrame> rows = new ArrayList<>();
+		final @NotNull List<@NotNull String> selectedRows = new ArrayList<>();
+		final @NotNull List<@NotNull RowFrame> rows = new ArrayList<>();
 		final List<String> paintedNodes = new ArrayList<>();
 		final List<SpatialOverlayRenderer.NodePaint> nodes = new ArrayList<>();
 		final List<SpatialOverlayRenderer.SectorPaint> sectors = new ArrayList<>();
 		final List<Draw> draws = new ArrayList<>();
+		final @NotNull Map<@NotNull String, @NotNull String> translations = new HashMap<>();
 		@Nullable Component itemBackLabel;
 		boolean localizedInventoryLabels;
 		boolean pointerHidden;
 		public int lineHeight() { return 9; }
-		public int width(FormattedText text) {
-			if (localizedInventoryLabels && text instanceof Component component
-				&& component.getContents() instanceof TranslatableContents translation
-				&& translation.getKey().equals("pingforit.spatial.inventory.forward")) text = Component.literal("Forward");
+		public int width(@NotNull FormattedText text) {
+			if (text instanceof @NotNull Component component && component.getContents() instanceof @NotNull TranslatableContents translation) {
+				@Nullable String label = translations.get(translation.getKey());
+				if (label != null) text = Component.literal(label);
+				else if (localizedInventoryLabels && translation.getKey().equals("pingforit.spatial.inventory.forward"))
+					text = Component.literal("Forward");
+			}
 			return (int) Math.ceil(FONT.stringWidth(text));
 		}
-		Component label(SpatialController.ChoiceView choice) {
+		@NotNull Component label(SpatialController.@NotNull ChoiceView choice) {
 			if (itemBackLabel != null && choice.back() && choice.id().contains(":item:")) return itemBackLabel;
+			if (!translations.isEmpty()) return Component.translatable(choice.label());
 			return Component.literal(localizedInventoryLabels && choice.back() ? "Back" : choice.label());
 		}
 		public StringSplitter splitter() { return FONT; }
@@ -91,7 +105,19 @@ class SpatialInventoryNavigationIntegrationTest {
 			return true;
 		}
 		public void connector(SpatialOverlayRenderer.GuideLine line, double alpha) {}
-		RowFrame row(String key) { return rows.stream().filter(row -> row.key().equals(key)).findFirst().orElseThrow(); }
+		@NotNull RowFrame row(@NotNull String key) {
+			return rows.stream().filter((@NotNull RowFrame row) -> row.key().equals(key)).findFirst()
+				.orElseThrow(() -> new AssertionError("missing row " + key + " in " + rows));
+		}
+		@NotNull @Unmodifiable List<@NotNull String> outlinedRows() {
+			return rows.stream().filter((@NotNull RowFrame row) -> row.outlineColor() != null).map(RowFrame::key).toList();
+		}
+		double pointerY() {
+			SpatialOverlayTransitions.@NotNull State<SpatialOverlayRenderer.@NotNull VisualKey, SpatialOverlayRenderer.@NotNull Paint> chrome =
+				inventoryLayer(this, SpatialOverlayRenderer.ChromePaint.class);
+			assertFalse(pointerHidden);
+			return chrome.y() + ((SpatialOverlayRenderer.ChromePaint) chrome.data()).snapshot().pointer().y();
+		}
 		void clear() { selectedRows.clear(); rows.clear(); paintedNodes.clear(); nodes.clear(); sectors.clear(); draws.clear(); pointerHidden = false; }
 	}
 
@@ -139,7 +165,11 @@ class SpatialInventoryNavigationIntegrationTest {
 
 		Fixture(int width, int height, boolean reduced, int propertyCount, int deadzone, boolean hover,
 			boolean contentIntent, double maxWidthFraction, double maxHeightFraction,
-			Consumer<SpatialSelectorSettings> radialPreferences) {
+			@NotNull Consumer<@NotNull SpatialSelectorSettings> radialPreferences) {
+			preferences.setInventoryInteractionMode(InventoryInteractionMode.FULL_MAPPING);
+			preferences.setInventoryWheelAcceleration(BigDecimal.ZERO);
+			preferences.setInventoryWheelSensitivity(BigDecimal.ONE);
+			preferences.setVirtualPointerSensitivity(BigDecimal.ONE);
 			radialPreferences.accept(preferences); // Supply the stroke before setting the dependent deadzone.
 			preferences.setReduceMotion(reduced);
 			preferences.setDeadzone(deadzone);
@@ -274,6 +304,10 @@ class SpatialInventoryNavigationIntegrationTest {
 		}
 		void openList(boolean edge) { openList(edge, false); }
 		void openList(boolean edge, boolean leftEntry) {
+			enterList(edge, leftEntry);
+			assertEquals(List.of("k0"), painter.selectedRows);
+		}
+		void enterList(boolean edge, boolean leftEntry) {
 			enter("content", edge ? nativeFrame.guiWidth() : settings.stroke() * 2);
 			settle();
 			String list = menu().choices().stream().filter(value -> value.id().endsWith(":inventory")).findFirst().orElseThrow().id();
@@ -287,7 +321,6 @@ class SpatialInventoryNavigationIntegrationTest {
 			assertTrue(snapshot().inventory().open());
 			assertTrue(menu().choices().isEmpty(), "inventory external surface is active");
 			assertFalse(painter.pointerHidden, "the real frame path paints the moving list crosshair");
-			assertEquals(List.of("k0"), painter.selectedRows);
 		}
 		void scroll(double rows) {
 			prepareGeometry();
@@ -312,13 +345,30 @@ class SpatialInventoryNavigationIntegrationTest {
 			input.prime(rawX, rawY, nativeFrame);
 			frame(now + 1);
 		}
-		void assertSelected(int expected) {
-			var state = snapshot();
+		void assertWindow(double start) {
+			SpatialSelectorSession.@NotNull Snapshot state = session.snapshot();
+			assertEquals(start, state.inventory().windowStart(), 1e-8);
+			assertEquals(start, state.inventoryView().windowStart(), 1e-8);
+			assertEquals((int) Math.floor(start), state.inventory().windowFirst());
+			assertEquals(state.inventory().windowFirst(), state.inventoryView().windowFirst());
+		}
+		void assertSnapshotSelection(int expected) {
+			SpatialSelectorSession.@NotNull Snapshot state = session.snapshot();
 			assertEquals(expected, state.inventory().selectedIndex());
 			assertEquals("k" + expected, state.inventory().selectedKey());
 			assertEquals(expected, state.inventoryView().selectedIndex());
+			assertEquals(state.inventory().windowStart(), state.inventoryView().windowStart());
 			assertEquals(state.inventory().windowFirst(), state.inventoryView().windowFirst());
-			frame(now + 1); // a newly visible row begins its appearance at zero alpha
+		}
+		void assertDirectRow(int expected) {
+			assertSnapshotSelection(expected);
+			assertTrue(session.snapshot().inventoryView().selectedRowCommittable());
+			assertEquals(List.of("k" + expected), painter.selectedRows);
+			assertEquals(List.of("k" + expected), painter.outlinedRows(), "only the current release target has a border");
+		}
+		void assertSelected(int expected) {
+			assertSnapshotSelection(expected);
+			frame(now + 1);
 			frame(now + 16);
 			assertEquals(List.of("k" + expected), painter.selectedRows, "painted selected key agrees with the model");
 		}
@@ -518,6 +568,312 @@ class SpatialInventoryNavigationIntegrationTest {
 		assertEquals(inventory.spanDegrees(), breadcrumb.choice().spanDegrees());
 	}
 
+	private static @NotNull Fixture fiveRowWindow(@NotNull InventoryInteractionMode mode, boolean reduced, boolean leftEntry) {
+		@NotNull Fixture f = new Fixture(640, 400, reduced, 0, 20, false, true, 0.5, 0.4, (@NotNull SpatialSelectorSettings settings) -> {
+			settings.setInventoryInteractionMode(mode);
+			settings.setInventoryEdgeScrollRate(BigDecimal.ONE);
+			settings.setStroke(60);
+			settings.setGestureAwarenessEnabled(false);
+		});
+		f.enterList(false, leftEntry);
+		assertEquals(List.of("k0", "k1", "k2", "k3", "k4"), paintedWindow(f.painter));
+		return f;
+	}
+
+	@ParameterizedTest
+	@CsvSource({"false, false", "true, false", "false, true", "true, true"})
+	void freeNativeWheelMovesRowsUnderThePointerAndTheNextSmallMoveCanReleaseAcrossAFractionalSeam(
+		boolean reduced, boolean leftEntry) {
+		@NotNull Fixture f = fiveRowWindow(InventoryInteractionMode.FREE, reduced, leftEntry);
+		f.assertDirectRow(2);
+		double middle = paintedRowY(f.painter, "k2"), bottom = paintedRowY(f.painter, "k4");
+		double pitch = paintedRowY(f.painter, "k3") - middle;
+		double screenY = f.painter.pointerY();
+		assertEquals(f.snapshot().viewport().centerY(), screenY, 1e-8, "the entry pan carried the pointer with the panel");
+		f.preferences.setInventoryInteractionMode(InventoryInteractionMode.FULL_MAPPING);
+		f.move(0, bottom - screenY, f.now + 1);
+		f.assertSelected(4);
+		f.assertWindow(0);
+		assertEquals(bottom, paintedRowY(f.painter, "k4"), 1e-8);
+
+		SpatialController.@NotNull Point before = f.snapshot().radial().pointer();
+		f.scroll(1);
+		f.frame(f.now);
+		f.assertDirectRow(5);
+		f.assertWindow(1);
+		assertEquals(before, f.snapshot().radial().pointer());
+		assertEquals(bottom, f.painter.pointerY(), 1e-8);
+		assertEquals(bottom, paintedRowY(f.painter, "k5"), 1e-8, "one native notch exposes one new bottom row");
+		f.move(0, middle - bottom, f.now + 1);
+		f.frame(f.now);
+		f.assertDirectRow(3);
+		assertEquals(middle, f.painter.pointerY(), 1e-8);
+		assertEquals(middle, paintedRowY(f.painter, "k3"), 1e-8);
+
+		// At a quarter-row offset the seam is a quarter pitch below the old middle, not half a pitch.
+		f.scroll(-0.75);
+		f.frame(f.now);
+		f.assertWindow(0.25);
+		f.assertDirectRow(2);
+		assertEquals(middle, f.painter.pointerY(), 1e-8);
+		assertEquals(middle - pitch / 4, paintedRowY(f.painter, "k2"), 1e-8);
+		assertEquals(List.of("k0", "k1", "k2", "k3", "k4", "k5"), paintedWindow(f.painter));
+		f.move(0, 0.375 * pitch, f.now + 1);
+		f.frame(f.now);
+		f.assertDirectRow(3);
+		assertEquals(middle + 0.375 * pitch, f.painter.pointerY(), 1e-8, "Free has no wheel unlock distance");
+		assertEquals(middle + 0.75 * pitch, paintedRowY(f.painter, "k3"), 1e-8);
+		f.frame(f.now + 250);
+		f.assertWindow(0.25);
+		f.assertDirectRow(3);
+		assertEquals(middle + 0.75 * pitch, paintedRowY(f.painter, "k3"), 1e-8, "a full row under the pointer needs no reveal");
+		assertEquals("opaque:k3", assertInstanceOf(SelectorIntent.SelectInventory.class, f.session.releaseIntent(f.now + 1)).reference());
+	}
+
+	@Test
+	void freeReplacementUnderAStationaryPointerImmediatelyPaintsAndReleasesTheNewAuthorizedRow() {
+		@NotNull Fixture f = fiveRowWindow(InventoryInteractionMode.FREE, false, false);
+		f.scroll(1.5);
+		f.frame(f.now);
+		f.assertDirectRow(3);
+		double y = paintedRowY(f.painter, "k3"), pointer = f.painter.pointerY();
+		@NotNull PingType request = PingTypeCatalog.builtIn().findById("request").orElseThrow();
+		f.pending = new SpatialSelectorSession.ContentProjection<>(f.fence, f.revision++, true, Status.READY, f.properties,
+			new SpatialSelectorSession.InventoryPreview<>("inventory", Status.READY,
+				IntStream.range(0, 30).mapToObj(i -> f.row("new" + i, 100L - i)).toList(), List.of(request), request));
+		f.frame(f.now + 1);
+		f.assertWindow(1.5);
+		assertEquals(pointer, f.painter.pointerY(), 1e-8);
+		assertEquals(y, paintedRowY(f.painter, "new3"), 1e-8);
+		assertEquals(List.of("new3"), f.painter.selectedRows);
+		assertEquals(List.of("new3"), f.painter.outlinedRows());
+		assertEquals(request.outlineColor(), f.painter.row("new3").outlineColor());
+		SelectorIntent.@NotNull SelectInventory<@NotNull ?> intent = assertInstanceOf(SelectorIntent.SelectInventory.class,
+			f.session.releaseIntent(f.now));
+		assertEquals("opaque:new3", intent.reference());
+		assertEquals(request, intent.itemType());
+	}
+
+	@ParameterizedTest
+	@CsvSource({"false", "true"})
+	void fullMappingNativePointerAndPaintFollowTheContinuousIndexButReleaseUsesTheNearestRow(boolean reduced) {
+		@NotNull Fixture f = fiveRowWindow(InventoryInteractionMode.FULL_MAPPING, reduced, false);
+		f.assertDirectRow(0);
+		assertEquals(0, f.painter.pointerY(), 1e-8);
+		double middle = paintedRowY(f.painter, "k2"), pitch = paintedRowY(f.painter, "k3") - middle;
+		// Thirty entries span 29 intervals. A quarter of the screen maps to 7.25, above the panel.
+		double quarterScreen = (f.nativeFrame.guiHeight() - 1.0) / 4;
+		f.move(0, quarterScreen, f.now + 1);
+		f.frame(f.now);
+		f.assertWindow(5.25);
+		f.assertDirectRow(7);
+		assertEquals(quarterScreen, f.painter.pointerY(), 1e-8);
+		assertEquals(middle - pitch / 4, paintedRowY(f.painter, "k7"), 1e-8);
+
+		f.scroll(0.5);
+		f.frame(f.now);
+		f.assertWindow(5.75);
+		f.assertDirectRow(8);
+		assertEquals(List.of("k5", "k6", "k7", "k8", "k9", "k10"), paintedWindow(f.painter));
+		assertEquals(quarterScreen + f.optionStep() / 2, f.painter.pointerY(), 1e-8, "wheel moves the crosshair by half an interval");
+		assertEquals(middle + pitch / 4, paintedRowY(f.painter, "k8"), 1e-8, "the nearest row is not snapped to the center");
+		assertTrue(f.painter.pointerY() < paintedRowY(f.painter, "k5") - pitch / 2, "no Free row hit at this screen height");
+		f.move(0, 1, f.now + 1);
+		f.frame(f.now + 250);
+		f.assertWindow(5.75);
+		f.assertDirectRow(8);
+		assertEquals(quarterScreen + f.optionStep() / 2, f.painter.pointerY(), 1e-8, "Full Mapping suppresses mouse drift after scrolling");
+		assertEquals("opaque:k8", assertInstanceOf(SelectorIntent.SelectInventory.class, f.session.releaseIntent(f.now + 1)).reference());
+	}
+
+	/** Aim inside the bottom half-slot. Either the pointer or the arriving row can complete the hit. */
+	private static void hitBottomFragment(@NotNull Fixture f, boolean wheelLast) {
+		double bottom = paintedRowY(f.painter, "k4"), pitch = bottom - paintedRowY(f.painter, "k3");
+		double y = bottom + pitch / 4;
+		if (!wheelLast) f.scroll(0.5);
+		f.move(0, y - f.painter.pointerY(), f.now + 1);
+		if (wheelLast) {
+			f.assertSnapshotSelection(4);
+			f.scroll(0.5);
+		}
+		f.assertSnapshotSelection(5);
+		f.frame(f.now);
+		f.assertDirectRow(5);
+		assertEquals(y, f.painter.pointerY(), 1e-8);
+		f.assertWindow(f.settings.reduceMotion() ? 1 : 0.5);
+		assertEquals(f.settings.reduceMotion() ? bottom : bottom + pitch / 2, paintedRowY(f.painter, "k5"), 1e-8);
+	}
+
+	@ParameterizedTest
+	@CsvSource({"false, false, true", "true, false, true", "false, false, false", "true, false, false",
+		"false, true, true", "true, true, true"})
+	void freeNativePartialHitCanReleaseOnArrivalOrAfterTheLastPaintedSliverIsRevealed(
+		boolean wheelLast, boolean reduced, boolean releaseImmediately) {
+		@NotNull Fixture f = fiveRowWindow(InventoryInteractionMode.FREE, reduced, false);
+		double bottom = paintedRowY(f.painter, "k4");
+		hitBottomFragment(f, wheelLast);
+		if (!releaseImmediately) {
+			long hit = f.now;
+			double clipped = paintedRowY(f.painter, "k5"), pointer = f.painter.pointerY();
+			f.frame(hit + 199);
+			double almost = paintedRowY(f.painter, "k5");
+			assertTrue(bottom < almost && almost < clipped, "the submitted row has moved but is not yet fully revealed");
+			f.assertDirectRow(5);
+			f.frame(hit + 200);
+			f.assertWindow(1);
+			assertEquals(bottom, paintedRowY(f.painter, "k5"), 1e-8);
+			assertEquals(pointer, f.painter.pointerY(), 1e-8);
+			f.assertDirectRow(5);
+		}
+		assertEquals("opaque:k5", assertInstanceOf(SelectorIntent.SelectInventory.class, f.session.releaseIntent(f.now)).reference());
+	}
+
+	@ParameterizedTest
+	@CsvSource({"false, false", "true, false", "false, true", "true, true"})
+	void freeNativeSideDepartureCarriesThePartialRowOnlyForForwardAndAnchorsAfterReveal(
+		boolean leftEntry, boolean completeStroke) {
+		@NotNull Fixture f = fiveRowWindow(InventoryInteractionMode.FREE, false, leftEntry);
+		double bottom = paintedRowY(f.painter, "k4");
+		double panelY = inventoryLayer(f.painter, SpatialOverlayRenderer.PanelPaint.class).y();
+		double anchorY = bottom - f.snapshot().viewport().centerY() - f.snapshot().viewport().viewY();
+		hitBottomFragment(f, true);
+		double forward = leftEntry ? -1 : 1;
+		f.side(forward, f.settings.stroke() - 1);
+		f.frame(f.now);
+		f.assertWindow(0.5);
+		assertTrue(f.snapshot().inventoryView().forwardAvailable());
+		assertFalse(f.snapshot().inventoryView().selectedRowCommittable());
+		assertNull(f.snapshot().inventory().selectedKey());
+		assertTrue(f.painter.selectedRows.isEmpty());
+		assertTrue(f.painter.outlinedRows().isEmpty(), "a carried key is not a direct hit outside the panel");
+		if (!completeStroke) {
+			assertInstanceOf(SelectorIntent.None.class, f.session.releaseIntent(f.now));
+			return;
+		}
+		f.move(2 * forward, 0, f.now + 1);
+		f.assertWindow(1);
+		assertEquals("k5", f.snapshot().inventoryView().retainedRowKey());
+		assertEquals(anchorY, f.menu().parentOrigin().y(), 1e-8, "the child uses the final, not clipped, center");
+		assertEquals(anchorY + f.geometry.childClearance(), f.menu().origin().y(), 1e-8);
+		f.settle();
+		assertEquals(List.of("k5"), paintedWindow(f.painter));
+		assertTrue(f.painter.outlinedRows().isEmpty());
+		assertEquals(bottom - panelY, paintedRowY(f.painter, "k5") - inventoryLayer(f.painter, SpatialOverlayRenderer.PanelPaint.class).y(), 1e-8);
+	}
+
+	@Test
+	void freeNativeFooterHeightScrollsBeyondThePanelSideWithoutAdvertisingARelease() {
+		@NotNull Fixture f = fiveRowWindow(InventoryInteractionMode.FREE, false, false);
+		double bottom = paintedRowY(f.painter, "k4");
+		double footer = inventoryLayer(f.painter, SpatialOverlayRenderer.FooterPaint.class).y();
+		f.side(1, 1);
+		f.move(0, footer - f.painter.pointerY(), f.now + 1);
+		f.frame(f.now + 16);
+		assertEquals(footer, f.painter.pointerY(), 1e-8);
+		assertTrue(paintedRowY(f.painter, "k4") < bottom, "rows move on the first frame even outside the panel width");
+		assertTrue(f.painter.selectedRows.isEmpty());
+		assertTrue(f.painter.outlinedRows().isEmpty());
+		assertInstanceOf(SelectorIntent.None.class, f.session.releaseIntent(f.now));
+	}
+
+	private static double paintedRowY(@NotNull Painter painter, @NotNull String key) {
+		return painter.draws.stream().map(Draw::state).filter(state -> state.present()
+			&& state.data() instanceof SpatialOverlayRenderer.RowPaint row && key.equals(row.row().key()))
+			.findFirst().orElseThrow().y();
+	}
+
+	private static @NotNull Fixture settledFreeChest(int backDwell) throws IOException {
+		@NotNull Fixture f = new Fixture(640, 480, false, 0, 18, true, true, 0.3, 0.7, (@NotNull SpatialSelectorSettings settings) -> {
+			settings.setInventoryInteractionMode(InventoryInteractionMode.FREE);
+			settings.setStroke(64);
+			settings.setSubmenuRadiusScale(new BigDecimal("1.5"));
+			settings.setVirtualPointerSensitivity(BigDecimal.ONE);
+			settings.setHoverMillis(backDwell);
+		});
+		try (@Nullable InputStream input = SpatialInventoryNavigationIntegrationTest.class.getResourceAsStream("/assets/pingforit/lang/en_us.json")) {
+			assertNotNull(input);
+			Language.loadFromJson(input, f.painter.translations::put);
+		}
+		f.painter.itemBackLabel = Component.translatable("pingforit.spatial.back");
+		@NotNull @Unmodifiable List<@NotNull PingType> types = InventoryItemPingTypes.builtIn().effective("minecraft:chest", Set.of("c:chests"))
+			.stream().map((@NotNull String id) -> PingTypeCatalog.builtIn().findById(id).orElseThrow()).toList();
+		f.pending = new SpatialSelectorSession.ContentProjection<>(f.fence, f.revision++, false, Status.READY, f.properties,
+			new SpatialSelectorSession.InventoryPreview<>("pingforit.inventory.group.contents", Status.READY,
+				IntStream.range(0, 30).mapToObj(i -> f.row("k" + i, 100L - i)).toList(), types, types.getFirst()));
+		f.frame(f.now + 1);
+		f.enterList(false, false);
+		assertActiveListBackOutsidePanel(f);
+		inventoryLayer(f.painter, SpatialOverlayRenderer.InventoryBackSectorPaint.class);
+		return f;
+	}
+
+	private static void enterFreeRowMenu(@NotNull Fixture f, int openMillis) {
+		f.side(1, f.settings.stroke() + 1);
+		f.frame(f.now + 1);
+		f.frame(f.now + openMillis);
+		assertNotNull(f.snapshot().inventoryView().retainedRowKey());
+		assertTrue(listBackDraws(f.painter).isEmpty(), "the row menu hides both exterior Back layers");
+	}
+
+	@ParameterizedTest
+	@CsvSource({"160, 300", "40, 50"}) // Settled item, then a return before the hidden list Back's exit could finish.
+	void freeRowBackReturnKeepsDepartingRadialPaintClearAndExteriorBackAtThePanelEdge(int openMillis, int dwell) throws IOException {
+		@NotNull Fixture f = settledFreeChest(dwell);
+		@NotNull @Unmodifiable List<@NotNull String> window = paintedWindow(f.painter);
+		double panelX = inventoryLayer(f.painter, SpatialOverlayRenderer.PanelPaint.class).x();
+		double titleOffset = inventoryLayer(f.painter, SpatialOverlayRenderer.InventoryBackPaint.class).x() - panelX;
+		double sectorOffset = inventoryLayer(f.painter, SpatialOverlayRenderer.InventoryBackSectorPaint.class).x() - panelX;
+		enterFreeRowMenu(f, openMillis);
+		@NotNull String item = f.menu().menuId();
+		f.move(-50, -90, f.now + 1);
+		long returned = f.now + f.settings.effectiveBackDwellMillis();
+		f.frame(f.now + 1);
+		f.frame(returned - 1);
+		assertTrue(f.painter.nodes.stream().anyMatch((SpatialOverlayRenderer.@NotNull NodePaint node) -> node.choice().back() && node.selected()));
+		assertItemClearOfEveryPaintedPanel(f, item, "before Back returns");
+
+		for (int elapsed : List.of(0, 16, 80, 120, 200)) {
+			f.frame(returned + elapsed);
+			assertNull(f.snapshot().inventoryView().retainedRowKey());
+			SpatialOverlayTransitions.@NotNull State<SpatialOverlayRenderer.@NotNull VisualKey, SpatialOverlayRenderer.@NotNull Paint> panel =
+				inventoryLayer(f.painter, SpatialOverlayRenderer.PanelPaint.class);
+			double right = panel.x() + ((SpatialOverlayRenderer.PanelPaint) panel.data()).width() * panel.scale() / 2;
+			// A departing menu may retire. Any remaining Back frame and sectors must clear the restored panel.
+			for (@NotNull Draw draw : f.painter.draws) {
+				if (!item.equals(draw.state().key().owner())) continue;
+				if (draw.state().data() instanceof SpatialOverlayRenderer.@NotNull NodePaint node && node.choice().back())
+					assertTrue(draw.state().x() + draw.layout().left() * draw.state().scale() >= right,
+						"departing radial Back overlaps the restored list at +" + elapsed + " ms");
+				if (draw.state().data() instanceof SpatialOverlayRenderer.@NotNull SectorPaint sector)
+					assertTrue(draw.state().x() - sector.radius() * draw.state().scale() >= right,
+						"departing radial sector overlaps the restored list at +" + elapsed + " ms");
+			}
+			for (@NotNull Draw back : listBackDraws(f.painter)) {
+				double offset = back.state().data() instanceof SpatialOverlayRenderer.InventoryBackPaint ? titleOffset : sectorOffset;
+				assertEquals(offset, back.state().x() - panel.x(), 1e-8, "Back must not drift in from the old panel edge");
+				assertEquals(panel.y(), back.state().y(), 1e-8, "Back stays at the side midpoint");
+			}
+		}
+		assertEquals(window, paintedWindow(f.painter));
+		assertActiveListBackOutsidePanel(f);
+		inventoryLayer(f.painter, SpatialOverlayRenderer.InventoryBackSectorPaint.class);
+	}
+
+	@Test
+	void closingFreeRowMenuMidTransitionDoesNotReviveTheHiddenListBack() throws IOException {
+		@NotNull Fixture f = settledFreeChest(300);
+		enterFreeRowMenu(f, 40);
+		assertInstanceOf(SelectorIntent.None.class, f.session.releaseIntent(f.now + 1));
+		f.frame(f.now + 8);
+		assertTrue(f.painter.draws.stream().anyMatch((@NotNull Draw draw) -> !draw.state().present()
+			&& draw.state().data() instanceof SpatialOverlayRenderer.PanelPaint));
+		assertTrue(listBackDraws(f.painter).isEmpty(), "the first detached frame must not resurrect either list Back layer");
+		f.frame(f.now + 40);
+		assertTrue(f.painter.draws.stream().anyMatch((@NotNull Draw draw) -> draw.state().data() instanceof SpatialOverlayRenderer.PanelPaint
+			&& !draw.state().present() && draw.state().alpha() > 0 && draw.state().alpha() < 1), "the ordinary panel still fades");
+		assertTrue(listBackDraws(f.painter).isEmpty());
+	}
+
 	@ParameterizedTest
 	@CsvSource({"false, false", "true, false", "false, true", "true, true"})
 	void nativeVerticalTravelSelectsAndPaintsAbsoluteOptionsAtGuiEdges(boolean reduced, boolean leftEntry) {
@@ -557,7 +913,7 @@ class SpatialInventoryNavigationIntegrationTest {
 		var after = f.snapshot().inventory();
 		String selectedKey = after.selectedKey();
 		assertNotEquals(oldKey, selectedKey);
-		assertEquals(before.windowFirst(), after.windowFirst(), "both rows stay in the same window");
+		assertEquals(before.windowStart(), after.windowStart(), "both rows stay in the same window");
 		f.frame(f.now + 1);
 		assertTrue(f.painter.row(oldKey).present(), "the old row still paints");
 		assertNull(f.painter.row(oldKey).outlineColor());
@@ -572,56 +928,51 @@ class SpatialInventoryNavigationIntegrationTest {
 	}
 
 	@Test
-	void nativeWindowJumpKeepsTheOldSelectedRowFadingWithoutItsAnnotationBorder() {
-		var f = new Fixture(320, 240, false, 0);
+	void nativeWindowJumpDropsOldRowsImmediatelyAndOnlyTheCurrentWindowFadesOnClose() {
+		@NotNull Fixture f = new Fixture(320, 240, false, 0);
 		f.openList(false);
-		String oldKey = f.snapshot().inventory().selectedKey();
-		Integer color = f.painter.row(oldKey).outlineColor();
+		@NotNull @Unmodifiable List<@NotNull String> oldWindow = paintedWindow(f.painter);
+		@Nullable Integer color = f.painter.row("k0").outlineColor();
 		assertNotNull(color);
 		f.scroll(15);
-		String selectedKey = f.snapshot().inventory().selectedKey();
-		assertNotEquals(oldKey, selectedKey);
 		assertTrue(f.snapshot().inventory().windowFirst() > 0);
-		f.frame(f.now + 1);
+		f.frame(f.now);
+		f.assertDirectRow(15);
+		@NotNull @Unmodifiable List<@NotNull String> currentWindow = paintedWindow(f.painter);
+		assertTrue(currentWindow.stream().noneMatch(oldWindow::contains), "a window change has no detached outgoing rows");
 		f.frame(f.now + 16);
-		var detached = f.painter.row(oldKey);
-		assertFalse(detached.present(), "the former selection remains as an exit node");
-		assertTrue(detached.alpha() > 0 && detached.alpha() < 1, "the ordinary fade remains in progress");
-		assertNull(detached.outlineColor(), "a row outside the visible window cannot advertise direct release");
-		assertEquals(color, f.painter.row(selectedKey).outlineColor());
-		assertEquals(List.of(selectedKey), f.painter.rows.stream().filter(row -> row.outlineColor() != null)
-			.map(RowFrame::key).toList());
+		assertEquals(currentWindow, paintedWindow(f.painter));
+		assertEquals(color, f.painter.row("k15").outlineColor());
+		assertEquals(List.of("k15"), f.painter.outlinedRows());
 
-		assertInstanceOf(SelectorIntent.SelectInventory.class, f.session.releaseIntent(f.now + 1));
+		assertEquals("opaque:k15", assertInstanceOf(SelectorIntent.SelectInventory.class, f.session.releaseIntent(f.now + 1)).reference());
 		f.frame(f.now + 1);
 		f.frame(f.now + 16);
-		var closing = f.painter.row(selectedKey);
+		@NotNull RowFrame closing = f.painter.row("k15");
 		assertFalse(closing.present());
 		assertTrue(closing.alpha() > 0 && closing.alpha() < 1);
 		assertEquals(color, closing.outlineColor(), "ordinary close retains the departing border through its exit fade");
-		var oldClosing = f.painter.row(oldKey);
-		assertFalse(oldClosing.present(), "closing does not remove the former selection's detached node");
-		assertTrue(oldClosing.alpha() > 0 && oldClosing.alpha() < detached.alpha(), "its original exit fade continues");
-		assertNull(oldClosing.outlineColor(), "closing cannot restore a canceled annotation border from cached paint");
+		assertEquals(currentWindow, paintedWindow(f.painter), "closing cannot revive the previous window");
+		assertEquals(List.of("k15"), f.painter.outlinedRows());
 	}
 
 	@Test
-	void nativeReselectionRestoresTheAnnotationBorderOnTheRetargetedRow() {
-		var f = new Fixture(320, 240, false, 0);
+	void nativeWheelReversalRestoresTheOriginalWindowAndItsSingleAnnotationBorder() {
+		@NotNull Fixture f = new Fixture(320, 240, false, 0);
 		f.openList(false);
-		String key = f.snapshot().inventory().selectedKey();
-		Integer color = f.painter.row(key).outlineColor();
+		@NotNull @Unmodifiable List<@NotNull String> original = paintedWindow(f.painter);
+		@Nullable Integer color = f.painter.row("k0").outlineColor();
 		assertNotNull(color);
 		f.scroll(15);
 		f.frame(f.now + 1); f.frame(f.now + 16);
-		assertFalse(f.painter.row(key).present());
-		assertNull(f.painter.row(key).outlineColor());
+		assertFalse(paintedWindow(f.painter).contains("k0"));
+		f.assertDirectRow(15);
 		f.scroll(-15);
-		assertEquals(key, f.snapshot().inventory().selectedKey());
-		f.frame(f.now + 1); f.frame(f.now + 16);
-		assertTrue(f.painter.row(key).present());
-		assertEquals(color, f.painter.row(key).outlineColor(), "retargeting replaces the canceled paint with current authorization");
-		assertEquals(List.of(key), f.painter.rows.stream().filter(row -> row.outlineColor() != null).map(RowFrame::key).toList());
+		f.frame(f.now);
+		f.assertDirectRow(0);
+		assertEquals(original, paintedWindow(f.painter));
+		assertTrue(f.painter.row("k0").present());
+		assertEquals(color, f.painter.row("k0").outlineColor(), "returning restores the current authorization");
 	}
 
 	@Test
@@ -661,15 +1012,17 @@ class SpatialInventoryNavigationIntegrationTest {
 	@ParameterizedTest
 	@CsvSource({"false", "true"})
 	void ordinaryItemBackReturnPreservesKeyWindowAndAbsoluteSelectionBeforeAnyResize(boolean reduced) {
-		var f = new Fixture(320, 240, reduced, 0);
-		f.openList(false); f.scroll(15); f.assertSelected(15);
-		int window = f.snapshot().inventory().windowFirst();
+		@NotNull Fixture f = new Fixture(320, 240, reduced, 0);
+		f.openList(false); f.scroll(15.25); f.assertSelected(15);
+		double window = f.snapshot().inventory().windowStart();
+		double pointerY = f.painter.pointerY();
 		f.side(-f.backSign(), f.settings.stroke() + 1); f.settle();
-		var item = f.menu();
-		var back = item.choices().stream().filter(SpatialController.ChoiceView::back).findFirst().orElseThrow();
+		SpatialController.@NotNull MenuView item = f.menu();
+		SpatialController.@NotNull ChoiceView back = item.choices().stream().filter(SpatialController.ChoiceView::back).findFirst().orElseThrow();
 		f.enterAtBack(back.id(), -100);
-		assertEquals(window, f.snapshot().inventory().windowFirst());
+		f.assertWindow(window);
 		f.settle(); f.assertSelected(15);
+		assertEquals(pointerY, f.painter.pointerY(), 1e-8, "return does not quantize the continuous mapped position");
 		f.moveToOption(18); f.assertSelected(18);
 		f.moveToOption(15); f.assertSelected(15);
 	}
@@ -729,7 +1082,7 @@ class SpatialInventoryNavigationIntegrationTest {
 		assertEquals("k15", retained.inventoryView().retainedRowKey());
 		assertEquals(kind, retained.inventoryView().rows().get(retained.inventoryView().selectedIndex()).resourceKind());
 		assertEquals(before.inventory().entries(), retained.inventory().entries());
-		assertEquals(before.inventory().windowFirst(), retained.inventory().windowFirst());
+		assertEquals(before.inventory().windowStart(), retained.inventory().windowStart());
 
 		var back = item.choices().stream().filter(SpatialController.ChoiceView::back).findFirst().orElseThrow();
 		assertTrue(f.painter.paintedNodes.contains(back.id()), "the active resource's own radial Back title paints");
@@ -753,7 +1106,7 @@ class SpatialInventoryNavigationIntegrationTest {
 		var returned = f.snapshot();
 		assertEquals(before.inventory().entries(), returned.inventory().entries());
 		assertEquals(before.inventory().selectedKey(), returned.inventory().selectedKey());
-		assertEquals(before.inventory().windowFirst(), returned.inventory().windowFirst());
+		assertEquals(before.inventory().windowStart(), returned.inventory().windowStart());
 		assertEquals(before.inventory().direction(), returned.inventory().direction());
 		assertNull(returned.inventoryView().retainedRowKey());
 		assertEquals(originalWindow, paintedWindow(f.painter), "the original visible rows return in screen order");
@@ -781,7 +1134,7 @@ class SpatialInventoryNavigationIntegrationTest {
 			() -> assertTrue(duringResourceHover.isEmpty(), "item Back focus does not restore the hidden list Back"));
 	}
 
-	private static @Unmodifiable List<String> paintedWindow(Painter painter) {
+	private static @NotNull @Unmodifiable List<@NotNull String> paintedWindow(@NotNull Painter painter) {
 		// Batch order can legitimately put the retained row ahead of newly restored rows.
 		return painter.draws.stream().map(Draw::state).filter(state -> state.data() instanceof SpatialOverlayRenderer.RowPaint)
 			.sorted(Comparator.comparingDouble(state -> state.y()))
@@ -883,9 +1236,9 @@ class SpatialInventoryNavigationIntegrationTest {
 		assertEquals(beforeResize.inventory().entries(), f.snapshot().inventory().entries());
 		assertEquals(beforeResize.inventory().selectedKey(), f.snapshot().inventory().selectedKey());
 		assertEquals(beforeResize.inventory().direction(), f.snapshot().inventory().direction());
-		var resized = f.snapshot().inventoryView();
-		assertTrue(resized.selectedIndex() >= resized.windowFirst()
-			&& resized.selectedIndex() < resized.windowFirst() + resized.visibleRows(), "rewindowing keeps the key visible");
+		@NotNull SpatialInventoryView resized = f.snapshot().inventoryView();
+		assertTrue(f.geometry.layout(resized).visibleFraction(resized.selectedIndex()) > 0, "rewindowing keeps the key visible");
+		assertEquals(List.of("k15"), f.painter.selectedRows);
 		assertEquals(List.of(f.snapshot().radial().pointer()), f.snapshot().radial().trail(), "correction starts a fresh seed without a joining stroke");
 		assertNull(f.snapshot().radial().dwellWindow(), "projection does not advance Back");
 		assertTrue(f.menu().menuId().endsWith(":inventory"));
@@ -1096,12 +1449,18 @@ class SpatialInventoryNavigationIntegrationTest {
 
 	@Test
 	void activeListGeometryRefreshPreservesTheRunningBackTimerAndFractionalWheelInput() {
-		var f = new Fixture(1000, 700, true, 0, 18, true);
+		@NotNull Fixture f = new Fixture(1000, 700, true, 0, 18, true);
 		f.openList(false);
 		f.scroll(0.75);
+		f.frame(f.now);
+		f.assertDirectRow(1);
+		assertEquals(0.75 * f.optionStep(), f.painter.pointerY(), 1e-8);
 		f.resize(640, 360);
+		assertEquals(0.75 * f.optionStep(), f.painter.pointerY(), 1e-8, "resize rescales the unsnapped position");
 		f.scroll(0.25);
-		assertEquals("k1", f.snapshot().inventory().selectedKey(), "resize does not drop the ordinary-wheel remainder");
+		f.frame(f.now);
+		f.assertDirectRow(1);
+		assertEquals(f.optionStep(), f.painter.pointerY(), 1e-8, "the next fraction continues from the pre-resize position");
 		f.side(f.backSign(), f.settings.stroke() + 1);
 		long started = f.now;
 		f.frame(started + f.settings.effectiveBackDwellMillis() / 2);
@@ -1120,6 +1479,45 @@ class SpatialInventoryNavigationIntegrationTest {
 		f.session.tick(started + f.settings.effectiveBackDwellMillis());
 		assertTrue(f.session.snapshot().radial().menus().getLast().menuId().endsWith(":content"),
 			"relayout does not restart or fire the established running list Back timer");
+	}
+
+	@ParameterizedTest
+	@CsvSource({"90, 0, true", "110, 4, true", "90, 0, false", "110, 4, false"})
+	void sameWidthDiscoveryKeepsTheEnteredRowAtTheReturnAnchorThroughoutGrowth(
+		int quantity, int expectedIndex, boolean settleMenu) {
+		@NotNull Fixture f = new Fixture(1600, 1000, false, 0);
+		f.painter.localizedInventoryLabels = true;
+		SpatialSelectorSession.@NotNull ContentProjection<@NotNull String> initial = f.projection(List.of(f.row("k0", 100)));
+		f.pending = new SpatialSelectorSession.ContentProjection<>(initial.fence(), initial.revision(), true,
+			initial.status(), initial.properties(), initial.inventory());
+		f.frame(f.now + 1);
+		f.openList(false); // The list is settled in both cases.
+		f.side(-f.backSign(), f.settings.stroke() + 1);
+		if (settleMenu) f.settle(); // Otherwise discovery arrives before the first child paint.
+		assertEquals(1, f.snapshot().inventory().entries().size());
+		assertEquals("k0", f.snapshot().inventoryView().retainedRowKey());
+		SpatialController.@NotNull Point anchor = f.menu().parentOrigin();
+		double width = f.geometry.width();
+		double original = paintedRowY(f.painter, "k0");
+		f.pending = f.projection(IntStream.rangeClosed(1, 4).mapToObj(index -> f.row("k" + index, quantity + index)).toList());
+		long changed = f.now + 1;
+		@NotNull List<@NotNull Double> offsets = new ArrayList<>();
+		for (long elapsed : new long @NotNull @Unmodifiable [] {0, 80, 160}) {
+			f.frame(changed + elapsed);
+			SpatialSelectorSession.@NotNull Snapshot state = f.snapshot();
+			assertEquals(5, state.inventory().entries().size());
+			assertEquals(expectedIndex, state.inventory().selectedIndex(), "exercise growth both above and below the retained key");
+			assertEquals(width, f.geometry.width(), "a width relayout must not mask a stale panel center");
+			assertEquals(anchor, f.menu().parentOrigin());
+			assertEquals(List.of("k0"), paintedWindow(f.painter));
+			assertEquals(state.viewport().centerX() + state.viewport().viewX() + anchor.x(),
+				inventoryLayer(f.painter, SpatialOverlayRenderer.RowPaint.class).x(), 1e-8);
+			double projected = state.viewport().centerY() + state.viewport().viewY() + anchor.y();
+			if (settleMenu) assertEquals(original, projected, 1e-8);
+			offsets.add(paintedRowY(f.painter, "k0") - projected);
+		}
+		assertTrue(offsets.stream().allMatch((@NotNull Double offset) -> Math.abs(offset) <= 1e-8),
+			() -> "painted row Y minus projected return anchor at +0/80/160 ms: " + offsets);
 	}
 
 	@ParameterizedTest

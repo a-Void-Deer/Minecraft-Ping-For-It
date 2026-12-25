@@ -1,24 +1,38 @@
 package nx.pingwheel.common.client.spatial;
 
+import java.math.BigDecimal;
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.IntStream;
 
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.NotNullByDefault;
+import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import nx.pingwheel.common.client.spatial.SpatialController.Point;
+import nx.pingwheel.common.client.spatial.SpatialController.Viewport;
+import nx.pingwheel.common.config.InventoryInteractionMode;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 /** Independent GUI endpoints, panel boundaries and raw-sample oracles; no native cursor or renderer. */
+@NotNullByDefault
 class InventoryGestureTest {
 	private static final double EPS = 1e-9;
 	// Default fixture viewport 401x101, view offset (-30, 17): controller-space pixel centres.
 	private static final double SCREEN_LEFT = -170.5;
 	private static final double SCREEN_RIGHT = 229.5;
+	@NotNullByDefault
 	private static final class Fixture {
-		final InventoryListModel list = new InventoryListModel(5);
-		final InventoryGesture gesture;
-		final SpatialController controller;
-		SpatialController.Viewport viewport = new SpatialController.Viewport(401, 101, -30, 17);
+		final @NotNull InventoryListModel list = new InventoryListModel(5, InventoryInteractionMode.FULL_MAPPING);
+		final @NotNull InventoryGesture gesture;
+		final @NotNull SpatialController controller;
+		@NotNull Viewport viewport = new Viewport(401, 101, -30, 17);
 		double left = -50, right = 50;
 		Fixture(int count, boolean backGestures, boolean mirrored) {
 			this(count, backGestures, mirrored, 24, 50);
@@ -26,7 +40,7 @@ class InventoryGestureTest {
 		Fixture(int count, boolean backGestures, boolean mirrored, int deadzone, int stroke) {
 			list.open(IntStream.range(0, count).mapToObj(i -> new InventoryListModel.Entry("k" + i, "Item", count - i, "ready")).toList(),
 				0, 0, mirrored ? 90 : 180);
-			gesture = new InventoryGesture(list, deadzone, stroke, backGestures);
+			gesture = new InventoryGesture(list, deadzone, stroke, backGestures, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ZERO);
 			gesture.begin(list.direction());
 			controller = new SpatialController(SpatialMenu.of("root"),
 				new SpatialController.Tuning(deadzone, stroke, 100, false, 250));
@@ -36,22 +50,22 @@ class InventoryGestureTest {
 			controller.constrainPointer(viewport, 0);
 			sync();
 		}
-		void sync() { controller.alignExternalPointer(controller.snapshot().pointer().x(), gesture.selectedY(viewport), 0); }
-		SpatialController.Point pointer() { return controller.snapshot().pointer(); }
-		InventoryGesture.Action move(double dx, double dy) {
+		void sync() { controller.alignExternalPointer(pointer().x(), gesture.selectedY(viewport), 0); }
+		@NotNull Point pointer() { return Objects.requireNonNull(controller.snapshot().pointer()); }
+		InventoryGesture.@NotNull Action move(double dx, double dy) {
 			dx = gesture.horizontalDelta(dx, dy);
 			double before = pointer().x();
 			controller.moveExternalPointerWithoutTrail(dx, 0, 1);
-			var action = gesture.moveHorizontal(dx, before, pointer().x(), left, right, viewport);
+			InventoryGesture.@NotNull Action action = gesture.moveHorizontal(dx, before, pointer().x(), left, right, viewport);
 			double admitted = gesture.verticalDelta(dy);
-			var effective = controller.moveExternalPointerWithoutTrail(0, admitted, 1);
+			@NotNull Point effective = controller.moveExternalPointerWithoutTrail(0, admitted, 1);
 			if (effective.y() != 0) gesture.selectAt(pointer().y(), viewport);
 			return action;
 		}
 		boolean backSample(double dx, double dy, long now, double parentDistance) {
-			var before = pointer();
+			@NotNull Point before = pointer();
 			boolean focused = gesture.isBackSideFocused();
-			var action = move(dx, dy);
+			InventoryGesture.@NotNull Action action = move(dx, dy);
 			return gesture.sampleBack(before, pointer(), gesture.horizontalDelta(dx, dy), dy, focused, action,
 				left, right, 0, parentDistance, viewport, now);
 		}
@@ -66,7 +80,7 @@ class InventoryGestureTest {
 
 	@Test void absoluteMappingUsesFullListAndInclusiveGuiEndpointsMonotonically() {
 		for (int count : new int[] {2, 7, 101, 300}) {
-			var f = new Fixture(count, false, false);
+			@NotNull Fixture f = new Fixture(count, false, false);
 			assertEquals(0, f.list.selectedIndex()); assertEquals(0, f.screenY(), EPS);
 			int prior = 0;
 			for (int y = 1; y <= 100; y++) {
@@ -81,18 +95,18 @@ class InventoryGestureTest {
 			assertEquals(99, f.screenY(), EPS, "endpoint overshoot is discarded");
 		}
 
-		var two = new Fixture(2, false, false);
+		@NotNull Fixture two = new Fixture(2, false, false);
 		two.moveToScreenY(49); assertEquals(0, two.list.selectedIndex());
 		two.moveToScreenY(50); assertEquals(1, two.list.selectedIndex());
 		two.moveToScreenY(100); assertEquals(1, two.list.selectedIndex());
 
 		// Literal nearest-row boundaries for N=7 across the inclusive 0..100 pixel centres.
-		var seven = new Fixture(7, false, false);
-		int[][] literalBoundaries = {
+		@NotNull Fixture seven = new Fixture(7, false, false);
+		int @NotNull @Unmodifiable [] @NotNull @Unmodifiable [] literalBoundaries = {
 			{0, 0}, {8, 0}, {9, 1}, {24, 1}, {25, 2}, {41, 2}, {42, 3},
 			{58, 3}, {59, 4}, {74, 4}, {75, 5}, {91, 5}, {92, 6}, {100, 6}
 		};
-		for (int[] boundary : literalBoundaries) {
+		for (int @NotNull @Unmodifiable [] boundary : literalBoundaries) {
 			seven.moveToScreenY(boundary[0]);
 			assertEquals(boundary[1], seven.list.selectedIndex(),
 				"literal N=7 boundary at screen y=" + boundary[0]);
@@ -100,8 +114,65 @@ class InventoryGestureTest {
 		}
 	}
 
+	private static @NotNull Fixture mappedFixture(int count, int height, double viewY) {
+		@NotNull Fixture f = new Fixture(count, false, false);
+		f.viewport = new Viewport(401, height, 0, viewY);
+		f.controller.constrainPointer(f.viewport, 0);
+		f.sync();
+		return f;
+	}
+
+	@ParameterizedTest @ValueSource(doubles = {0, 17.25, -700})
+	void movingToIndexThirteenAndScrollingThirteenRowsReachTheSameHalfStepTie(double viewY) {
+		@NotNull Fixture mouse = mappedFixture(24, 300, viewY);
+		@NotNull Fixture wheel = mappedFixture(24, 300, viewY);
+		// 23 intervals across 299 screen pixels: each row is exactly 13 pixels apart.
+		mouse.moveToScreenY(169);
+		assertTrue(wheel.wheel(13));
+		assertEquals(13, mouse.list.mappedPosition());
+		assertEquals(mouse.pointer(), wheel.pointer());
+		assertTrue(mouse.wheel(0.5));
+		assertTrue(wheel.wheel(0.5));
+		assertEquals(175.5, mouse.screenY());
+		assertEquals(11.5, mouse.list.windowStart());
+		assertEquals("k14", mouse.list.selectedKey());
+		assertEquals(wheel.list.selectedKey(), mouse.list.selectedKey());
+		assertEquals(wheel.list.windowStart(), mouse.list.windowStart());
+		assertEquals(wheel.pointer(), mouse.pointer());
+	}
+
+	@ParameterizedTest
+	@CsvSource({"24, 300, 169, 13, 0.5, 14", "24, 300, 175.5, 13.5, 0, 14", "26, 301, 174, 14.5, 0, 15"})
+	void theNearestPhysicalNeighborsStayOnTheirOwnSideOfEachTie(int count, int height, double screenY,
+		double position, double step, int lowerRow) {
+		for (int side : List.of(-1, 0, 1)) {
+			@NotNull Fixture f = mappedFixture(count, height, 0);
+			f.moveToScreenY(screenY);
+			assertEquals(position, f.list.mappedPosition());
+			double y = f.pointer().y();
+			// Even if adding the screen center would hide this displacement, the controller moved.
+			if (side != 0) f.move(0, side * Math.ulp(y));
+			assertEquals(side, Double.compare(f.pointer().y(), y));
+			if (step != 0) assertTrue(f.wheel(step));
+			assertEquals(side, Double.compare(f.list.mappedPosition(), lowerRow - 0.5));
+			assertEquals(side < 0 ? lowerRow - 1 : lowerRow, f.list.selectedIndex());
+		}
+	}
+
+	@Test void aTranslatedWheelTieAndItsNeighborsSurviveProjectionBackToTheMouse() {
+		for (double position : List.of(Math.nextDown(14.5), 14.5, Math.nextUp(14.5))) {
+			@NotNull Fixture f = mappedFixture(26, 301, -700);
+			assertTrue(f.wheel(position));
+			double y = f.pointer().y();
+			assertEquals(Double.compare(position, 14.5), Double.compare(y, 723.5));
+			f.gesture.selectAt(y, f.viewport);
+			assertEquals(position < 14.5 ? 14 : 15, f.list.selectedIndex());
+		}
+	}
+
 	@Test void splitSmallSamplesPreserveSubrowPointerTravelAndMatchBatch() {
-		var split = new Fixture(7, false, false); var batch = new Fixture(7, false, false);
+		@NotNull Fixture split = new Fixture(7, false, false);
+		@NotNull Fixture batch = new Fixture(7, false, false);
 		for (int i = 0; i < 180; i++) split.move(0, 0.25);
 		batch.move(0, 45);
 		assertEquals(batch.pointer(), split.pointer());
@@ -109,10 +180,90 @@ class InventoryGestureTest {
 		assertEquals(45, split.screenY(), EPS);
 	}
 
+	private static @NotNull InventoryListModel freeList(int count) {
+		@NotNull InventoryListModel list = new InventoryListModel(5, InventoryInteractionMode.FREE);
+		list.open(IntStream.range(0, count).mapToObj(i -> new InventoryListModel.Entry("k" + i, "Item", count - i, "ready"))
+			.toList(), 0, 0, 180);
+		return list;
+	}
+
+	@ParameterizedTest @ValueSource(ints = {0, 1, 4, 5, 6, 300})
+	void freeWheelMovesOnlyTheWindowAndNeverLocksMouseY(int count) {
+		@NotNull InventoryListModel list = freeList(count);
+		@NotNull InventoryGesture gesture = new InventoryGesture(list, 24, 50, false,
+			BigDecimal.ONE, new BigDecimal("1.25"), BigDecimal.ZERO);
+		gesture.begin(list.direction());
+		@Nullable String selected = list.selectedKey();
+		assertEquals(count > 5, gesture.wheelRows(0.5, 0));
+		assertEquals(count > 5 ? 0.625 : 0, list.windowStart());
+		assertEquals(0.125, gesture.verticalDelta(0.125));
+		assertEquals(count > 5, gesture.wheelRows(-0.25, 1));
+		assertEquals(count > 5 ? 0.3125 : 0, list.windowStart());
+		assertEquals(selected, list.selectedKey(), "only the session can resolve the pointer's new hit");
+		assertEquals(-3, gesture.verticalDelta(-3));
+	}
+
+	@Test void backIgnoresWheelIncludingItsHistoryAndOnlyARebaseResetsTheBurst() {
+		@NotNull InventoryListModel list = freeList(20);
+		@NotNull InventoryGesture gesture = new InventoryGesture(list, 24, 50, false,
+			BigDecimal.ONE, BigDecimal.ONE, BigDecimal.valueOf(100));
+		gesture.begin(list.direction());
+		assertTrue(gesture.wheelRows(1, 0));
+		gesture.moveHorizontal(-75, 0, -75, -50, 50, null);
+		assertTrue(gesture.isBackSideFocused());
+		assertFalse(gesture.wheelRows(-5, 20));
+		assertFalse(gesture.wheelRows(2, 30));
+		assertEquals(1, list.windowStart());
+		gesture.moveHorizontal(75, -75, 0, -50, 50, null);
+		gesture.cancelEdge();
+		assertTrue(gesture.wheelRows(1, 40));
+		assertEquals(2.125, list.windowStart());
+		gesture.rebase();
+		assertTrue(gesture.wheelRows(1, 50));
+		assertEquals(3.125, list.windowStart());
+		gesture.begin(list.direction());
+		assertTrue(gesture.wheelRows(1, 60));
+		assertEquals(4.125, list.windowStart());
+	}
+
+	@Test void extremeFiniteWheelStepsDiscardOvershootAndReverseImmediately() {
+		@NotNull InventoryListModel list = freeList(8);
+		@NotNull InventoryGesture gesture = new InventoryGesture(list, 24, 50, false,
+			BigDecimal.ONE, BigDecimal.ONE, BigDecimal.valueOf(300));
+		gesture.begin(list.direction());
+		assertTrue(gesture.wheelRows(Double.MAX_VALUE));
+		assertEquals(3, list.windowStart());
+		assertFalse(gesture.wheelRows(Double.MAX_VALUE));
+		assertTrue(gesture.wheelRows(-0.125));
+		assertEquals(2.875, list.windowStart());
+		assertTrue(gesture.wheelRows(-Double.MAX_VALUE));
+		assertEquals(0, list.windowStart());
+		assertTrue(gesture.wheelRows(1));
+		assertEquals(1, list.windowStart());
+		assertEquals(13, gesture.verticalDelta(13));
+	}
+
+	@Test void fullMappingIgnoresFreeWheelSettingsAndDiscardsEndpointOvershootBeforeReversal() {
+		@NotNull Fixture f = new Fixture(21, false, false);
+		@NotNull InventoryGesture gesture = new InventoryGesture(f.list, 24, 50, false,
+			BigDecimal.TEN, new BigDecimal("1.25"), BigDecimal.valueOf(100));
+		gesture.begin(f.list.direction());
+		assertTrue(gesture.wheelRows(5, 0));
+		assertEquals(5, f.list.mappedPosition());
+		assertEquals(5, f.list.selectedIndex());
+		assertTrue(gesture.wheelRows(Double.MAX_VALUE, 1));
+		assertFalse(gesture.wheelRows(0.125, 2));
+		assertTrue(gesture.wheelRows(-0.125, 3));
+		assertEquals(19.875, f.list.mappedPosition());
+		assertEquals(0, gesture.verticalDelta(13));
+		assertTrue(Double.isFinite(gesture.verticalDelta(Double.MAX_VALUE)));
+		assertEquals(-1, gesture.verticalDelta(-1));
+	}
+
 	@Test void emptySingleAndSinglePixelViewportNeverDivideByZeroOrInventSelection() {
-		var empty = new Fixture(0, false, false); empty.move(0, 80);
+		@NotNull Fixture empty = new Fixture(0, false, false); empty.move(0, 80);
 		assertNull(empty.list.selectedKey());
-		var single = new Fixture(1, false, false); single.move(0, Double.MAX_VALUE);
+		@NotNull Fixture single = new Fixture(1, false, false); single.move(0, Double.MAX_VALUE);
 		assertEquals("k0", single.list.selectedKey()); assertEquals(100, single.screenY(), EPS);
 		single.viewport = new SpatialController.Viewport(1, 1, 9, -3);
 		single.controller.constrainPointer(single.viewport, 2); single.sync();
@@ -121,9 +272,17 @@ class InventoryGestureTest {
 		assertEquals(single.pointer(), single.viewport.confine(single.pointer()));
 	}
 
-	@Test void wheelSynchronizesRepresentativeRetainsSignedFractionsAndOnlyAdmitsUnlockExcess() {
-		var f = new Fixture(11, false, false);
-		f.wheel(0.75); f.wheel(-0.25); f.wheel(0.5);
+	@Test void wheelSynchronizesContinuousMappingAfterEachFractionAndOnlyAdmitsUnlockExcess() {
+		@NotNull Fixture f = new Fixture(11, false, false);
+		assertTrue(f.wheel(0.75));
+		assertEquals(7.5, f.screenY(), EPS);
+		f.move(0, 10);
+		assertTrue(f.wheel(-0.25));
+		assertEquals(5, f.screenY(), EPS);
+		assertEquals(1, f.list.selectedIndex(), "the tie belongs to the next row");
+		f.move(0, 10);
+		assertEquals(5, f.screenY(), EPS, "a fraction restarts the lock even without changing the selected row");
+		assertTrue(f.wheel(0.5));
 		assertEquals(1, f.list.selectedIndex()); assertEquals(10, f.screenY(), EPS);
 		f.move(5, 10); f.move(0, -4); // signed net +6; X remains live
 		assertEquals(5, f.pointer().x(), EPS); assertEquals(10, f.screenY(), EPS);
@@ -131,12 +290,13 @@ class InventoryGestureTest {
 		assertEquals(14, f.screenY(), EPS);
 		f.move(0, -1); assertEquals(13, f.screenY(), EPS);
 		f.wheel(1); f.move(0, -14); // exact unlock admits zero, but releases the lock
-		assertEquals(20, f.screenY(), EPS);
-		f.move(0, 1); assertEquals(21, f.screenY(), EPS);
+		assertEquals(23, f.screenY(), EPS, "scrolling starts at the exact mouse position, not the nearest row");
+		f.move(0, 1); assertEquals(24, f.screenY(), EPS);
 	}
 
 	@Test void batchedAndSplitWheelUnlockSamplesPayTheSameFourteenPixelToll() {
-		var split = new Fixture(11, false, false); var batch = new Fixture(11, false, false);
+		@NotNull Fixture split = new Fixture(11, false, false);
+		@NotNull Fixture batch = new Fixture(11, false, false);
 		split.wheel(5); batch.wheel(5);
 		for (double dy : new double[] {10, -5, 4, 16}) split.move(0, dy);
 		batch.move(0, 25);
@@ -144,7 +304,7 @@ class InventoryGestureTest {
 	}
 
 	@Test void sideIntentCannotPayWheelUnlockTravelAndOnlyExcessMovesY() {
-		var f = new Fixture(11, false, false);
+		@NotNull Fixture f = new Fixture(11, false, false);
 		assertTrue(f.wheel(1));
 		assertEquals(1, f.list.selectedIndex()); assertEquals(10, f.screenY(), EPS);
 
@@ -168,7 +328,7 @@ class InventoryGestureTest {
 	@Test void panelInteriorAndExactDeadzoneHaveNoIntentAndStrokeIsNotAddedToDeadzone() {
 		for (boolean mirrored : List.of(false, true)) {
 			for (double side : new double[] {-1, 1}) {
-				var f = new Fixture(11, false, mirrored);
+				@NotNull Fixture f = new Fixture(11, false, mirrored);
 				assertEquals(InventoryGesture.Action.NONE, f.move(side * 50, 0));
 				assertEquals(0, f.gesture.horizontalTravel());
 				f.move(side * 24, 0); assertFalse(f.gesture.sideIntent());
@@ -176,7 +336,7 @@ class InventoryGestureTest {
 				f.move(side * 0.5, 0); assertTrue(f.gesture.sideIntent());
 				f.move(0, 50); assertEquals(10, f.screenY(), EPS, "side hint freezes Y");
 				assertEquals(InventoryGesture.Action.NONE, f.move(side * 25, 0));
-				var expected = (side > 0) == mirrored ? InventoryGesture.Action.NONE : InventoryGesture.Action.FORWARD;
+				InventoryGesture.@NotNull Action expected = (side > 0) == mirrored ? InventoryGesture.Action.NONE : InventoryGesture.Action.FORWARD;
 				assertEquals(expected, f.move(side * 0.5, 0), "stroke is measured from the panel, not the deadzone edge");
 			}
 		}
@@ -185,7 +345,7 @@ class InventoryGestureTest {
 	@Test void nonDefaultDeadzoneAndStrokeKeepExactPanelBoundaries() {
 		for (boolean mirrored : List.of(false, true)) {
 			for (double side : new double[] {-1, 1}) {
-				var f = new Fixture(11, false, mirrored, 16, 64);
+				@NotNull Fixture f = new Fixture(11, false, mirrored, 16, 64);
 				assertEquals(InventoryGesture.Action.NONE, f.move(side * 50, 0));
 				assertEquals(0, f.gesture.horizontalTravel(), EPS);
 				f.move(side * 16, 0);
@@ -207,8 +367,8 @@ class InventoryGestureTest {
 		for (boolean mirrored : List.of(false, true)) {
 			double sign = mirrored ? 1 : -1;
 			// 1203 native pixels map to 401 GUI pixels. The last stream splits before and after the edge.
-			for (@Unmodifiable List<Integer> stream : List.of(List.of(462), List.of(461, 462), List.of(1, 273, 462))) {
-				var f = new Fixture(3, false, mirrored, 24, 64);
+			for (@NotNull @Unmodifiable List<@NotNull Integer> stream : List.of(List.of(462), List.of(461, 462), List.of(1, 273, 462))) {
+				@NotNull Fixture f = new Fixture(3, false, mirrored, 24, 64);
 				f.viewport = new SpatialController.Viewport(401, 101, -360.5, 17);
 				f.controller.constrainPointer(f.viewport, 0);
 				f.controller.alignExternalPointer(360, f.pointer().y(), 0);
@@ -229,16 +389,16 @@ class InventoryGestureTest {
 	}
 
 	@Test void aVisibleBackEndpointCannotCreditAlignmentRelayoutOrDiscardedOvershoot() {
-		var shifted = new Fixture(3, false, false, 24, 64);
+		@NotNull Fixture shifted = new Fixture(3, false, false, 24, 64);
 		shifted.move(-110, 0); // 60 exterior pixels.
 		shifted.controller.alignExternalPointer(-113, shifted.pointer().y(), 1);
-		var resized = new Fixture(3, false, false, 24, 64);
+		@NotNull Fixture resized = new Fixture(3, false, false, 24, 64);
 		resized.move(-110, 0);
 		resized.left = -47;
-		var capped = new Fixture(3, false, false, 24, 64);
+		@NotNull Fixture capped = new Fixture(3, false, false, 24, 64);
 		capped.move(-117, 0); // 67 exterior pixels, capped at 64.
 		capped.move(4, 0);
-		for (var f : List.of(shifted, resized, capped)) {
+		for (@NotNull Fixture f : List.of(shifted, resized, capped)) {
 			f.move(-1, 0);
 			assertEquals(64, f.left - f.pointer().x());
 			assertFalse(f.gesture.backStrokeReached(), "only 61 exterior pixels are credited");
@@ -250,7 +410,7 @@ class InventoryGestureTest {
 	@Test void sharedThresholdAdmitsOnlyActualCrossingAndDiscardsOvershootEvenIfTheListDoesNotNavigate() {
 		for (boolean mirrored : List.of(false, true)) {
 			for (double side : new double[] {-1, 1}) {
-				var f = new Fixture(11, false, mirrored, 32, 32);
+				@NotNull Fixture f = new Fixture(11, false, mirrored, 32, 32);
 				boolean back = (side > 0) == mirrored;
 				assertEquals(InventoryGesture.Action.NONE, f.move(side * 82, 0)); // 50 to the edge, then exactly 32
 				assertFalse(f.gesture.sideIntent());
@@ -275,7 +435,7 @@ class InventoryGestureTest {
 	}
 
 	@Test void crossingSampleCountsOnlyExteriorAndReentryClearsProgress() {
-		var f = new Fixture(11, false, false);
+		@NotNull Fixture f = new Fixture(11, false, false);
 		f.move(60, 0); assertEquals(10, f.gesture.horizontalTravel(), EPS);
 		f.move(-11, 0); assertEquals(0, f.gesture.horizontalTravel(), EPS);
 		f.move(-100, 0); assertEquals(-1, f.gesture.horizontalTravel(), EPS);
@@ -284,7 +444,7 @@ class InventoryGestureTest {
 
 	@Test void coneFiltersCurrentDxWithoutDeletingHistoryIncludingExactBoundary() {
 		for (double sign : new double[] {-1, 1}) {
-			var f = new Fixture(11, true, false);
+			@NotNull Fixture f = new Fixture(11, true, false);
 			f.move(sign * 60, 0);
 			double exact = 10 * Math.tan(Math.toRadians(25));
 			f.move(sign * exact, 10);
@@ -297,11 +457,11 @@ class InventoryGestureTest {
 
 	@Test void crossedPanelCanContinueAtClampAndSaturatesWithoutOvershootDebt() {
 		for (double sign : new double[] {-1, 1}) {
-			var f = new Fixture(11, true, false);
+			@NotNull Fixture f = new Fixture(11, true, false);
 			f.left = -150; f.right = 200; // only 29.5px reachable beyond right panel edge
 			f.move(sign * Double.MAX_VALUE, 0);
 			assertEquals(sign * 50, f.gesture.horizontalTravel(), EPS);
-			var held = f.pointer(); f.move(sign * Double.MAX_VALUE, 0);
+			@NotNull Point held = f.pointer(); f.move(sign * Double.MAX_VALUE, 0);
 			assertEquals(held, f.pointer()); assertEquals(sign * 50, f.gesture.horizontalTravel(), EPS);
 			f.move(-sign, 0);
 			assertEquals(sign * 49, f.gesture.horizontalTravel(), EPS, "one reverse pixel acts immediately");
@@ -310,7 +470,7 @@ class InventoryGestureTest {
 
 	@Test void panelAtOrBeyondScreenEdgeCanQualifyFromRawOutwardTravelInBothDirections() {
 		for (double sign : new double[] {-1, 1}) {
-			var f = new Fixture(11, false, false);
+			@NotNull Fixture f = new Fixture(11, false, false);
 			f.left = -1000; f.right = 1000;
 			double edge = sign < 0 ? -170.5 : 229.5;
 			f.move(edge, 0); assertEquals(0, f.gesture.horizontalTravel());
@@ -325,7 +485,7 @@ class InventoryGestureTest {
 	@Test void panelEdgeExactlyOnScreenEdgeUsesFallbackOnBothSidesAndMirrors() {
 		for (boolean mirrored : List.of(false, true)) {
 			for (double side : new double[] {-1, 1}) {
-				var f = new Fixture(11, false, mirrored);
+				@NotNull Fixture f = new Fixture(11, false, mirrored);
 				double edge = side < 0 ? SCREEN_LEFT : SCREEN_RIGHT;
 				if (side < 0) f.left = SCREEN_LEFT; else f.right = SCREEN_RIGHT;
 				f.move(edge, 0);
@@ -335,7 +495,7 @@ class InventoryGestureTest {
 				assertFalse(f.gesture.sideIntent());
 				f.move(side, 0);
 				assertTrue(f.gesture.sideIntent());
-				var expected = (side > 0) == mirrored ? InventoryGesture.Action.NONE : InventoryGesture.Action.FORWARD;
+				InventoryGesture.@NotNull Action expected = (side > 0) == mirrored ? InventoryGesture.Action.NONE : InventoryGesture.Action.FORWARD;
 				assertEquals(expected, f.move(side * 25, 0),
 					"an edge exactly on the screen edge can start fallback from that edge");
 			}
@@ -343,7 +503,7 @@ class InventoryGestureTest {
 	}
 
 	@Test void asymmetricPanelKeepsRealCrossingInsideAndFallbackBeyondTheScreen() {
-		var inside = new Fixture(11, false, false);
+		@NotNull Fixture inside = new Fixture(11, false, false);
 		inside.left = -1000; // beyond the left screen edge
 		inside.right = 200;  // reachable inside the screen
 		inside.move(200, 0);
@@ -353,7 +513,7 @@ class InventoryGestureTest {
 		assertEquals(InventoryGesture.Action.FORWARD, inside.move(25, 0),
 			"the inside edge counts only the exterior crossing");
 
-		var beyond = new Fixture(11, false, false);
+		@NotNull Fixture beyond = new Fixture(11, false, false);
 		beyond.left = -1000; // beyond the left screen edge
 		beyond.right = 200;  // reachable inside the screen
 		beyond.move(SCREEN_LEFT, 0);
@@ -367,7 +527,7 @@ class InventoryGestureTest {
 
 	@Test void whollyOffscreenPanelAndSinglePixelWidthUseOrderedScreenBoundariesWithoutSyntheticProgress() {
 		for (double sign : new double[] {-1, 1}) {
-			var f = new Fixture(3, false, false);
+			@NotNull Fixture f = new Fixture(3, false, false);
 			f.left = sign < 0 ? -2000 : 1000;
 			f.right = sign < 0 ? -1000 : 2000;
 			double edge = sign < 0 ? -170.5 : 229.5;
@@ -380,7 +540,7 @@ class InventoryGestureTest {
 			f.gesture.rebase();
 			f.viewport = new SpatialController.Viewport(1, 101, -0.5, 17);
 			f.controller.constrainPointer(f.viewport, 2); f.sync();
-			var pointer = f.pointer();
+			@NotNull Point pointer = f.pointer();
 			f.move(sign * 25, 0);
 			assertEquals(pointer, f.pointer());
 			assertEquals(sign * 25, f.gesture.horizontalTravel(), "a collapsed viewport still qualifies only fresh raw input");
@@ -388,7 +548,7 @@ class InventoryGestureTest {
 	}
 
 	@Test void focusingBackSuppressesWheelUntilPhysicalReentry() {
-		var f = new Fixture(11, true, false);
+		@NotNull Fixture f = new Fixture(11, true, false);
 		assertEquals(InventoryGesture.Action.NONE, f.move(-1000, 0));
 		assertTrue(f.gesture.isBackSideFocused()); f.wheel(3);
 		assertEquals(0, f.list.selectedIndex());
@@ -399,7 +559,7 @@ class InventoryGestureTest {
 
 	@Test void wheelSuppressionDoesNotDependOnOptionalBackGestures() {
 		for (boolean enabled : List.of(false, true)) {
-			var f = new Fixture(11, enabled, false);
+			@NotNull Fixture f = new Fixture(11, enabled, false);
 			f.move(-75, 0);
 			assertTrue(f.gesture.isBackSideFocused());
 			assertFalse(f.wheel(1));
@@ -409,7 +569,7 @@ class InventoryGestureTest {
 	}
 
 	@Test void hoverModeForwardStillReturnsForwardAction() {
-		var f = new Fixture(11, true, false);
+		@NotNull Fixture f = new Fixture(11, true, false);
 		assertEquals(InventoryGesture.Action.NONE, f.move(-75, 0));
 		assertTrue(f.gesture.isBackSideFocused());
 		assertEquals(InventoryGesture.Action.FORWARD, f.move(300, 0),
@@ -418,7 +578,7 @@ class InventoryGestureTest {
 	}
 
 	@Test void hoverBackFocusClearsPartialWheelUnlockTravel() {
-		var f = new Fixture(11, true, false);
+		@NotNull Fixture f = new Fixture(11, true, false);
 		assertTrue(f.wheel(2));
 		assertEquals(2, f.list.selectedIndex()); assertEquals(20, f.screenY(), EPS);
 		f.move(0, 10);
@@ -436,14 +596,14 @@ class InventoryGestureTest {
 	}
 
 	@Test void alignmentCannotSelectFreezeDiscoveryUnlockWheelOrChangeSideProgress() {
-		var f = new Fixture(11, false, false);
+		@NotNull Fixture f = new Fixture(11, false, false);
 		f.wheel(2); f.move(0, 10); f.move(60, 0);
 		f.viewport = new SpatialController.Viewport(500, 300, 8, -7);
 		f.controller.constrainPointer(f.viewport, 50); f.sync();
 		assertEquals("k2", f.list.selectedKey()); assertEquals(10, f.gesture.horizontalTravel());
 		double y = f.pointer().y(); f.move(0, 8);
 		assertEquals(y + 4, f.pointer().y(), EPS, "alignment did not pay or reset the signed unlock toll");
-		var pristine = new Fixture(2, false, false);
+		@NotNull Fixture pristine = new Fixture(2, false, false);
 		assertEquals(List.of("k0", "k1"),
 			pristine.list.snapshot().entries().stream().map(InventoryListModel.Entry::key).toList(),
 			"precondition: two discovered keys");
@@ -459,7 +619,7 @@ class InventoryGestureTest {
 	}
 
 	@Test void nonfiniteInputNeverPoisonsPointerSelectionOrFractions() {
-		var f = new Fixture(11, false, false); f.wheel(0.75);
+		@NotNull Fixture f = new Fixture(11, false, false); f.wheel(0.75);
 		for (double bad : new double[] {Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY}) {
 			assertEquals(0, f.gesture.horizontalDelta(bad, 1));
 			assertEquals(0, f.gesture.verticalDelta(bad)); assertFalse(f.gesture.wheelRows(bad));
@@ -470,7 +630,7 @@ class InventoryGestureTest {
 	@Test void retraceUsesTheFixedMidEdgeAndNetPhysicalDistanceInBothDirections() {
 		for (double sign : List.of(-1.0, 1.0)) {
 			for (double y : List.of(-17.0, 0.0, 17.0)) {
-				var f = new Fixture(11, true, sign > 0);
+				@NotNull Fixture f = new Fixture(11, true, sign > 0);
 				f.moveToScreenY(y + f.viewport.centerY() + f.viewport.viewY());
 				assertFalse(f.backSample(sign * 85, 0, 10, 100)); // edge plus 35: focused but too short.
 				assertTrue(f.gesture.isBackSideFocused());
@@ -482,7 +642,7 @@ class InventoryGestureTest {
 	}
 
 	@Test void reachingTheScreenEdgeOrAddingRawOvershootCannotSupplyARealBackStroke() {
-		var f = new Fixture(11, true, false);
+		@NotNull Fixture f = new Fixture(11, true, false);
 		f.left = -160.5; // just ten real pixels outside the Back edge are reachable.
 		f.moveToScreenY(67.5);
 		assertFalse(f.backSample(-500, 0, 10, 100));
@@ -493,11 +653,11 @@ class InventoryGestureTest {
 	}
 
 	@Test void splitOutboundSamplesUseNetDirectionWithoutMovingFrozenYOrPayingTheWheelLock() {
-		var f = new Fixture(11, true, false);
+		@NotNull Fixture f = new Fixture(11, true, false);
 		assertTrue(f.wheel(2));
 		assertFalse(f.backSample(-100, 0, 10, 200), "off-lane horizontal full stroke is not a return");
-		var pointer = f.pointer();
-		double @Unmodifiable [] vertical = {5, -3, 4};
+		@NotNull Point pointer = f.pointer();
+		double @NotNull @Unmodifiable [] vertical = {5, -3, 4};
 		for (int i = 0; i < vertical.length; i++) assertFalse(f.backSample(0, vertical[i], 50 + i, 200));
 		assertEquals(pointer, f.pointer());
 		assertEquals(2, f.list.selectedIndex());

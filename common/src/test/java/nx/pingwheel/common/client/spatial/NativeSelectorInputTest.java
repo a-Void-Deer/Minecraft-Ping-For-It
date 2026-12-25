@@ -1,15 +1,19 @@
 package nx.pingwheel.common.client.spatial;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.junit.jupiter.api.Test;
 
+import nx.pingwheel.common.config.InventoryInteractionMode;
 import nx.pingwheel.common.config.SpatialSelectorSettings;
 import nx.pingwheel.common.domain.BlockFace;
+import nx.pingwheel.common.domain.PingType;
 import nx.pingwheel.common.domain.PingTypeCatalog;
 import nx.pingwheel.common.domain.ResolvedTarget;
 import nx.pingwheel.common.domain.Target;
@@ -100,6 +104,8 @@ class NativeSelectorInputTest {
 				new SpatialSelectorSession.InventoryRow<>("c", "c", 1L, "minecraft:stone", Status.READY, "opaque:c")),
 			List.of(attention), attention);
 		var preferences = navigationPreferences();
+		// Full-mapping endpoints and first-row entry are this fixture's precondition.
+		preferences.setInventoryInteractionMode(InventoryInteractionMode.FULL_MAPPING);
 		var session = new SpatialSelectorSession<>(target, Map.of(), preferences.snapshot(), fence,
 			(ignored, requestedFence) -> new SpatialSelectorSession.ContentProjection<>(fence, 1, false, Status.READY, List.of(), preview),
 			new SpatialSelectorSession.ListGeometry(3, 180, 17, 20, 19, 85));
@@ -193,17 +199,22 @@ class NativeSelectorInputTest {
 
 	@Test
 	void endlessAlternatingGuiCallbacksMoveAndReturnTheSharedListPointerWithoutTrailOrSelectionDrift() {
-		var target = new SpatialSelectorSession.CapturedTarget("ordinary", new ResolvedTarget(
+		SpatialSelectorSession.@NotNull CapturedTarget target = new SpatialSelectorSession.CapturedTarget("ordinary", new ResolvedTarget(
 			new Target.BlockTarget("minecraft:overworld", 1, 2, 3, "minecraft:chest"),
 			TargetTypeCatalog.builtIn().findById("entity_block").orElseThrow()), Optional.of(BlockFace.NORTH), Optional.empty());
-		var fence = new SpatialSelectorSession.ContentFence(31, 42, 53, "ordinary");
-		var attention = PingTypeCatalog.builtIn().findById("attention").orElseThrow();
-		var preview = new SpatialSelectorSession.InventoryPreview<String>("inventory", Status.READY,
+		SpatialSelectorSession.@NotNull ContentFence fence = new SpatialSelectorSession.ContentFence(31, 42, 53, "ordinary");
+		@NotNull PingType attention = PingTypeCatalog.builtIn().findById("attention").orElseThrow();
+		SpatialSelectorSession.@NotNull InventoryPreview<@NotNull String> preview = new SpatialSelectorSession.InventoryPreview<>("inventory", Status.READY,
 			List.of(new SpatialSelectorSession.InventoryRow<>("a", "a", 3L, "minecraft:stone", Status.READY, "opaque:a"),
 				new SpatialSelectorSession.InventoryRow<>("b", "b", 2L, "minecraft:stone", Status.READY, "opaque:b")),
 			List.of(attention), attention);
-		var preferences = navigationPreferences();
-		var session = new SpatialSelectorSession<>(target, Map.of(), preferences.snapshot(), fence,
+		@NotNull SpatialSelectorSettings preferences = navigationPreferences();
+		preferences.setInventoryInteractionMode(InventoryInteractionMode.FREE);
+		preferences.setVirtualPointerSensitivity(BigDecimal.ONE);
+		preferences.setInventoryWheelAcceleration(BigDecimal.ZERO);
+		preferences.setGestureAwarenessEnabled(false);
+		preferences.setShowTrail(true);
+		@NotNull SpatialSelectorSession<@NotNull String> session = new SpatialSelectorSession<>(target, Map.of(), preferences.snapshot(), fence,
 			(ignored, requestedFence) -> new SpatialSelectorSession.ContentProjection<>(fence, 1, false, Status.READY, List.of(), preview),
 			new SpatialSelectorSession.ListGeometry(3, 180, 17, 20, 19, 85));
 		session.open(0);
@@ -216,20 +227,31 @@ class NativeSelectorInputTest {
 		long inventoryEnteredAt = inventoryMoveAt + preferences.getDwellMillis();
 		session.tick(inventoryEnteredAt);
 		assertTrue(session.snapshot().inventory().open());
-		var before = session.snapshot().radial();
+		NativeSelectorInput.@NotNull Frame owned = frame(1200, 600, true, false);
+		session.constrainPointer(new SpatialController.Viewport(owned.guiWidth(), owned.guiHeight(), -200, 100), inventoryEnteredAt + 1);
+		SpatialController.@NotNull Snapshot before = session.snapshot().radial();
+		assertEquals(new SpatialController.Point(200, -100), before.pointer());
+		// Height 17 + 2*20 + 19 = 76: a spans [-121,-101), b spans [-101,-81).
+		assertEquals("b", session.snapshot().inventory().selectedKey());
+		assertTrue(session.snapshot().inventoryView().selectedRowCommittable());
 
-		var owned = frame(1200, 600, true, false);
-		var input = new NativeSelectorInput(session);
+		@NotNull NativeSelectorInput input = new NativeSelectorInput(session);
 		input.open(); input.prime(600, 400, owned);
-		for (int sample = 0; sample < 2000; sample++) {
-			input.onMove(7, 600 + (sample % 2 == 0 ? 2 : 0), 400, owned, inventoryEnteredAt + 1L + sample);
-			assertEquals(before.pointer().x() + (sample % 2 == 0 ? 1 : 0), session.snapshot().radial().pointer().x());
+		long now = inventoryEnteredAt + 1;
+		for (int sample = 0; sample < 2 * 2000; sample++) {
+			boolean outward = sample % 2 == 0;
+			assertTrue(input.onMove(7, outward ? 602 : 600, 400, owned, ++now));
+			SpatialSelectorSession.@NotNull Snapshot current = session.snapshot();
+			assertEquals(new SpatialController.Point(outward ? 201 : 200, -100), current.radial().pointer());
+			assertEquals("b", current.inventory().selectedKey());
+			assertEquals(before.trailSequence(), current.radial().trailSequence());
 		}
 
 		assertEquals(before.pointer(), session.snapshot().radial().pointer(), "balanced callbacks return to the starting pointer");
 		assertEquals(before.trail(), session.snapshot().radial().trail(), "list input appends no trail");
-		assertEquals("a", session.snapshot().inventory().selectedKey());
+		assertEquals("b", session.snapshot().inventory().selectedKey());
 		assertNull(session.snapshot().radial().dwellWindow());
+		assertEquals("opaque:b", assertInstanceOf(SelectorIntent.SelectInventory.class, session.releaseIntent(now + 1)).reference());
 	}
 
 	@Test

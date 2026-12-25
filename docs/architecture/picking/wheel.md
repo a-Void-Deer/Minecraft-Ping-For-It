@@ -335,10 +335,11 @@ When the player goes Back, the parent moves to the pointer rather than the
 pointer jumping to the parent:
 
 1. Apply the triggering physical input and confine the pointer to the viewport.
-2. Remove one level. Translate every remaining menu origin and parent or row
-   anchor by the vector from the returned parent's origin to the pointer.
-   The logical pointer stays where the input left it. Returning from an item
-   to the [inventory list](#inventory-list) may then synchronize its screen Y.
+2. Remove one level. Move the parent menu's origin to the pointer. Move every
+   remaining menu, the inventory panel and their anchors by the same distance
+   in the same direction. The pointer stays in place during this move. On
+   return to the [inventory list](#inventory-list), the selector can then
+   adjust the pointer's height to match the selected row.
 3. Clear any pending turn or automatic placement. Reset the parent's travel,
    require a fresh stroke and start a new trail. On returning to a menu
    surface, clear the list's Back-side focus but preserve the shared block
@@ -350,10 +351,10 @@ discovery state and side orientation stay intact. On a radial parent,
 releasing immediately at the returned origin abandons the selection because
 the pointer is in the deadzone.
 
-A programmatic return, for example after data revocation or pruning the root,
-keeps the previous menu placement and row anchors. It does not count as user
-travel. A normal exit keeps the last displayed offset so the exit animation
-does not jump. A screen, world or connection discontinuity discards it.
+If the selector goes back automatically, for example when access is revoked,
+the menus, list and row anchors stay in place. This does not count as player
+movement. A normal exit keeps the last displayed offset so the animation does
+not jump. Changing screens, worlds or connections clears the offset.
 
 ### Confinement and relayout
 
@@ -368,11 +369,11 @@ pointer immediately.
 | --- | --- |
 | Physical radial input | The distance actually traveled after confinement counts toward gestures and adds trail points. |
 | [Inventory list](#inventory-list) input | The same confined pointer follows list rules. Bounded horizontal input at the screen edge can express side intent. The list records no trail. |
-| Projection or resize correction alone | Radial focus may change for a later release. The list retains a legal selected key rather than choosing a row from the corrected position. |
+| Viewport clipping, projection or resize correction alone | Radial focus may change for a later release. When the view pans, Free keeps the pointer with the panel. Full Mapping keeps the pointer at the corresponding screen height. |
 
-A correction alone adds no trail or gesture travel. It cannot navigate to
-either side, advance a dwell, rearm held Back or satisfy any interaction
-threshold.
+Correcting the pointer does not draw a trail or count as player movement.
+It cannot change discovery order, trigger navigation, advance a dwell timer,
+unlock vertical movement or rearm held Back.
 
 An active radial menu placed by the caller, including an item menu, may need
 a new position after a resize or a change in clearance. Re-evaluate focus and
@@ -573,10 +574,10 @@ level.
 
 ### Inventory list
 
-Open inventory from Details to see items and fluids in one rectangular panel.
-Move vertically or scroll to select a row. Move toward Forward to open its
-menu when [content intent](#details) permits it. Back faces the parent menu.
-The same gestures apply to item and fluid rows.
+Open inventory from Details to see items and fluids in one panel. The
+interaction mode determines how you select a row.
+Move toward Forward to open that row's menu when [content intent](#details)
+permits it. Back faces the parent menu.
 
 Apply [inventory selection stay-open](#inventory-selection-stay-open) first.
 If the release goes to the list, it can submit only the selected row. The
@@ -598,6 +599,15 @@ quantities, ordering, folding and selection, and
 [preview failures and retries](../presentation/inventory.md#preview-attempts-retry-and-no-progress-watchdog)
 for what happens to the Details entry and an open list after terminal failure.
 
+#### Interaction modes
+
+The mode in effect when capture begins applies until the selector closes.
+
+| Mode | Which row is selected? | What does the mouse wheel move? |
+| --- | --- | --- |
+| Free | The row under the pointer. Outside the rows, releasing Ping sends nothing. | The list moves under the pointer. |
+| Full Mapping | The top of the screen selects the first row and the bottom selects the last. Positions in between select the nearest row along that range. | The pointer moves with the selection. The list follows it. |
+
 #### Panel and row menu placement
 
 The panel, including its header and footer, grows with the content. The
@@ -616,6 +626,11 @@ the held deadzone or stroke distances.
 The selected row anchors the child menu and its return. Place the child center
 one measured clearance forward from the panel edge and the same distance below
 the row. Back points to that row. Rebasing the pointer starts a fresh trail.
+Opening a menu stops list scrolling. The menu stays attached to the same row
+even if its index changes. If the panel shrinks in Free, the list shifts just
+enough to keep that row fully visible. Back returns the pointer to its center.
+If permissions change, the menu updates its choices. If the row disappears or
+loses its last available choice, the selector returns to the list automatically.
 
 The horizontal clearance must cover both the child menu's outer sector radius
 and the full extent of its localized Back frame toward the panel. Neither the
@@ -641,7 +656,8 @@ behind it gains emphasis on focus. The frame and its
   visible window or loses authorization, or when Back takes focus.
 - **Row menu open:** Show the list unfocused, without the direct-release
   border. Keep the panel, header, footer and only the entered row, identified
-  by its frozen key rather than the current index. The exterior Back frame
+  by its frozen key rather than the current index. In Free, the scrollbar and
+  footer hints are hidden while the row menu is open. The exterior Back frame
   and semicircle disappear with the other rows. Returning restores them and
   the other visible rows through the usual transitions.
 
@@ -662,6 +678,28 @@ only at a known unmanaged HUD entry. In a managed or unknown context, closing
 the clip could submit incomplete text. The wheel propagates the drawing
 failure without triggering that submission.
 
+Both modes can stop partway through a row. The header and footer stay put as
+the rows move. At the top and bottom, clip each row to the space between the
+header and footer. Its opacity follows the fraction still in view. For example,
+after scrolling down a quarter of a row, the top row shows three quarters of
+its height at 75% opacity. The next row at the bottom shows a quarter at 25%.
+Text, icons, backgrounds and borders move and fade together. Drawing uses the
+same row positions as selection and never advances the list.
+
+#### Free presentation
+
+Free reserves space for a narrow scrollbar and both footer hints so the
+panel stays the same width as they appear. Text and icons keep their size
+and clip to fit narrow panels. When the list can scroll, the scrollbar shows
+the visible portion of the list and follows it as it moves. Players cannot
+drag it. The wheel hint appears opposite Forward, shrinks to an icon if space
+is tight and dims when Back has focus.
+
+The header shows the selected position and total. During a scan, Free labels
+the total as the number of rows found so far. A narrow header drops the
+position first and keeps a `+` to show the scan is still running, even if
+only the `+` fits. Full Mapping shows the plain position and total.
+
 #### Returning from inventory
 
 Back uses the shared [Back-hover timer](#back-hover-return-state) to return
@@ -677,15 +715,14 @@ whole selector, the return to Details depends on what triggered it:
 - **Player goes Back:** Keep the logical pointer fixed. Move the remaining
   radial pattern so the Details origin lands on it, following the
   [user-return rules](#submenu-centering-and-view-translation).
-- **Programmatic return**, such as data revocation or pruning the root: place
-  the pointer on the parent's deadzone circumference in the frozen direction
-  of the inventory entry's center. The boundary is idle, so this neither
-  refocuses the entry nor commits it. It adds no physical travel or joining
-  trail stroke, cannot rearm held Back and does not count toward a fresh stroke.
-
-Viewport confinement still applies as the parent moves. If the desired point
-is temporarily outside the viewport, alignment completes when the projection
-makes it reachable. Fresh effective physical input overrides automatic placement.
+- **Selector goes back automatically:** Keep the menu in place. Put the pointer
+  on the edge of the parent's deadzone in the direction of the inventory entry
+  when the list opened. That point leaves the entry idle. Placing the pointer
+  adds no trail or gesture travel and cannot rearm held Back. If the point is
+  off screen, wait until it comes into view. In Free, releasing Ping while
+  that point is off screen cannot select a choice in Details. This also
+  applies if a resize moves the point off screen again. Moving the mouse
+  ends automatic placement.
 
 #### Selecting rows with the mouse and scroll wheel
 
@@ -697,36 +734,112 @@ submenu and a return to Details use the
 qualifying painted follower can hide the crosshair there. List input does not
 count as radial gesture travel.
 
-Vertical mouse selection uses absolute screen Y across the entire ordered
-list, not the visible row window or the panel's row height. For a GUI viewport
-of height `H`, the inclusive pixel-center interval from `0` to `H - 1` maps
-across all `N` discovered rows: the top selects the first row, the bottom the
-last, and downward movement advances toward later rows. Mouse selection leaves
-the pointer at its actual confined Y rather than snapping it to the selected
-row's representative screen Y. An empty list has no selected row, and a
-single-row list remains selectable without dividing by a nonexistent interval.
+Both modes accept fractional wheel steps. At either end, the selector discards
+extra movement in that direction. You can reverse direction immediately.
+Back focus suppresses manual wheel input. An empty list has no selection or
+row menu. A panel that fits just one row can still scroll through a longer list.
 
-On entry the list selects the first available row and places the pointer at
-the top of the screen. Scrolling temporarily takes over vertical selection:
+For [Preview's row ordering](../presentation/inventory.md#rows-ordering-and-completion),
+moving vertically to select a row counts as scrolling through that row's
+group. Automatically positioning the pointer or bringing a partial row fully
+into view does not count. Returning from a row menu preserves the row order
+and the block on repeated Back gestures. It resets progress toward Back or
+Forward and clears the history of Back gestures and wheel input.
 
-1. Keep fractional scroll amounts and advance by whole rows, stopping at
-   either endpoint. Back-side focus suppresses scrolling and row submission.
-2. On a whole-row step, move pointer Y to the resulting row's representative
-   screen Y. Lock mouse-driven Y and row selection against drift. X stays free.
-3. To unlock, accumulate raw, unscaled net vertical travel in GUI units.
-   Opposite movements cancel. Neither scrolling, aligning Y nor vertical input
-   suppressed by side intent counts toward the threshold.
-4. Apply the held pointer sensitivity only to the signed excess beyond the
-   threshold. Never replay the movement used to unlock. Sensitivity does not
-   scale row counts or automatic positioning.
+**Full Mapping.** The pointer starts at the top of the screen with the first
+available row selected. For a screen of height `H`, pixel centers from `0`
+through `H - 1` span the whole list. The selection follows the nearest row,
+with a tie going to the lower one. The pointer can stay between two row
+positions. The window follows that continuous position, keeping it near the
+center where possible. A single row remains selectable at any height.
 
-When rows arrive, the viewport or projection changes, or the player returns
-from a row menu, keep a legal selected key visible. Synchronize Y only when
-needed to keep the mapping consistent, even after a user return has moved the
-parent. This automatic positioning cannot change discovery order, contribute
-gesture or unlock travel, navigate, advance dwell, rearm held Back or add a
-joining trail stroke. Entering or leaving a row menu resets the relevant
-side gestures without reopening or re-sorting the list.
+One wheel step moves the pointer by the distance between adjacent row
+positions on the screen. Half a step moves it half that distance. Turning
+the wheel temporarily locks vertical mouse movement to prevent drift.
+Horizontal movement remains available. To unlock, move the mouse vertically:
+
+1. Count net vertical travel in GUI units before applying pointer sensitivity.
+   Opposite movements cancel. Wheel input and automatic alignment add nothing.
+2. Back focus clears this distance. Moving toward Forward pauses the count.
+3. At the threshold, vertical control returns to the mouse. Only travel beyond
+   the threshold moves the pointer, scaled by the held sensitivity.
+
+Full Mapping keeps the selected row in view while it remains available. This
+applies when rows arrive or change order, when the view pans or resizes and
+when you return from a row menu. The selector adjusts the pointer's height
+as needed to keep that row selected.
+
+**Free.** When the first rows and panel measurements are available, the
+pointer starts at the center of the panel. If that point falls outside the
+rows, it moves to the center of the nearest one. This placement clears any
+side gesture begun while the panel was empty. Reopening the list starts a
+new visit.
+
+Only the visible part of a row can be selected. The line between two rows
+belongs to the lower one. The header, footer and space outside the panel have
+no direct target. The strip reserved for the scrollbar also has no target,
+even when the scrollbar is hidden. On release, the selector checks the row
+under the pointer against the latest Preview and permissions. If there is no
+valid target, it sends no Ping.
+
+Turning the wheel slides the list under the pointer. The pointer stays free
+to move in either direction. For example, if you point at the third row and
+scroll down one row, releasing Ping selects the fourth entry. If the whole
+list fits, turning the wheel leaves the target alone.
+
+Wheel Sensitivity sets the distance per step. Wheel Acceleration measures how
+far you turn the wheel in one direction over a short time. The faster you turn
+it, the farther each step can move the list. Pause or reverse direction to
+make a fine adjustment.
+
+**Revealing a partial row in Free.** As soon as a partly visible row reaches
+the pointer, the list scrolls just far enough to show that row in full. This
+takes 200 ms, or happens immediately with reduced motion. You can release on
+the row at any point. Moving off it or turning the wheel interrupts the motion
+and the selector checks the new position. Opening the row menu finishes the
+movement first so the menu can use the row's final center.
+
+A touchpad can report one wheel step in several pieces. The selector adds
+up the movement you supplied and leaves out the distance it moved to reveal
+the row. Four quarter steps at the same instant therefore give the same result
+as one whole step, even with reduced motion. After a pause or a change of
+direction, the next step starts from the position you see.
+
+**Changes to the list.** When rows arrive or the panel changes size, Free
+keeps the selected entry at the same height in the panel where possible,
+even between whole rows. If the panel shrinks, the list moves that entry
+only as far as needed to fit. A pan moves the panel and pointer together.
+Automatic placement follows the [viewport limits](#confinement-and-relayout)
+and gives way to player input. Moving a side boundary or correcting the pointer
+clears the old Back gesture history. A count update alone leaves it intact.
+
+#### Free edge scrolling
+
+While the list is active and owns mouse input, the pointer's height controls
+automatic scrolling. Above the rows, the list scrolls up. Below them, it
+scrolls down. This includes the header and footer and extends to either side
+of the panel. Scrolling starts without a delay and stops when the pointer
+returns to the height of the rows. You can leave the pointer still, turn the
+wheel or keep browsing after releasing Ping in stay-open mode.
+
+Measure the distance from the top or bottom of the row area to the matching
+screen edge. At the standard rate:
+
+- Through the first 25% of that distance, the list moves at three rows per
+  second.
+- Beyond that point, speed increases linearly with distance. At the screen
+  edge it reaches 20 rows per second or one fifth of all discovered item and
+  fluid rows per second, whichever is greater.
+
+Inventory Edge Scroll Rate scales the entire curve. As Preview discovers
+more rows, the speed follows the new total. If the list reaches the end and
+more rows arrive, it continues scrolling while the pointer remains beyond
+the rows.
+
+Each frame counts at most 50 ms of movement. A longer pause cannot make the
+list jump by the full duration of the pause. The next frame continues from
+the current pointer position. Returning to a parent, opening a row menu or
+closing the selector takes priority over scrolling.
 
 #### Moving toward Back or Forward
 
@@ -743,13 +856,24 @@ pixels. Do not add the two distances together.
 
 | Distance from the edge | Back side | Forward side |
 | --- | --- | --- |
-| At or inside the deadzone | No side intent. Normal row release. | No side intent. Normal row release. |
-| Beyond the deadzone but short of the stroke | Show the hint and freeze pointer Y and mouse selection. Focus Back and suppress row release. | Show the hint and freeze pointer Y and mouse selection. This side does not cancel row release. |
+| At or inside the deadzone | No Back gesture yet. | No Forward gesture yet. |
+| Beyond the deadzone but short of the stroke | Hold the pointer at its current height. Show the hint, focus Back and suppress row release. | Hold the pointer at its current height and show the hint. Full Mapping still permits direct release. |
 | Stroke reached outside the deadzone | Allow [Back dwell](#back-hover-return-state), not an immediate return. [Back gestures](#headless-spatial-menu-model) can still return early. | Enter the selected row's menu only if [Details](#details) permits it. Disabled Forward never acts as Back. |
 
-When the two distances coincide, landing exactly on the boundary still leaves
-ordinary release intact. A further sample moving outward past it establishes
-side intent and can navigate, even though progress is capped at the stroke.
+When the two distances coincide, landing exactly on the boundary does not
+start a side gesture. Moving farther out can trigger navigation even though
+progress is capped at the stroke distance.
+
+In Free, move sideways from a row toward Forward to open its menu. You can
+cross the scrollbar on the way. If you release after leaving the row but
+before its menu opens, the selector sends nothing. Starting from the header,
+footer or empty space cannot open a menu for a row you pointed at earlier.
+
+While a side gesture holds the pointer at one height, vertical mouse movement
+can still help identify a Back turn. For diagonal moves, only the portion that
+accompanies actual horizontal travel on screen counts toward the turn. Going
+straight across to Forward clears that history. A single mouse movement can
+navigate at most once.
 
 **At the screen edge.** A real panel-edge crossing takes priority. If the
 pointer then reaches the edge of the screen, raw outward GUI input left over
@@ -775,8 +899,8 @@ hold. Changes apply to the next interaction.
    radial menu, keep it open without committing. This applies even over Back
    or inside the row menu's deadzone. The session retains its token, preview,
    settings and native input ownership.
-2. **Browse:** Scroll vertically to select rows. Back from a row menu returns
-   to the list without ending the session.
+2. **Browse:** Use the current [interaction mode](#interaction-modes) to choose
+   a row. Back from a row menu returns to the list without ending the session.
 3. **Press the same Ping key again:** Tap and release on an available choice
    to commit once under the ordinary release rules. Send SELECT before CLOSE.
    Holding to the frozen long-press threshold instead cancels and closes the
@@ -844,8 +968,8 @@ travel. There is no reset or recentering on each frame.
 Only vanilla's automatic re-grab on press is suppressed while the wheel is
 open. The selector consumes every scroll callback for the window it owns
 before vanilla can act, even horizontal-only or zero-vertical input. Only the
-[inventory list](#inventory-list) uses vertical scrolling to select rows and
-align pointer Y. Radial menus discard the amount without moving the pointer.
+[inventory list](#inventory-list) uses vertical scrolling. Radial menus
+discard the amount without moving the pointer.
 Outside selector ownership, scrolling passes through to vanilla unchanged.
 
 **End of ownership.** Closing, changing windows, losing focus, a screen taking
