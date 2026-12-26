@@ -506,6 +506,7 @@
   ,"pingforit.spatial.inventory.back": "Atrás"
   ,"pingforit.spatial.inventory.forward": "Adelante"
   ,"pingforit.spatial.inventory.scroll_hint": "Rueda ↕ Desplazar la lista"
+  ,"pingforit.spatial.inventory.mouse_hint": "Ratón ↕ Mover arriba/abajo"
   ,"pingforit.spatial.inventory.discovered": "Filas encontradas: %s"
   ,"pingforit.spatial.inventory.discovered_position": "Fila %1$s · Total parcial: %2$s"
   ,"pingforit.spatial.reserved": "Reservado"

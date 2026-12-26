@@ -502,6 +502,7 @@
   ,"pingforit.spatial.inventory.back": "Back"
   ,"pingforit.spatial.inventory.forward": "Forward"
   ,"pingforit.spatial.inventory.scroll_hint": "Mouse wheel ↕ Scroll"
+  ,"pingforit.spatial.inventory.mouse_hint": "Mouse ↕ Move up/down"
   ,"pingforit.spatial.inventory.discovered": "%s found"
   ,"pingforit.spatial.inventory.discovered_position": "Row %1$s · %2$s found"
   ,"pingforit.spatial.reserved": "Reserved"

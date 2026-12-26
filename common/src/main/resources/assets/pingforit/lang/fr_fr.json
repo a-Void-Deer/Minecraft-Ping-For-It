@@ -506,6 +506,7 @@
   ,"pingforit.spatial.inventory.back": "Retour"
   ,"pingforit.spatial.inventory.forward": "Suivant"
   ,"pingforit.spatial.inventory.scroll_hint": "Molette ↕ Faire défiler"
+  ,"pingforit.spatial.inventory.mouse_hint": "Souris ↕ Monter/descendre"
   ,"pingforit.spatial.inventory.discovered": "Lignes trouvées : %s"
   ,"pingforit.spatial.inventory.discovered_position": "Ligne %1$s · Total provisoire : %2$s"
   ,"pingforit.spatial.reserved": "Réservé"

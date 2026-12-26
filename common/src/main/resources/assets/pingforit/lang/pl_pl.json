@@ -452,6 +452,7 @@
   ,"pingforit.spatial.inventory.back": "Wstecz"
   ,"pingforit.spatial.inventory.forward": "Dalej"
   ,"pingforit.spatial.inventory.scroll_hint": "Kółko ↕ przewiń listę"
+  ,"pingforit.spatial.inventory.mouse_hint": "Mysz ↕ przesuń w górę/dół"
   ,"pingforit.spatial.inventory.discovered": "Znaleziono: %s"
   ,"pingforit.spatial.inventory.discovered_position": "Wiersz %1$s · znaleziono %2$s"
   ,"pingforit.spatial.reserved": "Zarezerwowane"

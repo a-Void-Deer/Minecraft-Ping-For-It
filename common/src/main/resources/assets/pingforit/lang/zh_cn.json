@@ -500,6 +500,7 @@
   ,"pingforit.spatial.inventory.back": "返回"
   ,"pingforit.spatial.inventory.forward": "前进"
   ,"pingforit.spatial.inventory.scroll_hint": "滚轮 ↕ 滚动列表"
+  ,"pingforit.spatial.inventory.mouse_hint": "鼠标 ↕ 上下移动"
   ,"pingforit.spatial.inventory.discovered": "已发现 %s 项"
   ,"pingforit.spatial.inventory.discovered_position": "第 %1$s 项 · 已发现 %2$s 项"
   ,"pingforit.spatial.reserved": "预留"

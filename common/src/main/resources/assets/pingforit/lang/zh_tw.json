@@ -454,6 +454,7 @@
   ,"pingforit.spatial.inventory.back": "返回"
   ,"pingforit.spatial.inventory.forward": "前進"
   ,"pingforit.spatial.inventory.scroll_hint": "滾輪 ↕ 捲動清單"
+  ,"pingforit.spatial.inventory.mouse_hint": "滑鼠 ↕ 上下移動"
   ,"pingforit.spatial.inventory.discovered": "已發現 %s 項"
   ,"pingforit.spatial.inventory.discovered_position": "第 %1$s 項 · 已發現 %2$s 項"
   ,"pingforit.spatial.reserved": "保留"

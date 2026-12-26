@@ -452,6 +452,7 @@
   ,"pingforit.spatial.inventory.back": "Geri"
   ,"pingforit.spatial.inventory.forward": "İleri"
   ,"pingforit.spatial.inventory.scroll_hint": "Tekerlek ↕ listeyi kaydır"
+  ,"pingforit.spatial.inventory.mouse_hint": "Fare ↕ yukarı/aşağı hareket et"
   ,"pingforit.spatial.inventory.discovered": "Bulunan: %s"
   ,"pingforit.spatial.inventory.discovered_position": "Satır %1$s · %2$s bulundu"
   ,"pingforit.spatial.reserved": "Ayrılmış"

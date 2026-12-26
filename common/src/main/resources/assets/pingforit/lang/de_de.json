@@ -501,6 +501,7 @@
   ,"pingforit.spatial.inventory.back": "Zurück"
   ,"pingforit.spatial.inventory.forward": "Vorwärts"
   ,"pingforit.spatial.inventory.scroll_hint": "Mausrad ↕ Liste scrollen"
+  ,"pingforit.spatial.inventory.mouse_hint": "Maus ↕ Nach oben/unten bewegen"
   ,"pingforit.spatial.inventory.discovered": "%s gefunden"
   ,"pingforit.spatial.inventory.discovered_position": "Zeile %1$s · %2$s gefunden"
   ,"pingforit.spatial.reserved": "Reserviert"

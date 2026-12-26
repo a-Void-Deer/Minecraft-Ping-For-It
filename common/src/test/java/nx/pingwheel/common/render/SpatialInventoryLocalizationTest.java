@@ -21,16 +21,17 @@ import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * Pins the inventory localization contract of the native spatial overlay: the
- * keys {@link SpatialOverlayRenderer} resolves directly, the runtime scroll
- * hint and discovery counts, and the inventory status vocabulary stay present,
- * literal and aligned across every bundled locale. Exact wording is not
- * asserted.
+ * keys {@link SpatialOverlayRenderer} resolves directly, the runtime scroll and
+ * pointer hints, and discovery counts, and the inventory status vocabulary stay
+ * present, literal and aligned across every bundled locale. Exact wording is
+ * not asserted outside the confirmed Chinese mouse hint.
  */
 @NotNullByDefault
 class SpatialInventoryLocalizationTest {
@@ -52,9 +53,11 @@ class SpatialInventoryLocalizationTest {
 		"pingforit.spatial.inventory.invalid",
 		"pingforit.spatial.inventory.component_too_long",
 		"pingforit.spatial.inventory.expired");
-	/** Literal runtime hint for scrolling the inventory list. */
+	/** Literal runtime hints for scrolling and moving vertically in the inventory list. */
+	private static final @NotNull String SCROLL_HINT_KEY = "pingforit.spatial.inventory.scroll_hint";
+	private static final @NotNull String MOUSE_HINT_KEY = "pingforit.spatial.inventory.mouse_hint";
 	private static final @NotNull @Unmodifiable List<@NotNull String> RUNTIME_LITERAL_KEYS = List.of(
-		"pingforit.spatial.inventory.scroll_hint");
+		SCROLL_HINT_KEY, MOUSE_HINT_KEY);
 	private static final @NotNull String DISCOVERED_KEY = "pingforit.spatial.inventory.discovered";
 	private static final @NotNull String DISCOVERED_POSITION_KEY =
 		"pingforit.spatial.inventory.discovered_position";
@@ -80,7 +83,7 @@ class SpatialInventoryLocalizationTest {
 		}
 	}
 
-	@Test void everyLocaleOwnsTheInventoryScrollHintAndDiscoveryCounts() throws IOException {
+	@Test void everyLocaleOwnsTheInventoryHintsAndDiscoveryCounts() throws IOException {
 		for (@NotNull String locale : LOCALES) {
 			@NotNull JsonObject json = read(locale);
 			for (@NotNull String key : RUNTIME_LITERAL_KEYS) {
@@ -91,6 +94,19 @@ class SpatialInventoryLocalizationTest {
 			@NotNull String discoveredPosition = requirePresent(json, locale, DISCOVERED_POSITION_KEY);
 			assertStringArguments(discoveredPosition, locale + ":" + DISCOVERED_POSITION_KEY, 1, 1);
 		}
+	}
+
+	@Test void everyLocaleDistinguishesTheMovementHintsAndKeepsTheVerticalArrow() throws IOException {
+		for (@NotNull String locale : LOCALES) {
+			@NotNull JsonObject json = read(locale);
+			@NotNull String scroll = requireLiteral(json, locale, SCROLL_HINT_KEY);
+			@NotNull String mouse = requireLiteral(json, locale, MOUSE_HINT_KEY);
+			assertNotEquals(scroll, mouse, () -> "wheel and mouse hints must differ: " + locale);
+			assertTrue(scroll.contains("↕"), () -> "wheel hint must show the vertical arrow: " + locale);
+			assertTrue(mouse.contains("↕"), () -> "mouse hint must show the vertical arrow: " + locale);
+		}
+		assertEquals("鼠标 ↕ 上下移动", requireLiteral(read("zh_cn"), "zh_cn", MOUSE_HINT_KEY),
+			"the confirmed Chinese mouse hint is exact");
 	}
 
 	@Test void spatialInventoryKeySetsStayAlignedAcrossLocales() throws IOException {
