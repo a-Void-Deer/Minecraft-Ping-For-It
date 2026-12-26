@@ -153,10 +153,19 @@ class FullMappingMotionTest {
 
 	@Test void resetDropsBothGlideAndPendingRebound() {
 		assertEquals(2, motion.center(1.5, 0, false, CAPACITY));
-		motion.move(2, 3, 0, true, false, CAPACITY);
+		// Without a reset, a half step glides first and then rebounds.
+		@NotNull FullMappingMotion unreset = new FullMappingMotion();
+		unreset.move(0, 0.5, 0, true, false, CAPACITY);
+		double gliding = unreset.center(0.5, 52, false, CAPACITY);
+		assertTrue(gliding > 0 && gliding < 0.5);
+		assertTrue(unreset.center(0.5, 350, false, CAPACITY) > 1, "the half-row fixture rebounds without reset");
+
+		motion.move(0, 0.5, 0, true, false, CAPACITY);
 		motion.reset();
 		assertEquals(4, motion.center(4.25, 1, false, CAPACITY));
+		assertEquals(4, motion.center(4.25, 52, false, CAPACITY));
 		assertEquals(4, motion.center(4.25, 250, false, CAPACITY));
+		assertEquals(4, motion.center(4.25, 350, false, CAPACITY));
 	}
 
 	@Test void resetDropsAnInFlightShortSettle() {
