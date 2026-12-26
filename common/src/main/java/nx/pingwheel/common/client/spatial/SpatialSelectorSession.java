@@ -1502,7 +1502,8 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		return type != null && preview != null && allowedFor(key).contains(type);
 	}
 
-	private boolean isItemActive() {
+	/** True while the Ping Type menu for an inventory row is active. */
+	public boolean isItemActive() {
 		return active && itemKey != null && itemMenu(itemKey).equals(activeMenuId());
 	}
 

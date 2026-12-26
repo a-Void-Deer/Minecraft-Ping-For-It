@@ -107,6 +107,7 @@ class ClientPingRuntimeInteractionTest {
 	private int oldDangerWindow;
 	private double oldDangerAngle;
 	private boolean oldInventoryStay;
+	private boolean oldContentIntent;
 	private @NotNull InventoryInteractionMode oldInventoryMode = InventoryInteractionMode.FREE;
 	private @NotNull BigDecimal oldPointerSensitivity = BigDecimal.ONE;
 	private @NotNull BigDecimal oldInventoryEdgeRate = BigDecimal.ONE;
@@ -129,6 +130,7 @@ class ClientPingRuntimeInteractionTest {
 		oldDangerWindow = config.getDoubleClickDangerWindowMs();
 		oldDangerAngle = config.getDoubleClickDangerAngleDegrees();
 		oldInventoryStay = config.getSpatialSelector().isInventorySelectionStayOpenEnabled();
+		oldContentIntent = config.getSpatialSelector().isContentIntentEnabled();
 		oldInventoryMode = config.getSpatialSelector().getInventoryInteractionMode();
 		oldPointerSensitivity = config.getSpatialSelector().getVirtualPointerSensitivity();
 		oldInventoryEdgeRate = config.getSpatialSelector().getInventoryEdgeScrollRate();
@@ -166,6 +168,7 @@ class ClientPingRuntimeInteractionTest {
 		config.setDoubleClickDangerWindowMs(oldDangerWindow);
 		config.setDoubleClickDangerAngleDegrees(oldDangerAngle);
 		config.getSpatialSelector().setInventorySelectionStayOpenEnabled(oldInventoryStay);
+		config.getSpatialSelector().setContentIntentEnabled(oldContentIntent);
 		config.getSpatialSelector().setInventoryInteractionMode(oldInventoryMode);
 		config.getSpatialSelector().setVirtualPointerSensitivity(oldPointerSensitivity);
 		config.getSpatialSelector().setInventoryEdgeScrollRate(oldInventoryEdgeRate);
@@ -501,6 +504,45 @@ class ClientPingRuntimeInteractionTest {
 		settings.setInventoryEdgeScrollRate(BigDecimal.valueOf(2));
 		settings.setReduceMotion(true);
 		return new Fixture();
+	}
+
+	private static @NotNull List<InventoryS2CPacket.@NotNull Entry> itemMenuRowsWithK2() {
+		@NotNull List<InventoryS2CPacket.@NotNull Entry> rows = new ArrayList<>(stoneRows(30));
+		rows.set(2, row("k2", 998));
+		rows.set(3, row("k3", 997));
+		return rows;
+	}
+
+	private static @NotNull List<InventoryS2CPacket.@NotNull Entry> itemMenuRowsWithoutK2() {
+		@NotNull List<InventoryS2CPacket.@NotNull Entry> rows = new ArrayList<>(itemMenuRowsWithK2());
+		rows.remove(2);
+		return rows;
+	}
+
+	/** Opens the centered k2 row menu from its Forward side. */
+	private static @NotNull Fixture openFreeK2ItemMenu(long time) {
+		@NotNull Fixture f = freeEdgeFixture();
+		f.openListRows(itemMenuRowsWithK2());
+		assertEquals("ITEM:k2", f.snapshot().inventory().selectedKey());
+		@NotNull SpatialInventoryLayout panel = f.listPanel();
+		double forward = f.snapshot().inventoryView().backLeft() ? 1 : -1;
+		f.move(forward * (panel.width() / 2 + 1), 0, time);
+		assertFalse(f.snapshot().inventoryView().selectedRowCommittable());
+		f.move(forward * f.snapshot().settings().stroke(), 0, time + 10);
+		assertTrue(f.snapshot().radial().menus().getLast().menuId().contains(":item:"));
+		assertEquals("ITEM:k2", f.snapshot().inventoryView().retainedRowKey());
+		return f;
+	}
+
+	/** Holds the item menu's Back at its row anchor before the Back dwell can complete. */
+	private static void holdFreeItemMenuBack(@NotNull Fixture f, long time) {
+		@NotNull SpatialController.MenuView item = f.menu();
+		@NotNull String back = item.choices().stream().filter(SpatialController.ChoiceView::back).findFirst().orElseThrow().id();
+		SpatialController.@Nullable Point pointer = f.snapshot().radial().pointer();
+		assertNotNull(pointer);
+		f.move(item.parentOrigin().x() - pointer.x(), item.parentOrigin().y() - pointer.y(), time);
+		assertEquals(back, f.menu().focusId(), "the pointer holds the item menu Back before the dwell completes");
+		assertEquals("ITEM:k2", f.snapshot().inventoryView().retainedRowKey());
 	}
 
 	@Test void shortPressKeepsPressTargetAndRayDespiteCameraMoveAndOpensHeldPreviewOnlyOnce() {
@@ -2055,6 +2097,41 @@ class ClientPingRuntimeInteractionTest {
 		assertEquals(10, selected.baselineId(), "release used the refreshed preview reference");
 		assertEquals(2, selected.stateRevision());
 		assertTrue(f.creates().isEmpty());
+	}
+
+	@Test void freeRemovedItemMenuReleaseClosesWithoutSubmittingTheListRowUnderThePointer() {
+		ClientConfig.HANDLER.getConfig().getSpatialSelector().setContentIntentEnabled(true);
+		@NotNull Fixture f = openFreeK2ItemMenu(690);
+		long request = f.request();
+		holdFreeItemMenuBack(f, 710);
+		f.inventoryUpdate(800, 10, 2, 2, itemMenuRowsWithoutK2());
+		f.release(800);
+		assertTrue(f.selects().isEmpty(), "the release cannot submit k3 after its k2 row menu disappeared");
+		f.assertInventoryExit(request, null);
+		assertTrue(f.creates().isEmpty());
+	}
+
+	@Test void freeItemMenuBackReleaseStillCancelsAndLeafReleaseStillSubmitsAfterRefresh() {
+		ClientConfig.HANDLER.getConfig().getSpatialSelector().setContentIntentEnabled(true);
+		@NotNull Fixture back = openFreeK2ItemMenu(690);
+		long backRequest = back.request();
+		holdFreeItemMenuBack(back, 710);
+		back.release(800);
+		back.assertInventoryExit(backRequest, null);
+		assertTrue(back.creates().isEmpty());
+
+		@NotNull Fixture leaf = openFreeK2ItemMenu(690);
+		long leafRequest = leaf.request();
+		@NotNull String action = leaf.menu().choices().stream()
+			.filter(choice -> !choice.back() && !choice.disabled()).findFirst().orElseThrow().id();
+		leaf.focus(action, 710);
+		assertEquals(action, leaf.menu().focusId());
+		@NotNull List<InventoryS2CPacket.@NotNull Entry> refreshed = new ArrayList<>(itemMenuRowsWithK2());
+		refreshed.set(2, row("k2", 777));
+		leaf.inventoryUpdate(800, 10, 2, 2, refreshed);
+		leaf.release(800);
+		leaf.assertInventoryExit(leafRequest, "k2");
+		assertTrue(leaf.creates().isEmpty());
 	}
 
 	@ParameterizedTest @ValueSource(strings = {"frame-handoff", "callback-handoff", "resize-reprime", "frame-resize"})
