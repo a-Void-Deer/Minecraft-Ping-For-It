@@ -492,7 +492,12 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 	/** Settles raw GUI movement from either the pre-open trajectory or owned live input. */
 	@Override
 	public void moveGui(double deltaX, double deltaY, long nowMillis) {
-		if (!active || !Double.isFinite(deltaX) || !Double.isFinite(deltaY)) return;
+		moveGui(deltaX, deltaY, 0, nowMillis);
+	}
+
+	@Override
+	public void moveGui(double deltaX, double deltaY, double deltaYRoundoff, long nowMillis) {
+		if (!active || !Double.isFinite(deltaX) || !Double.isFinite(deltaY) || !Double.isFinite(deltaYRoundoff)) return;
 		if (isListActive()) {
 			alignListPointer(nowMillis);
 			@NotNull Point before = Objects.requireNonNull(radial.snapshot().pointer());
@@ -507,7 +512,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 			@Nullable Viewport currentViewport = viewport;
 			InventoryGesture.@NotNull Action navigation = gesture.moveHorizontal(rawDx, requestedDx, before.x(), after.x(), left, right,
 				currentViewport, pointerSensitivity);
-			if (currentViewport != null) after = moveListY(after, currentViewport, deltaY, nowMillis);
+			if (currentViewport != null) after = moveListY(after, currentViewport, deltaY, deltaYRoundoff, nowMillis);
 			if (freeList) {
 				boolean moved = effective.x() != 0 || before.y() != after.y();
 				if (moved) {
@@ -539,18 +544,23 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		synchronizeNavigation(nowMillis);
 	}
 
-	private @NotNull Point moveListY(@NotNull Point pointer, @NotNull Viewport viewport, double rawDy, long nowMillis) {
-		double dy = scalePointerDelta(gesture.verticalDelta(rawDy));
+	private @NotNull Point moveListY(@NotNull Point pointer, @NotNull Viewport viewport, double rawDy,
+		double rawRoundoff, long nowMillis) {
+		double admitted = gesture.verticalDelta(rawDy);
+		double dy = scalePointerDelta(admitted);
 		if (dy == 0) return pointer;
-		double requested = freeList ? dy + freeYRoundoff : dy;
+		// Sensitivity rounding can cancel conversion rounding (e.g. one third at 0.75x is exactly a quarter).
+		double correction = freeList ? freeYRoundoff + (rawRoundoff * pointerSensitivity
+			+ Math.fma(admitted, pointerSensitivity, -dy)) : 0;
+		double requested = Math.clamp(dy + correction, -Double.MAX_VALUE, Double.MAX_VALUE);
 		double moved = radial.moveExternalPointerWithoutTrail(0, requested, nowMillis).y();
 		@NotNull Point after = moved == 0 ? pointer : Objects.requireNonNull(radial.snapshot().pointer());
 		if (freeList) {
-			// Compensate only the controller's addition error across split samples.
+			// Subtract before adding the correction: dy + correction can round right back to dy.
 			// At either screen edge discard the entire difference, including clipped travel.
 			double top = -viewport.centerY() - viewport.viewY();
 			double bottom = viewport.height() - 1.0 - viewport.centerY() - viewport.viewY();
-			freeYRoundoff = after.y() > top && after.y() < bottom ? requested - moved : 0;
+			freeYRoundoff = after.y() > top && after.y() < bottom ? (dy - moved) + correction : 0;
 		} else if (moved != 0) gesture.selectAt(after.y(), viewport);
 		return after;
 	}

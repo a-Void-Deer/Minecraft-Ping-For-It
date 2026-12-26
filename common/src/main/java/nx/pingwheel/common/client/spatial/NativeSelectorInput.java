@@ -10,6 +10,10 @@ public final class NativeSelectorInput {
 
 	public interface Sink {
 		void moveGui(double deltaX, double deltaY, long nowMillis);
+		/** The signed part lost in Y conversion is for compensated pointer movement, not gesture input. */
+		default void moveGui(double deltaX, double deltaY, double deltaYRoundoff, long nowMillis) {
+			moveGui(deltaX, deltaY, nowMillis);
+		}
 		void scrollRows(double rows, long nowMillis);
 		/** Discard motion derived from the previous pointer baseline, not wheel input or selection. */
 		default void resetPointerInput() {}
@@ -68,9 +72,16 @@ public final class NativeSelectorInput {
 		if (!Double.isFinite(x) || !Double.isFinite(y)) { rePrime(); return true; }
 		if (!primed) { lastX = x; lastY = y; primed = true; return true; }
 		double dx = (x - lastX) * current.guiWidth() / current.windowWidth();
-		double dy = (y - lastY) * current.guiHeight() / current.windowHeight();
+		double nativeDy = y - lastY;
+		double numerator = nativeDy * current.guiHeight();
+		double dy = numerator / current.windowHeight();
 		lastX = x; lastY = y;
-		if (dx != 0.0 || dy != 0.0) sink.moveGui(dx, dy, nowMillis);
+		if (dx != 0.0 || dy != 0.0) {
+			// Recover both the product and division remainders in GUI units without changing the raw delta.
+			double roundoff = (Math.fma(nativeDy, current.guiHeight(), -numerator)
+				+ Math.fma(-dy, current.windowHeight(), numerator)) / current.windowHeight();
+			sink.moveGui(dx, dy, roundoff, nowMillis);
+		}
 		return true;
 	}
 
