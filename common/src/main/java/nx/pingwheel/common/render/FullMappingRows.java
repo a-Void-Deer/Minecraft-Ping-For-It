@@ -5,36 +5,33 @@ import org.jetbrains.annotations.NotNullByDefault;
 
 /** Immutable Full Mapping projection. Distances and offsets are in unscaled row heights. */
 @NotNullByDefault
-record FullMappingRows(int capacity, double center, double radius, double stride, double fadeDistance,
-	int first, int endExclusive) {
-	private static final double EDGE_SCALE = 0.3;
+record FullMappingRows(int capacity, double center, double radius, int first, int endExclusive) {
+	private static final double EDGE_SCALE = 0.7;
 	private static final double LOSS = 1.0 - EDGE_SCALE;
 	private static final double MEAN_SCALE = 1.0 - LOSS / 3.0;
+	private static final double EDGE_PITCH = EDGE_SCALE / MEAN_SCALE;
+	private static final double FADE_DISTANCE = 0.5;
+
+	private static double radius(int capacity) {
+		// Even strips center the two outer rows on the clip edges instead of
+		// squeezing an extra row into the strip. One slot keeps its half-row tie.
+		return Math.max(0.5, capacity / 2);
+	}
 
 	static @NotNull FullMappingRows of(@NotNull SpatialInventoryView view, int capacity) {
 		int total = view.rows().size(), selected = view.selectedIndex();
-		// At rest the scale floor must land on a real row on each side, even for
-		// an even number of slots. A single slot keeps its half-row clipping path.
-		double radius = Math.max(0.5, Math.floor(capacity / 2.0));
-		double fadeDistance = 0.5;
-		double stride = 1.0 / MEAN_SCALE;
-		if (capacity % 2 == 0) {
-			// Fit one more scaled row than logical slots. Keep half an outer row
-			// clear of the chrome, and shorten the constant-scale extension on
-			// tight strips so it never crowds its still-growing neighbor.
-			fadeDistance = Math.min(fadeDistance, radius * EDGE_SCALE / 2.0);
-			stride = (capacity / 2.0 - EDGE_SCALE / 2.0) / (radius * MEAN_SCALE + fadeDistance * EDGE_SCALE);
-		}
+		double radius = radius(capacity);
 		// A glide may cross either list end. Limit its lag only to keep the selected key visible.
 		double sample = view.mapping().center();
 		double center = selected >= 0 && selected < total ? Math.clamp(sample, selected - radius, selected + radius)
 			: Math.clamp(sample, 0, total - 1);
-		// In a one-row strip the row at the radius is already half clipped,
-		// so only another half scaled height can enter.
-		double reach = radius + (capacity == 1 ? 0.5 * MEAN_SCALE : fadeDistance);
+		// Beyond the radius the pitch is constant. Stop at whichever comes first:
+		// the end of the fade or the last sliver clearing the strip.
+		double room = capacity / 2.0 - radius + EDGE_SCALE / 2.0;
+		double reach = radius + Math.min(FADE_DISTANCE, room / EDGE_PITCH);
 		int first = Math.max(0, (int) Math.floor(center - reach) + 1);
 		int end = Math.min(total, (int) Math.ceil(center + reach));
-		return new FullMappingRows(capacity, center, radius, stride, fadeDistance, first, end);
+		return new FullMappingRows(capacity, center, radius, first, end);
 	}
 
 	double scale(int index) {
@@ -43,18 +40,26 @@ record FullMappingRows(int capacity, double center, double radius, double stride
 	}
 
 	double offset(int index) {
-		double delta = index - center;
-		double distance = Math.abs(delta), inside = Math.min(radius, distance);
-		double fraction = inside / radius;
-		// Integrate scale rather than multiplying the distance by the endpoint scale.
-		double area = inside * (1.0 - LOSS * fraction * fraction / 3.0) + EDGE_SCALE * (distance - inside);
-		return Math.copySign(area * stride, delta);
+		return project(index - center, radius);
+	}
+
+	static double projectedOffset(int capacity, double delta) {
+		return project(delta, radius(capacity));
+	}
+
+	private static double project(double delta, double radius) {
+		// Normalize the integral of the scale curve so the edge lands at the
+		// radius. Continue at its final pitch without a change in velocity.
+		double distance = Math.abs(delta);
+		if (distance >= radius) return Math.copySign(radius + (distance - radius) * EDGE_PITCH, delta);
+		double fraction = delta / radius;
+		return delta * (1.0 - LOSS * fraction * fraction / 3.0) / MEAN_SCALE;
 	}
 
 	double opacity(int index) {
 		double scale = scale(index);
-		double fade = Math.clamp(1.0 - (Math.abs(index - center) - radius) / fadeDistance, 0.0, 1.0);
-		if (capacity == 1) fade *= Math.clamp(0.5 + (0.5 - Math.abs(offset(index))) / scale, 0.0, 1.0);
-		return (0.54 + 0.46 * scale) * fade;
+		double fade = 1.0 - (Math.abs(index - center) - radius) / FADE_DISTANCE;
+		double exposed = 0.5 + (capacity / 2.0 - Math.abs(offset(index))) / scale;
+		return (0.54 + 0.46 * scale) * Math.clamp(Math.min(fade, exposed), 0.0, 1.0);
 	}
 }

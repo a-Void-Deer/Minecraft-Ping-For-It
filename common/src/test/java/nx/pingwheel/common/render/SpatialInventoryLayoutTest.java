@@ -267,25 +267,27 @@ class SpatialInventoryLayoutTest {
 	}
 
 	@Test
-	void fullMappingScaleLossIsQuadraticAndItsIntegratedPitchTightensTowardBothEdges() {
+	void fullMappingGrowsQuicklyFromBothEdgesThenMoreSlowlyNearTheCenter() {
 		@NotNull SpatialInventoryView view = new SpatialInventoryView("list", true, rows(30), 10, 6, 9,
 			true, Status.READY, 0, 0);
 		@NotNull SpatialInventoryLayout panel = SpatialInventoryLayout.of(view, 0, 0, 140, 26, 22, 26);
 		assertEquals(1, panel.rowScale(10));
 		assertEquals(1, panel.visibleFraction(10));
-		assertEquals(0.3, panel.rowScale(14), 1e-9);
-		assertEquals(4 * (1 - panel.rowScale(11)), 1 - panel.rowScale(12), 1e-9,
-			"doubling distance quadruples scale loss");
+		assertEquals(0.7, panel.rowScale(14), 1e-9);
+		double previousLoss = 0, previousPitch = Double.POSITIVE_INFINITY;
 		for (int distance = 1; distance <= 4; distance++) {
-			assertEquals(-panel.rowCenterY(10 - distance), panel.rowCenterY(10 + distance), 1e-9);
-			assertEquals(panel.rowScale(10 - distance), panel.rowScale(10 + distance));
-			assertTrue(panel.visibleFraction(10 + distance) < panel.visibleFraction(9 + distance));
+			int upper = 10 - distance, lower = 10 + distance;
+			assertEquals(-panel.rowCenterY(upper), panel.rowCenterY(lower), 1e-9);
+			assertEquals(panel.rowScale(upper), panel.rowScale(lower), 1e-9);
+			assertEquals(panel.visibleFraction(upper), panel.visibleFraction(lower), 1e-9);
+			assertTrue(panel.visibleFraction(lower) < panel.visibleFraction(lower - 1));
+			double loss = panel.rowScale(lower - 1) - panel.rowScale(lower);
+			double pitch = panel.rowCenterY(lower) - panel.rowCenterY(lower - 1);
+			assertTrue(loss > previousLoss, "the same step inward gains more scale near the edge");
+			assertTrue(pitch > 0 && pitch < previousPitch, "outer rows pack more closely");
+			previousLoss = loss;
+			previousPitch = pitch;
 		}
-		double inner = panel.rowCenterY(11) - panel.rowCenterY(10);
-		double next = panel.rowCenterY(12) - panel.rowCenterY(11);
-		double outer = panel.rowCenterY(13) - panel.rowCenterY(12);
-		assertTrue(inner > next && next > outer);
-		assertEquals(2 * (inner - next), next - outer, 1e-9, "pitch contraction grows linearly with distance");
 		@NotNull SpatialInventoryLayout leaving = SpatialInventoryLayout.of(view.withMapping(new Mapping(10.25, 0, 0, false, null)),
 			0, 0, 140, 26, 22, 26);
 		assertEquals(panel.rowScale(6), leaving.rowScale(6));
@@ -299,7 +301,7 @@ class SpatialInventoryLayoutTest {
 
 	@ParameterizedTest
 	@ValueSource(ints = {2, 4, 6, 8, 12})
-	void evenCapacityFitsTwoCompleteScaleFloorRowsAroundTheFullSizeCenter(int capacity) {
+	void evenCapacityKeepsSymmetricVisibleEndsAroundTheFullSizeCenter(int capacity) {
 		@NotNull SpatialInventoryView view = new SpatialInventoryView("list", true, rows(61), 30, 27.25, capacity,
 			true, Status.READY, 0, 0);
 		SpatialInventoryLayout.@NotNull Metrics metrics = new SpatialInventoryLayout.Metrics(capacity, 100, 20, 21, 20);
@@ -312,12 +314,15 @@ class SpatialInventoryLayoutTest {
 		assertEquals(30 - upper, lower - 30);
 		assertEquals(panel.centerY(), panel.rowCenterY(30));
 		assertEquals(1, panel.rowScale(30));
-		assertEquals(0.3, panel.rowScale(upper), 1e-9);
-		assertEquals(0.3, panel.rowScale(lower), 1e-9);
-		double edgeHeight = 0.3 * panel.rowHeight();
-		double gap = panel.rowTop(upper) - panel.rowsTop();
-		assertTrue(gap >= 0 && gap < edgeHeight, "the outer row fits without leaving a vacant slot");
-		assertEquals(gap, panel.rowsBottom() - (panel.rowTop(lower) + edgeHeight), 1e-9);
+		assertEquals(0.7, panel.rowScale(upper), 1e-9);
+		assertEquals(0.7, panel.rowScale(lower), 1e-9);
+		assertEquals(panel.rowsTop(), panel.rowCenterY(upper), 1e-9, "the header cuts the upper row in half");
+		assertEquals(panel.rowsBottom(), panel.rowCenterY(lower), 1e-9, "the footer cuts the lower row in half");
+		assertEquals(panel.visibleFraction(upper), panel.visibleFraction(lower), 1e-9);
+		assertEquals(upper, panel.hitRow(100, panel.rowsTop()));
+		assertEquals(lower, panel.hitRow(100, Math.nextDown(panel.rowsBottom())));
+		assertEquals(-1, panel.hitRow(100, Math.nextDown(panel.rowsTop())));
+		assertEquals(-1, panel.hitRow(100, panel.rowsBottom()));
 
 		@NotNull SpatialInventoryLayout leaving = metrics.layout(view.withMapping(new Mapping(30.0625, 0, 0, false, null)), 100, 100);
 		assertEquals(panel.rowScale(upper), leaving.rowScale(upper));
@@ -326,7 +331,12 @@ class SpatialInventoryLayoutTest {
 		@NotNull SpatialInventoryLayout halfway = metrics.layout(view.withMapping(new Mapping(30.5, 0, 0, false, null)), 100, 100);
 		assertEquals(0, halfway.visibleFraction(upper));
 		assertEquals(upper + 1, halfway.first());
-		assertEquals(halfway.rowScale(30), halfway.rowScale(31));
+		assertEquals(lower + 1, halfway.endExclusive());
+		for (int above = halfway.first(), below = lower; above <= 30; above++, below--) {
+			assertEquals(halfway.centerY() - halfway.rowCenterY(above), halfway.rowCenterY(below) - halfway.centerY(), 1e-9);
+			assertEquals(halfway.rowScale(above), halfway.rowScale(below), 1e-9);
+			assertEquals(halfway.visibleFraction(above), halfway.visibleFraction(below), 1e-9);
+		}
 	}
 
 	@ParameterizedTest
@@ -344,13 +354,16 @@ class SpatialInventoryLayoutTest {
 			assertEquals(0, panel.visibleFraction(panel.endExclusive()));
 			double previousBottom = Double.NEGATIVE_INFINITY;
 			for (int i = panel.first(); i < panel.endExclusive(); i++) {
-				double center = panel.rowCenterY(i), half = panel.rowScale(i) * 10.5;
+				double center = panel.rowCenterY(i), half = panel.rowScale(i) * panel.rowHeight() / 2;
 				assertTrue(Double.isFinite(center));
-				assertTrue(panel.rowScale(i) >= 0.3 && panel.rowScale(i) <= 1);
+				assertTrue(panel.rowScale(i) >= 0.7 && panel.rowScale(i) <= 1);
 				assertTrue(panel.visibleFraction(i) > 0 && panel.visibleFraction(i) <= 1);
 				assertTrue(center - half >= previousBottom, "neighboring rows do not intersect even at the scale floor");
 				assertTrue(center + half > panel.rowsTop() && center - half < panel.rowsBottom());
-				if (capacity > 1) assertTrue(center - half >= panel.rowsTop() && center + half <= panel.rowsBottom());
+				if (center - half < panel.rowsTop() - 1e-9 || center + half > panel.rowsBottom() + 1e-9) {
+					assertTrue(i == panel.first() || i == panel.endExclusive() - 1);
+					assertTrue(panel.visibleFraction(i) < 1, "a partially exposed end must fade");
+				}
 				previousBottom = center + half;
 			}
 		}

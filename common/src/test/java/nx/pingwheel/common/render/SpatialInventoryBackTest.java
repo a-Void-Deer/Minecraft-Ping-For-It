@@ -205,8 +205,13 @@ class SpatialInventoryBackTest {
 			assertEquals(List.of("k13", "k14", "k15", "k16", "k17"), rows.stream()
 				.map(state -> ((SpatialOverlayRenderer.RowPaint) state.data()).row().key()).toList(),
 				"four logical slots leave two scaled neighbors on each side of the centered exit");
-			assertEquals(0.3 * panel.scale(), rows.getFirst().scale(), 1e-8);
-			assertEquals(0.3 * panel.scale(), rows.getLast().scale(), 1e-8);
+			assertEquals(panel.y(), rows.get(2).y(), 1e-8);
+			assertEquals(panel.scale(), rows.get(2).scale(), 1e-8);
+			assertEquals(0.7 * panel.scale(), rows.getFirst().scale(), 1e-8);
+			assertEquals(0.7 * panel.scale(), rows.getLast().scale(), 1e-8);
+			assertEquals(panel.y() - rows.getFirst().y(), rows.getLast().y() - panel.y(), 1e-8);
+			assertEquals(rows.getFirst().alpha(), rows.getLast().alpha(), 1e-8);
+			assertTrue(rows.getFirst().alpha() > 0 && rows.getFirst().alpha() < rows.get(2).alpha());
 			assertTrue(panel.scale() <= 1, "only the ordinary exit scale remains, not a new whole-pattern shrink");
 		}
 	}

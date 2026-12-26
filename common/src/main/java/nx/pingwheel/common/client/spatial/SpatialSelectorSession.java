@@ -625,6 +625,10 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		mappingMotion.reset();
 	}
 
+	private int mappingCapacity() {
+		return SpatialInventoryLayout.fullMappingCapacity(geometry.visibleRows(), list.size());
+	}
+
 	private @NotNull Point moveListY(@NotNull Point pointer, @NotNull Viewport viewport, double rawDy,
 		NativeSelectorInput.@Nullable VerticalMotion vertical, long nowMillis) {
 		double admitted = gesture.verticalDelta(rawDy);
@@ -651,7 +655,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 				double position = list.mappedPosition();
 				gesture.selectAt(after.y(), viewport);
 				if (position != list.mappedPosition())
-					mappingMotion.move(position, list.mappedPosition(), nowMillis, false, settings.reduceMotion());
+					mappingMotion.move(position, list.mappedPosition(), nowMillis, false, settings.reduceMotion(), mappingCapacity());
 			}
 		}
 		if (freeList && (after.y() <= -viewport.centerY() - viewport.viewY()
@@ -682,7 +686,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		} else {
 			mappingMillis = nowMillis;
 			if (!changed) return;
-			mappingMotion.move(position, list.mappedPosition(), nowMillis, true, settings.reduceMotion());
+			mappingMotion.move(position, list.mappedPosition(), nowMillis, true, settings.reduceMotion(), mappingCapacity());
 			updateIntentDwell(itemAvailable(list.selectedKey()), true, nowMillis);
 			listAlignmentPending = true;
 			alignListPointer(nowMillis);
@@ -1539,7 +1543,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		boolean forward = listActive && forwardAvailable(view);
 		view = view.withNavigation(isItemActive() ? itemKey : null, forward, selectedRowCommittable());
 		if (freeList) return view;
-		double center = mappingMotion.center(list.mappedPosition(), mappingMillis, settings.reduceMotion());
+		double center = mappingMotion.center(list.mappedPosition(), mappingMillis, settings.reduceMotion(), mappingCapacity());
 		double panelPosition = 0, sideProgress = 0;
 		if (listActive) {
 			double x = Objects.requireNonNull(radial.snapshot().pointer()).x();

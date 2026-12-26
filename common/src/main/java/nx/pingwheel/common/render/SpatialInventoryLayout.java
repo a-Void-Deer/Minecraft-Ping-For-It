@@ -220,6 +220,16 @@ public record SpatialInventoryLayout(double windowStart, int count, double cente
 			.setScale(0, RoundingMode.FLOOR).doubleValue();
 	}
 
+	/** A viewport-less measurement has no upper bound. Never turn that sentinel into pixels. */
+	public static int fullMappingCapacity(int visibleRows, int total) {
+		return visibleRows == Integer.MAX_VALUE ? total : visibleRows;
+	}
+
+	/** Signed distance from the fixed frame in full row heights, before the panel transition. */
+	public static double fullMappingOffset(int capacity, double delta) {
+		return FullMappingRows.projectedOffset(capacity, delta);
+	}
+
 	public static @NotNull SpatialInventoryLayout of(@NotNull SpatialInventoryView view, double guiCenterX, double guiCenterY,
 		double width, double headerHeight, double rowHeight, double footerHeight) {
 		if (!Double.isFinite(width) || width <= 0.0 || !Double.isFinite(rowHeight) || rowHeight <= 0.0
@@ -229,8 +239,7 @@ public record SpatialInventoryLayout(double windowStart, int count, double cente
 		}
 		int total = view.rows().size();
 		if (!view.free() && total > 0) {
-			// A viewport-less measurement has no upper bound. Never turn that sentinel into pixels.
-			int capacity = view.visibleRows() == Integer.MAX_VALUE ? total : view.visibleRows();
+			int capacity = fullMappingCapacity(view.visibleRows(), total);
 			@NotNull FullMappingRows rows = FullMappingRows.of(view, capacity);
 			// Legacy callers can supply asymmetric chrome. Keep their combined budget.
 			double band = (headerHeight + footerHeight) / 2.0;

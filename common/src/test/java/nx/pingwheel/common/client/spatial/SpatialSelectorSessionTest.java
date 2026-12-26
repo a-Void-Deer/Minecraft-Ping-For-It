@@ -290,6 +290,64 @@ class SpatialSelectorSessionTest {
 		assertEquals("opaque:a", assertInstanceOf(SelectorIntent.SelectInventory.class, session.releaseIntent(1871)).reference());
 	}
 
+	@Test void wholeRowWheelStepSettlesWithoutReboundAndKeepsLogicalSelection() {
+		@NotNull SpatialSelectorSession<@NotNull String> session = openedList(false, new Content());
+		double beforeCenter = session.snapshot().inventoryView().mapping().center();
+		double beforeWindowStart = session.snapshot().inventory().windowStart();
+		session.scrollRows(1, 300);
+		assertEquals("b", session.snapshot().inventory().selectedKey());
+		assertPointer(session, 360, 0);
+		double previous = beforeCenter;
+		for (long at = 310; at < 500; at += 10) {
+			session.tick(at);
+			double center = session.snapshot().inventoryView().mapping().center();
+			assertTrue(center >= previous - 1e-12 && center <= 1 + 1e-12, "a whole wheel step glides toward its row");
+			previous = center;
+		}
+		for (long at = 500; at <= 1000; at += 10) {
+			session.tick(at);
+			assertEquals(1, session.snapshot().inventoryView().mapping().center(), 1e-12,
+				"a centered whole wheel step must not rebound");
+		}
+		var after = session.snapshot();
+		assertPointer(session, 360, 0);
+		assertEquals("b", after.inventory().selectedKey());
+		assertEquals(beforeWindowStart, after.inventory().windowStart(), 0);
+		assertEquals("opaque:b", assertInstanceOf(SelectorIntent.SelectInventory.class, session.releaseIntent(1001)).reference());
+	}
+
+	@Test void shortMisalignmentSettlesMonotonicallyWithoutChangingLogicalPointerOrSelection() {
+		@NotNull SpatialSelectorSession<@NotNull String> session = openedList(false, new Content());
+		session.moveGui(0, 2, 300); // 0.02 row, far below a quarter of the central row height.
+		var before = session.snapshot();
+		double start = before.inventoryView().mapping().center();
+		assertEquals(0.02, start, 1e-9);
+		assertEquals("a", before.inventory().selectedKey());
+		assertPointer(session, 360, -98);
+		session.tick(499);
+		assertEquals(start, session.snapshot().inventoryView().mapping().center(), 1e-12);
+		session.tick(500);
+		assertEquals(start, session.snapshot().inventoryView().mapping().center(), 1e-12);
+		session.tick(501);
+		double firstMove = session.snapshot().inventoryView().mapping().center();
+		assertTrue(firstMove > 0 && firstMove < start, "the short settle eases instead of jumping");
+		double previous = firstMove;
+		for (long at = 510; at <= 1000; at += 10) {
+			session.tick(at);
+			double center = session.snapshot().inventoryView().mapping().center();
+			assertTrue(center >= -1e-12 && center <= start + 1e-12 && center <= previous + 1e-12,
+				"a short settle must ease monotonically to the row center without crossing it");
+			previous = center;
+		}
+		assertEquals(0, previous, 1e-12);
+		var after = session.snapshot();
+		assertEquals(before.radial().pointer(), after.radial().pointer(), "settling is visual, not pointer travel");
+		assertEquals(before.inventory(), after.inventory(), "settling changes neither selection nor the logical window");
+		assertPointer(session, 360, -98);
+		assertEquals("a", after.inventory().selectedKey());
+		assertEquals("opaque:a", assertInstanceOf(SelectorIntent.SelectInventory.class, session.releaseIntent(1001)).reference());
+	}
+
 	@Test void unchangedViewportDoesNotSnapMouseAndDiscoveryAlignsRetainedKeyWithoutFreezingOrdering() {
 		var session = openedList(false, new Content());
 		session.moveGui(0, 13, 280);

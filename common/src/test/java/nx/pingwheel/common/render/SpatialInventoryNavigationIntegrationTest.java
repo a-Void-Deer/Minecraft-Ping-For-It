@@ -771,6 +771,44 @@ class SpatialInventoryNavigationIntegrationTest {
 			"release at the new wheel event uses the logical fraction, not the old displayed center");
 	}
 
+	@ParameterizedTest
+	@CsvSource({"0.30,1,false", "0.70,5,true"})
+	void mappedReboundUsesThePaintedGapNotTheLogicalRowFraction(double heightCap, int slots, boolean rebounds) {
+		@NotNull Fixture f = new Fixture(640, 240, false, 0, 20, false, true, 0.5, heightCap);
+		f.openList(false);
+		assertEquals(slots, f.geometry.visibleRows());
+		// The same sub-quarter wheel fraction straddles the visual threshold on these two strips.
+		double position = 7.2275;
+		f.scroll(position);
+		long moved = f.now;
+		double window = f.snapshot().inventory().windowStart();
+		f.frame(moved + 199);
+		f.assertDirectRow(7);
+		@NotNull var frame = inventoryLayer(f.painter, SpatialOverlayRenderer.InventorySelectionPaint.class);
+		double quarter = ((SpatialOverlayRenderer.InventorySelectionPaint) frame.data()).height() * frame.scale() / 4;
+		double gap = frame.y() - paintedRowY(f.painter, "k7");
+		assertTrue(gap > 0);
+		assertEquals(rebounds, gap >= quarter, "fixture must bracket a quarter of the full-size frame, not the scaled row");
+		f.frame(moved + 200);
+		assertEquals(gap, frame.y() - paintedRowY(f.painter, "k7"), 1e-8);
+		boolean crossed = false;
+		for (int elapsed = 210; elapsed <= 800; elapsed += 10) {
+			f.frame(moved + elapsed);
+			f.assertDirectRow(7);
+			f.assertWindow(window);
+			assertEquals(position * f.optionStep(), f.painter.mappedPointerY(), 1e-8);
+			assertEquals(frame.y(), inventoryLayer(f.painter, SpatialOverlayRenderer.InventorySelectionPaint.class).y(), 1e-8);
+			double next = frame.y() - paintedRowY(f.painter, "k7");
+			if (elapsed == 210) assertTrue(next > 0 && next < gap, "ease instead of snapping");
+			if (!rebounds) assertTrue(next >= -1e-8 && next <= gap + 1e-8, "small gaps close monotonically");
+			crossed |= next < -1e-8;
+			gap = next;
+		}
+		assertEquals(rebounds, crossed);
+		assertEquals(0, gap, 1e-8);
+		assertEquals("opaque:k7", assertInstanceOf(SelectorIntent.SelectInventory.class, f.session.releaseIntent(f.now)).reference());
+	}
+
 	/** Aim inside the bottom half-slot. Either the pointer or the arriving row can complete the hit. */
 	private static void hitBottomFragment(@NotNull Fixture f, boolean wheelLast) {
 		double bottom = paintedRowY(f.painter, "k4"), pitch = bottom - paintedRowY(f.painter, "k3");
