@@ -2,6 +2,7 @@ package nx.pingwheel.common.client.spatial;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -409,7 +410,8 @@ class FreeInventorySessionIntegrationTest {
 		@NotNull SpatialSelectorSettings settings = preferences();
 		settings.setInventoryWheelAcceleration(BigDecimal.valueOf(100));
 		for (@NotNull @Unmodifiable List<@NotNull Double> samples : List.of(
-			List.of(3.0), List.of(0.2, 1.0, 0.4, 1.0, 0.4), List.of(1.00000003, 1.99999997))) {
+			List.of(3.0), List.of(0.2, 1.0, 0.4, 1.0, 0.4), List.of(1.00000003, 1.99999997),
+			List.of(1.0 / 3, 1.0 / 3, 1.0 / 3, 1.0, 1.0), Collections.nCopies(9, 1.0 / 3))) {
 			@NotNull SpatialSelectorSession<@NotNull String> session = open(20, settings, PANEL, VIEW);
 			session.moveGui(0, 5, 275);
 			for (double sample : samples) session.scrollRows(sample, 280);
@@ -435,13 +437,14 @@ class FreeInventorySessionIntegrationTest {
 	}
 
 	@ParameterizedTest @CsvSource({"FULL_MAPPING,false", "FREE,false", "FREE,true"})
-	void nativeHalfStepReleasesTheSameRowInOneOrTwoCallbacks(@NotNull InventoryInteractionMode mode, boolean reduced) {
+	void nativeHalfStepReleasesTheSameRowAcrossCallbackSplits(@NotNull InventoryInteractionMode mode, boolean reduced) {
 		@NotNull SpatialSelectorSettings settings = preferences();
 		settings.setInventoryInteractionMode(mode);
 		settings.setReduceMotion(reduced);
 		boolean free = mode == InventoryInteractionMode.FREE;
 		NativeSelectorInput.@NotNull Frame frame = new NativeSelectorInput.Frame(7, 2400, 1200, 1200, 600, true, false);
-		for (@NotNull @Unmodifiable List<@NotNull Integer> ticks : List.of(List.of(60), List.of(26, 34))) {
+		for (@NotNull @Unmodifiable List<@NotNull Integer> ticks : List.of(List.of(60), List.of(26, 34),
+			List.of(10, 20, 30), Collections.nCopies(3, 20), Collections.nCopies(60, 1))) {
 			@NotNull SpatialSelectorSession<@NotNull String> session = enter(21, settings, PANEL, VIEW);
 			@NotNull NativeSelectorInput input = new NativeSelectorInput(session);
 			input.open();
@@ -451,7 +454,7 @@ class FreeInventorySessionIntegrationTest {
 				assertTrue(input.onScroll(7, 0, -2, frame, 290));
 				assertTrue(input.onScroll(7, 0, -0.5, frame, 300));
 			}
-			// The two native fractions sum to exactly half a step, even in binary.
+			// Each sequence delivers 60 native ticks, even when individual ratios repeat in binary.
 			for (int amount : ticks) assertTrue(input.onScroll(7, 0, -amount / 120.0, frame, 300));
 			session.tick(500); // Let any partial-row reveal finish.
 			double start = session.snapshot().inventory().windowStart();

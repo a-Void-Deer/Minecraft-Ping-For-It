@@ -184,18 +184,25 @@ class InventoryGestureTest {
 		}
 	}
 
-	@Test void aLosslessWheelSumNeitherAbsorbsATinyContinuationNorRoundsUpAShorterPair() {
+	@ParameterizedTest @CsvSource({"26,34,120", "6,7,26"})
+	void aLosslessWheelSumNeitherAbsorbsATinyContinuationNorRoundsUpAShorterPair(int first, int second, double units) {
 		@NotNull Fixture exact = new Fixture(11, false, false);
-		exact.wheel(26 / 120.0);
-		exact.wheel(34 / 120.0);
+		exact.wheel(first / units);
+		exact.wheel(second / units);
 		assertEquals(0.5, exact.list.mappedPosition());
 		assertTrue(exact.wheel(1e-30));
 		assertTrue(exact.list.mappedPosition() > 0.5);
 
 		@NotNull Fixture shortPair = new Fixture(11, false, false);
-		shortPair.wheel(Math.nextDown(26 / 120.0));
-		shortPair.wheel(34 / 120.0);
+		shortPair.wheel(Math.nextDown(first / units));
+		shortPair.wheel(second / units);
 		assertEquals("k0", shortPair.list.selectedKey());
+	}
+
+	@Test void threeStepsJustShortOfASixthDoNotReachTheTie() {
+		@NotNull Fixture f = new Fixture(11, false, false);
+		for (int i = 0; i < 3; i++) f.wheel(Math.nextDown(1.0 / 6));
+		assertEquals("k0", f.list.selectedKey());
 	}
 
 	@Test void splitSmallSamplesPreserveSubrowPointerTravelAndMatchBatch() {

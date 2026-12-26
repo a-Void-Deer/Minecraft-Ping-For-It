@@ -11,13 +11,22 @@ import org.jetbrains.annotations.Nullable;
 @NotNullByDefault
 final class InventoryWheelMotion {
 	private static final int WINDOW_MILLIS = 120;
+	private static final int WHEEL_DELTA = 120; // Windows wheel units per notch, independent of the time window.
+	// Keep every integer exact and adjacent tick positions distinguishable after division.
+	private static final long MAX_TICKS = 1L << 52;
 	private static final @NotNull BigDecimal SATURATION = BigDecimal.valueOf(5);
 
 	@NotNullByDefault
 	private record Sample(long millis, @NotNull BigDecimal amount) {}
 
+	/**
+	 * Totals for one millisecond of same-direction input. Keep both representations of the
+	 * original samples so a later fraction can change which sum is exact. Only the difference
+	 * from {@code delivered} enters the acceleration curve on the next callback.
+	 */
 	@NotNullByDefault
-	private record RawSum(long millis, @NotNull BigDecimal decimal, @NotNull BigDecimal binary, @NotNull BigDecimal delivered) {}
+	private record RawSum(long millis, long ticks, @NotNull BigDecimal decimal, @NotNull BigDecimal binary,
+		@NotNull BigDecimal delivered) {}
 
 	private final @NotNull BigDecimal sensitivity;
 	private final @NotNull BigDecimal acceleration;
@@ -38,35 +47,46 @@ final class InventoryWheelMotion {
 		recent = BigDecimal.ZERO;
 	}
 
-	/** An absolute placement or endpoint ends split input, not the acceleration history. */
+	/** End the current group of callbacks while preserving recent travel for acceleration. */
 	void endSample() {
 		raw = null;
 	}
 
+	/** Zero means the native fraction cannot round-trip through whole Windows wheel units. */
+	private static long nativeTicks(double magnitude) {
+		long ticks = Math.round(magnitude * WHEEL_DELTA);
+		return ticks > 0 && ticks <= MAX_TICKS && ticks / (double) WHEEL_DELTA == magnitude ? ticks : 0;
+	}
+
 	private @NotNull BigDecimal rawAmount(double magnitude, long nowMillis) {
+		long ticks = nativeTicks(magnitude);
 		@NotNull BigDecimal amount = BigDecimal.valueOf(magnitude);
-		// The constructor deliberately keeps the exact binary input, not its decimal spelling.
+		// The constructor preserves the exact value received from the native input adapter.
 		@NotNull BigDecimal bits = new BigDecimal(magnitude);
 		if (raw != null && raw.millis() == nowMillis) {
 			@NotNull BigDecimal decimal = raw.decimal().add(amount);
 			@NotNull BigDecimal binary = raw.binary().add(bits);
-			double sum = binary.doubleValue();
-			// Only an exactly representable binary sum can stand in for one native callback.
-			// Otherwise use all the original decimals, not a previously corrected prefix.
-			@NotNull BigDecimal total = Double.isFinite(sum) && new BigDecimal(sum).compareTo(binary) == 0
-				? BigDecimal.valueOf(sum) : decimal;
+			// GLFW on Windows divides whole wheel ticks by WHEEL_DELTA. Recover those ticks
+			// only when every sample round-trips, so three sixths add up to exactly half a step.
+			long combined = raw.ticks() != 0 && ticks != 0 && ticks <= MAX_TICKS - raw.ticks() ? raw.ticks() + ticks : 0;
+			@NotNull BigDecimal total;
+			if (combined != 0) total = BigDecimal.valueOf(combined / (double) WHEEL_DELTA);
+			else {
+				double sum = binary.doubleValue();
+				total = Double.isFinite(sum) && new BigDecimal(sum).compareTo(binary) == 0 ? BigDecimal.valueOf(sum) : decimal;
+			}
 			@NotNull BigDecimal delta = total.subtract(raw.delivered());
 			// A change of representation must not swallow, reverse or inflate a sub-ulp nudge.
 			if (delta.signum() > 0 && (delta.compareTo(amount) == 0 || total.doubleValue() != raw.delivered().doubleValue())) {
-				raw = new RawSum(nowMillis, decimal, binary, total);
+				raw = new RawSum(nowMillis, combined, decimal, binary, total);
 				return delta;
 			}
 		}
-		raw = new RawSum(nowMillis, amount, bits, amount);
+		raw = new RawSum(nowMillis, ticks, amount, bits, amount);
 		return amount;
 	}
 
-	/** Finite projection of a single sample, not a value to accumulate across callbacks. */
+	/** Return the finite double value of a single sample. */
 	double displacement(double rows, long nowMillis) {
 		return Math.clamp(exactDisplacement(rows, nowMillis).doubleValue(), -Double.MAX_VALUE, Double.MAX_VALUE);
 	}
