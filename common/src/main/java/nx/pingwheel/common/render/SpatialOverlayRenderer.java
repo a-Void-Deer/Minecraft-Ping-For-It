@@ -37,6 +37,8 @@ import nx.pingwheel.common.config.ClientConfigBounds;
 import nx.pingwheel.common.config.SpatialSelectorSettings;
 import nx.pingwheel.common.domain.PingTypeCatalog;
 import nx.pingwheel.common.presentation.inventory.client.ClientItemDisplay;
+import nx.pingwheel.common.render.SpatialInventoryGlyphBatch.Clip;
+import nx.pingwheel.common.render.SpatialInventoryTextFade.Ink;
 import nx.pingwheel.common.render.WheelRenderAttempt.Cleanup;
 import nx.pingwheel.common.render.WheelRenderAttempt.Stage;
 
@@ -1436,17 +1438,36 @@ public final class SpatialOverlayRenderer {
 			@Override public int lineHeight() { return font.lineHeight; }
 			@Override public int width(FormattedText text) { return font.width(text); }
 			@Override public StringSplitter splitter() { return font.getSplitter(); }
-			@Override public void flush() { batch.hardFlush(); }
-			@Override public void finish() { batch.finish(); }
+			@Override public void flush() {
+				batch.drainInventory();
+				batch.hardFlush();
+			}
+			@Override public void finish() {
+				batch.drainInventory();
+				batch.finish();
+			}
 
 			@Override
-			public boolean paint(SpatialOverlayTransitions.State<VisualKey, Paint> state,
-				@Nullable NodeLayout layout, Style preference) {
+			public boolean paint(SpatialOverlayTransitions.@NotNull State<@NotNull VisualKey, @NotNull Paint> state,
+				@Nullable NodeLayout layout, @NotNull Style preference) {
+				// Only the stock font is known to emit private, self-contained glyphs. An
+				// override may require the host buffer source or draw directly inside its clip.
+				if (!(state.data() instanceof RowPaint || state.data() instanceof InventorySelectionPaint
+					|| state.data() instanceof FooterPaint)) batch.drainInventory();
+				if (batch.inventory == null && batch.unmanaged() && font.getClass() == Font.class
+					&& (state.data() instanceof HeaderPaint || state.data() instanceof RowPaint || state.data() instanceof FooterPaint)) {
+					batch.inventory = new SpatialInventoryGlyphBatch(batch, font, textHost);
+				}
 				boolean focused = state.present() && state.data() instanceof NodePaint node && node.selected();
 				// A managed GuiGraphics may batch text separately from rectangles.
 				// Keep the focused node after all earlier batches, not just later in CPU order.
 				if (focused) flush();
-				SpatialOverlayRenderer.paint(batch, font, state, preference, layout, centerGuideStrokes, textHost);
+				try {
+					SpatialOverlayRenderer.paint(batch, font, state, preference, layout, centerGuideStrokes, textHost);
+				} catch (RuntimeException | Error failure) {
+					batch.abortInventory();
+					throw failure;
+				}
 				if (focused) flush();
 				if (layout != null) {
 					titles.add(titleBounds(state, layout));
@@ -1462,7 +1483,8 @@ public final class SpatialOverlayRenderer {
 			}
 
 			@Override
-			public void connector(GuideLine stroke, double alpha) {
+			public void connector(@NotNull GuideLine stroke, double alpha) {
+				batch.drainInventory();
 				// The connector is admitted only after successful paint. Exclude
 				// painted frames so even translucent titles cannot be crossed by it.
 				for (GuideLine visible : uncoveredLine(stroke, titles))
@@ -2483,6 +2505,7 @@ public final class SpatialOverlayRenderer {
 	/** A seven-by-nine pixel mouse. Highlight the wheel or the moving body, distinct even without color. */
 	private static void paintFooterIcon(@NotNull WheelQuadBatch batch, @NotNull FooterIcon icon, double x, double y,
 		double scale, int color, double alpha) {
+		batch.drainInventory();
 		@NotNull PoseStack pose = batch.graphics().pose();
 		pose.pushPose();
 		try (@NotNull Cleanup pop = pose::popPose) {
@@ -2581,8 +2604,10 @@ public final class SpatialOverlayRenderer {
 		if (!paint.mapped() && paint.partial() && (paint.selected() || backgroundAlpha > 0)) {
 			// Clip the original edges, not a new rectangle around the fragment. Neither
 			// earlier GUI work nor the last buffered border may cross this scissor.
-			batch.hardFlush();
-			inventoryClip(batch, -paint.width() / 2, -paint.height() / 2, paint.width() / 2, paint.height() / 2, paint, false, () -> {
+			batch.beforeInventoryClip();
+			@Nullable Clip clip = inventoryClip(batch, -paint.width() / 2, -paint.height() / 2, paint.width() / 2, paint.height() / 2, paint, false);
+			if (clip != null && batch.inventory != null) batch.inventory.beforeSlot(clip);
+			if (clip != null) clipped(batch, clip, () -> {
 				drawRowFills(batch, paint, style, alpha, backgroundAlpha);
 				batch.hardFlush();
 			});
@@ -2630,22 +2655,25 @@ public final class SpatialOverlayRenderer {
 		}
 		batch.attempt.stage = Stage.ROW_TEXT;
 		if (paint.partial() && WheelOpacity.alphaChannel(255 * alpha) == 0) return;
-		try (@Nullable SpatialInventoryTextFade fade = paint.partial()
-			? new SpatialInventoryTextFade(textHost, targetAlpha(paint.fullAlpha(), style)) : null) {
+		double fullAlpha = targetAlpha(paint.fullAlpha(), style);
+		try (@Nullable SpatialInventoryTextFade fade = paint.partial() && batch.inventory == null
+			? new SpatialInventoryTextFade(textHost) : null) {
 			if (fade != null) batch.hardFlush();
 			paintRowText(paint, name, textLeft, style, font.lineHeight, font::width, font.getSplitter(),
 				(@NotNull InventoryText text, double x, double y, int color) ->
-					drawInventoryText(batch, font, text, x, y, color, alpha, paint, fade));
+					drawInventoryText(batch, font, text, x, y, color, alpha, paint, fullAlpha, fade));
 		}
 	}
 
 	private static void drawRowFills(@NotNull WheelQuadBatch batch, @NotNull RowPaint paint, @NotNull Style style,
 		double alpha, double backgroundAlpha) {
 		if (!paint.selected() && backgroundAlpha <= 0) return;
+		// A partial Free row already fenced the entire scissor before entering it.
+		@NotNull FillPainter fills = batch.inventory != null && (paint.mapped() || !paint.partial()) ? batch.inventory : batch;
 		double top = -paint.height() / 2;
 		double offset = top - Math.round(top);
 		if (offset == 0) {
-			paintRowFills(paint, style, alpha, backgroundAlpha, batch);
+			paintRowFills(paint, style, alpha, backgroundAlpha, fills);
 			return;
 		}
 		// Rounding an odd row height shifts the fill by half a pixel. Correct only
@@ -2654,14 +2682,17 @@ public final class SpatialOverlayRenderer {
 		pose.pushPose();
 		try (@NotNull Cleanup pop = pose::popPose) {
 			pose.translate(0, offset, 0);
-			paintRowFills(paint, style, alpha, backgroundAlpha, batch);
+			paintRowFills(paint, style, alpha, backgroundAlpha, fills);
 		}
 	}
 
 	private static void clipIcon(@NotNull WheelQuadBatch batch, @NotNull RowPaint row, int x, @NotNull Runnable draw) {
 		// A resource pack's model can extend well beyond its GUI slot even on a full row.
-		if (row.partial()) batch.hardFlush();
-		inventoryClip(batch, x, -ITEM_ICON_SIZE / 2, x + ITEM_ICON_SIZE, ITEM_ICON_SIZE / 2, row, true, draw);
+		if (row.partial()) batch.beforeInventoryClip();
+		@Nullable Clip clip = inventoryClip(batch, x, -ITEM_ICON_SIZE / 2, x + ITEM_ICON_SIZE, ITEM_ICON_SIZE / 2, row, true);
+		if (clip == null) return;
+		if (batch.inventory != null) batch.inventory.beforeSlot(clip);
+		clipped(batch, clip, draw);
 	}
 
 	/** Production row text submission, after the unchanged native icon slot has been reserved. */
@@ -2758,26 +2789,37 @@ public final class SpatialOverlayRenderer {
 		drawInventoryText(batch, font, text, x, y, color, alpha);
 	}
 
-	private static void drawInventoryText(WheelQuadBatch batch, Font font, InventoryText text, double x, double y,
+	private static void drawInventoryText(@NotNull WheelQuadBatch batch, @NotNull Font font, @NotNull InventoryText text, double x, double y,
 		int color, double alpha) {
-		drawInventoryText(batch, font, text, x, y, color, alpha, null, null);
+		drawInventoryText(batch, font, text, x, y, color, alpha, null, alpha, null);
 	}
 
 	private static void drawInventoryText(@NotNull WheelQuadBatch batch, @NotNull Font font, @NotNull InventoryText text,
-		double x, double y, int color, double alpha, @Nullable RowPaint row, @Nullable SpatialInventoryTextFade fade) {
+		double x, double y, int color, double alpha, @Nullable RowPaint row, double fullAlpha, @Nullable SpatialInventoryTextFade fade) {
 		double width = text.width(), scale = text.scale();
 		if (width <= 0.0) return;
 		// Pure text ordering cannot touch the host scissor; order before any clip is applied.
 		@NotNull FormattedCharSequence ordered = Language.getInstance().getVisualOrder(text.text());
-		inventoryClip(batch, x, y, x + width, y + font.lineHeight * scale, row, false, () -> {
+		@Nullable Clip clip = inventoryClip(batch, x, y, x + width, y + font.lineHeight * scale, row, false);
+		if (clip == null) return;
+		if (batch.inventory != null) {
+			boolean partial = row != null && row.partial();
+			@Nullable Ink ink = SpatialInventoryTextFade.ink(color, alpha, fullAlpha, partial);
+			if (ink != null) batch.inventory.draw(ordered, x, y, scale, clip, ink, partial);
+			return;
+		}
+		clipped(batch, clip, () -> {
 			if (fade == null) drawText(batch, font, ordered, x, y, scale, color, alpha);
-			else fade.draw(batch, font, ordered, x, y, scale, color, alpha);
+			else {
+				@Nullable Ink ink = SpatialInventoryTextFade.ink(color, alpha, fullAlpha, true);
+				if (ink != null) fade.draw(batch, font, ordered, x, y, scale, ink);
+			}
 		});
 	}
 
-	/** GuiGraphics 1.21.1 takes screen coordinates, not pose-local coordinates. Use one host clip per submission. */
-	private static void inventoryClip(@NotNull WheelQuadBatch batch, double x, double y, double right, double bottom,
-		@Nullable RowPaint row, boolean icon, @NotNull Runnable draw) {
+	/** GuiGraphics 1.21.1 takes screen coordinates, not pose-local coordinates. */
+	private static @Nullable Clip inventoryClip(@NotNull WheelQuadBatch batch, double x, double y, double right, double bottom,
+		@Nullable RowPaint row, boolean icon) {
 		@NotNull GuiGraphics graphics = batch.graphics();
 		@NotNull Matrix4f transform = graphics.pose().last().pose();
 		@NotNull Vector3f near = transform.transformPosition((float) x, (float) y, 0.0f, new Vector3f());
@@ -2797,7 +2839,7 @@ public final class SpatialOverlayRenderer {
 				topEdge = Math.max(topEdge, (int) Math.ceil(near.y()));
 				bottomEdge = Math.min(bottomEdge, (int) Math.floor(far.y()));
 			}
-			if (leftEdge >= rightEdge || topEdge >= bottomEdge) return;
+			if (leftEdge >= rightEdge || topEdge >= bottomEdge) return null;
 		}
 		if (row != null && row.geometry() != null && (row.mapped() || row.partial())) {
 			@NotNull SpatialInventoryLayout layout = row.geometry().layout();
@@ -2812,12 +2854,17 @@ public final class SpatialOverlayRenderer {
 			transform.transformPosition(halfWidth, (float) ((layout.rowsBottom() - center) / scale), 0, edge);
 			if (halfWidth > 0) rightEdge = Math.min(rightEdge, (int) Math.floor(edge.x()));
 			bottomEdge = Math.min(bottomEdge, (int) Math.floor(edge.y()));
-			if (topEdge >= bottomEdge || halfWidth > 0 && leftEdge >= rightEdge) return;
+			if (topEdge >= bottomEdge || halfWidth > 0 && leftEdge >= rightEdge) return null;
 		}
+		return new Clip(leftEdge, topEdge, Math.max(leftEdge, rightEdge), bottomEdge);
+	}
+
+	static void clipped(@NotNull WheelQuadBatch batch, @NotNull Clip clip, @NotNull Runnable draw) {
+		@NotNull GuiGraphics graphics = batch.graphics();
 		batch.beforeForeign();
 		@NotNull Stage stage = batch.attempt.stage;
 		batch.attempt.stage = Stage.CLIP;
-		graphics.enableScissor(leftEdge, topEdge, Math.max(leftEdge, rightEdge), bottomEdge);
+		graphics.enableScissor(clip.left(), clip.top(), clip.right(), clip.bottom());
 		batch.attempt.stage = stage;
 		try {
 			draw.run();
