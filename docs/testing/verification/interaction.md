@@ -39,6 +39,11 @@ replay and subsequent pointer movement. Replay and later movement use the
 press-frozen multiplier once per sample. It also covers re-priming without added
 travel and fractional movement on a new hold with a different multiplier.
 
+A replayed trajectory can reach a Full Mapping inventory list and its Forward
+stroke. `ClientPingRuntimeInteractionTest` checks that the first native
+baseline capture preserves the turn corner, while a later baseline loss
+discards the corner so the next sample does not complete the turn.
+
 Configuration persistence is under
 [configuration verification](configuration-ui.md#inventory-and-spatial-selector-configuration).
 These are headless model and runtime fixtures, not a live client.
@@ -292,17 +297,67 @@ for the saved choice and default.
 between rows. It covers ties, a window centered on the selection and lists
 short enough to fit on one page. `InventoryGestureTest` compares the mouse
 and wheel at exact midpoints and just to either side, including after the
-view moves. It also checks both screen edges, reversing direction and how
-much vertical mouse movement unlocks the pointer after a wheel step. The
-tests vary the Free wheel settings and check that a step in Full Mapping
-still moves the pointer by one row.
+view moves. When the wheel stops at a midpoint, splitting the movement into
+three unequal parts gives the same pointer position, window and selection.
+The lower row wins the tie. The tests also cover both screen edges and
+direction changes. They check how far the mouse must move vertically to
+unlock the pointer after a wheel step. Even when the Free wheel settings
+vary, one wheel step in Full Mapping still moves the pointer by one row.
 
 `NativeSelectorInputTest` reaches the first and last rows at different GUI
 scales. `SpatialSelectorSessionTest` checks the mode in the snapshot, the
 position of the window and which row is sent on release. Together with
 `InventoryEdgeScrollTest`, it checks that leaving the pointer below the rows
-does not scroll the list. `SpatialInventoryNavigationIntegrationTest` compares
-the recorded crosshair position with the row chosen on release.
+does not scroll the list. `SpatialInventoryNavigationIntegrationTest` checks
+that the mapped list consumes pointer and wheel input.
+
+`SpatialSelectorSessionTest` checks that only effective mapped input renews the
+idle wait before the displayed strip settles. Settling changes neither the
+logical pointer nor selection, and later wheel input continues from the exact
+fraction. `SpatialInventoryNavigationIntegrationTest` checks that the displayed
+row still settles to the selection and that release uses the logical fraction,
+not the old displayed position. The drawn strip details are under
+[rendering verification](rendering.md#selector-overlay-layout-and-frame-rendering).
+
+The Forward side can open the selected row's menu through Entry Dwell or, with
+gesture awareness enabled, an early turn. `SpatialSelectorSessionTest`,
+`InventoryGestureTest`, `NativeSelectorInputTest` and
+`SpatialInventoryNavigationIntegrationTest` check that the stroke starts Entry
+Dwell, the held settings fix its duration, and the list Back timer is not used.
+On a dwell-only entry, the pointer is at the child menu's center. Reaching the
+stroke also works in mirrored layouts and when raw screen-edge travel completes
+a clipped stroke. Screen-edge credit cannot supply a missing outbound corner or
+diagonal tail.
+
+A turn requires a prior real stroke, the minimum focus interval, enough
+outbound length and an outbound direction that clears the ordinary angle
+threshold against both the real exterior approach and its reverse. The real
+approach starts where the pointer crosses the panel edge. The tests check a
+near-original-path reversal below the reverse-direction threshold and an inward
+diagonal that clears both thresholds. A diagonal that reaches the stroke, a
+straight continuation on the same slope, a pure horizontal reversal and a
+39-degree extension do not enter. Viewport clamping cannot make a horizontal
+continuation a departure. Split samples accumulate, a short inward turn can
+retain its qualified corner, and a real turn enters with the whole outbound
+displacement after the corner. A baseline loss, selected-row change, geometry
+reset or lost selection authority needs fresh physical evidence. With content
+intent off, the side is disabled: horizontal travel stops at the panel edge,
+overshoot is discarded, and vertical selection, ordinary wheel unlock and an
+immediate reversal still work.
+
+Changing the continuous row position with the wheel while the side is focused
+clears turn evidence, even when the selected key stays the same. A full Entry
+Dwell restarts only once the stroke is reached. Quantity-only updates keep the
+running dwell. `NativeSelectorInputTest` checks that a fractional wheel change
+inside one row clears the turn and restarts the dwell without a viewport, and
+`ClientPingRuntimeInteractionTest` checks that release before the restarted
+deadline uses the new row while release after the menu opens in its deadzone
+does not fall through to the list. Revoking the selected row's last type
+removes the Intent title and its release border. Restoring it needs a fresh
+turn or dwell.
+
+Free retains the existing crosshair, scrollbar, free pointer movement, edge
+scrolling and immediate Forward entry. Its existing cases cover those rules.
 
 ### Scrolling and row order in Free
 
@@ -370,6 +425,11 @@ pointer, enters row menus and checks what the session sends on release:
   pointer's position within the row through growth, panning and resizing.
   Enlarging the panel can bring a row under a stationary pointer. If a resize
   pushes the pointer off screen, moving the mouse takes control back.
+- **Wheel input.** With acceleration on, the tests compare three steps sent
+  together with the same input split into uneven amounts at the same instant.
+  Both put a row boundary exactly under the pointer and select the lower row
+  on release. Other cases use hand-edited sensitivities to stop just short
+  of a boundary or reach it exactly. One crosses it with a tiny wheel movement.
 - **Outside a row.** Releasing over the header, footer, either side or the
   strip reserved for the scrollbar sends nothing. Entering that strip from
   the header or scrolling while over it cannot select a row. A sideways
@@ -399,6 +459,9 @@ pointer, enters row menus and checks what the session sends on release:
 The session tests also move the pointer above and below the rows at different
 horizontal positions. Scrolling works over the header and footer and beyond
 either side, starting from the fractional position left by the wheel.
+Another case starts with automatic scrolling for the same length of time at
+three frame rates. One wheel step then lands on the same boundary in all
+three runs, and releasing Ping selects the same row.
 
 ### Preview updates and input ownership
 
@@ -415,6 +478,9 @@ request and uses the latest authorized reference.
 - **Press and release.** Changing the mode or any of the pointer, edge or
   wheel settings during a hold affects the next hold. In Free, release can
   select a replacement row under a stationary pointer using its new reference.
+  A separate case releases Ping over Back in a row menu before the timer
+  finishes. If Preview removes that row on release, the client closes the
+  list without sending `SELECT` for the row now under the pointer.
   If inventory access ends, release closes the list without a parent action.
   In Full Mapping, a first batch that arrives just before release cannot
   supply a selection before the next update.
@@ -444,6 +510,20 @@ adapter. It checks that only the owner receives motion and wheel input, and
 that the adapter converts wheel units once. Fractional movements can complete
 one return to the parent. Alternating movements restore the original pointer
 and selection without adding a trail or starting dwell.
+
+At 3× GUI scale, the tests move the mouse 195 pixels in one jump and then
+repeat the move one pixel at a time. Both runs reach the same row boundary
+and select the lower row on release. Other cases split the motion into two
+unequal steps that cross or stop at the selector's logical `Y = 0`. A separate
+test reverses direction at the screen edge and changes the GUI scale. Moving
+the pointer to the closest representable position above the boundary selects
+the upper row.
+
+`FreeInventorySessionIntegrationTest` sends half a wheel step through the
+native adapter in both modes. It splits the same 60 wheel ticks across 1,
+2, 3 or 60 callbacks in the same millisecond, including uneven splits. The
+tests compare the window and the reference chosen on release. In Free they
+also let the list finish revealing a partial row.
 
 The input and runtime tests interrupt mouse ownership during a callback and
 between frames. Only an active Free list with mouse input can advance edge

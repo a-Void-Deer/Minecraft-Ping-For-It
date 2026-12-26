@@ -64,21 +64,62 @@ and [rendering](rendering.md#selector-overlay-layout-and-frame-rendering).
 
 **Scrolling and selection**
 
-- [ ] In both modes, use a touchpad or high-resolution wheel to stop between
-  rows in the middle of a long list. Check both ends of the panel. Text,
-  icons, borders and fills should fade as they disappear, stay still when
-  scrolling stops and never cover the header or footer. Reverse at each end
-  of the list and check for an immediate response.
+- [ ] In Free, use a touchpad or high-resolution wheel to stop between rows
+  in the middle of a long list. Check both ends of the panel. Text, icons,
+  borders and fills should fade as they disappear, stay still when scrolling
+  stops and never cover the header or footer. Reverse at each end of the list
+  and check for an immediate response.
+- [ ] In Full Mapping, repeat with a long list. Rows should scale from 0.3× at
+  either end of the visible row region to 1× at the centered focus frame, with
+  rows packed closer toward the ends. Text and icons should fade without
+  covering the header or footer, and the fixed focus frame and its border
+  should stay in place. A short list should keep the full strip with the unused
+  side blank and a partly visible edge row should fade without shifting the
+  frame.
+- [ ] In Full Mapping, stop moving the wheel and mouse and wait 200 ms. The
+  displayed rows should ease to the nearest row and may make one or two slight
+  shrinking swings before stopping, without changing the selected row, release
+  target or track marker. Move the mouse or turn the wheel during the settle
+  and check that the display continues from its current position. Turn on
+  reduced motion and repeat: the display should follow directly and snap after
+  the same wait without a rebound.
 - [ ] In Full Mapping, check that you start on the first row and can reach
-  the last by moving to the bottom of the screen. Turn the wheel by part of
-  a step. Check that the pointer moves proportionally, the nearest row is
-  selected and a small mouse drift cannot undo that choice. The Free
-  scrollbar and wheel hint should be absent.
+  the last by moving to the bottom of the screen. The first and last rows
+  should occupy the centered focus frame. Turn the wheel by part of a step.
+  The pointer is hidden, so check the actual selected row. A small vertical
+  mouse drift should be filtered by the wheel lock and leave that selection
+  unchanged. The Free scrollbar should be absent. The footer should show the
+  wheel and mouse up/down hints together, on one line when wide and separate
+  without overlap when narrow. Check that no crosshair, trail or native mouse
+  cursor appears. The horizontal track ticks should stay still while only the
+  marker moves horizontally.
+- [ ] In Full Mapping, enter the list from both sides of the parent so Back
+  and Intent swap sides. Check that their progress lines and the track stops
+  swap too. Only Intent has an overlapping rear frame. Back has none. Turn
+  content intent off on a separate visit and push past the Intent edge: no
+  Intent title should appear, horizontal movement should stop there and
+  vertical row movement, reversal and the wheel's vertical unlock should still
+  work.
 - [ ] In Full Mapping, turn off **Keep Inventory Selection Open**. Test each
   action on a separate visit. Dwell on Back and check that you return to
-  Details. With content intent enabled, complete a Forward stroke and check
-  that the selected row's menu opens. Release Ping on a selected row and
-  check that it is marked.
+  Details. With content intent enabled, move to the Forward side. Intent should
+  gain focus as soon as the pointer leaves the deadzone, with its overlapping
+  rear frame visible. Only its progress line should wait for the stroke to
+  grow, while the list Back line stays at rest. Keep still: the selected row's
+  menu should open after Entry Dwell with the pointer at its center. Release
+  Ping on a selected row and check that it is marked.
+- [ ] In Full Mapping with gesture awareness enabled and content intent on,
+  reach the Forward stroke, wait for the minimum focus interval and turn into
+  the row menu before Entry Dwell finishes. Check that it opens early and the
+  pointer keeps the turn displacement. Repeat with a straight continuation on
+  the same slope and with a pure horizontal reversal. Neither should enter
+  early. Change the selected row with the wheel during the dwell and check that
+  the drawn progress and deadline restart.
+- [ ] In Full Mapping with content intent on, open a row's menu. Check that
+  the list's Intent title and horizontal track disappear and that the radial
+  menu follows the ordinary pointer and follower hiding rules. Go Back and
+  check that the mapped list hides the pointer again and restores the same
+  window, selection and frame.
 
 **Free**
 
