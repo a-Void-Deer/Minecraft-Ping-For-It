@@ -10,7 +10,7 @@ import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 
-/** Only opacity can transition here. Row positions and the thumb follow the session's window directly. */
+/** Only opacity transitions here. The session and layout own every row position and scale. */
 @NotNullByDefault
 final class SpatialInventoryMotion {
 	@NotNullByDefault
@@ -28,74 +28,77 @@ final class SpatialInventoryMotion {
 	}
 
 	private final @NotNull SpatialOverlayTransitions<@NotNull String, @NotNull Boolean> overlays;
+	private final @NotNull SpatialOverlayTransitions<@NotNull String, @NotNull Boolean> selection;
 	private @Nullable String owner;
+	private boolean free;
 	private double windowStart;
-	private @Nullable String freeMenu;
+	private @Nullable String menu;
 	/** Rows hidden by the menu, then only those still fading back in. */
-	private @NotNull @Unmodifiable Map<@NotNull String, @NotNull Opacity> freeRows = Map.of();
+	private @NotNull @Unmodifiable Map<@NotNull String, @NotNull Opacity> hiddenRows = Map.of();
 
 	SpatialInventoryMotion(long duration, int capacity) {
 		overlays = new SpatialOverlayTransitions<>(duration, capacity, 1.0);
+		selection = new SpatialOverlayTransitions<>(duration, 1, 1.0);
 	}
 
 	void clear() {
 		owner = null;
-		freeMenu = null;
-		freeRows = Map.of();
+		menu = null;
+		hiddenRows = Map.of();
 		overlays.clear();
+		selection.clear();
 	}
 
 	@NotNull Frame sample(@NotNull SpatialInventoryView view, @NotNull SpatialInventoryLayout layout,
 		double selectedCoverage, long now, boolean reduceMotion) {
-		boolean snap = reduceMotion || !view.listKey().equals(owner) || windowStart != layout.windowStart();
-		if (view.free() && snap) clear();
+		boolean snap = reduceMotion || !view.listKey().equals(owner) || free != view.free();
+		if (snap || view.free() && windowStart != layout.windowStart()) clear();
 		owner = view.listKey();
-		windowStart = layout.windowStart();
-		if (view.free()) return sampleFree(view, layout, selectedCoverage, now, reduceMotion);
-		@NotNull List<SpatialOverlayTransitions.@NotNull Target<@NotNull String, @NotNull Boolean>> targets = new ArrayList<>();
-		for (int index = layout.first(); index < layout.endExclusive(); index++) {
-			@NotNull String key = view.rows().get(index).key();
-			if (view.retainedRowKey() != null && !key.equals(view.retainedRowKey())) continue;
-			boolean selected = index == view.selectedIndex();
-			targets.add(new SpatialOverlayTransitions.Target<>(key, 0, 0, 1, 1, 0, 0, selected, null,
-				selected ? selectedCoverage : 0.0));
+		free = view.free();
+		if (free) {
+			windowStart = layout.windowStart();
+		} else {
+			// A single stationary overlay changes emphasis. Changing keys or scrolling must
+			// neither move its old fill with a row nor restart the panel's appearance fade.
+			SpatialOverlayTransitions.@NotNull Target<@NotNull String, @NotNull Boolean> target =
+				new SpatialOverlayTransitions.Target<>(view.listKey(), 0, 0, 1, 1, 0, 0, true, null, selectedCoverage);
+			selectedCoverage = selection.update(List.of(target), now, snap).getFirst().backgroundAlpha();
 		}
-		@NotNull Map<@NotNull String, @NotNull Opacity> rows = new HashMap<>();
-		for (SpatialOverlayTransitions.@NotNull State<@NotNull String, @NotNull Boolean> state : overlays.update(targets, now, snap)) {
-			if (state.present()) rows.put(state.key(), new Opacity(state.alpha(), state.backgroundAlpha()));
-		}
-		return new Frame(null, selectedCoverage, Map.copyOf(rows));
+		return new Frame(free ? thumb(view, layout) : null, selectedCoverage,
+			sampleRows(view, layout, selectedCoverage, now, reduceMotion));
 	}
 
-	private @NotNull Frame sampleFree(@NotNull SpatialInventoryView view, @NotNull SpatialInventoryLayout layout,
-		double selectedCoverage, long now, boolean reduceMotion) {
+	private @NotNull @Unmodifiable Map<@NotNull String, @NotNull Opacity> sampleRows(@NotNull SpatialInventoryView view,
+		@NotNull SpatialInventoryLayout layout, double selectedCoverage, long now, boolean reduceMotion) {
 		@Nullable String retained = view.retainedRowKey();
-		if (reduceMotion) return new Frame(thumb(view, layout), selectedCoverage, Map.of());
+		if (reduceMotion) return Map.of();
 		if (retained != null) {
-			if (!retained.equals(freeMenu)) {
+			if (!retained.equals(menu)) {
 				// A second menu may open while the previous menu's siblings are still fading in.
-				freeMenu = retained;
+				menu = retained;
 				@NotNull Map<@NotNull String, @NotNull Opacity> hidden = new HashMap<>();
 				@NotNull List<SpatialOverlayTransitions.@NotNull Target<@NotNull String, @NotNull Boolean>> seed = new ArrayList<>();
 				for (int index = layout.first(); index < layout.endExclusive(); index++) {
 					@NotNull String key = view.rows().get(index).key();
 					if (key.equals(retained)) continue;
-					@NotNull Opacity shown = freeRows.getOrDefault(key, Frame.PLAIN);
+					@NotNull Opacity shown = hiddenRows.getOrDefault(key, Frame.PLAIN);
 					hidden.put(key, shown);
 					seed.add(new SpatialOverlayTransitions.Target<>(key, 0, 0, 1, shown.foreground(), 0, 0, false, null, 0));
 				}
-				freeRows = Map.copyOf(hidden);
+				hiddenRows = Map.copyOf(hidden);
 				overlays.update(seed, now, true);
 				overlays.update(List.of(), now, false);
 			}
-			return new Frame(null, selectedCoverage, Map.of());
+			return Map.of();
 		}
-		freeMenu = null;
-		if (freeRows.isEmpty()) return new Frame(thumb(view, layout), selectedCoverage, Map.of());
+		menu = null;
+		if (hiddenRows.isEmpty()) return Map.of();
 		@NotNull List<SpatialOverlayTransitions.@NotNull Target<@NotNull String, @NotNull Boolean>> targets = new ArrayList<>();
 		for (int index = layout.first(); index < layout.endExclusive(); index++) {
 			@NotNull String key = view.rows().get(index).key();
-			if (freeRows.containsKey(key)) targets.add(new SpatialOverlayTransitions.Target<>(key,
+			// A newly mapped selection must not inherit a returning sibling's invisibility.
+			if (!free && index == view.selectedIndex()) continue;
+			if (hiddenRows.containsKey(key)) targets.add(new SpatialOverlayTransitions.Target<>(key,
 				0, 0, 1, 1, 0, 0, index == view.selectedIndex(), null, 0));
 		}
 		@NotNull Map<@NotNull String, @NotNull Opacity> rows = new HashMap<>();
@@ -104,8 +107,8 @@ final class SpatialInventoryMotion {
 			rows.put(state.key(), new Opacity(state.alpha(), state.data() ? selectedCoverage : 0.0));
 		}
 		if (rows.isEmpty()) overlays.clear();
-		freeRows = Map.copyOf(rows);
-		return new Frame(thumb(view, layout), selectedCoverage, freeRows);
+		hiddenRows = Map.copyOf(rows);
+		return hiddenRows;
 	}
 
 	private static @Nullable Thumb thumb(@NotNull SpatialInventoryView view, @NotNull SpatialInventoryLayout layout) {

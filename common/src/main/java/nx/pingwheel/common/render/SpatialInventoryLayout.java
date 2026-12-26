@@ -13,18 +13,26 @@ import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Pure GUI-space geometry. The visible area is {@code count} full row heights
- * tall. When the window starts partway through a row, {@link #first()} through
- * {@link #endExclusive()} (exclusive) can include one extra row.
+ * Pure GUI-space geometry. {@code windowStart} and {@code count} describe the
+ * model window, not the paint range. Iterate from {@link #first()} up to but
+ * excluding {@link #endExclusive()} for both linear and centered strips.
  */
 @NotNullByDefault
 public record SpatialInventoryLayout(double windowStart, int count, double centerX, double centerY,
-	double width, double height, double headerHeight, double rowHeight, double footerHeight, double gutterWidth) {
+	double width, double height, double headerHeight, double rowHeight, double footerHeight, double gutterWidth,
+	@Nullable FullMappingRows mappedRows) {
 
 	public static final int ITEM_ICON_SIZE = 16;
 	static final int SCROLL_GUTTER = 6;
 	static final @NotNull String SCROLL_HINT = "pingforit.spatial.inventory.scroll_hint";
+	static final @NotNull String MOUSE_HINT = "pingforit.spatial.inventory.mouse_hint";
 	static final @NotNull String FORWARD = "pingforit.spatial.inventory.forward";
+
+	/** Explicit dimensions describe a linear window, independent of any interaction mode. */
+	public SpatialInventoryLayout(double windowStart, int count, double centerX, double centerY,
+		double width, double height, double headerHeight, double rowHeight, double footerHeight, double gutterWidth) {
+		this(windowStart, count, centerX, centerY, width, height, headerHeight, rowHeight, footerHeight, gutterWidth, null);
+	}
 
 	/** Standalone geometry without a reserved scrollbar strip. */
 	public SpatialInventoryLayout(double windowStart, int count, double centerX, double centerY,
@@ -90,7 +98,7 @@ public record SpatialInventoryLayout(double windowStart, int count, double cente
 	 * Measure all bounded discovered rows, not the moving window or selection.
 	 * Prepared display text/icon metadata is detached once by the presentation
 	 * owner; this pass only reads it and font widths, never item/world providers.
-	 * Reserving the largest position label and Forward slot keeps scrolling,
+	 * Reserving the largest position label and both footer slots keeps scrolling,
 	 * Back focus and item retention from changing the panel's width.
 	 */
 	public static @NotNull Metrics measure(@NotNull SpatialInventoryView view, double guiWidth, double guiHeight,
@@ -134,16 +142,12 @@ public record SpatialInventoryLayout(double windowStart, int count, double cente
 				naturalWidth = Math.max(naturalWidth, 8.0 + widths.applyAsInt(view.statusMessage()) * textScale);
 			else if (statusKey != null)
 				naturalWidth = Math.max(naturalWidth, 8.0 + widths.applyAsInt(Component.translatable(statusKey)) * textScale);
-			if (view.free()) {
-				// Reserve both sides even before a second row arrives or a row is selected.
-				int action = widths.applyAsInt(Component.translatable(FORWARD));
-				int hint = widths.applyAsInt(Component.translatable(SCROLL_HINT));
-				naturalWidth = Math.max(naturalWidth, 12.0 + (action + (double) hint) * textScale);
-				if (discovering)
-					naturalWidth = Math.max(naturalWidth, 8.0 + widths.applyAsInt(position(-1, total, true)) * textScale);
-			} else if (view.forwardAvailable() || view.retainedRowKey() != null) {
-				naturalWidth = Math.max(naturalWidth, 16.0 + 2.0 * widths.applyAsInt(Component.translatable(FORWARD)) * textScale);
-			}
+			// Reserve both sides even before a second row arrives or a row is selected.
+			int action = widths.applyAsInt(Component.translatable(view.free() ? FORWARD : MOUSE_HINT));
+			int hint = widths.applyAsInt(Component.translatable(SCROLL_HINT));
+			naturalWidth = Math.max(naturalWidth, 12.0 + (action + (double) hint) * textScale);
+			if (discovering)
+				naturalWidth = Math.max(naturalWidth, 8.0 + widths.applyAsInt(position(-1, total, true)) * textScale);
 			for (int index = 0; index < total; index++) {
 				SpatialInventoryView.@NotNull Row row = view.rows().get(index);
 				if (attempt != null) attempt.row = row;
@@ -165,7 +169,7 @@ public record SpatialInventoryLayout(double windowStart, int count, double cente
 		}
 		int groupLines = view == null || view.resourceGroups().isEmpty() ? 2 : 1 + view.resourceGroups().size();
 		return measure(guiWidth, guiHeight, fontLineHeight, textScale, maxWidthFraction, maxHeightFraction, naturalWidth,
-			Math.max(2, groupLines), gutter);
+			Math.max(2, groupLines), gutter, view != null && !view.free());
 	}
 
 	static @NotNull Component position(int index, int total, boolean discovering) {
@@ -184,10 +188,10 @@ public record SpatialInventoryLayout(double windowStart, int count, double cente
 
 	private static @NotNull Metrics measure(double guiWidth, double guiHeight, int fontLineHeight, double textScale,
 		double maxWidthFraction, double maxHeightFraction, double contentWidth) {
-		return measure(guiWidth, guiHeight, fontLineHeight, textScale, maxWidthFraction, maxHeightFraction, contentWidth, 2, 0);
+		return measure(guiWidth, guiHeight, fontLineHeight, textScale, maxWidthFraction, maxHeightFraction, contentWidth, 2, 0, false);
 	}
 	private static @NotNull Metrics measure(double guiWidth, double guiHeight, int fontLineHeight, double textScale,
-		double maxWidthFraction, double maxHeightFraction, double contentWidth, int headerLines, int gutter) {
+		double maxWidthFraction, double maxHeightFraction, double contentWidth, int headerLines, int gutter, boolean fullMapping) {
 		if (!Double.isFinite(guiWidth) || guiWidth < 0 || !Double.isFinite(guiHeight) || guiHeight < 0
 			|| fontLineHeight <= 0 || !Double.isFinite(textScale) || textScale <= 0
 			|| !Double.isFinite(maxWidthFraction) || maxWidthFraction <= 0
@@ -198,7 +202,7 @@ public record SpatialInventoryLayout(double windowStart, int count, double cente
 		// fractional budget even when the font preference itself is fractional.
 		double rowHeight = Math.ceil(Math.max(12.0, Math.max(ITEM_ICON_SIZE + 2.0, textHeight * 2.0 + 4.0)));
 		double headerHeight = Math.ceil(textHeight * headerLines + 8.0);
-		double footerHeight = Math.ceil(textHeight + 6.0);
+		double footerHeight = fullMapping ? headerHeight : Math.ceil(textHeight + 6.0);
 		double readableWidth = Math.ceil(5.0 + ITEM_ICON_SIZE + 3.0 + 8.0 + textHeight * 2.0 + gutter);
 		double naturalWidth = Math.max(Math.ceil(contentWidth), readableWidth);
 		double width = guiWidth == 0 ? naturalWidth
@@ -224,6 +228,18 @@ public record SpatialInventoryLayout(double windowStart, int count, double cente
 			throw new IllegalArgumentException("invalid panel dimensions");
 		}
 		int total = view.rows().size();
+		if (!view.free() && total > 0) {
+			// A viewport-less measurement has no upper bound. Never turn that sentinel into pixels.
+			int capacity = view.visibleRows() == Integer.MAX_VALUE ? total : view.visibleRows();
+			@NotNull FullMappingRows rows = FullMappingRows.of(view, capacity);
+			// Legacy callers can supply asymmetric chrome. Keep their combined budget.
+			double band = (headerHeight + footerHeight) / 2.0;
+			double centerY = guiCenterY + view.glideBaseY();
+			if (Double.isFinite(view.selectedRowCenterY()) && view.selectedIndex() >= 0 && view.selectedIndex() < total)
+				centerY = guiCenterY + view.selectedRowCenterY() - rows.offset(view.selectedIndex()) * rowHeight;
+			return new SpatialInventoryLayout(view.windowStart(), Math.min(capacity, total), guiCenterX + view.axisX(),
+				centerY, width, 2 * band + capacity * rowHeight, band, rowHeight, band, 0, rows);
+		}
 		int first = Math.max(0, Math.min(view.windowFirst(), Math.max(0, total - 1)));
 		int count = Math.min(view.visibleRows(), total - first);
 		// A detached caller may request only the tail. Never expose a fraction of a nonexistent row.
@@ -240,8 +256,8 @@ public record SpatialInventoryLayout(double windowStart, int count, double cente
 	}
 
 	/** The intersecting indices are [first, endExclusive), including both partially exposed rows. */
-	public int first() { return (int) Math.floor(windowStart); }
-	public int endExclusive() { return endExclusive(windowStart, count); }
+	public int first() { return mappedRows == null ? (int) Math.floor(windowStart) : mappedRows.first(); }
+	public int endExclusive() { return mappedRows == null ? endExclusive(windowStart, count) : mappedRows.endExclusive(); }
 
 	private static int endExclusive(double start, int count) {
 		// Round before adding count so a small positive fraction cannot disappear in the sum.
@@ -250,7 +266,7 @@ public record SpatialInventoryLayout(double windowStart, int count, double cente
 
 	/** Unanimated data area in the layout's own coordinates, excluding header and footer. */
 	public double rowsTop() { return centerY - height / 2.0 + headerHeight; }
-	public double rowsBottom() { return rowsTop() + count * rowHeight; }
+	public double rowsBottom() { return rowsTop() + (mappedRows == null ? count : mappedRows.capacity()) * rowHeight; }
 	public boolean containsRowY(double y) { return y >= rowsTop() && y < rowsBottom(); }
 
 	/** Free reserves the right-hand strip even when the scrollbar is hidden. Side gestures still use the outer panel. */
@@ -271,7 +287,10 @@ public record SpatialInventoryLayout(double windowStart, int count, double cente
 
 	/** Input can retain a more precise window than the double used for painting. */
 	public int hitRow(double x, double y, @Nullable BigDecimal exactWindow) {
-		return containsRowX(x) && containsRowY(y) ? rowAt(y, exactWindow) : -1;
+		if (!containsRowX(x) || !containsRowY(y)) return -1;
+		int index = rowAt(y, exactWindow);
+		if (mappedRows != null && (y < rowTop(index) || y >= rowTop(index) + rowScale(index) * rowHeight)) return -1;
+		return index;
 	}
 
 	/**
@@ -297,7 +316,7 @@ public record SpatialInventoryLayout(double windowStart, int count, double cente
 
 	private boolean aboveRow(double y, int index, @Nullable BigDecimal exactWindow) {
 		double edge = rowTop(index);
-		if (exactWindow == null || !Double.isFinite(edge)) return y < edge;
+		if (mappedRows != null || exactWindow == null || !Double.isFinite(edge)) return y < edge;
 		// Bound projection, subtraction, multiplication and translation roundoff. This only
 		// chooses the comparison path: it never counts a nearby point as a tie.
 		double slot = index - windowStart;
@@ -309,23 +328,29 @@ public record SpatialInventoryLayout(double windowStart, int count, double cente
 	}
 
 	/** Logical row edges, before clipping to the strip. */
-	public double rowTop(int index) { return rowsTop() + (index - windowStart) * rowHeight; }
+	public double rowTop(int index) {
+		return mappedRows == null ? rowsTop() + (index - windowStart) * rowHeight
+			: rowCenterY(index) - rowScale(index) * rowHeight / 2.0;
+	}
+
+	/** Local content scale, independent of any transition applied to the panel. */
+	public double rowScale(int index) { return mappedRows == null ? 1.0 : mappedRows.scale(index); }
 
 	/** Absolute GUI Y of the full row, not the midpoint of the visible fragment. */
 	public double rowCenterY(int index) {
-		return index < first() || index >= endExclusive() ? Double.NaN
-			: rowsTop() + (index - windowStart + 0.5) * rowHeight;
+		if (index < first() || index >= endExclusive()) return Double.NaN;
+		return mappedRows == null ? rowsTop() + (index - windowStart + 0.5) * rowHeight
+			: centerY + mappedRows.offset(index) * rowHeight;
 	}
 
 	/**
-	 * Returns the fraction of a row's full height inside the visible rows area:
-	 * 1 for a whole row, the exposed share for a partially clipped row at either
-	 * end, and 0 outside the window. Computed from the window offset in row units
-	 * so translation and scale cannot change edge opacity.
+	 * Row opacity before panel transitions. Linear windows use the exposed share
+	 * of the row. Full Mapping also dims distant rows and fades entering rows.
 	 */
 	public double visibleFraction(int index) {
 		int first = first();
 		if (index < first || index >= endExclusive()) return 0.0;
+		if (mappedRows != null) return mappedRows.opacity(index);
 		double clipped = windowStart - first;
 		if (index == first) return 1.0 - clipped;
 		return index == first + count ? clipped : 1.0;

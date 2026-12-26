@@ -1626,7 +1626,7 @@ public final class ClientPingRuntime {
 		SpatialController.@Nullable Viewport viewport;
 		try {
 			details = snapshot == null ? null : new SelectorPreciseTargetLabels(snapshot, selectorTargetNames::resolve)::detail;
-			viewport = snapshot == null ? selectorPaint.lastViewport(frame.guiWidth(), frame.guiHeight()) : snapshot.viewport();
+			viewport = snapshot == null ? selectorPaint.exitViewport(frame.guiWidth(), frame.guiHeight()) : snapshot.viewport();
 		} catch (RuntimeException | LinkageError | AssertionError failure) {
 			wheelFailed(token, WheelLayoutFailure.at(Stage.FRAME, failure));
 			return;

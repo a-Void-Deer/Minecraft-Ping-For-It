@@ -21,7 +21,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FormattedText;
 import nx.pingwheel.common.client.spatial.InventoryListModel;
+import nx.pingwheel.common.client.spatial.SpatialController;
 import nx.pingwheel.common.config.InventoryInteractionMode;
+import nx.pingwheel.common.render.SpatialInventoryView.Mapping;
 import nx.pingwheel.common.render.SpatialInventoryView.Row;
 import nx.pingwheel.common.render.SpatialInventoryView.Status;
 
@@ -34,6 +36,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** Arithmetic fixtures are supplied independently of the renderer's font/tuning. */
 @NotNullByDefault
 class SpatialInventoryLayoutTest {
+	private static final @NotNull ToIntFunction<@NotNull FormattedText> ZERO_WIDTH = (@NotNull FormattedText text) -> 0;
 
 	private static @NotNull @Unmodifiable List<@NotNull Row> rows(int count) {
 		return IntStream.range(0, count).mapToObj(i -> new Row("r" + i, "row" + i, (long) i, null, Status.READY)).toList();
@@ -41,7 +44,8 @@ class SpatialInventoryLayoutTest {
 
 	@Test
 	void hitTestingUsesOnlyTheHalfOpenDataStripAndSaturatesInsideThePublishedWindow() {
-		@NotNull SpatialInventoryView view = new SpatialInventoryView("list", true, rows(30), 9, 7, 5, true, Status.READY, 0, 0);
+		@NotNull SpatialInventoryView view = new SpatialInventoryView("list", true, rows(30), 9, 7, 5, true, Status.READY, 0, 0)
+			.withInteraction(InventoryInteractionMode.FREE);
 		@NotNull SpatialInventoryLayout layout = SpatialInventoryLayout.of(view, 0, 0, 140, 26, 22, 15);
 		// Independent fixture: a 151-unit panel centered on zero, with asymmetric chrome.
 		assertEquals(-49.5, layout.rowsTop());
@@ -69,13 +73,16 @@ class SpatialInventoryLayoutTest {
 	}
 
 	@ParameterizedTest
-	@EnumSource(InventoryInteractionMode.class)
-	void fractionalWindowMovesOnlyTheRowsAndClipsDirectHitsToTheirVisibleRectangles(@NotNull InventoryInteractionMode mode) {
+	@ValueSource(booleans = {true, false})
+	void linearWindowMovesOnlyTheRowsAndClipsDirectHitsToTheirVisibleRectangles(boolean free) {
 		@NotNull SpatialInventoryView view = new SpatialInventoryView("list", true, rows(8), -1, 0.25, 3,
-			true, Status.READY, 20, -10).withInteraction(mode);
+			true, Status.READY, 20, -10).withInteraction(InventoryInteractionMode.FREE)
+			.withMapping(new Mapping(6.5, 0, 0, false, null));
 		SpatialInventoryLayout.@NotNull Metrics metrics = new SpatialInventoryLayout.Metrics(3, 120, 12, 20, 8);
-		@NotNull SpatialInventoryLayout panel = metrics.layout(view, 100, 100);
-		@NotNull SpatialInventoryLayout whole = metrics.layout(view.withWindow(0, 3), 100, 100);
+		@NotNull SpatialInventoryLayout panel = free ? metrics.layout(view, 100, 100)
+			: new SpatialInventoryLayout(0.25, 3, 120, 90, 120, 80, 12, 20, 8);
+		@NotNull SpatialInventoryLayout whole = free ? metrics.layout(view.withWindow(0, 3), 100, 100)
+			: new SpatialInventoryLayout(0, 3, 120, 90, 120, 80, 12, 20, 8);
 		assertEquals(whole.centerX(), panel.centerX());
 		assertEquals(whole.centerY(), panel.centerY());
 		assertEquals(whole.height(), panel.height());
@@ -85,6 +92,7 @@ class SpatialInventoryLayoutTest {
 		assertEquals(3, panel.count());
 		assertEquals(0, panel.first());
 		assertEquals(4, panel.endExclusive());
+		for (int i = 0; i < 4; i++) assertEquals(1, panel.rowScale(i));
 		assertEquals(0.0, panel.visibleFraction(-1));
 		assertEquals(0.75, panel.visibleFraction(0));
 		assertEquals(1.0, panel.visibleFraction(1));
@@ -101,7 +109,7 @@ class SpatialInventoryLayoutTest {
 		assertEquals(1, panel.hitRow(120, 77));
 		assertEquals(2, panel.hitRow(120, Math.nextDown(117.0)));
 		assertEquals(3, panel.hitRow(120, 117));
-		assertEquals(mode == InventoryInteractionMode.FREE ? -1 : 3, panel.hitRow(180, 117),
+		assertEquals(free ? -1 : 3, panel.hitRow(180, 117),
 			"a partial row has the same horizontal boundary as a full one");
 		assertEquals(3, panel.hitRow(120, Math.nextDown(122.0)));
 		assertEquals(-1, panel.hitRow(120, 122));
@@ -141,7 +149,9 @@ class SpatialInventoryLayoutTest {
 		SpatialInventoryLayout.@NotNull Metrics metrics = new SpatialInventoryLayout.Metrics(3, 100, 10, 20, 10);
 		@NotNull SpatialInventoryLayout full = metrics.layout(view, 100, 100);
 		@NotNull SpatialInventoryLayout standalone = new SpatialInventoryLayout(0, 3, 100, 100, 100, 80, 10, 20, 10);
-		assertEquals(standalone, full);
+		assertEquals(1, standalone.hitRow(150, 100));
+		assertEquals(-1, standalone.hitRow(Math.nextUp(150.0), 100));
+		assertTrue(full.rowScale(0) < standalone.rowScale(0), "only a mapped view projects the curved strip");
 		assertEquals(0.0, full.gutterWidth());
 		assertEquals(150, full.rowRight());
 		assertTrue(full.containsRowX(150));
@@ -149,11 +159,13 @@ class SpatialInventoryLayoutTest {
 		assertEquals(-1, full.hitRow(Math.nextUp(150.0), 100));
 	}
 
-	@Test
-	void oneRowStripHasTwoHalfRowsAndTheirSharedBoundaryBelongsToTheLowerOne() {
+	@ParameterizedTest
+	@ValueSource(booleans = {true, false})
+	void oneLinearSlotHasTwoHalfRowsAndItsSeamUsesTheExactInputWindow(boolean free) {
 		@NotNull SpatialInventoryView view = new SpatialInventoryView("list", true, rows(6), 5, 4.5, 1,
-			true, Status.READY, 0, 0);
-		@NotNull SpatialInventoryLayout panel = SpatialInventoryLayout.of(view, 0, 0, 100, 10, 20, 10);
+			true, Status.READY, 0, 0).withInteraction(InventoryInteractionMode.FREE);
+		@NotNull SpatialInventoryLayout panel = free ? SpatialInventoryLayout.of(view, 0, 0, 100, 10, 20, 10)
+			: new SpatialInventoryLayout(4.5, 1, 0, 0, 100, 40, 10, 20, 10, 0);
 		assertEquals(1, panel.count());
 		assertEquals(4, panel.first());
 		assertEquals(6, panel.endExclusive());
@@ -163,6 +175,8 @@ class SpatialInventoryLayoutTest {
 		assertEquals(10, panel.rowCenterY(5));
 		assertEquals(4, panel.hitRow(0, Math.nextDown(0.0)));
 		assertEquals(5, panel.hitRow(0, 0));
+		assertEquals(4, panel.hitRow(0, 0, new BigDecimal("4.49999999999999999999")));
+		assertEquals(5, panel.hitRow(0, 0, new BigDecimal("4.50000000000000000001")));
 		assertEquals(-1, panel.hitRow(0, 10));
 		assertEquals(5, panel.rowAt(10));
 	}
@@ -187,14 +201,159 @@ class SpatialInventoryLayoutTest {
 	}
 
 	@Test
-	void detachedFullMappingShrinkKeepsTheFractionalPositionAtTheStripCenter() {
+	void detachedFullMappingShrinkKeepsTheLogicalFractionIndependentOfTheDisplaySample() {
 		@NotNull SpatialInventoryView view = new SpatialInventoryView("list", true, rows(30), 13, 10.25, 7,
 			true, Status.READY, 0, 0).withInteraction(InventoryInteractionMode.FULL_MAPPING);
 		SpatialInventoryLayout.@NotNull Metrics smaller = new SpatialInventoryLayout.Metrics(4, 100, 10, 20, 10);
 		@NotNull SpatialInventoryLayout panel = smaller.layout(view, 100, 100);
 		assertEquals(11.75, panel.windowStart());
-		assertEquals(95, panel.rowCenterY(13), "the mapped point lies one quarter-row below the selected center");
-		assertEquals(13, panel.rowAt(100));
+		assertEquals(100, panel.rowCenterY(13), "a detached view without motion rests on the selected key");
+		@NotNull SpatialInventoryLayout moving = smaller.layout(view.withMapping(new Mapping(13.25, 0, 0, false, null)), 100, 100);
+		assertEquals(panel.windowStart(), moving.windowStart());
+		assertEquals(panel.centerY(), moving.centerY());
+		assertTrue(moving.rowCenterY(13) < moving.centerY() && moving.centerY() < moving.rowCenterY(14));
+	}
+
+	@Test
+	void motionAndIntentSurviveViewProjectionsWithoutDisplacingAnExplicitMenuAnchor() {
+		@NotNull SpatialInventoryView view = new SpatialInventoryView("list", true, rows(30), 13, 10, 7,
+			true, Status.READY, 17, -10);
+		assertEquals(new Mapping(13, 0, 0, false, null), view.mapping());
+		SpatialController.@NotNull DwellWindow dwell = new SpatialController.DwellWindow("intent", 100, 200);
+		@NotNull SpatialInventoryView retained = view.withMapping(new Mapping(12.625, -1.2, 1.3, true, dwell))
+			.withInteraction(InventoryInteractionMode.FULL_MAPPING).withWindow(11, 5).withSelectedRowCenterY(27)
+			.withBackAffordance(false).withNavigation("r13", false, false).withResourceGroups(List.of()).withStatusMessage(null);
+		assertEquals(new Mapping(12.625, -1, 1, true, dwell), retained.mapping());
+		@NotNull SpatialInventoryLayout panel = SpatialInventoryLayout.of(retained, 160, 120, 140, 26, 22, 15);
+		assertEquals(147, panel.rowCenterY(13), 1e-9);
+		assertEquals(177, panel.centerX());
+	}
+
+	@ParameterizedTest
+	@ValueSource(ints = {1, 2, 3, 30})
+	void fullMappingKeepsTheWholeStripAtBothEndsWithoutWrappingOrStretchingRows(int total) {
+		SpatialInventoryLayout.@NotNull Metrics metrics = new SpatialInventoryLayout.Metrics(9, 120, 20, 18, 20);
+		@NotNull SpatialInventoryView view = new SpatialInventoryView("list", true, rows(total), 0, 0, 9,
+			true, Status.READY, 20, -10);
+		@NotNull SpatialInventoryLayout start = metrics.layout(view, 100, 100);
+		@NotNull SpatialInventoryLayout end = metrics.layout(new SpatialInventoryView("list", true, view.rows(), total - 1,
+			Math.max(0, total - 9), 9, true, Status.READY, 20, -10), 100, 100);
+		assertEquals(202, start.height(), "nine slots fit between the two 20-pixel bands, even for one result");
+		assertEquals(start.height(), end.height());
+		assertEquals(9, start.rowsTop());
+		assertEquals(171, start.rowsBottom());
+		assertEquals(90, start.centerY());
+		assertEquals(start.centerY(), end.centerY());
+		assertEquals(start.centerY(), start.rowCenterY(0));
+		assertEquals(end.centerY(), end.rowCenterY(total - 1));
+		assertEquals(Math.min(total, 9), start.count());
+		assertEquals(start.count(), end.count());
+		assertEquals(0, start.first());
+		assertEquals(total, end.endExclusive());
+		assertEquals(-1, start.hitRow(120, 10), "the vacant upper strip is not another copy of the tail");
+		assertEquals(-1, end.hitRow(120, 170));
+		if (total > 1) {
+			assertTrue(start.rowCenterY(1) > 90);
+			assertEquals(90 - end.rowCenterY(total - 2), start.rowCenterY(1) - 90, 1e-9);
+			@NotNull SpatialInventoryLayout longer = metrics.layout(new SpatialInventoryView("long", true, rows(60),
+				0, 0, 9, true, Status.READY, 20, -10), 100, 100);
+			assertEquals(longer.rowScale(1), start.rowScale(1), "more results do not resize the existing neighbor");
+			assertEquals(longer.rowCenterY(1), start.rowCenterY(1));
+		}
+		@NotNull SpatialInventoryLayout rebound = metrics.layout(view.withMapping(new Mapping(-0.08, 0, 0, false, null)), 100, 100);
+		assertEquals(start.centerY(), rebound.centerY());
+		assertTrue(rebound.rowCenterY(0) > start.centerY(), "a small overshoot past the first row survives");
+		assertEquals(0, rebound.first());
+	}
+
+	@Test
+	void fullMappingScaleLossIsQuadraticAndItsIntegratedPitchTightensTowardBothEdges() {
+		@NotNull SpatialInventoryView view = new SpatialInventoryView("list", true, rows(30), 10, 6, 9,
+			true, Status.READY, 0, 0);
+		@NotNull SpatialInventoryLayout panel = SpatialInventoryLayout.of(view, 0, 0, 140, 26, 22, 26);
+		assertEquals(1, panel.rowScale(10));
+		assertEquals(1, panel.visibleFraction(10));
+		assertEquals(0.3, panel.rowScale(14), 1e-9);
+		assertEquals(4 * (1 - panel.rowScale(11)), 1 - panel.rowScale(12), 1e-9,
+			"doubling distance quadruples scale loss");
+		for (int distance = 1; distance <= 4; distance++) {
+			assertEquals(-panel.rowCenterY(10 - distance), panel.rowCenterY(10 + distance), 1e-9);
+			assertEquals(panel.rowScale(10 - distance), panel.rowScale(10 + distance));
+			assertTrue(panel.visibleFraction(10 + distance) < panel.visibleFraction(9 + distance));
+		}
+		double inner = panel.rowCenterY(11) - panel.rowCenterY(10);
+		double next = panel.rowCenterY(12) - panel.rowCenterY(11);
+		double outer = panel.rowCenterY(13) - panel.rowCenterY(12);
+		assertTrue(inner > next && next > outer);
+		assertEquals(2 * (inner - next), next - outer, 1e-9, "pitch contraction grows linearly with distance");
+		@NotNull SpatialInventoryLayout leaving = SpatialInventoryLayout.of(view.withMapping(new Mapping(10.25, 0, 0, false, null)),
+			0, 0, 140, 26, 22, 26);
+		assertEquals(panel.rowScale(6), leaving.rowScale(6));
+		assertTrue(leaving.rowCenterY(6) < panel.rowCenterY(6));
+		assertEquals(panel.visibleFraction(6) / 2, leaving.visibleFraction(6), 1e-9);
+		@NotNull SpatialInventoryLayout gone = SpatialInventoryLayout.of(view.withMapping(new Mapping(10.5, 0, 0, false, null)),
+			0, 0, 140, 26, 22, 26);
+		assertEquals(0, gone.visibleFraction(6));
+		assertTrue(Double.isNaN(gone.rowCenterY(6)));
+	}
+
+	@ParameterizedTest
+	@ValueSource(ints = {2, 4, 6, 8, 12})
+	void evenCapacityFitsTwoCompleteScaleFloorRowsAroundTheFullSizeCenter(int capacity) {
+		@NotNull SpatialInventoryView view = new SpatialInventoryView("list", true, rows(61), 30, 27.25, capacity,
+			true, Status.READY, 0, 0);
+		SpatialInventoryLayout.@NotNull Metrics metrics = new SpatialInventoryLayout.Metrics(capacity, 100, 20, 21, 20);
+		@NotNull SpatialInventoryLayout panel = metrics.layout(view, 100, 100);
+		int upper = panel.first(), lower = panel.endExclusive() - 1;
+		assertEquals(27.25, panel.windowStart());
+		assertEquals(capacity, panel.count());
+		assertEquals(capacity * 21, panel.rowsBottom() - panel.rowsTop());
+		assertEquals(capacity + 1, lower - upper + 1, "retain the outer pair without enlarging the strip");
+		assertEquals(30 - upper, lower - 30);
+		assertEquals(panel.centerY(), panel.rowCenterY(30));
+		assertEquals(1, panel.rowScale(30));
+		assertEquals(0.3, panel.rowScale(upper), 1e-9);
+		assertEquals(0.3, panel.rowScale(lower), 1e-9);
+		double edgeHeight = 0.3 * panel.rowHeight();
+		double gap = panel.rowTop(upper) - panel.rowsTop();
+		assertTrue(gap >= 0 && gap < edgeHeight, "the outer row fits without leaving a vacant slot");
+		assertEquals(gap, panel.rowsBottom() - (panel.rowTop(lower) + edgeHeight), 1e-9);
+
+		@NotNull SpatialInventoryLayout leaving = metrics.layout(view.withMapping(new Mapping(30.0625, 0, 0, false, null)), 100, 100);
+		assertEquals(panel.rowScale(upper), leaving.rowScale(upper));
+		assertTrue(leaving.rowCenterY(upper) < panel.rowCenterY(upper));
+		assertTrue(leaving.visibleFraction(upper) > 0 && leaving.visibleFraction(upper) < panel.visibleFraction(upper));
+		@NotNull SpatialInventoryLayout halfway = metrics.layout(view.withMapping(new Mapping(30.5, 0, 0, false, null)), 100, 100);
+		assertEquals(0, halfway.visibleFraction(upper));
+		assertEquals(upper + 1, halfway.first());
+		assertEquals(halfway.rowScale(30), halfway.rowScale(31));
+	}
+
+	@ParameterizedTest
+	@ValueSource(ints = {1, 2, 3, 4, 6, 7, 8, 12, 25})
+	void movingStripPublishesOnlyRealIntersectingRowsWithDisjointScaledBounds(int capacity) {
+		@NotNull SpatialInventoryView view = new SpatialInventoryView("list", true, rows(61), 30, 0, capacity,
+			true, Status.READY, 0, 0);
+		for (int step = -224; step <= 224; step++) {
+			@NotNull SpatialInventoryView sample = view.withMapping(new Mapping(30 + step / 128.0, 0, 0, false, null));
+			@NotNull SpatialInventoryLayout panel = SpatialInventoryLayout.of(sample, 100, 100, 100, 20, 21, 20);
+			assertEquals(0, panel.windowStart(), "the supplied model window need not track the sampled center");
+			assertTrue(panel.first() >= 0 && panel.endExclusive() <= view.rows().size());
+			assertTrue(panel.first() <= 30 && panel.endExclusive() > 30);
+			assertEquals(0, panel.visibleFraction(panel.first() - 1));
+			assertEquals(0, panel.visibleFraction(panel.endExclusive()));
+			double previousBottom = Double.NEGATIVE_INFINITY;
+			for (int i = panel.first(); i < panel.endExclusive(); i++) {
+				double center = panel.rowCenterY(i), half = panel.rowScale(i) * 10.5;
+				assertTrue(Double.isFinite(center));
+				assertTrue(panel.rowScale(i) >= 0.3 && panel.rowScale(i) <= 1);
+				assertTrue(panel.visibleFraction(i) > 0 && panel.visibleFraction(i) <= 1);
+				assertTrue(center - half >= previousBottom, "neighboring rows do not intersect even at the scale floor");
+				assertTrue(center + half > panel.rowsTop() && center - half < panel.rowsBottom());
+				if (capacity > 1) assertTrue(center - half >= panel.rowsTop() && center + half <= panel.rowsBottom());
+				previousBottom = center + half;
+			}
+		}
 	}
 
 	@Test
@@ -250,14 +409,14 @@ class SpatialInventoryLayoutTest {
 	}
 
 	@Test
-	void nativeMetricsKeepNaturalContentAndLimitOnlyTheAvailableWindow() {
-		var metrics = SpatialInventoryLayout.measure(640, 360, 9, 1, 0.30, 0.60);
+	void freeMetricsKeepNaturalContentAndLimitOnlyTheAvailableWindow() {
+		SpatialInventoryLayout.@NotNull Metrics metrics = SpatialInventoryLayout.measure(640, 360, 9, 1, 0.30, 0.60);
 		assertTrue(metrics.width() < 192, "an empty content measure does not fill the available width");
 		assertEquals(7, metrics.visibleRows(), "seven complete readable rows fit between the header and footer");
-		for (int size : new int[] {0, 2, 30}) {
-			var view = new SpatialInventoryView("list", true, rows(size), size == 0 ? -1 : 0, 0, 30,
-				true, Status.READY, 0, 0);
-			var layout = metrics.layout(view, 320, 180);
+		for (int size : List.of(0, 2, 30)) {
+			@NotNull SpatialInventoryView view = new SpatialInventoryView("list", true, rows(size), size == 0 ? -1 : 0, 0, 30,
+				true, Status.READY, 0, 0).withInteraction(InventoryInteractionMode.FREE);
+			@NotNull SpatialInventoryLayout layout = metrics.layout(view, 320, 180);
 			assertEquals(Math.min(size, 7), layout.count());
 			assertEquals(26 + 15 + Math.min(size, 7) * 22, layout.height());
 			assertTrue(layout.height() <= 216, "content height stays within its GUI budget");
@@ -292,9 +451,10 @@ class SpatialInventoryLayoutTest {
 
 	@ParameterizedTest
 	@CsvSource({"0.30, 210", "0.425, 297.5", "0.70, 490", "0.95, 665"})
-	void heightFractionCapsWholeRowCapacityWithoutGrowingShortContentOrChangingWidth(double fraction, BigDecimal budget) {
-		var view = new SpatialInventoryView("list", true, rows(100), 0, 0, 100, true, Status.READY, 0, 0);
-		var metrics = SpatialInventoryLayout.measure(1000, 700, 9, 1, 0.30, fraction);
+	void freeHeightFractionCapsWholeRowCapacityWithoutGrowingShortContentOrChangingWidth(double fraction, @NotNull BigDecimal budget) {
+		@NotNull SpatialInventoryView view = new SpatialInventoryView("list", true, rows(100), 0, 0, 100, true, Status.READY, 0, 0)
+			.withInteraction(InventoryInteractionMode.FREE);
+		SpatialInventoryLayout.@NotNull Metrics metrics = SpatialInventoryLayout.measure(1000, 700, 9, 1, 0.30, fraction);
 		assertEquals(26, metrics.headerHeight());
 		assertEquals(15, metrics.footerHeight());
 		assertEquals(22, metrics.rowHeight());
@@ -303,10 +463,12 @@ class SpatialInventoryLayoutTest {
 		assertEquals(41 + metrics.visibleRows() * 22, panelHeight);
 		assertTrue(BigDecimal.valueOf(panelHeight).compareTo(budget) <= 0, "every complete row fits the exact budget");
 		assertTrue(BigDecimal.valueOf(panelHeight + 22).compareTo(budget) > 0, "one more row must exceed the budget");
-		var shortView = new SpatialInventoryView("short", true, rows(2), 0, 0, 100, true, Status.READY, 0, 0);
+		@NotNull SpatialInventoryView shortView = new SpatialInventoryView("short", true, rows(2), 0, 0, 100, true, Status.READY, 0, 0)
+			.withInteraction(InventoryInteractionMode.FREE);
 		assertEquals(85, metrics.layout(shortView, 500, 350).height(), "a maximum is not a forced panel height");
 		assertEquals(41, metrics.layout(new SpatialInventoryView("empty", true, List.of(), -1, 0, 100,
-			true, Status.READY, 0, 0), 500, 350).height(), "empty content keeps only its natural chrome");
+			true, Status.READY, 0, 0).withInteraction(InventoryInteractionMode.FREE), 500, 350).height(),
+			"empty content keeps only its natural chrome");
 	}
 
 	@ParameterizedTest
@@ -322,8 +484,9 @@ class SpatialInventoryLayoutTest {
 		assertEquals(capacity, metrics.visibleRows());
 		assertEquals(budget, metrics.layout(view, 500, viewportHeight / 2.0).height());
 		assertTrue(header + footer + (capacity + 1) * row > budget, "an additional whole row cannot fit");
-		assertEquals(metrics, SpatialInventoryLayout.measure(view, 1000, viewportHeight, 9, textScale,
-			0.30, 0.70, text -> 0), "content-aware and compatibility geometry share the exact budget");
+		SpatialInventoryLayout.@NotNull Metrics linear = SpatialInventoryLayout.measure(view.withInteraction(InventoryInteractionMode.FREE),
+			1000, viewportHeight, 9, textScale, 0.30, 0.70, ZERO_WIDTH);
+		assertEquals(capacity, linear.visibleRows(), "reserving the Free gutter does not consume any vertical budget");
 
 		assertEquals(capacity - 1, SpatialInventoryLayout.measure(1000, viewportHeight, 9, textScale,
 			0.30, Math.nextDown(0.70)).visibleRows(), "even the nearest smaller fraction cannot borrow the boundary row");
@@ -333,6 +496,26 @@ class SpatialInventoryLayoutTest {
 			0.30, Math.nextUp(0.70)).visibleRows(), "a slightly larger budget still cannot fit another row");
 		assertEquals(capacity, SpatialInventoryLayout.measure(1000, Math.nextUp((double) viewportHeight), 9,
 			textScale, 0.30, 0.70).visibleRows());
+	}
+
+	@Test
+	void fullMappingFitsSymmetricBandsAndWholeRowsInsideTheExactBudgetEvenForShortLists() {
+		@NotNull SpatialInventoryView shortView = new SpatialInventoryView("list", true, rows(2), 0, 0, Integer.MAX_VALUE,
+			true, Status.READY, 0, 0);
+		SpatialInventoryLayout.@NotNull Metrics exact = SpatialInventoryLayout.measure(shortView, 800, 200, 9, 1, 0.5, 0.7, ZERO_WIDTH);
+		@NotNull SpatialInventoryLayout panel = exact.layout(shortView, 400, 100);
+		assertEquals(140, panel.height(), "two 26-pixel bands and four 22-pixel slots fit the exact cap");
+		assertEquals(2, panel.count());
+		assertEquals(4, exact.visibleRows());
+		assertEquals(panel.headerHeight(), panel.footerHeight());
+		assertEquals(56, panel.rowsTop());
+		assertEquals(144, panel.rowsBottom());
+		assertEquals(3, SpatialInventoryLayout.measure(shortView, 800, 200, 9, 1, 0.5, Math.nextDown(0.7), ZERO_WIDTH).visibleRows());
+		SpatialInventoryLayout.@NotNull Metrics unbounded = SpatialInventoryLayout.measure(shortView, 0, 0, 9, 1, 0.5, 0.7, ZERO_WIDTH);
+		@NotNull SpatialInventoryLayout detached = unbounded.layout(shortView, 0, 0);
+		assertEquals(96, detached.height(), "a missing viewport is not a request for billions of empty slots");
+		assertEquals(2, detached.count());
+		assertEquals(0, detached.rowCenterY(0));
 	}
 
 	@Test
@@ -355,7 +538,7 @@ class SpatialInventoryLayoutTest {
 		var resized = SpatialInventoryLayout.measure(view, 500, 350, 9, 1, 0.65, 0.85, widths);
 		assertEquals(650, original.width());
 		assertEquals(325, resized.width());
-		assertEquals(25, original.visibleRows());
+		assertEquals(24, original.visibleRows(), "24 whole rows fit after reserving both symmetric bands");
 		assertEquals(11, resized.visibleRows());
 		assertEquals(original.rowHeight(), resized.rowHeight());
 		assertEquals(original.headerHeight(), resized.headerHeight());
@@ -373,16 +556,23 @@ class SpatialInventoryLayoutTest {
 		assertThrows(IllegalArgumentException.class, () -> SpatialInventoryLayout.measure(view, 640, 360, 9, 1, 0.30, invalid, widths));
 	}
 
-	private static SpatialInventoryView content(String name) {
-		var row = new Row("name", "unused-fallback", 1L, null, null, Status.READY, null,
+	private static @NotNull SpatialInventoryView content(@NotNull String name) {
+		@NotNull Row row = new Row("name", "unused-fallback", 1L, null, null, Status.READY, null,
 			new SpatialInventoryView.RowDisplay(net.minecraft.network.chat.Component.literal(name)));
 		return new SpatialInventoryView("list", true, List.of(row), 0, 0, 5, true, Status.READY, 0, 0)
 			.withNavigation(null, false, true);
 	}
 
+	/** Keep untranslated hint keys from dominating fixtures that probe a different width source. */
+	private static int contentWidth(@NotNull FormattedText text) {
+		if (Component.translatable(SpatialInventoryLayout.MOUSE_HINT).equals(text)
+			|| Component.translatable(SpatialInventoryLayout.SCROLL_HINT).equals(text)) return 10;
+		return text.getString().length() * 6;
+	}
+
 	@Test
 	void actualDetachedContentDrivesWidthBeforeTheViewportCapAndDoesNotTrackTheSelectedWindow() {
-		java.util.function.ToIntFunction<net.minecraft.network.chat.FormattedText> widths = text -> text.getString().length() * 6;
+		@NotNull ToIntFunction<@NotNull FormattedText> widths = SpatialInventoryLayoutTest::contentWidth;
 		var empty = new SpatialInventoryView("empty", true, List.of(), -1, 0, 5, true, Status.READY, 0, 0)
 			.withNavigation(null, false, false);
 		var shortView = content("Short item");
@@ -410,19 +600,29 @@ class SpatialInventoryLayoutTest {
 	}
 
 	@Test
-	void countHeaderAndFooterChromeContributeTheirUnscaledNaturalWidths() {
-		java.util.function.ToIntFunction<net.minecraft.network.chat.FormattedText> widths = text -> {
-			if (text.getString().equals("pingforit.spatial.inventory.forward")) return 40;
-			if (text.getString().equals(Status.UPDATING.translationKey())) return 110;
-			return text.getString().length() * 6;
+	void fullMappingReservesMouseAndWheelHintsInsteadOfTheFreeForwardLabel() {
+		@NotNull ToIntFunction<@NotNull FormattedText> widths = (@NotNull FormattedText text) -> {
+			if (Component.translatable(SpatialInventoryLayout.MOUSE_HINT).equals(text)) return 100;
+			if (Component.translatable(SpatialInventoryLayout.SCROLL_HINT).equals(text)) return 80;
+			if (Component.translatable(SpatialInventoryLayout.FORWARD).equals(text)) return 300;
+			return 10;
 		};
-		var shortView = content("Short item");
+		@NotNull SpatialInventoryView view = content("Short item");
+		SpatialInventoryLayout.@NotNull Metrics full = SpatialInventoryLayout.measure(view, 1600, 1000, 9, 1, 0.5, 0.6, widths);
+		assertTrue(full.width() >= 180 && full.width() < 300);
+		assertEquals(full, SpatialInventoryLayout.measure(view.withNavigation(null, true, true), 1600, 1000, 9, 1, 0.5, 0.6, widths));
+		assertEquals(full, SpatialInventoryLayout.measure(view.withNavigation("name", false, false), 1600, 1000, 9, 1, 0.5, 0.6, widths));
+		assertEquals(120, SpatialInventoryLayout.measure(view, 240, 1000, 9, 1, 0.5, 0.6, widths).width());
+		assertTrue(SpatialInventoryLayout.measure(view.withInteraction(InventoryInteractionMode.FREE), 1600, 1000, 9, 1,
+			0.5, 0.6, widths).width() >= 380, "Free still reserves the wheel and Forward together");
+	}
+
+	@Test
+	void countAndHeaderContributeTheirUnscaledNaturalWidths() {
+		@NotNull ToIntFunction<@NotNull FormattedText> widths = (@NotNull FormattedText text) ->
+			text.getString().equals(Status.UPDATING.translationKey()) ? 110 : contentWidth(text);
+		@NotNull SpatialInventoryView shortView = content("Short item");
 		double shortWidth = SpatialInventoryLayout.measure(shortView, 1600, 1000, 9, 1, widths).width();
-		var footer = shortView.withNavigation(null, true, true);
-		var retained = shortView.withNavigation("name", false, false);
-		assertTrue(SpatialInventoryLayout.measure(footer, 1600, 1000, 9, 1, widths).width() > shortWidth);
-		assertEquals(SpatialInventoryLayout.measure(footer, 1600, 1000, 9, 1, widths).width(),
-			SpatialInventoryLayout.measure(retained, 1600, 1000, 9, 1, widths).width(), "item retention reserves the same Forward chrome");
 		var status = new SpatialInventoryView("list", true, shortView.rows(), 0, 0, 1, true, Status.UPDATING, 0, 0)
 			.withNavigation(null, false, true);
 		assertTrue(SpatialInventoryLayout.measure(status, 1600, 1000, 9, 1, widths).width() > shortWidth);
@@ -438,10 +638,10 @@ class SpatialInventoryLayoutTest {
 
 	@Test
 	void positionHeaderReservesTheWidestActualLabelBeforeAnySelectionScrollsToIt() {
-		java.util.function.ToIntFunction<net.minecraft.network.chat.FormattedText> widths = text -> {
-			String value = text.getString();
+		@NotNull ToIntFunction<@NotNull FormattedText> widths = (@NotNull FormattedText text) -> {
+			@NotNull String value = text.getString();
 			if (value.contains(" / ")) return value.startsWith("1 / ") ? 120 : 30;
-			return value.length() * 6;
+			return contentWidth(text);
 		};
 		var view = new SpatialInventoryView("header", true, rows(12), 11, 11, 1, true, Status.READY, 0, 0)
 			.withNavigation(null, false, true);
@@ -454,18 +654,21 @@ class SpatialInventoryLayoutTest {
 
 	@Test
 	void tinyGuiKeepsReadableIconTextAndOneWholeRowInsteadOfShrinkingThePattern() {
-		var normal = SpatialInventoryLayout.measure(640, 360, 9, 1, 0.20, 0.30);
-		var tiny = SpatialInventoryLayout.measure(80, 60, 9, 1, 0.20, 0.30);
-		var view = new SpatialInventoryView("list", true, rows(30), 15, 0, 30, false, Status.READY, 7, -3);
-		var layout = tiny.layout(view, 40, 30);
+		@NotNull SpatialInventoryView view = new SpatialInventoryView("list", true, rows(30), 15, 0, 30, false, Status.READY, 7, -3);
+		SpatialInventoryLayout.@NotNull Metrics normal = SpatialInventoryLayout.measure(view, 640, 360, 9, 1, 0.20, 0.30, ZERO_WIDTH);
+		SpatialInventoryLayout.@NotNull Metrics tiny = SpatialInventoryLayout.measure(view, 80, 60, 9, 1, 0.20, 0.30, ZERO_WIDTH);
+		@NotNull SpatialInventoryLayout layout = tiny.layout(view, 40, 30);
 		assertEquals(1, tiny.visibleRows());
 		assertEquals(normal.rowHeight(), layout.rowHeight());
 		assertEquals(normal.headerHeight(), layout.headerHeight());
 		assertEquals(normal.footerHeight(), layout.footerHeight());
 		assertEquals(50, layout.width(), "icon plus existing row insets/gap and two readable line-height glyph cells");
-		assertEquals(63, layout.height(), "one complete row and natural chrome take precedence over an impossible cap");
+		assertEquals(74, layout.height(), "one complete row and symmetric chrome take precedence over an impossible cap");
 		assertEquals(15, layout.first());
-		assertTrue(Double.isFinite(layout.rowCenterY(15)));
+		assertEquals(16, layout.endExclusive());
+		assertEquals(27, layout.rowCenterY(15));
+		assertEquals(1, layout.rowScale(15));
+		assertEquals(1, layout.visibleFraction(15));
 		assertEquals(47, layout.centerX(), "no panel-only viewport clamp changes the rigid pattern");
 	}
 
@@ -483,8 +686,9 @@ class SpatialInventoryLayoutTest {
 	}
 
 	@Test
-	void layoutUsesCallerWindowAndViewportAndReturnsAbsoluteGuiRowY() {
-		var view = new SpatialInventoryView("list", true, rows(12), 6, 4, 5, true, Status.READY, 30.0, -10.0);
+	void freeLayoutUsesCallerWindowAndViewportAndReturnsAbsoluteGuiRowY() {
+		@NotNull SpatialInventoryView view = new SpatialInventoryView("list", true, rows(12), 6, 4, 5, true, Status.READY, 30.0, -10.0)
+			.withInteraction(InventoryInteractionMode.FREE);
 		var layout = SpatialInventoryLayout.of(view, 320.0, 180.0, 200.0, 20.0, 10.0, 10.0);
 		assertEquals(4, layout.first());
 		assertEquals(5, layout.count());
@@ -503,8 +707,9 @@ class SpatialInventoryLayoutTest {
 	}
 
 	@Test
-	void oversizedViewportAndEndWindowClampOnlyToPresentedData() {
-		var view = new SpatialInventoryView("list", true, rows(3), 2, 2, 30, false, Status.UPDATING, 0.0, 0.0);
+	void oversizedFreeViewportAndEndWindowClampOnlyToPresentedData() {
+		@NotNull SpatialInventoryView view = new SpatialInventoryView("list", true, rows(3), 2, 2, 30, false, Status.UPDATING, 0.0, 0.0)
+			.withInteraction(InventoryInteractionMode.FREE);
 		var layout = SpatialInventoryLayout.of(view, 100.0, 100.0, 180.0, 20.0, 16.0, 10.0);
 		assertEquals(2, layout.first());
 		assertEquals(1, layout.count());
@@ -512,10 +717,11 @@ class SpatialInventoryLayoutTest {
 		assertTrue(Double.isNaN(layout.rowCenterY(1)));
 	}
 
-	@Test
-	void nativeLogicalRowAnchorIsCentreRelativeAndConvertedToAbsoluteOnce() {
-		var view = new SpatialInventoryView("list", true, rows(12), 6, 4, 5, true, Status.READY, 30.0, -10.0)
-			.withSelectedRowCenterY(25.0);
+	@ParameterizedTest
+	@EnumSource(InventoryInteractionMode.class)
+	void nativeLogicalRowAnchorIsCentreRelativeAndConvertedToAbsoluteOnce(@NotNull InventoryInteractionMode mode) {
+		@NotNull SpatialInventoryView view = new SpatialInventoryView("list", true, rows(12), 6, 4, 5, true, Status.READY, 30.0, -10.0)
+			.withInteraction(mode).withSelectedRowCenterY(25.0);
 		var layout = SpatialInventoryLayout.of(view, 320.0, 180.0, 200.0, 20.0, 10.0, 10.0);
 		assertEquals(205.0, layout.rowCenterY(6));
 		assertEquals(185.0, layout.rowCenterY(4));
@@ -530,6 +736,7 @@ class SpatialInventoryLayoutTest {
 		var layout = SpatialInventoryLayout.of(view, 100.0, 100.0, 180.0, 20.0, 16.0, 10.0);
 		assertEquals(0, layout.count());
 		assertEquals(30.0, layout.height());
+		assertEquals(new Mapping(0, 0, 0, false, null), view.mapping());
 		assertTrue(Double.isNaN(layout.rowCenterY(0)));
 		assertEquals(Status.UNAVAILABLE, view.status());
 	}
