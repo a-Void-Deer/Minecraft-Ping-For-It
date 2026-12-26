@@ -231,6 +231,24 @@ class NativeSelectorContentTest {
 		fixture.releaseAndDispatch(InventoryResourceKind.FLUID, "opaque:A", 281);
 	}
 
+	@Test void fullMappingInsertionCarriesTheFractionAndVisualMotionWithTheSelectedFluid() {
+		@NotNull MixedInventorySession fixture = new MixedInventorySession(InventoryInteractionMode.FULL_MAPPING, InventoryS2CPacket.Status.UPDATING);
+		fixture.session.scrollRows(1.75, 280);
+		assertEquals("FLUID:opaque:A", fixture.session.snapshot().inventory().selectedKey());
+		double center = fixture.session.snapshot().inventoryView().mapping().center();
+		assertTrue(center < 1.75, "the wheel glide is still in flight");
+		fixture.publish(InventoryResourceKind.ITEM, 9, 1, 2, InventoryS2CPacket.Status.UPDATING,
+			List.of(new InventoryS2CPacket.Entry("new", "minecraft:gold_ingot", "Gold", null, 1000, 1, false, null)));
+		fixture.session.refreshContent(280);
+		SpatialSelectorSession.@NotNull Snapshot inserted = fixture.session.snapshot();
+		assertEquals(3, inserted.inventory().selectedIndex());
+		assertEquals("FLUID:opaque:A", inserted.inventory().selectedKey());
+		assertEquals(center + 1, inserted.inventoryView().mapping().center(), 1e-9, "inserting above the key must not restart its glide");
+		fixture.session.tick(479);
+		assertEquals(2.75, fixture.session.snapshot().inventoryView().mapping().center(), 1e-9);
+		fixture.releaseAndDispatch(InventoryResourceKind.FLUID, "opaque:A", 480);
+	}
+
 	@Test void freeFluidHitFollowsItsSlotAcrossAnItemInsertionAndDispatchesTheReplacementBaseline() {
 		@NotNull MixedInventorySession fixture = new MixedInventorySession(InventoryInteractionMode.FREE, InventoryS2CPacket.Status.UPDATING);
 		assertEquals("ITEM:opaque:B", fixture.session.snapshot().inventory().selectedKey());
@@ -547,16 +565,34 @@ class NativeSelectorContentTest {
 			.map(InventoryC2SPacket.class::cast).findFirst().orElseThrow().requestId());
 		content.close();
 	}
+	@Test void equalOpaqueKeysInDifferentLanesCannotShareAPendingForwardDwell() {
+		@NotNull MixedInventorySession fixture = new MixedInventorySession();
+		double forward = fixture.session.snapshot().inventoryView().backLeft() ? 1 : -1;
+		fixture.session.moveGui(forward * 200, 0, 290);
+		assertNotNull(fixture.session.snapshot().inventoryView().mapping().intentDwell());
+		fixture.publish(InventoryResourceKind.ITEM, 10, 2, 2, InventoryS2CPacket.Status.INVALID, List.of());
+		fixture.session.refreshContent(350);
+		assertEquals("FLUID:opaque:A", fixture.session.snapshot().inventory().selectedKey());
+		assertTrue(fixture.session.snapshot().inventoryView().forwardAvailable());
+		assertNull(fixture.session.snapshot().inventoryView().mapping().intentDwell());
+		fixture.session.tick(410); // Old ITEM deadline, same opaque key and index as the surviving FLUID.
+		assertFalse(fixture.session.isItemActive());
+		fixture.releaseAndDispatch(InventoryResourceKind.FLUID, "opaque:A", 411);
+	}
+
 	@Test void invalidatingTheEnteredItemLaneReturnsToTheSurvivingList() {
-		var fixture = new MixedInventorySession();
+		@NotNull MixedInventorySession fixture = new MixedInventorySession();
 		double forward = fixture.session.snapshot().inventory().direction().forward()
 			== nx.pingwheel.common.client.spatial.InventoryListModel.Side.RIGHT ? 1 : -1;
 		fixture.session.moveGui(forward * 200, 0, 290);
+		assertFalse(fixture.session.isItemActive());
+		long enteredAt = 290 + fixture.session.snapshot().settings().dwellMillis();
+		fixture.session.tick(enteredAt);
 		assertTrue(fixture.session.snapshot().radial().menus().getLast().menuId().contains(":item:"));
 		fixture.inventory.accept(InventoryS2CPacket.previewState(InventoryResourceKind.ITEM, 7, 100, 1,
 			fixture.content.requestId(), 2, 0, InventoryS2CPacket.PreviewPhase.SCAN,
 			InventoryS2CPacket.PreviewCondition.FAILED, InventoryFailureReason.SOURCE_UNAVAILABLE));
-		fixture.session.tick(300);
+		fixture.session.tick(enteredAt + 10);
 		assertTrue(fixture.session.inventoryPathActive(), "the healthy sibling keeps the list path open");
 		assertTrue(fixture.session.snapshot().radial().menus().getLast().menuId().endsWith(":inventory"),
 			"the invalid item menu exits to the nearest valid ancestor");
@@ -566,7 +602,7 @@ class NativeSelectorContentTest {
 		fixture.inventory.accept(InventoryS2CPacket.previewState(InventoryResourceKind.FLUID, 7, 100, 1,
 			fixture.content.requestId(), 2, 0, InventoryS2CPacket.PreviewPhase.SCAN,
 			InventoryS2CPacket.PreviewCondition.FAILED, InventoryFailureReason.SOURCE_UNAVAILABLE));
-		fixture.session.tick(310);
+		fixture.session.tick(enteredAt + 20);
 		assertFalse(fixture.session.inventoryPathActive(), "whole source loss exits the inventory ancestry");
 		fixture.content.close();
 	}
@@ -935,6 +971,7 @@ class NativeSelectorContentTest {
 	private static SpatialSelectorSettings.@NotNull Snapshot inventorySettings(@NotNull InventoryInteractionMode mode) {
 		@NotNull SpatialSelectorSettings settings = new SpatialSelectorSettings();
 		settings.setInventoryInteractionMode(mode);
+		if (mode == InventoryInteractionMode.FULL_MAPPING) settings.setReduceMotion(false);
 		settings.setInventoryWheelSensitivity(BigDecimal.ONE);
 		settings.setInventoryWheelAcceleration(BigDecimal.ZERO);
 		settings.setStroke(90);

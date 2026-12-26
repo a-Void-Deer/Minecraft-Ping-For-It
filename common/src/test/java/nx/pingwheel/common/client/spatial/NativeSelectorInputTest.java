@@ -94,24 +94,60 @@ class NativeSelectorInputTest {
 		assertEquals(new SpatialController.Point(2.5, 4), sink.moves.getFirst());
 	}
 
-	@Test
-	void ownedGuiScaledNativePositionsMoveListPointerAcrossAbsoluteEndpointsWithoutHandoffTravel() {
-		var target = new SpatialSelectorSession.CapturedTarget("ordinary", new ResolvedTarget(
+	private static @NotNull SpatialSelectorSession<@NotNull String> mappedSession(@NotNull SpatialSelectorSettings preferences) {
+		SpatialSelectorSession.@NotNull CapturedTarget target = new SpatialSelectorSession.CapturedTarget("ordinary", new ResolvedTarget(
 			new Target.BlockTarget("minecraft:overworld", 1, 2, 3, "minecraft:chest"),
 			TargetTypeCatalog.builtIn().findById("entity_block").orElseThrow()), Optional.of(BlockFace.NORTH), Optional.empty());
-		var fence = new SpatialSelectorSession.ContentFence(31, 42, 53, "ordinary");
-		var attention = PingTypeCatalog.builtIn().findById("attention").orElseThrow();
-		var preview = new SpatialSelectorSession.InventoryPreview<String>("inventory", Status.READY,
+		SpatialSelectorSession.@NotNull ContentFence fence = new SpatialSelectorSession.ContentFence(31, 42, 53, "ordinary");
+		@NotNull PingType attention = PingTypeCatalog.builtIn().findById("attention").orElseThrow();
+		SpatialSelectorSession.@NotNull InventoryPreview<@NotNull String> preview = new SpatialSelectorSession.InventoryPreview<>("inventory", Status.READY,
 			List.of(new SpatialSelectorSession.InventoryRow<>("a", "a", 3L, "minecraft:stone", Status.READY, "opaque:a"),
 				new SpatialSelectorSession.InventoryRow<>("b", "b", 2L, "minecraft:stone", Status.READY, "opaque:b"),
 				new SpatialSelectorSession.InventoryRow<>("c", "c", 1L, "minecraft:stone", Status.READY, "opaque:c")),
 			List.of(attention), attention);
-		var preferences = navigationPreferences();
-		// Full-mapping endpoints and first-row entry are this fixture's precondition.
 		preferences.setInventoryInteractionMode(InventoryInteractionMode.FULL_MAPPING);
-		var session = new SpatialSelectorSession<>(target, Map.of(), preferences.snapshot(), fence,
+		return new SpatialSelectorSession<>(target, Map.of(), preferences.snapshot(), fence,
 			(ignored, requestedFence) -> new SpatialSelectorSession.ContentProjection<>(fence, 1, false, Status.READY, List.of(), preview),
 			new SpatialSelectorSession.ListGeometry(3, 180, 17, 20, 19, 85));
+	}
+
+	@ParameterizedTest @CsvSource({"0, a", "0.25, a", "1, b"})
+	void wheelPositionChangesInvalidateTurnsEvenWithoutAYProjection(double rows, @NotNull String key) {
+		@NotNull SpatialSelectorSettings preferences = navigationPreferences();
+		preferences.setGestureAwarenessEnabled(true);
+		preferences.setContentIntentEnabled(true);
+		preferences.setVirtualPointerSensitivity(BigDecimal.ONE);
+		@NotNull SpatialSelectorSession<@NotNull String> session = mappedSession(preferences);
+		session.open(0);
+		session.moveGui(100, -100, 1);
+		session.tick(121);
+		session.moveGui(100, 0, 122);
+		session.tick(242);
+		assertTrue(session.snapshot().inventory().open());
+		assertNull(session.snapshot().viewport());
+		NativeSelectorInput.@NotNull Frame frame = frame(1200, 600, true, false);
+		@NotNull NativeSelectorInput input = new NativeSelectorInput(session);
+		input.open();
+		input.prime(600, 400, frame);
+		input.onMove(7, 880, 400, frame, 250); // 90 to the edge, 50 to the stroke.
+		SpatialController.@NotNull Point corner = java.util.Objects.requireNonNull(session.snapshot().radial().pointer());
+		if (rows != 0) assertTrue(input.onScroll(7, 0, -rows, frame, 275));
+		assertEquals(corner, session.snapshot().radial().pointer(), "no viewport means no pointer alignment");
+		assertEquals(key, session.snapshot().inventory().selectedKey());
+		input.onMove(7, 880, 424, frame, 300);
+		if (rows != 0) {
+			assertFalse(session.isItemActive(), "the old stroke cannot fund a turn after a wheel displacement");
+			session.tick(394);
+			assertFalse(session.isItemActive(), "even a fractional step inside one row restarts Entry Dwell");
+			session.tick(395);
+		}
+		assertEquals(key, session.snapshot().inventoryView().retainedRowKey());
+	}
+
+	@Test
+	void ownedGuiScaledNativePositionsMoveListPointerAcrossAbsoluteEndpointsWithoutHandoffTravel() {
+		@NotNull SpatialSelectorSettings preferences = navigationPreferences();
+		@NotNull SpatialSelectorSession<@NotNull String> session = mappedSession(preferences);
 		session.open(0);
 		long contentMoveAt = 1L;
 		session.moveGui(100, -100, contentMoveAt);

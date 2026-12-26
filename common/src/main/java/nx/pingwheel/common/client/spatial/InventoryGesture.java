@@ -14,7 +14,7 @@ import nx.pingwheel.common.render.SpatialInventoryLayout;
 
 /**
  * List-only gesture state. The controller remains the sole pointer owner: this
- * adapter retains exterior-side progress, physical Back evidence and wheel
+ * adapter retains exterior-side progress, physical gesture evidence and wheel
  * acceleration. Only Full Mapping locks Y after scrolling. Free edge motion
  * has an independent frame clock. Geometry is unanimated controller space.
  */
@@ -26,18 +26,20 @@ public final class InventoryGesture {
 
 	private static final double WHEEL_UNLOCK = 14.0;
 	private static final double CONE_TANGENT = Math.tan(Math.toRadians(25.0));
+	private static final @NotNull Point ZERO = new Point(0, 0);
 	private final @NotNull InventoryListModel list;
 	private final @NotNull InventoryEdgeScroll edge;
 	private final @NotNull InventoryWheelMotion wheel;
 	private final double deadzone;
 	private final double stroke;
 	private final boolean backGesturesEnabled;
+	private boolean forwardEnabled = true;
 	private double backSign;
 	private double horizontalProgress;
 	// Distinguishes an exact landing from a strict crossing without retaining any reversal debt.
 	private boolean beyondSharedThreshold;
 	private double lastPointerX = Double.NaN;
-	private double visibleBackEdge = Double.NaN;
+	private double visibleApproachEdge = Double.NaN;
 	private double coordinateRoundoff;
 	private double progressRoundoff;
 	private double wheelUnlockTravel;
@@ -47,6 +49,11 @@ public final class InventoryGesture {
 	private long backFocusedAt;
 	private @Nullable Point backApproach;
 	private @Nullable Point backCorner;
+	private double forwardStartX = Double.NaN;
+	private double forwardApproachY;
+	private long forwardFocusedAt;
+	private @Nullable Point forwardCorner;
+	private double forwardOutboundY;
 
 	public InventoryGesture(@NotNull InventoryListModel list, double deadzone, double stroke, boolean backGesturesEnabled) {
 		this(list, deadzone, stroke, backGesturesEnabled, ConfigDefaults.Client.SpatialSelector.INVENTORY_EDGE_SCROLL_RATE);
@@ -79,6 +86,19 @@ public final class InventoryGesture {
 		rebase();
 	}
 
+	/** The session confines X at the disabled edge. Discard only Forward's side credit. */
+	void setForwardEnabled(boolean enabled) {
+		forwardEnabled = enabled || list.freeMode();
+		if (forwardEnabled) return;
+		resetForwardEvidence();
+		if (horizontalProgress * -backSign > 0) {
+			horizontalProgress = 0;
+			beyondSharedThreshold = false;
+			progressRoundoff = 0;
+			visibleApproachEdge = Double.NaN;
+		}
+	}
+
 	/** A surface handoff is not physical movement and never releases held Back. */
 	public void rebase() {
 		resetSideProgress();
@@ -93,10 +113,11 @@ public final class InventoryGesture {
 		horizontalProgress = 0;
 		beyondSharedThreshold = false;
 		lastPointerX = Double.NaN;
-		visibleBackEdge = Double.NaN;
+		visibleApproachEdge = Double.NaN;
 		coordinateRoundoff = 0;
 		progressRoundoff = 0;
 		resetBackEvidence();
+		resetForwardEvidence();
 	}
 
 	/** A system displacement cannot continue a physical approach or pending turn. */
@@ -105,6 +126,13 @@ public final class InventoryGesture {
 		backDirectionY = Double.NaN;
 		backApproach = null;
 		backCorner = null;
+	}
+
+	void resetForwardEvidence() {
+		forwardStartX = Double.NaN;
+		forwardApproachY = 0;
+		forwardOutboundY = 0;
+		forwardCorner = null;
 	}
 
 	/** Ignore only this sample's near-vertical dx, not previously earned side progress. */
@@ -132,7 +160,7 @@ public final class InventoryGesture {
 		if (beforeX != lastPointerX) {
 			// Observe a system X correction without crediting its displacement or clearing earned progress.
 			lastPointerX = beforeX;
-			visibleBackEdge = Double.NaN;
+			visibleApproachEdge = Double.NaN;
 			coordinateRoundoff = 0;
 			progressRoundoff = 0;
 		}
@@ -170,14 +198,21 @@ public final class InventoryGesture {
 		}
 
 		double previous = horizontalProgress;
-		double previousBackEdge = visibleBackEdge;
-		visibleBackEdge = Double.NaN;
+		double previousApproachEdge = visibleApproachEdge;
+		visibleApproachEdge = Double.NaN;
 		boolean previouslyBeyond = beyondSharedThreshold;
 		beyondSharedThreshold = false;
 		double progress = direction * previous;
 		if (after < near) {
 			// Still on the opposite side: the screen edge ahead cannot have clipped this sample.
 			progress = Math.min(0, progress + (sharedThreshold ? after - before : requestedTravel));
+		} else if (!forwardEnabled && direction == -backSign) {
+			// Withdraw Back first, but never bank the tail of the request at the disabled edge.
+			progress = 0;
+			if (after >= far) {
+				coordinateRoundoff = 0;
+				resetBackEvidence();
+			}
 		} else {
 			// Unequal thresholds retain their existing fractional request-based accounting away from edge contact.
 			double exterior = sharedThreshold || atScreenEdge ? Math.max(0, after - Math.max(far, before))
@@ -201,12 +236,14 @@ public final class InventoryGesture {
 					earned = visibleSpan;
 					progressRoundoff = 0;
 				}
-			} else if (!sharedThreshold && direction == backSign && earned < stroke && after > Math.max(before, far)
-				&& (viewport == null || after < screenFar) && (before <= far || previousBackEdge == far)) {
+			} else if (!sharedThreshold && earned < stroke && after > Math.max(before, far)
+				&& (direction == backSign ? viewport == null || after < screenFar : !list.freeMode())
+				&& (before <= far || previousApproachEdge == far)) {
 				// Split fractional requests can sum just short at the exact physical stroke.
-				// Trust the endpoint only for an uninterrupted visible approach from this edge.
+				// Full Mapping Forward can land exactly on the last pixel. Only trust a
+				// continuous visible approach from this edge, never alignment or a raw tail.
 				if (after - far >= stroke) earned = stroke;
-				else visibleBackEdge = far;
+				else visibleApproachEdge = far;
 			}
 			double unspentRaw = 0;
 			double rawRoundoff = 0;
@@ -233,9 +270,7 @@ public final class InventoryGesture {
 		if (trackRoundoff) progressRoundoff = progress == 0 || Math.abs(progress) == stroke ? 0 : progressRoundoff + Math.ulp(progress);
 		horizontalProgress = progress == 0 ? 0 : direction * progress;
 		if (horizontalProgress == previous && beyondSharedThreshold == previouslyBeyond) return Action.NONE;
-		if (!sideIntent()) return Action.NONE;
-		if (horizontalProgress * -backSign >= stroke) return Action.FORWARD;
-		return Action.NONE;
+		return forwardStrokeReached() ? Action.FORWARD : Action.NONE;
 	}
 
 	/**
@@ -265,15 +300,8 @@ public final class InventoryGesture {
 		double beforeY = wasBackFocused && !Double.isNaN(backDirectionY) ? backDirectionY : before.y();
 		double afterY = after.y();
 		if (viewport != null) {
-			double top = -viewport.centerY() - viewport.viewY();
-			double bottom = viewport.height() - 1.0 - viewport.centerY() - viewport.viewY();
-			beforeY = Math.clamp(beforeY, top, bottom);
-			// A mixed sample's frozen Y belongs to the same prefix as its effective
-			// X. An unspent screen-edge tail can focus Back but cannot finish a
-			// diagonal or become vertical evidence. A new vertical sample uses all Y.
-			double portion = requestedDx == 0 ? 1 : Math.min(1, Math.abs(outward / requestedDx));
-			double directionDy = sideIntent() ? requestedDy * portion : after.y() - before.y();
-			afterY = Math.clamp(beforeY + directionDy, top, bottom);
+			beforeY = confinedY(beforeY, viewport);
+			afterY = confinedY(beforeY + directionDy(before, after, requestedDx, requestedDy), viewport);
 		}
 		backDirectionY = focused ? afterY : Double.NaN;
 
@@ -309,6 +337,84 @@ public final class InventoryGesture {
 		// Project the real parent/child distance outward from the fixed mid-edge.
 		return turn || focused && SpatialController.retraces(new Point(0, panelCenterY),
 			new Point(parentDistance, panelCenterY), previous, current);
+	}
+
+	/**
+	 * Full Mapping only. The caller gates gesture awareness and row eligibility.
+	 * A corner retained from an earlier sample proves both side admission and a
+	 * real exterior stroke before this movement. Return only the outbound GUI delta.
+	 */
+	SpatialController.@Nullable Point sampleForward(@NotNull Point before, @NotNull Point after, double requestedDx,
+		double requestedDy, boolean wasForwardFocused, double panelLeft, double panelRight, double panelCenterY,
+		@Nullable Viewport viewport, long nowMillis) {
+		if (!forwardEnabled || list.freeMode()) return null;
+		double fromX = before.x();
+		if (Double.isNaN(forwardStartX)) {
+			// Interpolate the first diagonal at the crossing. A reset already outside
+			// the panel can only earn fresh travel from the corrected pointer.
+			fromX = backSign < 0 ? Math.max(fromX, panelRight) : Math.min(fromX, panelLeft);
+			if (-backSign * (after.x() - fromX) <= 0) return null;
+			forwardStartX = fromX;
+			forwardFocusedAt = nowMillis;
+		}
+		if (!wasForwardFocused) forwardFocusedAt = nowMillis;
+		double physicalTravel = -backSign * (after.x() - forwardStartX);
+		if (physicalTravel <= 0) {
+			resetForwardEvidence();
+			return null;
+		}
+		// The approach is a vector, not a second on-screen pointer. Clamping its Y
+		// at the mapped row or the center would flatten a steep straight stroke.
+		double dy = projectedDy(after.x() - fromX, requestedDx, requestedDy);
+		forwardApproachY += dy;
+		@Nullable Point corner = forwardCorner;
+		if (wasForwardFocused && corner != null && nowMillis - forwardFocusedAt >= SpatialController.ENTRY_MIN_ELAPSED_MILLIS) {
+			// Limit the usable departure to the centered lane, but keep its true
+			// bearing: running out of vertical space cannot bend a straight line.
+			double center = confinedY(panelCenterY, viewport);
+			forwardOutboundY += dy;
+			double availableY = confinedY(center + forwardOutboundY, viewport) - center;
+			@NotNull Point outbound = new Point(after.x() - corner.x(), availableY);
+			if (SpatialController.hasTurnSegment(ZERO, outbound)) {
+				if (turnsFromForward(corner, outbound, center)) {
+					resetForwardEvidence();
+					return outbound;
+				}
+			} else if (isForwardSideFocused()) {
+				// A short inward diagonal can finish inside the stroke. Keep the
+				// qualified corner while it still belongs to the same focus.
+				return null;
+			}
+		}
+		forwardOutboundY = 0;
+		forwardCorner = forwardStrokeReached() && physicalTravel >= stroke ? new Point(after.x(), forwardApproachY) : null;
+		return null;
+	}
+
+	private boolean turnsFromForward(@NotNull Point corner, @NotNull Point outbound, double center) {
+		// Neither horizontal travel nor roundoff left by cancelling Y samples is a departure.
+		if (Math.abs(outbound.y()) <= Math.ulp(Math.max(Math.abs(center), Math.abs(outbound.x())))) return false;
+		// Test the actual approach line in either direction. A reversal with a little
+		// lateral noise must clear the same turn angle as an outward continuation.
+		double dx = corner.x() - forwardStartX, dy = corner.y();
+		double sign = dx * outbound.x() + dy * forwardOutboundY < 0 ? 1 : -1;
+		return SpatialController.turns(new Point(sign * dx, sign * dy), ZERO, new Point(outbound.x(), forwardOutboundY));
+	}
+
+	/** Frozen Y follows only the visible prefix of mixed motion. A fresh vertical sample uses all Y. */
+	private double directionDy(@NotNull Point before, @NotNull Point after, double requestedDx, double requestedDy) {
+		if (!sideIntent()) return after.y() - before.y();
+		return projectedDy(after.x() - before.x(), requestedDx, requestedDy);
+	}
+
+	private static double projectedDy(double visibleDx, double requestedDx, double requestedDy) {
+		double portion = requestedDx == 0 ? 1 : Math.min(1, Math.abs(visibleDx / requestedDx));
+		return requestedDy * portion;
+	}
+
+	private static double confinedY(double y, @Nullable Viewport viewport) {
+		if (viewport == null) return y;
+		return Math.clamp(y, -viewport.centerY() - viewport.viewY(), viewport.height() - 1.0 - viewport.centerY() - viewport.viewY());
 	}
 
 	/** Signed-net raw GUI travel unlocks Y; only the excess over the lock is admitted. */
@@ -401,6 +507,7 @@ public final class InventoryGesture {
 			wheelLocked = true;
 			wheelUnlockTravel = 0;
 			resetBackEvidence();
+			resetForwardEvidence();
 		}
 		return list.scrollBy(wheel.exactDisplacement(rows, nowMillis));
 	}
@@ -408,5 +515,7 @@ public final class InventoryGesture {
 	public boolean sideIntent() { return beyondSharedThreshold || Math.abs(horizontalProgress) > deadzone; }
 	public boolean isBackSideFocused() { return horizontalProgress * backSign > 0 && sideIntent(); }
 	public boolean backStrokeReached() { return isBackSideFocused() && horizontalProgress * backSign >= stroke; }
+	public boolean isForwardSideFocused() { return forwardEnabled && horizontalProgress * -backSign > 0 && sideIntent(); }
+	public boolean forwardStrokeReached() { return isForwardSideFocused() && horizontalProgress * -backSign >= stroke; }
 	public double horizontalTravel() { return horizontalProgress; }
 }

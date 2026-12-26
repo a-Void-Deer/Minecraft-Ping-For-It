@@ -69,6 +69,13 @@ class InventoryGestureTest {
 			return gesture.sampleBack(before, pointer(), gesture.horizontalDelta(dx, dy), dy, focused, action,
 				left, right, 0, parentDistance, viewport, now);
 		}
+		@Nullable Point forwardSample(double dx, double dy, long now) {
+			@NotNull Point before = pointer();
+			boolean focused = gesture.isForwardSideFocused();
+			move(dx, dy);
+			return gesture.sampleForward(before, pointer(), gesture.horizontalDelta(dx, dy), dy, focused,
+				left, right, 0, viewport, now);
+		}
 		boolean wheel(double rows) {
 			if (!gesture.wheelRows(rows)) return false;
 			sync();
@@ -398,9 +405,10 @@ class InventoryGestureTest {
 		}
 	}
 
-	@Test void splitNativeThirdsReachTheSameVisibleBackStrokeOnEitherSide() {
+	@ParameterizedTest @ValueSource(booleans = {false, true})
+	void splitNativeThirdsReachTheSameVisibleStrokeOnEitherSide(boolean forward) {
 		for (boolean mirrored : List.of(false, true)) {
-			double sign = mirrored ? 1 : -1;
+			double sign = mirrored == forward ? -1 : 1;
 			// 1203 native pixels map to 401 GUI pixels. The last stream splits before and after the edge.
 			for (@NotNull @Unmodifiable List<@NotNull Integer> stream : List.of(List.of(462), List.of(461, 462), List.of(1, 273, 462))) {
 				@NotNull Fixture f = new Fixture(3, false, mirrored, 24, 64);
@@ -412,13 +420,15 @@ class InventoryGestureTest {
 				for (int x : stream) {
 					f.move(sign * (x - previous) / 3.0, 0);
 					previous = x;
-					if (x < 462) assertFalse(f.gesture.backStrokeReached());
+					if (x < 462) assertFalse(forward ? f.gesture.forwardStrokeReached() : f.gesture.backStrokeReached());
 				}
-				assertEquals(mirrored ? 514 : 206, f.pointer().x());
-				assertTrue(f.gesture.backStrokeReached(), "the same physical endpoint must admit dwell: " + stream);
+				assertEquals(sign > 0 ? 514 : 206, f.pointer().x());
+				assertTrue(forward ? f.gesture.forwardStrokeReached() : f.gesture.backStrokeReached(),
+					"the same physical endpoint must admit dwell: " + stream);
 				f.move(-sign * Math.ulp(f.pointer().x()), 0);
-				assertTrue(f.gesture.isBackSideFocused());
-				assertFalse(f.gesture.backStrokeReached(), "the first reverse sample withdraws dwell");
+				assertTrue(forward ? f.gesture.isForwardSideFocused() : f.gesture.isBackSideFocused());
+				assertFalse(forward ? f.gesture.forwardStrokeReached() : f.gesture.backStrokeReached(),
+					"the first reverse sample withdraws dwell");
 			}
 		}
 	}
@@ -450,6 +460,8 @@ class InventoryGestureTest {
 				assertEquals(InventoryGesture.Action.NONE, f.move(side * 82, 0)); // 50 to the edge, then exactly 32
 				assertFalse(f.gesture.sideIntent());
 				assertFalse(f.gesture.isBackSideFocused());
+				assertFalse(f.gesture.isForwardSideFocused());
+				assertFalse(f.gesture.forwardStrokeReached());
 				assertFalse(f.gesture.backStrokeReached(), "saturation alone does not cross the inclusive deadzone");
 				f.move(0, 10);
 				assertEquals(10, f.screenY(), EPS, "Y is still admitted at the shared boundary");
@@ -458,6 +470,8 @@ class InventoryGestureTest {
 				assertTrue(f.gesture.sideIntent());
 				assertEquals(back, f.gesture.isBackSideFocused());
 				assertEquals(back, f.gesture.backStrokeReached());
+				assertEquals(!back, f.gesture.isForwardSideFocused());
+				assertEquals(!back, f.gesture.forwardStrokeReached());
 				f.move(0, 10);
 				assertEquals(10, f.screenY(), EPS, "either side freezes Y only after the strict crossing");
 				assertEquals(InventoryGesture.Action.NONE, f.move(side * 1000, 0), "outward overshoot cannot emit another action");
@@ -628,6 +642,251 @@ class InventoryGestureTest {
 		assertEquals(20, f.screenY(), EPS, "the exact threshold admits no excess");
 		f.move(0, 5);
 		assertEquals(25, f.screenY(), EPS);
+	}
+
+	@ParameterizedTest @CsvSource({"1,-314.5,514", "-1,-406.5,206"})
+	void aStrokeLandingExactlyAtTheScreenEdgeCanDwellAndTurnEvenInNativeThirds(int sign, double viewX, double edge) {
+		for (boolean split : List.of(false, true)) {
+			@NotNull Fixture f = new Fixture(3, false, sign < 0, 24, 64);
+			f.viewport = new Viewport(401, 101, viewX, 17);
+			f.controller.constrainPointer(f.viewport, 0);
+			f.controller.alignExternalPointer(360, f.pointer().y(), 0);
+			f.left = 270;
+			f.right = 450;
+			if (split) {
+				assertNull(f.forwardSample(sign * 461 / 3.0, 0, 0));
+				assertFalse(f.gesture.forwardStrokeReached());
+			}
+			assertNull(f.forwardSample(sign * (split ? 1 / 3.0 : 154), 0, 1));
+			assertEquals(edge, f.pointer().x());
+			assertTrue(f.gesture.forwardStrokeReached(), "all 64 exterior pixels are visible");
+			assertEquals(new Point(0, -8), f.forwardSample(0, -8, 36));
+		}
+	}
+
+	@Test void landingOneRepresentablePositionShortOfTheScreenEdgeCannotBorrowItsLastPixel() {
+		@NotNull Fixture f = new Fixture(3, false, false, 24, 64);
+		f.viewport = new Viewport(401, 101, -314.5, 17);
+		f.controller.constrainPointer(f.viewport, 0);
+		f.controller.alignExternalPointer(360, f.pointer().y(), 0);
+		f.right = 450;
+		assertNull(f.forwardSample(461 / 3.0, 0, 0));
+		assertNull(f.forwardSample(Math.nextDown(514.0) - f.pointer().x(), 0, 1));
+		assertEquals(Math.nextDown(514.0), f.pointer().x());
+		assertFalse(f.gesture.forwardStrokeReached());
+		assertNull(f.forwardSample(0, 8, 36));
+	}
+
+	@ParameterizedTest @ValueSource(ints = {-1, 1})
+	void disabledForwardDiscardsBothPanelAndScreenRemaindersWithoutPausingTheWheelUnlock(int sign) {
+		@NotNull Fixture f = new Fixture(11, false, sign < 0, 32, 32);
+		f.gesture.setForwardEnabled(false);
+		assertTrue(f.wheel(2));
+		assertEquals(0, f.gesture.verticalDelta(10));
+		// The session has confined a 2x request at the Forward edge, short of the screen edge.
+		assertEquals(InventoryGesture.Action.NONE, f.gesture.moveHorizontal(sign * 1e20, sign * 2e20,
+			0, sign * 50, f.left, f.right, f.viewport, 2));
+		assertEquals(0, f.gesture.horizontalTravel());
+		assertFalse(f.gesture.isForwardSideFocused());
+		assertEquals(1, f.gesture.verticalDelta(5), "mouse Y still pays the remaining four raw pixels");
+		f.gesture.moveHorizontal(-sign * 66.125, -sign * 132.25, sign * 50, -sign * 82.25, f.left, f.right, f.viewport, 2);
+		assertTrue(f.gesture.backStrokeReached(), "discarded input cannot widen Back's shared threshold");
+
+		f.gesture.rebase();
+		f.left = -1000;
+		f.right = 1000;
+		assertEquals(InventoryGesture.Action.NONE, f.move(sign * 500, 0));
+		assertEquals(InventoryGesture.Action.NONE, f.move(sign * 500, 10));
+		assertEquals(0, f.gesture.horizontalTravel());
+		assertEquals(30, f.screenY(), EPS, "pinned outward input cannot freeze selection");
+	}
+
+	@ParameterizedTest @ValueSource(ints = {-1, 1})
+	void disabledForwardStillWithdrawsBackAndAcceptsAnImmediateReversal(int sign) {
+		@NotNull Fixture f = new Fixture(11, true, sign < 0);
+		f.gesture.setForwardEnabled(false);
+		assertFalse(f.backSample(-sign * 100, 0, 0, 200));
+		assertTrue(f.gesture.backStrokeReached());
+		assertFalse(f.backSample(sign, 0, 1, 200));
+		assertEquals(-sign * 49, f.gesture.horizontalTravel());
+		assertFalse(f.backSample(-sign, 0, 2, 200));
+		@NotNull Point before = f.pointer();
+		f.controller.moveExternalPointerWithoutTrail(sign * 150, 0, 40);
+		InventoryGesture.@NotNull Action action = f.gesture.moveHorizontal(sign * 300, before.x(), f.pointer().x(),
+			f.left, f.right, f.viewport);
+		assertEquals(InventoryGesture.Action.NONE, action);
+		assertFalse(f.gesture.sampleBack(before, f.pointer(), sign * 300, 0, true, action, f.left, f.right, 0, 200,
+			f.viewport, 40), "crossing to the disabled edge withdraws Back rather than turning into it");
+		assertFalse(f.gesture.sideIntent());
+		assertEquals(0, f.gesture.horizontalTravel());
+		assertEquals(5, f.gesture.verticalDelta(5));
+		f.move(-sign * 125, 0);
+		assertEquals(-sign * 25, f.gesture.horizontalTravel());
+		assertTrue(f.gesture.isBackSideFocused());
+	}
+
+	@ParameterizedTest @ValueSource(ints = {-1, 1})
+	void forwardRequiresAPreviousRealStrokeEvenWithEnoughFocusTimeAndRejectsHorizontalReversals(int sign) {
+		@NotNull Fixture f = new Fixture(11, false, sign < 0);
+		assertNull(f.forwardSample(sign * 74, 0, 0));
+		assertFalse(f.gesture.isForwardSideFocused());
+		assertNull(f.forwardSample(sign, 0, 10));
+		assertTrue(f.gesture.isForwardSideFocused());
+		assertNull(f.forwardSample(sign * 25, 25, 45), "the diagonal that reaches the stroke is not an outbound turn");
+		assertTrue(f.gesture.forwardStrokeReached());
+		assertNull(f.forwardSample(sign * 20, 0, 50), "a straight extension is not a retrace shortcut");
+		assertNull(f.forwardSample(-sign * 10, 0, 51));
+		assertFalse(f.gesture.forwardStrokeReached());
+		assertNull(f.forwardSample(0, 10, 52), "discarded overshoot cannot keep the corner armed");
+		assertNull(f.forwardSample(sign * 10, 0, 53));
+		assertNull(f.forwardSample(sign * 10, 8, 54), "a shallow extension advances the possible corner");
+		assertEquals(new Point(-sign * 6, 6), f.forwardSample(-sign * 6, 6, 55),
+			"the signed outbound vector can finish inside the stroke");
+	}
+
+	@ParameterizedTest @CsvSource({"1,1", "1,-1", "-1,1", "-1,-1"})
+	void aSteepStraightApproachAndContinuationDoNotTurnAtTheStrokeOrAtAMappedEndpoint(int sign, int vertical) {
+		for (boolean split : List.of(false, true)) {
+			@NotNull Fixture f = new Fixture(11, false, sign < 0);
+			if (split && vertical > 0) f.moveToScreenY(100);
+			@NotNull Point start = f.pointer();
+			if (split) {
+				assertNull(f.forwardSample(sign * 40, vertical * 80, 0)); // Inside the panel.
+				assertNull(f.forwardSample(sign * 20, vertical * 40, 1)); // Ten exterior pixels before focus.
+			}
+			assertNull(f.forwardSample(sign * (split ? 40 : 100), vertical * (split ? 80 : 200), split ? 2 : 0));
+			assertTrue(f.gesture.forwardStrokeReached());
+			assertNull(f.forwardSample(sign * 10, vertical * 20, split ? 37 : 35), "a straight line only admits dwell");
+			assertEquals(start.y(), f.pointer().y());
+			assertEquals(new Point(sign * 10, -vertical * 5), f.forwardSample(sign * 10, -vertical * 5, 38),
+				"an actual perpendicular departure turns even though it is shallow relative to horizontal");
+		}
+	}
+
+	@Test void aSteepContinuationCannotTurnJustBecauseItsYExtendsPastTheViewport() {
+		@NotNull Fixture f = new Fixture(11, false, false);
+		assertNull(f.forwardSample(100, 200, 0));
+		assertNull(f.forwardSample(110, 220, 35));
+		assertTrue(f.gesture.forwardStrokeReached());
+		assertNull(f.forwardSample(10, 0, 36), "purely horizontal input is not a departure even from a steep approach");
+	}
+
+	@Test void theApproachStartsAtTheActualPanelCrossingNotAtTheStartOfTheMouseSample() {
+		@NotNull Fixture f = new Fixture(11, false, false);
+		assertNull(f.forwardSample(60, 120, 0)); // Only (10, 20) is exterior.
+		assertNull(f.forwardSample(40, 0, 1)); // Inbound (50, 20), about 22 degrees.
+		assertNull(f.forwardSample(10, 1, 36), "including the interior part would make this extension look like a turn");
+		assertEquals(new Point(10, -5), f.forwardSample(10, -5, 37),
+			"the turn is measured from the whole exterior approach, not the last almost horizontal step");
+	}
+
+	@ParameterizedTest @ValueSource(ints = {-1, 1})
+	void horizontalReversalsIgnoreCancelledFractionsAndShortVerticalNoise(int sign) {
+		for (boolean cancel : List.of(false, true)) {
+			@NotNull Fixture f = new Fixture(11, false, sign < 0);
+			assertNull(f.forwardSample(sign * 100, 0, 0));
+			if (cancel) {
+				assertNull(f.forwardSample(0, 1 / 3.0, 35));
+				assertNull(f.forwardSample(0, -1, 36));
+				assertNull(f.forwardSample(0, 2 / 3.0, 37));
+			} else assertNull(f.forwardSample(0, 1, 35));
+			assertNull(f.forwardSample(-sign * 200, 0, 38));
+			assertTrue(f.gesture.isBackSideFocused());
+		}
+		@NotNull Fixture noisy = new Fixture(11, false, sign < 0);
+		assertNull(noisy.forwardSample(sign * 100, 0, 0));
+		assertNull(noisy.forwardSample(0, 1, 35));
+		assertNull(noisy.forwardSample(-sign * 10, 0, 36), "the reversal is nearly collinear even before leaving focus");
+		assertTrue(noisy.gesture.isForwardSideFocused());
+	}
+
+	@ParameterizedTest @CsvSource({"false,160,false", "true,160,false", "false,120,true", "true,120,true"})
+	void reversalTurnMustClearTheThresholdFromBothTheRealApproachAndItsReverse(boolean mirrored,
+		double reversalDegrees, boolean turns) {
+		@NotNull Fixture f = new Fixture(11, false, mirrored);
+		double forward = mirrored ? -1 : 1;
+		// A 63-degree exterior approach: reversed by 160 degrees it is only 20
+		// degrees off the original path, and by 120 degrees it is 60 degrees off.
+		double approach = Math.toRadians(63);
+		double outbound = approach + Math.toRadians(reversalDegrees);
+		double dx = forward * 10 * Math.cos(outbound), dy = 10 * Math.sin(outbound);
+		@NotNull Point start = f.pointer();
+		assertNull(f.forwardSample(forward * 150, 150 * Math.tan(approach), 0));
+		assertTrue(f.gesture.forwardStrokeReached());
+		@Nullable Point turned = f.forwardSample(dx, dy, 35);
+		assertEquals(start.y(), f.pointer().y(), EPS, "vertical evidence never moves the frozen pointer");
+		assertEquals(forward * 150 + dx, f.pointer().x(), EPS, "the outbound segment stays reachable");
+		assertTrue(f.gesture.isForwardSideFocused());
+		if (!turns) assertNull(turned, "20 degrees from the reverse approach is not a turn");
+		else {
+			assertNotNull(turned);
+			assertEquals(dx, turned.x(), EPS);
+			assertEquals(dy, turned.y(), EPS);
+		}
+	}
+
+	@ParameterizedTest @ValueSource(ints = {-1, 1})
+	void aShortInwardTurnRetainsTheQualifiedCornerWhileStillFocused(int sign) {
+		for (boolean split : List.of(false, true)) {
+			@NotNull Fixture f = new Fixture(11, false, sign < 0);
+			assertNull(f.forwardSample(sign * 100, 0, 0));
+			if (split) {
+				assertNull(f.forwardSample(-sign * 3, -3, 35));
+				assertFalse(f.gesture.forwardStrokeReached());
+				assertTrue(f.gesture.isForwardSideFocused());
+			}
+			int step = split ? 3 : 6;
+			assertEquals(new Point(-sign * 6, -6), f.forwardSample(-sign * step, -step, 36));
+		}
+	}
+
+	@ParameterizedTest @CsvSource({"1, 0, -1", "-1, 10, 1"})
+	void frozenForwardTurnsAtEitherMappedEndpointUseTheCenterLaneAndOnlyNetMotion(int sign, int row, int vertical) {
+		@NotNull Fixture f = new Fixture(11, false, sign < 0);
+		f.wheel(row == 0 ? -1 : row);
+		@NotNull Point start = f.pointer();
+		assertNull(f.forwardSample(sign * 100, 0, 10));
+		assertNull(f.forwardSample(0, vertical * 9, 44), "34 ms of focus is too early");
+		assertNull(f.forwardSample(0, vertical * 5, 45));
+		assertNull(f.forwardSample(0, -vertical * 3, 46));
+		assertNull(f.forwardSample(0, vertical * 5, 47));
+		assertEquals(new Point(0, vertical * 8), f.forwardSample(0, vertical, 48));
+		assertEquals(row, f.list.selectedIndex());
+		assertEquals(start.y(), f.pointer().y());
+		f.move(-sign * 100, 0);
+		assertEquals(0, f.gesture.verticalDelta(13), "direction evidence does not pay the wheel lock");
+	}
+
+	@ParameterizedTest @ValueSource(ints = {-1, 1})
+	void screenEdgeCreditCannotMakeAForwardCornerOrSupplyAnUnreachableDiagonalTail(int sign) {
+		@NotNull Fixture shortStroke = new Fixture(11, true, sign < 0);
+		shortStroke.left = SCREEN_LEFT + 10;
+		shortStroke.right = SCREEN_RIGHT - 10;
+		assertNull(shortStroke.forwardSample(sign * 500, 0, 0));
+		assertTrue(shortStroke.gesture.forwardStrokeReached(), "the screen remainder can admit dwell");
+		assertNull(shortStroke.forwardSample(0, 10, 35), "only ten exterior pixels were reachable");
+
+		@NotNull Fixture f = new Fixture(11, true, sign < 0);
+		f.left = SCREEN_LEFT + 52;
+		f.right = SCREEN_RIGHT - 52;
+		double corner = sign < 0 ? SCREEN_LEFT + 2 : SCREEN_RIGHT - 2;
+		assertNull(f.forwardSample(corner, 0, 0));
+		assertNull(f.forwardSample(sign * 20, 20, 35), "only (2, 2) of the diagonal fits");
+		assertNull(f.forwardSample(sign * 20, 20, 36), "at the clamp none of the diagonal fits");
+		assertEquals(new Point(sign * 2, 8), f.forwardSample(0, 6, 37));
+	}
+
+	@Test void changingTheRowOrGeometryAtAnExteriorPointerNeedsFreshPhysicalEvidence() {
+		@NotNull Fixture f = new Fixture(11, false, false);
+		assertNull(f.forwardSample(100, 0, 0));
+		assertNull(f.forwardSample(0, 7, 35));
+		f.gesture.resetForwardEvidence();
+		assertTrue(f.gesture.forwardStrokeReached(), "clearing the corner leaves bounded side credit intact");
+		assertNull(f.forwardSample(0, 8, 36));
+		assertNull(f.forwardSample(49, 0, 75));
+		assertNull(f.forwardSample(0, 8, 110));
+		assertNull(f.forwardSample(1, 0, 111));
+		assertEquals(new Point(0, 8), f.forwardSample(0, 8, 112));
 	}
 
 	@Test void alignmentCannotSelectFreezeDiscoveryUnlockWheelOrChangeSideProgress() {

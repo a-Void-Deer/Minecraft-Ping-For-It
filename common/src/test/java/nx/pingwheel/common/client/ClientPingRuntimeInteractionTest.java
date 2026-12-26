@@ -750,6 +750,42 @@ class ClientPingRuntimeInteractionTest {
 		f.move(1, 2, 120); assertEquals(new SpatialController.Point(before.x() + 1, before.y() + 2), f.snapshot().radial().pointer());
 	}
 
+	@ParameterizedTest @ValueSource(booleans = {false, true})
+	void replayedInventoryStrokeSurvivesFirstNativeCaptureButNotALaterBaselineLoss(boolean interrupted) {
+		@NotNull ClientConfig config = ClientConfig.HANDLER.getConfig();
+		config.setGestureSkipHoldEnabled(true);
+		@NotNull SpatialSelectorSettings settings = config.getSpatialSelector();
+		settings.setGestureAwarenessEnabled(true);
+		settings.setInventoryInteractionMode(InventoryInteractionMode.FULL_MAPPING);
+		settings.setContentIntentEnabled(true);
+		settings.setStroke(64);
+		settings.setDeadzone(24);
+		@NotNull Fixture f = new Fixture();
+		f.press(0);
+		f.inventoryRows();
+		f.move(60, -60, 10);
+		f.move(180, 60, 50); // Turn into Details.
+		f.move(0, 10, 90); // Turn into the list at (240, 0).
+		f.move(174, 0, 100); // Half of the 220-wide panel plus the complete Forward stroke.
+		f.frame(110, true);
+		assertTrue(f.menu().menuId().endsWith(":inventory"));
+		assertEquals(new SpatialController.DwellWindow("pingforit.spatial.intent", 100, FIXTURE_DWELL_MILLIS),
+			f.snapshot().inventoryView().mapping().intentDwell());
+		f.prime();
+		if (interrupted) {
+			f.runtime.rePrimeSelectorInput();
+			f.prime();
+		}
+		f.move(0, 12, 150);
+		if (interrupted) {
+			assertTrue(f.menu().menuId().endsWith(":inventory"), "a lost native baseline discards the physical corner");
+		} else {
+			assertEquals("ITEM:opaque", f.snapshot().inventoryView().retainedRowKey());
+			SpatialController.@NotNull Point origin = f.menu().origin();
+			assertEquals(new SpatialController.Point(origin.x(), origin.y() + 12), f.snapshot().radial().pointer());
+		}
+	}
+
 	@Test void disabledGestureAwarenessDefersTheSamePreOpenTurnToDwell() {
 		ClientConfig.HANDLER.getConfig().setGestureSkipHoldEnabled(true);
 		Fixture f = new Fixture(); f.press(0); f.move(-100, 0, 10); f.move(0, -20, 60); f.frame(75, true);
@@ -2308,6 +2344,41 @@ class ClientPingRuntimeInteractionTest {
 		assertTrue(f.selects().isEmpty(), "full mapping keeps the existing unrefreshed release behavior");
 		assertTrue(f.creates().isEmpty());
 		assertTrue(f.runtime.selectorSnapshot().isEmpty());
+	}
+
+	@ParameterizedTest @ValueSource(booleans = {false, true})
+	void fullMappingReleaseAtForwardUsesTheNewRowUntilTheRestartedDwellOpensItsMenu(boolean completeDwell) {
+		@NotNull SpatialSelectorSettings settings = ClientConfig.HANDLER.getConfig().getSpatialSelector();
+		settings.setInventoryInteractionMode(InventoryInteractionMode.FULL_MAPPING);
+		settings.setContentIntentEnabled(true);
+		settings.setStroke(64);
+		settings.setDeadzone(24);
+		settings.setReduceMotion(true);
+		@NotNull Fixture f = new Fixture();
+		f.openListRows(stoneRows(3));
+		long request = f.request();
+		assertEquals("ITEM:row0", f.snapshot().inventory().selectedKey());
+		double forward = f.snapshot().inventoryView().backLeft() ? 1 : -1;
+		f.move(forward * (f.listPanel().width() / 2 + f.snapshot().settings().stroke() + 1), 0, 700);
+		assertNotNull(f.snapshot().inventoryView().mapping().intentDwell());
+		f.scroll(-0.5, 800);
+		assertEquals("ITEM:row1", f.snapshot().inventory().selectedKey(), "the half step immediately selects the lower row");
+		long due = 800 + FIXTURE_DWELL_MILLIS;
+		f.frame(due - 1, true);
+		assertTrue(f.menu().menuId().endsWith(":inventory"));
+		assertTrue(f.snapshot().inventoryView().selectedRowCommittable());
+		if (completeDwell) {
+			f.frame(due, true);
+			assertEquals("ITEM:row1", f.snapshot().inventoryView().retainedRowKey());
+			assertEquals(f.menu().origin(), f.snapshot().radial().pointer());
+			f.release(due); // The newly opened menu's deadzone must not fall through to a list SELECT.
+			f.assertInventoryExit(request, null);
+		} else {
+			f.release(due - 1);
+			f.assertInventoryExit(request, "row1");
+			assertEquals("attention", f.selects().getFirst().pingType());
+		}
+		assertTrue(f.creates().isEmpty());
 	}
 
 	@Test void freeInputAppliesCompletedPreviewWithoutAdvancingTheEdgeClock() {

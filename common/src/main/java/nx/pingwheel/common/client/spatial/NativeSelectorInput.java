@@ -17,6 +17,8 @@ public final class NativeSelectorInput {
 		void scrollRows(double rows, long nowMillis);
 		/** Discard motion derived from the previous pointer baseline, not wheel input or selection. */
 		default void resetPointerInput() {}
+		/** Initial capture can reset native coordinates several times before the first owned position. */
+		default void beginPointerInput() { resetPointerInput(); }
 	}
 
 	public record VerticalMotion(double previous, double current, @NotNull Frame frame) {
@@ -49,9 +51,11 @@ public final class NativeSelectorInput {
 	public void open() { owned = true; rePrime(); }
 	public void release() { owned = false; rePrime(); }
 	public void rePrime() {
+		boolean initial = owned && !primed;
 		primed = false;
 		frame = null;
-		sink.resetPointerInput();
+		if (initial) sink.beginPointerInput();
+		else sink.resetPointerInput();
 	}
 	public boolean ownsInput() { return owned; }
 

@@ -7,6 +7,7 @@ import java.util.Objects;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.material.Fluid;
+import nx.pingwheel.common.client.spatial.SpatialController;
 import nx.pingwheel.common.config.InventoryInteractionMode;
 import nx.pingwheel.common.presentation.inventory.InventoryResourceKind;
 import org.jetbrains.annotations.NotNull;
@@ -27,7 +28,19 @@ public record SpatialInventoryView(@NotNull String listKey, boolean open, @NotNu
 	double axisX, double glideBaseY, double selectedRowCenterY, @NotNull BackAffordance backAffordance,
 	@Nullable String retainedRowKey, boolean forwardAvailable, boolean selectedRowCommittable,
 	@NotNull @Unmodifiable List<@NotNull ResourceGroup> resourceGroups, @Nullable Component statusMessage,
-	@NotNull InventoryInteractionMode interactionMode) {
+	@NotNull InventoryInteractionMode interactionMode, @NotNull Mapping mapping) {
+	/** Session sample: a continuous row center and two signed, normalized horizontal positions. */
+	@NotNullByDefault
+	public record Mapping(double center, double panelPosition, double sideProgress, boolean intentFocused,
+		SpatialController.@Nullable DwellWindow intentDwell) {
+		public Mapping {
+			if (!Double.isFinite(center) || !Double.isFinite(panelPosition) || !Double.isFinite(sideProgress))
+				throw new IllegalArgumentException("invalid inventory mapping");
+			panelPosition = Math.clamp(panelPosition, -1.0, 1.0);
+			sideProgress = Math.clamp(sideProgress, -1.0, 1.0);
+		}
+	}
+
 	public record ResourceGroup(InventoryResourceKind resourceKind, String labelKey, Status status, @Nullable Component statusMessage) {
 		public ResourceGroup(InventoryResourceKind resourceKind, String labelKey, Status status) { this(resourceKind, labelKey, status, null); }
 		public Component headerText() {
@@ -37,7 +50,19 @@ public record SpatialInventoryView(@NotNull String listKey, boolean open, @NotNu
 			return message == null ? label : label.append(": ").append(message);
 		}
 	}
-	/** Standalone projections keep the original whole-screen mapping and paint. */
+	/** A projection without a motion sample shows its selected row at rest. */
+	public SpatialInventoryView(@NotNull String listKey, boolean open, @NotNull List<@NotNull Row> rows,
+		int selectedIndex, double windowStart, int visibleRows, boolean backLeft, @NotNull Status status,
+		double axisX, double glideBaseY, double selectedRowCenterY, @NotNull BackAffordance backAffordance,
+		@Nullable String retainedRowKey, boolean forwardAvailable, boolean selectedRowCommittable,
+		@NotNull List<@NotNull ResourceGroup> resourceGroups, @Nullable Component statusMessage,
+		@NotNull InventoryInteractionMode interactionMode) {
+		this(listKey, open, rows, selectedIndex, windowStart, visibleRows, backLeft, status, axisX, glideBaseY,
+			selectedRowCenterY, backAffordance, retainedRowKey, forwardAvailable, selectedRowCommittable,
+			resourceGroups, statusMessage, interactionMode,
+			new Mapping(validSelectedIndex(selectedIndex, rows) ? selectedIndex : 0, 0, 0, false, null));
+	}
+	/** Standalone projections default to whole-screen mapping. */
 	public SpatialInventoryView(@NotNull String listKey, boolean open, @NotNull List<@NotNull Row> rows,
 		int selectedIndex, double windowStart, int visibleRows, boolean backLeft, @NotNull Status status,
 		double axisX, double glideBaseY, double selectedRowCenterY, @NotNull BackAffordance backAffordance,
@@ -99,6 +124,7 @@ public record SpatialInventoryView(@NotNull String listKey, boolean open, @NotNu
 		Objects.requireNonNull(status, "status");
 		Objects.requireNonNull(backAffordance, "backAffordance");
 		Objects.requireNonNull(interactionMode, "interactionMode");
+		Objects.requireNonNull(mapping, "mapping");
 		if (visibleRows <= 0 || !Double.isFinite(windowStart) || !Double.isFinite(axisX) || !Double.isFinite(glideBaseY)
 			|| (!Double.isNaN(selectedRowCenterY) && !Double.isFinite(selectedRowCenterY))) {
 			throw new IllegalArgumentException("invalid list geometry");
@@ -110,7 +136,13 @@ public record SpatialInventoryView(@NotNull String listKey, boolean open, @NotNu
 	public @NotNull SpatialInventoryView withInteraction(@NotNull InventoryInteractionMode mode) {
 		return new SpatialInventoryView(listKey, open, rows, selectedIndex, windowStart, visibleRows,
 			backLeft, status, axisX, glideBaseY, selectedRowCenterY, backAffordance,
-			retainedRowKey, forwardAvailable, selectedRowCommittable, resourceGroups, statusMessage, mode);
+			retainedRowKey, forwardAvailable, selectedRowCommittable, resourceGroups, statusMessage, mode, mapping);
+	}
+
+	public @NotNull SpatialInventoryView withMapping(@NotNull Mapping mapping) {
+		return new SpatialInventoryView(listKey, open, rows, selectedIndex, windowStart, visibleRows,
+			backLeft, status, axisX, glideBaseY, selectedRowCenterY, backAffordance,
+			retainedRowKey, forwardAvailable, selectedRowCommittable, resourceGroups, statusMessage, interactionMode, mapping);
 	}
 
 	boolean free() { return interactionMode == InventoryInteractionMode.FREE; }
@@ -128,21 +160,21 @@ public record SpatialInventoryView(@NotNull String listKey, boolean open, @NotNu
 	public @NotNull SpatialInventoryView withSelectedRowCenterY(double centerRelativeY) {
 		return new SpatialInventoryView(listKey, open, rows, selectedIndex, windowStart, visibleRows,
 			backLeft, status, axisX, glideBaseY, centerRelativeY, backAffordance,
-			retainedRowKey, forwardAvailable, selectedRowCommittable, resourceGroups, statusMessage, interactionMode);
+			retainedRowKey, forwardAvailable, selectedRowCommittable, resourceGroups, statusMessage, interactionMode, mapping);
 	}
 
 	/** A non-input capacity/window relayout; every identity, permission and row anchor is retained. */
 	public @NotNull SpatialInventoryView withWindow(double start, int capacity) {
 		return new SpatialInventoryView(listKey, open, rows, selectedIndex, start, capacity,
 			backLeft, status, axisX, glideBaseY, selectedRowCenterY, backAffordance,
-			retainedRowKey, forwardAvailable, selectedRowCommittable, resourceGroups, statusMessage, interactionMode);
+			retainedRowKey, forwardAvailable, selectedRowCommittable, resourceGroups, statusMessage, interactionMode, mapping);
 	}
 
 	/** Caller supplies list-Back focus; dwell timing is read from the selector snapshot. */
 	public @NotNull SpatialInventoryView withBackAffordance(boolean focused) {
 		return new SpatialInventoryView(listKey, open, rows, selectedIndex, windowStart, visibleRows,
 			backLeft, status, axisX, glideBaseY, selectedRowCenterY, new BackAffordance(focused),
-			retainedRowKey, forwardAvailable, selectedRowCommittable, resourceGroups, statusMessage, interactionMode);
+			retainedRowKey, forwardAvailable, selectedRowCommittable, resourceGroups, statusMessage, interactionMode, mapping);
 	}
 
 	/**
@@ -155,17 +187,17 @@ public record SpatialInventoryView(@NotNull String listKey, boolean open, @NotNu
 		boolean selectedRowCommittable) {
 		return new SpatialInventoryView(listKey, open, rows, selectedIndex, windowStart, visibleRows,
 			backLeft, status, axisX, glideBaseY, selectedRowCenterY, backAffordance,
-			retainedRowKey, forwardAvailable, selectedRowCommittable, resourceGroups, statusMessage, interactionMode);
+			retainedRowKey, forwardAvailable, selectedRowCommittable, resourceGroups, statusMessage, interactionMode, mapping);
 	}
 	public @NotNull SpatialInventoryView withResourceGroups(@NotNull List<@NotNull ResourceGroup> groups) {
 		return new SpatialInventoryView(listKey, open, rows, selectedIndex, windowStart, visibleRows, backLeft, status,
 			axisX, glideBaseY, selectedRowCenterY, backAffordance, retainedRowKey, forwardAvailable, selectedRowCommittable,
-			groups, statusMessage, interactionMode);
+			groups, statusMessage, interactionMode, mapping);
 	}
 	public @NotNull SpatialInventoryView withStatusMessage(@Nullable Component message) {
 		return new SpatialInventoryView(listKey, open, rows, selectedIndex, windowStart, visibleRows, backLeft, status,
 			axisX, glideBaseY, selectedRowCenterY, backAffordance, retainedRowKey, forwardAvailable, selectedRowCommittable,
-			resourceGroups, message, interactionMode);
+			resourceGroups, message, interactionMode, mapping);
 	}
 	public Component groupSummary() {
 		Component result = Component.empty();

@@ -564,18 +564,25 @@ public final class SpatialController {
 	}
 
 	/** Row-anchored children return toward the selected row, not the list centre. */
-	public void enterExternal(SpatialMenu menu, Point origin, Point parentOrigin, long nowMillis) {
+	public void enterExternal(@NotNull SpatialMenu menu, @NotNull Point origin, @NotNull Point parentOrigin, long nowMillis) {
+		enterExternal(menu, origin, parentOrigin, origin, viewport, nowMillis);
+	}
+
+	/** Seed the new surface once at its landing. A carried turn is not a second radial input sample. */
+	void enterExternal(@NotNull SpatialMenu menu, @NotNull Point origin, @NotNull Point parentOrigin,
+		@NotNull Point landing, @Nullable Viewport projection, long nowMillis) {
 		if (!active) {
 			return;
 		}
 
-		MenuState state = new MenuState(menu, origin, parentOrigin);
+		@NotNull MenuState state = new MenuState(menu, origin, parentOrigin);
 		state.external = true;
 		state.enteredAt = nowMillis;
 		state.lastMovement = nowMillis;
 		stack.add(state);
 		resetBackVisit();
-		rebaseInternal(origin, nowMillis);
+		viewport = projection;
+		rebaseInternal(landing, nowMillis);
 	}
 
 	/**
