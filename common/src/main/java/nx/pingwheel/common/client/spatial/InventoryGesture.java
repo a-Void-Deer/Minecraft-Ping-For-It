@@ -63,8 +63,10 @@ public final class InventoryGesture {
 		@NotNull BigDecimal edgeScrollRate, @NotNull BigDecimal wheelSensitivity, @NotNull BigDecimal wheelAcceleration) {
 		this.list = Objects.requireNonNull(list, "list");
 		edge = new InventoryEdgeScroll(list, Objects.requireNonNull(edgeScrollRate, "edgeScrollRate"));
-		wheel = new InventoryWheelMotion(Objects.requireNonNull(wheelSensitivity, "wheelSensitivity"),
-			Objects.requireNonNull(wheelAcceleration, "wheelAcceleration"));
+		Objects.requireNonNull(wheelSensitivity, "wheelSensitivity");
+		Objects.requireNonNull(wheelAcceleration, "wheelAcceleration");
+		wheel = list.freeMode() ? new InventoryWheelMotion(wheelSensitivity, wheelAcceleration)
+			: new InventoryWheelMotion(BigDecimal.ONE, BigDecimal.ZERO);
 		if (!Double.isFinite(deadzone) || deadzone < 0 || !Double.isFinite(stroke) || stroke <= 0 || stroke < deadzone)
 			throw new IllegalArgumentException("invalid side thresholds");
 		this.deadzone = deadzone;
@@ -394,12 +396,13 @@ public final class InventoryGesture {
 	/** Returns whether the Free window or the Full Mapping position actually changed. */
 	public boolean wheelRows(double rows, long nowMillis) {
 		if (isBackSideFocused() || !Double.isFinite(rows) || rows == 0) return false;
-		if (list.freeMode()) return list.scrollBy(wheel.exactDisplacement(rows, nowMillis));
-
-		wheelLocked = true;
-		wheelUnlockTravel = 0;
-		resetBackEvidence();
-		return list.scrollBy(rows);
+		if (list.scrollPosition() == null) wheel.endSample();
+		if (!list.freeMode()) {
+			wheelLocked = true;
+			wheelUnlockTravel = 0;
+			resetBackEvidence();
+		}
+		return list.scrollBy(wheel.exactDisplacement(rows, nowMillis));
 	}
 
 	public boolean sideIntent() { return beyondSharedThreshold || Math.abs(horizontalProgress) > deadzone; }

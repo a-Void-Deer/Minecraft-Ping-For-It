@@ -434,6 +434,73 @@ class FreeInventorySessionIntegrationTest {
 		assertRelease(session, 281, "ref:k6", REQUEST);
 	}
 
+	@ParameterizedTest @CsvSource({"FULL_MAPPING,false", "FREE,false", "FREE,true"})
+	void nativeHalfStepReleasesTheSameRowInOneOrTwoCallbacks(@NotNull InventoryInteractionMode mode, boolean reduced) {
+		@NotNull SpatialSelectorSettings settings = preferences();
+		settings.setInventoryInteractionMode(mode);
+		settings.setReduceMotion(reduced);
+		boolean free = mode == InventoryInteractionMode.FREE;
+		NativeSelectorInput.@NotNull Frame frame = new NativeSelectorInput.Frame(7, 2400, 1200, 1200, 600, true, false);
+		for (@NotNull @Unmodifiable List<@NotNull Integer> ticks : List.of(List.of(60), List.of(26, 34))) {
+			@NotNull SpatialSelectorSession<@NotNull String> session = enter(21, settings, PANEL, VIEW);
+			@NotNull NativeSelectorInput input = new NativeSelectorInput(session);
+			input.open();
+			if (free) {
+				input.prime(1200, 600, frame);
+				assertTrue(input.onMove(7, 1200, 510, frame, 280)); // Y=-45, the top of the row strip.
+				assertTrue(input.onScroll(7, 0, -2, frame, 290));
+				assertTrue(input.onScroll(7, 0, -0.5, frame, 300));
+			}
+			// The two native fractions sum to exactly half a step, even in binary.
+			for (int amount : ticks) assertTrue(input.onScroll(7, 0, -amount / 120.0, frame, 300));
+			session.tick(500); // Let any partial-row reveal finish.
+			double start = session.snapshot().inventory().windowStart();
+			assertAll(ticks.toString(), () -> assertEquals(free ? 3 : 0, start),
+				() -> assertRelease(session, 501, free ? "ref:k3" : "ref:k1", REQUEST));
+		}
+	}
+
+	@ParameterizedTest @CsvSource({"0.74999999999999999,2", "0.75,3"})
+	void aSingleNotchMustReachTheActualBoundaryUnderThePanelCenter(@NotNull BigDecimal sensitivity, int expected) {
+		@NotNull SpatialSelectorSettings settings = preferences();
+		settings.setInventoryWheelSensitivity(sensitivity);
+		@NotNull SpatialSelectorSession<@NotNull String> session = open(21, settings, new ListGeometry(5, 160, 26, 22, 15, 60), VIEW);
+		// Y=0 lies 2.25 rows below the strip's top. Only the full 0.75 rows reach k3.
+		session.scrollRows(1, 300);
+		assertEquals(new Point(240, 0), session.snapshot().radial().pointer());
+		assertEquals("k" + expected, session.snapshot().inventory().selectedKey());
+		assertRelease(session, 301, "ref:k" + expected, REQUEST);
+	}
+
+	@ParameterizedTest @ValueSource(booleans = {false, true})
+	void forwardTracksACrossingWithinOneProjectedWindow(boolean cross) {
+		@NotNull SpatialSelectorSettings settings = preferences();
+		settings.setInventoryWheelSensitivity(new BigDecimal("0.74999999999999999"));
+		@NotNull SpatialSelectorSession<@NotNull String> session = open(21, settings, PANEL, VIEW);
+		session.scrollRows(1, 300);
+		assertEquals("k2", session.snapshot().inventory().selectedKey());
+		if (cross) session.scrollRows(2e-17, 300);
+		assertEquals(0.75, session.snapshot().inventory().windowStart());
+		assertEquals(cross ? "k3" : "k2", session.snapshot().inventory().selectedKey());
+		session.moveGui(150, 0, 301);
+		assertEquals(cross ? "k3" : "k2", session.snapshot().inventoryView().retainedRowKey());
+	}
+
+	@ParameterizedTest @ValueSource(booleans = {false, true})
+	void aNotchJustShortOfTheNextRowStillRevealsTheTopRow(boolean reduced) {
+		@NotNull SpatialSelectorSettings settings = preferences();
+		settings.setInventoryWheelSensitivity(new BigDecimal("0.74999999999999999"));
+		settings.setReduceMotion(reduced);
+		@NotNull SpatialSelectorSession<@NotNull String> session = open(21, settings, PANEL, VIEW);
+		session.moveGui(0, -40, 280);
+		session.scrollRows(1, 300);
+		session.constrainPointer(VIEW, 300);
+		assertRow(session, 0, reduced ? 0 : 0.75, "k0");
+		session.tick(500);
+		assertRow(session, 0, 0, "k0");
+		assertRelease(session, 501, "ref:k0", REQUEST);
+	}
+
 	@Test void aFittingListCannotChangeTargetsByWheel() {
 		@NotNull SpatialSelectorSession<@NotNull String> session = open(4);
 		session.scrollRows(10, 280);

@@ -266,7 +266,12 @@ public record SpatialInventoryLayout(double windowStart, int count, double cente
 	}
 
 	public int hitRow(double x, double y) {
-		return containsRowX(x) && containsRowY(y) ? rowAt(y) : -1;
+		return hitRow(x, y, null);
+	}
+
+	/** Input can retain a more precise window than the double used for painting. */
+	public int hitRow(double x, double y, @Nullable BigDecimal exactWindow) {
+		return containsRowX(x) && containsRowY(y) ? rowAt(y, exactWindow) : -1;
 	}
 
 	/**
@@ -276,14 +281,31 @@ public record SpatialInventoryLayout(double windowStart, int count, double cente
 	 * instead of rounding across it.
 	 */
 	public int rowAt(double y) {
+		return rowAt(y, null);
+	}
+
+	public int rowAt(double y, @Nullable BigDecimal exactWindow) {
 		if (count == 0 || !Double.isFinite(y)) return -1;
 		int low = first(), high = endExclusive();
 		while (low + 1 < high) {
 			int middle = low + (high - low) / 2;
-			if (y < rowTop(middle)) high = middle;
+			if (aboveRow(y, middle, exactWindow)) high = middle;
 			else low = middle;
 		}
 		return low;
+	}
+
+	private boolean aboveRow(double y, int index, @Nullable BigDecimal exactWindow) {
+		double edge = rowTop(index);
+		if (exactWindow == null || !Double.isFinite(edge)) return y < edge;
+		// Bound projection, subtraction, multiplication and translation roundoff. This only
+		// chooses the comparison path: it never counts a nearby point as a tie.
+		double slot = index - windowStart;
+		double uncertainty = (Math.ulp(windowStart) + Math.ulp(slot)) * rowHeight + slot * Math.ulp(rowHeight)
+			+ Math.ulp(slot * rowHeight) + Math.ulp(rowsTop()) + Math.ulp(edge) + Math.ulp(y);
+		if (Math.abs(y - edge) > uncertainty) return y < edge;
+		return BigDecimal.valueOf(y).subtract(BigDecimal.valueOf(rowsTop()))
+			.compareTo(BigDecimal.valueOf(index).subtract(exactWindow).multiply(BigDecimal.valueOf(rowHeight))) < 0;
 	}
 
 	/** Logical row edges, before clipping to the strip. */

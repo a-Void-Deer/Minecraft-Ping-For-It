@@ -446,6 +446,11 @@ public final class InventoryListModel {
 		return Double.isFinite(rows) && rows != 0 && scrollBy(BigDecimal.valueOf(rows));
 	}
 
+	/** No relative input carries across an absolute placement or a clamped endpoint. */
+	@Nullable BigDecimal scrollPosition() {
+		return scrollPosition;
+	}
+
 	boolean scrollBy(@NotNull BigDecimal delta) {
 		if (rows.isEmpty() || delta.signum() == 0) return false;
 		double before = position;
@@ -453,7 +458,8 @@ public final class InventoryListModel {
 		// Clamp the sum, not just its projection, so reversal or growth never spends overshoot.
 		@NotNull BigDecimal next = start.add(delta).max(BigDecimal.ZERO).min(BigDecimal.valueOf(limit()));
 		if (!freeMode()) markScrolled();
-		applyPosition(projectScroll(next), next);
+		double projected = projectScroll(next);
+		applyPosition(projected, projected == 0 || projected == limit() ? null : next);
 		if (freeMode() && position != before) {
 			// Item and fluid groups are contiguous. The span's ends cover both
 			// groups even if the pointer is outside the list during a long scroll.

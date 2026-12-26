@@ -2,6 +2,7 @@ package nx.pingwheel.common.client.spatial;
 
 import net.minecraft.network.chat.Component;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import nx.pingwheel.common.presentation.inventory.InventoryFailureReason;
 import nx.pingwheel.common.presentation.inventory.InventoryResourceKind;
@@ -414,7 +415,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 			// can displace a point that was inside the selected row.
 			double confinedY = corrected ? viewport.confine(pointer).y() : pointer.y();
 			if (confinedY != pointer.y() && freeSelectionInitialized && !Double.isFinite(pendingListY)
-				&& listLayout().hitRow(pointer.x(), pointer.y()) >= 0) pendingListY = pointer.y();
+				&& listLayout().hitRow(pointer.x(), pointer.y(), exactWindowStart()) >= 0) pendingListY = pointer.y();
 		} else if (previous == null || previous.height() != viewport.height()) listAlignmentPending = true;
 		else if (!listAlignmentPending && previous.viewY() != viewport.viewY()) {
 			// A projection translation changes coordinates, not the actual screen Y
@@ -451,7 +452,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 			boolean initial = !freeSelectionInitialized;
 			pendingInitialX = initial;
 			if (initial) {
-				int hit = panel.rowAt(panel.centerY());
+				int hit = panel.rowAt(panel.centerY(), exactWindowStart());
 				pendingListY = panel.containsRowY(panel.centerY()) ? panel.centerY() : panel.rowCenterY(hit);
 			} else pendingListY = panel.rowCenterY(list.selectedIndex());
 			freeSelectionInitialized = true;
@@ -535,7 +536,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 				// The scrollbar gutter ends a direct hit before the outer panel edge
 				// starts earning side travel. Keep only the actual departure row.
 				boolean forward = list.direction().forward() == InventoryListModel.Side.RIGHT ? rawDx > 0 : rawDx < 0;
-				if (forward && !panel.containsRowX(after.x()) && panel.hitRow(before.x(), before.y()) >= 0
+				if (forward && !panel.containsRowX(after.x()) && panel.hitRow(before.x(), before.y(), exactWindowStart()) >= 0
 					&& itemAvailable(list.selectedKey()))
 					forwardKey = list.selectedKey();
 				syncFreeHit(after, before.y() != after.y(), nowMillis);
@@ -614,10 +615,15 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		return wheelReveal == null ? list.windowStart() : wheelReveal.windowStart();
 	}
 
+	/** Before a reveal moves, the precise wheel position still owns the hit. Once it moves, use the displayed page. */
+	private @Nullable BigDecimal exactWindowStart() {
+		return wheelReveal == null || wheelReveal.windowStart() == list.windowStart() ? list.scrollPosition() : null;
+	}
+
 	/** Save the displayed window position in the model so the next input starts there. */
 	private void settleWheelReveal() {
 		if (wheelReveal == null) return;
-		list.setWindowStart(wheelReveal.windowStart());
+		if (wheelReveal.windowStart() != list.windowStart()) list.setWindowStart(wheelReveal.windowStart());
 		wheelReveal = null;
 	}
 
@@ -628,13 +634,13 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 
 	private void syncFreeHit(@NotNull Point pointer, boolean browse, long nowMillis, @Nullable WheelReveal wheel) {
 		@NotNull SpatialInventoryLayout panel = listLayout();
-		int hit = panel.hitRow(pointer.x(), pointer.y());
+		int hit = panel.hitRow(pointer.x(), pointer.y(), exactWindowStart());
 		list.pointAt(hit, browse);
 		gesture.observeEdge(pointer, panel, viewport, nowMillis);
 		if (forwardKey != null) {
 			boolean forwardSide = list.direction().forward() == InventoryListModel.Side.RIGHT
 				? pointer.x() > panel.centerX() : pointer.x() < panel.centerX();
-			if (hit >= 0 || !forwardSide || !forwardKey.equals(list.keyAt(panel.hitRow(panel.centerX(), pointer.y())))
+			if (hit >= 0 || !forwardSide || !forwardKey.equals(list.keyAt(panel.hitRow(panel.centerX(), pointer.y(), exactWindowStart())))
 				|| allowedFor(forwardKey).isEmpty()) forwardKey = null;
 		}
 		if (hit < 0) {
@@ -677,7 +683,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		if (current == null || !current.key().equals(list.selectedKey())) return;
 		long elapsed = nowMillis - current.began();
 		if (elapsed <= 0) return;
-		int hit = panel.hitRow(pointer.x(), pointer.y());
+		int hit = panel.hitRow(pointer.x(), pointer.y(), exactWindowStart());
 		if (!current.key().equals(list.keyAt(hit))) return;
 		double target = exposedWindow(panel, hit);
 		double remaining = Math.max(0, 1.0 - (double) elapsed / ROW_REVEAL_MILLIS);
@@ -871,7 +877,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		if (isListActive()) {
 			if (freeList) {
 				@NotNull Point pointer = Objects.requireNonNull(radial.snapshot().pointer());
-				list.pointAt(listLayout().hitRow(pointer.x(), pointer.y()), false);
+				list.pointAt(listLayout().hitRow(pointer.x(), pointer.y(), exactWindowStart()), false);
 			}
 			if (selectedRowCommittable()) result = inventoryIntent(list.selectedKey(), directItemType());
 			radial.cancel();
@@ -1102,7 +1108,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 			// Outside the rows there is no direct selection. Restore the departure
 			// key only on completing Forward, and only if it still owns that row.
 			@NotNull Point pointer = Objects.requireNonNull(radial.snapshot().pointer());
-			int index = layout.hitRow(layout.centerX(), pointer.y());
+			int index = layout.hitRow(layout.centerX(), pointer.y(), exactWindowStart());
 			if (!forwardKey.equals(list.keyAt(index)) || allowedFor(forwardKey).isEmpty()) return;
 			list.pointAt(index, false);
 		}
@@ -1215,7 +1221,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 			|| !Double.isFinite(previous.y())) return;
 		int index = list.selectedIndex();
 		@NotNull SpatialInventoryLayout panel = listLayout();
-		if (!panel.containsRowY(previous.y()) || panel.rowAt(previous.y()) != index)
+		if (!panel.containsRowY(previous.y()) || panel.rowAt(previous.y(), exactWindowStart()) != index)
 			pendingListY = previous.targetY(panel, index);
 	}
 

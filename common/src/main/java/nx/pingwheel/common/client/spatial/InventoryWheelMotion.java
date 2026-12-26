@@ -5,6 +5,7 @@ import java.util.ArrayDeque;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.NotNullByDefault;
+import org.jetbrains.annotations.Nullable;
 
 /** Integrates the acceleration curve over raw wheel travel, not over callback count. */
 @NotNullByDefault
@@ -15,10 +16,14 @@ final class InventoryWheelMotion {
 	@NotNullByDefault
 	private record Sample(long millis, @NotNull BigDecimal amount) {}
 
+	@NotNullByDefault
+	private record RawSum(long millis, @NotNull BigDecimal decimal, @NotNull BigDecimal binary, @NotNull BigDecimal delivered) {}
+
 	private final @NotNull BigDecimal sensitivity;
 	private final @NotNull BigDecimal acceleration;
 	private final @NotNull ArrayDeque<@NotNull Sample> history = new ArrayDeque<>();
 	private @NotNull BigDecimal recent = BigDecimal.ZERO;
+	private @Nullable RawSum raw;
 	private boolean positive;
 
 	InventoryWheelMotion(@NotNull BigDecimal sensitivity, @NotNull BigDecimal percentage) {
@@ -28,8 +33,37 @@ final class InventoryWheelMotion {
 	}
 
 	void reset() {
+		endSample();
 		history.clear();
 		recent = BigDecimal.ZERO;
+	}
+
+	/** An absolute placement or endpoint ends split input, not the acceleration history. */
+	void endSample() {
+		raw = null;
+	}
+
+	private @NotNull BigDecimal rawAmount(double magnitude, long nowMillis) {
+		@NotNull BigDecimal amount = BigDecimal.valueOf(magnitude);
+		// The constructor deliberately keeps the exact binary input, not its decimal spelling.
+		@NotNull BigDecimal bits = new BigDecimal(magnitude);
+		if (raw != null && raw.millis() == nowMillis) {
+			@NotNull BigDecimal decimal = raw.decimal().add(amount);
+			@NotNull BigDecimal binary = raw.binary().add(bits);
+			double sum = binary.doubleValue();
+			// Only an exactly representable binary sum can stand in for one native callback.
+			// Otherwise use all the original decimals, not a previously corrected prefix.
+			@NotNull BigDecimal total = Double.isFinite(sum) && new BigDecimal(sum).compareTo(binary) == 0
+				? BigDecimal.valueOf(sum) : decimal;
+			@NotNull BigDecimal delta = total.subtract(raw.delivered());
+			// A change of representation must not swallow, reverse or inflate a sub-ulp nudge.
+			if (delta.signum() > 0 && (delta.compareTo(amount) == 0 || total.doubleValue() != raw.delivered().doubleValue())) {
+				raw = new RawSum(nowMillis, decimal, binary, total);
+				return delta;
+			}
+		}
+		raw = new RawSum(nowMillis, amount, bits, amount);
+		return amount;
 	}
 
 	/** Finite projection of a single sample, not a value to accumulate across callbacks. */
@@ -40,11 +74,11 @@ final class InventoryWheelMotion {
 	/** Keep each piece of the integral exact until the list has added it to its position. */
 	@NotNull BigDecimal exactDisplacement(double rows, long nowMillis) {
 		if (!Double.isFinite(rows) || rows == 0) return BigDecimal.ZERO;
-		@NotNull BigDecimal amount = BigDecimal.valueOf(Math.abs(rows));
+		if (positive != (rows > 0) || !history.isEmpty() && nowMillis < history.getLast().millis()) reset();
+		positive = rows > 0;
+		@NotNull BigDecimal amount = rawAmount(Math.abs(rows), nowMillis);
 		@NotNull BigDecimal travel = amount;
 		if (acceleration.signum() != 0) {
-			if (positive != (rows > 0) || !history.isEmpty() && nowMillis < history.getLast().millis()) reset();
-			positive = rows > 0;
 			// The rewind check leaves nowMillis at or after every stored timestamp, but
 			// a very large elapsed time can still wrap signed subtraction. Comparing
 			// the difference as unsigned treats that wrapped age as expired.

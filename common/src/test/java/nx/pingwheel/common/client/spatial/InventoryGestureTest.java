@@ -171,7 +171,9 @@ class InventoryGestureTest {
 	}
 
 	@Test void unevenFullMappingWheelSamplesReachTheSameTieAndCenteredWindow() {
-		for (@NotNull @Unmodifiable List<@NotNull Double> samples : List.of(List.of(3.5), List.of(0.3, 2.3, 0.9))) {
+		// The binary sum of 0.05 and 0.07 is exactly representable, but its spelling is not 0.12.
+		for (@NotNull @Unmodifiable List<@NotNull Double> samples : List.of(
+			List.of(3.5), List.of(0.3, 2.3, 0.9), List.of(0.05, 0.07, 3.38))) {
 			@NotNull Fixture f = new Fixture(11, false, false);
 			for (double sample : samples) assertTrue(f.wheel(sample));
 			// Ten intervals across 100 pixels put the tie between k3 and k4 at screen Y=35.
@@ -180,6 +182,20 @@ class InventoryGestureTest {
 			assertEquals(1.5, f.list.windowStart());
 			assertEquals(35, f.screenY());
 		}
+	}
+
+	@Test void aLosslessWheelSumNeitherAbsorbsATinyContinuationNorRoundsUpAShorterPair() {
+		@NotNull Fixture exact = new Fixture(11, false, false);
+		exact.wheel(26 / 120.0);
+		exact.wheel(34 / 120.0);
+		assertEquals(0.5, exact.list.mappedPosition());
+		assertTrue(exact.wheel(1e-30));
+		assertTrue(exact.list.mappedPosition() > 0.5);
+
+		@NotNull Fixture shortPair = new Fixture(11, false, false);
+		shortPair.wheel(Math.nextDown(26 / 120.0));
+		shortPair.wheel(34 / 120.0);
+		assertEquals("k0", shortPair.list.selectedKey());
 	}
 
 	@Test void splitSmallSamplesPreserveSubrowPointerTravelAndMatchBatch() {
