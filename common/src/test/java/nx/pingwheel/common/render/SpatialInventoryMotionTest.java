@@ -51,6 +51,8 @@ import static org.junit.jupiter.api.Assertions.*;
 class SpatialInventoryMotionTest {
 	private static final @NotNull Style ANIMATED = new Style(100, 100, 1, 1, 60, 1, false, false, 8, 100, 0.8, 0.8);
 	private static final @NotNull Style REDUCED = new Style(100, 100, 1, 1, 60, 1, false, true, 8, 100, 0.8, 0.8);
+	private static final @NotNull Style TALL_ANIMATED = new Style(100, 100, 1, 1, 60, 1, false, false, 8, 100, 0.8, 0.95);
+	private static final @NotNull Style TALL_REDUCED = new Style(100, 100, 1, 1, 60, 1, false, true, 8, 100, 0.8, 0.95);
 	private static final SpatialController.@NotNull Viewport VIEWPORT = new SpatialController.Viewport(1000, 360, 3, -4);
 
 	@BeforeAll static void bootstrap() { RecordingWheelGraphics.bootstrap(); }
@@ -255,6 +257,241 @@ class SpatialInventoryMotionTest {
 		painter.draw(stopped, ANIMATED, 5_000_000_000L);
 		assertEquals(reversed, painter.motion().thumb());
 		assertEquals(positions, painter.rows().stream().map(State::y).toList());
+	}
+
+	private static @NotNull @Unmodifiable List<@NotNull String> paintedKeys(@NotNull Painter painter) {
+		return painter.rows().stream().map(state -> ((RowPaint) state.data()).row().key()).toList();
+	}
+
+	private static @NotNull @Unmodifiable List<@NotNull Double> paintedYs(@NotNull Painter painter) {
+		return painter.rows().stream().map(State::y).toList();
+	}
+
+	private static @NotNull SpatialInventoryView freeView(@NotNull List<@NotNull Row> rows, int selected) {
+		return new SpatialInventoryView("preview", true, rows, selected, 0, 3, true, Status.READY, 20, -16)
+			.withInteraction(InventoryInteractionMode.FREE).withNavigation(null, selected >= 0, selected >= 0);
+	}
+
+	private static @NotNull State<@NotNull VisualKey, @NotNull Paint> rowState(@NotNull Painter painter,
+		@NotNull String key) {
+		return painter.rows().stream().filter(state -> ((RowPaint) state.data()).row().key().equals(key))
+			.findFirst().orElseThrow();
+	}
+
+	@Test
+	void freeStableMenuReturnFadesHiddenRows() {
+		@NotNull Painter painter = new Painter();
+		@NotNull SpatialInventoryView list = view(20, 6, 3, 13);
+		painter.draw(list, TALL_ANIMATED, 0);
+		painter.draw(list, TALL_ANIMATED, 400_000_000L);
+		@NotNull @Unmodifiable List<@NotNull String> window = paintedKeys(painter);
+		@NotNull @Unmodifiable List<@NotNull Double> ys = paintedYs(painter);
+		assertEquals(13, window.size());
+		@NotNull State<@NotNull VisualKey, @NotNull Paint> focus = rowState(painter, "r6");
+		double focusY = focus.y(), focusBackground = focus.backgroundAlpha();
+		SpatialInventoryMotion.@Nullable Thumb thumb = painter.motion().thumb();
+		assertNotNull(thumb);
+		@NotNull SpatialInventoryView open = list.withNavigation("r6", false, false);
+		painter.draw(open, TALL_ANIMATED, 401_000_000L);
+		painter.draw(open, TALL_ANIMATED, 700_000_000L);
+		assertEquals(List.of("r6"), paintedKeys(painter));
+
+		long returned = 701_000_000L;
+		painter.draw(list, TALL_ANIMATED, returned);
+		assertEquals(List.of("r6"), paintedKeys(painter));
+		for (@NotNull String key : window) if (!key.equals("r6")) {
+			assertEquals(0.0, painter.motion().opacity(key, false).foreground(), key);
+			assertEquals(0.0, painter.motion().opacity(key, false).background(), key);
+		}
+		@NotNull State<@NotNull VisualKey, @NotNull Paint> firstFocus = painter.state(RowPaint.class);
+		assertEquals(1.0, firstFocus.alpha());
+		assertEquals(focusBackground, firstFocus.backgroundAlpha(), 1e-12);
+		assertEquals(list.rows().get(6).outlineColor(), ((RowPaint) firstFocus.data()).outlineColor());
+		assertEquals(focusY, firstFocus.y(), 1e-12);
+		assertEquals(thumb, painter.motion().thumb());
+
+		painter.draw(list, TALL_ANIMATED, returned + 80_000_000L);
+		assertEquals(window, paintedKeys(painter));
+		assertEquals(ys, paintedYs(painter));
+		assertEquals(window.stream().map(key -> key.equals("r6") ? 1.0 : 0.5).toList(),
+			painter.rows().stream().map(State::alpha).toList());
+		assertEquals(thumb, painter.motion().thumb());
+
+		painter.draw(list, TALL_ANIMATED, returned + 160_000_000L);
+		assertEquals(window, paintedKeys(painter));
+		assertEquals(ys, paintedYs(painter));
+		assertTrue(painter.rows().stream().allMatch(state -> state.alpha() == 1.0));
+		assertEquals(thumb, painter.motion().thumb());
+	}
+
+	@Test
+	void freeReducedMenuReturnIsImmediate() {
+		@NotNull Painter painter = new Painter();
+		@NotNull SpatialInventoryView list = view(20, 6, 3, 13);
+		painter.draw(list, TALL_REDUCED, 0);
+		painter.draw(list, TALL_REDUCED, 400_000_000L);
+		@NotNull @Unmodifiable List<@NotNull String> window = paintedKeys(painter);
+		assertEquals(13, window.size());
+		@NotNull @Unmodifiable List<@NotNull Double> ys = paintedYs(painter);
+		SpatialInventoryMotion.@Nullable Thumb thumb = painter.motion().thumb();
+		assertNotNull(thumb);
+		painter.draw(list.withNavigation("r6", false, false), TALL_REDUCED, 401_000_000L);
+		assertEquals(List.of("r6"), paintedKeys(painter));
+		painter.draw(list, TALL_REDUCED, 402_000_000L);
+		assertEquals(window, paintedKeys(painter));
+		assertEquals(ys, paintedYs(painter));
+		assertTrue(painter.rows().stream().allMatch(state -> state.alpha() == 1.0));
+		assertEquals(thumb, painter.motion().thumb());
+		assertEquals(list.rows().get(6).outlineColor(), ((RowPaint) rowState(painter, "r6").data()).outlineColor());
+	}
+
+	@Test
+	void freeMenuReturnKeepsPartialRowFractions() {
+		@NotNull Painter painter = new Painter();
+		@NotNull SpatialInventoryView list = view(9, 4, 2.5, 4);
+		painter.draw(list, ANIMATED, 0);
+		painter.draw(list, ANIMATED, 400_000_000L);
+		assertEquals(List.of("r2", "r3", "r4", "r5", "r6"), paintedKeys(painter));
+		assertEquals(List.of(0.5, 1.0, 1.0, 1.0, 0.5), painter.rows().stream().map(State::alpha).toList());
+		@NotNull @Unmodifiable List<@NotNull Double> ys = paintedYs(painter);
+		SpatialInventoryMotion.@Nullable Thumb thumb = painter.motion().thumb();
+		assertNotNull(thumb);
+		@NotNull SpatialInventoryView open = list.withNavigation("r4", false, false);
+		painter.draw(open, ANIMATED, 401_000_000L);
+		painter.draw(open, ANIMATED, 700_000_000L);
+		assertEquals(List.of("r4"), paintedKeys(painter));
+
+		long returned = 701_000_000L;
+		painter.draw(list, ANIMATED, returned);
+		assertEquals(1.0, painter.motion().opacity("r4", true).foreground());
+		for (@NotNull String key : List.of("r2", "r3", "r5", "r6"))
+			assertEquals(0.0, painter.motion().opacity(key, false).foreground(), key);
+		assertEquals(List.of("r4"), paintedKeys(painter));
+
+		painter.draw(list, ANIMATED, returned + 80_000_000L);
+		assertEquals(List.of("r2", "r3", "r4", "r5", "r6"), paintedKeys(painter));
+		assertEquals(List.of(0.25, 0.5, 1.0, 0.5, 0.25), painter.rows().stream().map(State::alpha).toList());
+		assertEquals(ys, paintedYs(painter));
+		assertEquals(thumb, painter.motion().thumb());
+
+		painter.draw(list, ANIMATED, returned + 160_000_000L);
+		assertEquals(List.of(0.5, 1.0, 1.0, 1.0, 0.5), painter.rows().stream().map(State::alpha).toList());
+		assertEquals(ys, paintedYs(painter));
+		assertEquals(thumb, painter.motion().thumb());
+	}
+
+	@Test
+	void freeFirstOpenUsesOnlyPanelFade() {
+		@NotNull Painter painter = new Painter();
+		painter.draw(view(9, 1, 0.5, 3), ANIMATED, 0);
+		painter.draw(view(9, 1, 0.5, 3), ANIMATED, 60_000_000L);
+		@NotNull State<@NotNull VisualKey, @NotNull Paint> panel = painter.state(PanelPaint.class);
+		assertTrue(panel.alpha() > 0.0 && panel.alpha() < 1.0);
+		assertEquals(List.of("r0", "r1", "r2", "r3"), paintedKeys(painter));
+		@NotNull @Unmodifiable List<@NotNull Double> fractions = List.of(0.5, 1.0, 1.0, 0.5);
+		for (int index = 0; index < fractions.size(); index++)
+			assertEquals(fractions.get(index) * panel.alpha(), painter.rows().get(index).alpha(), 1e-9);
+	}
+
+	@Test
+	void freeOrdinaryListUpdatesStayImmediate() {
+		@NotNull Painter painter = new Painter();
+		painter.draw(view(0, -1, 0, 3), ANIMATED, 0);
+		painter.draw(view(0, -1, 0, 3), ANIMATED, 400_000_000L);
+		painter.draw(view(4, 1, 0, 3), ANIMATED, 401_000_000L);
+		assertEquals(List.of("r0", "r1", "r2"), paintedKeys(painter));
+		assertTrue(painter.rows().stream().allMatch(state -> state.alpha() == 1.0));
+		assertTrue(rowState(painter, "r1").backgroundAlpha() > 0.0);
+		assertEquals(view(4, 1, 0, 3).rows().get(1).outlineColor(), ((RowPaint) rowState(painter, "r1").data()).outlineColor());
+
+		@NotNull List<@NotNull Row> rows = new ArrayList<>(view(4, 1, 0, 3).rows());
+		@NotNull Row replacement = new Row("new", "item", 1L, null, null, Status.UNCERTAIN, 0x200001,
+			new SpatialInventoryView.RowDisplay(Component.literal("new")));
+		rows.set(2, replacement);
+		@NotNull SpatialInventoryView replaced = freeView(rows, 2);
+		painter.draw(replaced, ANIMATED, 402_000_000L);
+		assertEquals(List.of("r0", "r1", "new"), paintedKeys(painter));
+		assertEquals(1.0, rowState(painter, "new").alpha());
+		assertEquals(replacement.outlineColor(), ((RowPaint) rowState(painter, "new").data()).outlineColor());
+		assertTrue(rowState(painter, "new").backgroundAlpha() > 0.0);
+
+		@NotNull SpatialInventoryView reselected = freeView(rows, 0);
+		painter.draw(reselected, ANIMATED, 403_000_000L);
+		assertEquals(List.of("r0", "r1", "new"), paintedKeys(painter));
+		assertEquals(1.0, rowState(painter, "r0").alpha());
+		assertTrue(rowState(painter, "r0").backgroundAlpha() > 0.0);
+		assertEquals(rows.get(0).outlineColor(), ((RowPaint) rowState(painter, "r0").data()).outlineColor());
+		assertEquals(0.0, rowState(painter, "new").backgroundAlpha());
+		assertEquals(1.0, rowState(painter, "new").alpha());
+	}
+
+	@Test
+	void freeBriefMenuReturnKeepsFadeProgress() {
+		@NotNull Painter painter = new Painter();
+		@NotNull SpatialInventoryView list = view(4, 1, 0, 3);
+		painter.draw(list, ANIMATED, 0);
+		painter.draw(list, ANIMATED, 400_000_000L);
+		painter.draw(list.withNavigation("r1", false, false), ANIMATED, 401_000_000L);
+		long returned = 481_000_000L;
+		painter.draw(list, ANIMATED, returned);
+		assertEquals(0.5, painter.motion().opacity("r0", false).foreground(), 1e-9);
+		assertEquals(1.0, painter.motion().opacity("r1", true).foreground());
+		assertEquals(0.5, rowState(painter, "r0").alpha(), 1e-9);
+		painter.draw(list, ANIMATED, returned + 80_000_000L);
+		assertEquals(0.75, painter.motion().opacity("r0", false).foreground(), 1e-9);
+		painter.draw(list, ANIMATED, returned + 160_000_000L);
+		assertEquals(1.0, painter.motion().opacity("r0", false).foreground());
+		assertTrue(painter.rows().stream().allMatch(state -> state.alpha() == 1.0));
+	}
+
+	@Test
+	void freeMenuReturnKeepsNewKeysImmediate() {
+		@NotNull Painter painter = new Painter();
+		@NotNull SpatialInventoryView list = view(4, 1, 0, 3);
+		painter.draw(list, ANIMATED, 0);
+		painter.draw(list, ANIMATED, 400_000_000L);
+		painter.draw(list.withNavigation("r1", false, false), ANIMATED, 401_000_000L);
+		painter.draw(list.withNavigation("r1", false, false), ANIMATED, 700_000_000L);
+		@NotNull List<@NotNull Row> rows = new ArrayList<>(list.rows());
+		@NotNull Row replacement = new Row("new", "item", 1L, null, null, Status.UNCERTAIN, 0x200001,
+			new SpatialInventoryView.RowDisplay(Component.literal("new")));
+		rows.set(2, replacement);
+		@NotNull SpatialInventoryView next = freeView(rows, 2);
+		painter.draw(next, ANIMATED, 701_000_000L);
+		assertEquals(0.0, painter.motion().opacity("r0", false).foreground());
+		assertEquals(1.0, rowState(painter, "new").alpha());
+		assertEquals(replacement.outlineColor(), ((RowPaint) rowState(painter, "new").data()).outlineColor());
+		assertEquals(1.0, rowState(painter, "r1").alpha());
+		painter.draw(next, ANIMATED, 781_000_000L);
+		assertEquals(0.5, painter.motion().opacity("r0", false).foreground(), 1e-9);
+		assertEquals(1.0, rowState(painter, "new").alpha());
+	}
+
+	@Test
+	void freeSecondMenuReturnFadesOldFocusRow() {
+		@NotNull Painter painter = new Painter();
+		@NotNull SpatialInventoryView list = view(4, 1, 0, 3);
+		painter.draw(list, ANIMATED, 0);
+		painter.draw(list, ANIMATED, 400_000_000L);
+		@NotNull SpatialInventoryView firstMenu = list.withNavigation("r1", false, false);
+		painter.draw(firstMenu, ANIMATED, 401_000_000L);
+		painter.draw(firstMenu, ANIMATED, 700_000_000L);
+		painter.draw(list, ANIMATED, 701_000_000L);
+		painter.draw(list, ANIMATED, 781_000_000L);
+		@NotNull SpatialInventoryView secondList = view(4, 0, 0, 3);
+		@NotNull SpatialInventoryView secondMenu = secondList.withNavigation("r0", false, false);
+		painter.draw(secondMenu, ANIMATED, 782_000_000L);
+		painter.draw(secondMenu, ANIMATED, 1_000_000_000L);
+		assertEquals(List.of("r0"), paintedKeys(painter));
+		long returned = 1_001_000_000L;
+		painter.draw(secondList, ANIMATED, returned);
+		assertEquals(0.0, painter.motion().opacity("r1", false).foreground());
+		assertEquals(0.0, painter.motion().opacity("r2", false).foreground());
+		assertEquals(List.of("r0"), paintedKeys(painter));
+		painter.draw(secondList, ANIMATED, returned + 80_000_000L);
+		assertEquals(List.of("r0", "r1", "r2"), paintedKeys(painter));
+		assertEquals(1.0, rowState(painter, "r0").alpha());
+		assertEquals(0.5, rowState(painter, "r1").alpha(), 1e-9);
 	}
 
 	@ParameterizedTest
