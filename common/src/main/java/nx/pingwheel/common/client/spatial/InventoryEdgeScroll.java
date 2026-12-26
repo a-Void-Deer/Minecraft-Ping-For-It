@@ -15,14 +15,14 @@ final class InventoryEdgeScroll {
 	private static final long FRAME_CAP_MILLIS = 50;
 
 	private final @NotNull InventoryListModel list;
-	private final double multiplier;
+	private final @NotNull BigDecimal multiplier;
 	private int direction;
 	private long tickedAt;
 	private long observedAt = Long.MIN_VALUE;
 
 	InventoryEdgeScroll(@NotNull InventoryListModel list, @NotNull BigDecimal multiplier) {
 		this.list = list;
-		this.multiplier = multiplier.doubleValue();
+		this.multiplier = multiplier;
 	}
 
 	void cancel() {
@@ -61,6 +61,9 @@ final class InventoryEdgeScroll {
 		double ramp = Math.clamp((depth - 0.25) / 0.75, 0, 1);
 		double maximum = Math.max(20, list.size() / 5.0);
 		double speed = Math.fma(maximum - 3, ramp, 3);
-		return list.scrollBy(direction * speed * multiplier * dt / 1000.0);
+		if (!Double.isFinite(speed)) return false;
+		// Keep the scaled travel independent of how many frames share the interval.
+		@NotNull BigDecimal seconds = BigDecimal.valueOf(direction * dt, 3);
+		return list.scrollBy(BigDecimal.valueOf(speed).multiply(multiplier).multiply(seconds));
 	}
 }

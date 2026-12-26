@@ -839,6 +839,21 @@ class FreeInventorySessionIntegrationTest {
 		assertWindow(session, base + direction * 0.36);
 	}
 
+	@ParameterizedTest @ValueSource(ints = {8, 20, 50})
+	void edgeScrollAndOneWheelStepReachTheSameRowAtEveryFrameInterval(int interval) {
+		@NotNull SpatialSelectorSettings settings = preferences();
+		settings.setInventoryEdgeScrollRate(new BigDecimal("1.95"));
+		settings.setInventoryWheelSensitivity(new BigDecimal("1.83"));
+		@NotNull SpatialSelectorSession<@NotNull String> session = open(21, settings, PANEL, VIEW);
+		session.moveGui(0, 60, 280);
+		for (int elapsed = interval; elapsed <= 200; elapsed += interval) session.tick(280 + elapsed);
+		assertWindow(session, 1.17); // 200 ms on the constant-speed part of the curve.
+		session.moveGui(0, -85, 481); // Y=-25, one row below the strip's top.
+		session.scrollRows(1, 482);
+		double start = session.snapshot().inventory().windowStart();
+		assertAll(() -> assertEquals(3, start), () -> assertRelease(session, 483, "ref:k4", REQUEST));
+	}
+
 	@Test void halfwayUpTheSpeedRampScalesTheWholeRateNotJustTheExcess() {
 		@NotNull SpatialSelectorSettings settings = preferences();
 		settings.setInventoryEdgeScrollRate(BigDecimal.valueOf(2));
