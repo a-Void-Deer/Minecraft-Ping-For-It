@@ -154,14 +154,15 @@ class NativeSelectorInputTest {
 		assertEquals("opaque:b", intent.reference());
 	}
 
-	private static @NotNull SpatialSelectorSession<@NotNull String> openFreeListAtScaleThree(@NotNull BigDecimal sensitivity) {
+	private static @NotNull SpatialSelectorSession<@NotNull String> openFreeListAtScaleThree(@NotNull BigDecimal sensitivity,
+		int rows, double originY) {
 		SpatialSelectorSession.@NotNull CapturedTarget target = new SpatialSelectorSession.CapturedTarget("ordinary", new ResolvedTarget(
 			new Target.BlockTarget("minecraft:overworld", 1, 2, 3, "minecraft:chest"),
 			TargetTypeCatalog.builtIn().findById("entity_block").orElseThrow()), Optional.of(BlockFace.NORTH), Optional.empty());
 		SpatialSelectorSession.@NotNull ContentFence fence = new SpatialSelectorSession.ContentFence(31, 42, 53, "ordinary");
 		@NotNull PingType attention = PingTypeCatalog.builtIn().findById("attention").orElseThrow();
 		SpatialSelectorSession.@NotNull InventoryPreview<@NotNull String> preview = new SpatialSelectorSession.InventoryPreview<>("inventory", Status.READY,
-			IntStream.range(0, 9).mapToObj(i -> new SpatialSelectorSession.InventoryRow<>("k" + i, "k" + i, 100L - i,
+			IntStream.range(0, rows).mapToObj(i -> new SpatialSelectorSession.InventoryRow<>("k" + i, "k" + i, 100L - i,
 				"minecraft:stone", Status.READY, "ref:k" + i)).toList(), List.of(attention), attention);
 		@NotNull SpatialSelectorSettings preferences = navigationPreferences();
 		preferences.setInventoryInteractionMode(InventoryInteractionMode.FREE);
@@ -171,20 +172,20 @@ class NativeSelectorInputTest {
 			(ignored, requestedFence) -> new SpatialSelectorSession.ContentProjection<>(fence, 1, false, Status.READY, List.of(), preview),
 			new SpatialSelectorSession.ListGeometry(9, 160, 35, 22, 15, 60));
 		session.open(0);
-		session.constrainPointer(new SpatialController.Viewport(640, 360, -240, 128), 1);
+		session.constrainPointer(new SpatialController.Viewport(640, 360, -240, -originY), 1);
 		double scale = sensitivity.doubleValue();
 		session.moveGui(80 / scale, -80 / scale, 10);
 		session.tick(130);
-		session.moveGui(160 / scale, -48 / scale, 150);
+		session.moveGui(160 / scale, (originY + 80) / scale, 150);
 		session.tick(270);
 		assertTrue(session.snapshot().inventory().open());
-		assertEquals(new SpatialController.Point(240, -128), session.snapshot().radial().pointer());
+		assertEquals(new SpatialController.Point(240, originY), session.snapshot().radial().pointer());
 		return session;
 	}
 
 	@ParameterizedTest @CsvSource({"1, 195, 735", "1, 1, 735", "0.75, 1, 800", "1.95, 1, 640"})
 	void nativeThirdsReachAndReleaseTheSameFreeRowAtItsExactTop(@NotNull BigDecimal sensitivity, int step, int endY) {
-		@NotNull SpatialSelectorSession<@NotNull String> session = openFreeListAtScaleThree(sensitivity);
+		@NotNull SpatialSelectorSession<@NotNull String> session = openFreeListAtScaleThree(sensitivity, 9, -128);
 		NativeSelectorInput.@NotNull Frame frame = new NativeSelectorInput.Frame(7, 1920, 1080, 640, 360, true, false);
 		@NotNull NativeSelectorInput input = new NativeSelectorInput(session);
 		input.open();
@@ -197,9 +198,50 @@ class NativeSelectorInputTest {
 			() -> assertEquals("ref:k7", assertInstanceOf(SelectorIntent.SelectInventory.class, session.releaseIntent(endY + 1)).reference()));
 	}
 
+	@ParameterizedTest @CsvSource({
+		"2, -8, 516, 518, 546, 10, k1",
+		"9, -64, 348, 349, 543, 65, k7",
+		"3, 0.6666666666666714, 542, 541, 539, -1, k1",
+		"3, 1, 543, 542, 540, -1, k1",
+		"2, -10, 510, 512, 540, 10, k1",
+		"2, -9.999999999999986, 510, 512, 540, 10, k1"})
+	void unevenNativeStepsKeepTheExactFreeRowBoundaryAcrossZero(int rows, double originY, int start, int split,
+		int end, int travel, @NotNull String key) {
+		// With 35/15 header/footer and 22-pixel rows, k1 starts at +10 (two rows) or -1 (three rows).
+		NativeSelectorInput.@NotNull Frame frame = new NativeSelectorInput.Frame(7, 1920, 1080, 640, 360, true, false);
+		for (boolean divided : List.of(false, true)) {
+			@NotNull SpatialSelectorSession<@NotNull String> session = openFreeListAtScaleThree(BigDecimal.ONE, rows, originY);
+			@NotNull NativeSelectorInput input = new NativeSelectorInput(session);
+			input.open();
+			input.prime(960, start, frame);
+			if (divided) input.onMove(7, 960, split, frame, 280);
+			input.onMove(7, 960, end, frame, 281);
+			SpatialSelectorSession.@NotNull Snapshot hit = session.snapshot();
+			assertAll(() -> assertEquals(originY + travel, hit.radial().pointer().y()),
+				() -> assertEquals(key, hit.inventory().selectedKey()),
+				() -> assertEquals("ref:" + key, assertInstanceOf(SelectorIntent.SelectInventory.class, session.releaseIntent(282)).reference()));
+		}
+	}
+
+	@Test
+	void freeSideIntentDoesNotBankSuppressedNativeHeight() {
+		@NotNull SpatialSelectorSession<@NotNull String> session = openFreeListAtScaleThree(BigDecimal.ONE, 9, -128);
+		NativeSelectorInput.@NotNull Frame frame = new NativeSelectorInput.Frame(7, 1920, 1080, 640, 360, true, false);
+		@NotNull NativeSelectorInput input = new NativeSelectorInput(session);
+		input.open();
+		input.prime(960, 540, frame);
+		input.onMove(7, 960, 543, frame, 280);
+		input.onMove(7, 1260, 543, frame, 281); // 20 GUI pixels outside the right edge, past the deadzone but short of Forward.
+		input.onMove(7, 1260, 663, frame, 282);
+		assertEquals(-127.0, session.snapshot().radial().pointer().y());
+		input.onMove(7, 960, 663, frame, 283);
+		input.onMove(7, 960, 666, frame, 284);
+		assertEquals(-126.0, session.snapshot().radial().pointer().y());
+	}
+
 	@Test
 	void freeReversalDiscardsClippedThirdsAndRescalingDoesNotWidenTheRowBoundary() {
-		@NotNull SpatialSelectorSession<@NotNull String> session = openFreeListAtScaleThree(BigDecimal.ONE);
+		@NotNull SpatialSelectorSession<@NotNull String> session = openFreeListAtScaleThree(BigDecimal.ONE, 9, -128);
 		NativeSelectorInput.@NotNull Frame frame = new NativeSelectorInput.Frame(7, 1920, 1080, 640, 360, true, false);
 		@NotNull NativeSelectorInput input = new NativeSelectorInput(session);
 		input.open();

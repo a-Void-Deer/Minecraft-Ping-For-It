@@ -10,13 +10,17 @@ public final class NativeSelectorInput {
 
 	public interface Sink {
 		void moveGui(double deltaX, double deltaY, long nowMillis);
-		/** The signed part lost in Y conversion is for compensated pointer movement, not gesture input. */
-		default void moveGui(double deltaX, double deltaY, double deltaYRoundoff, long nowMillis) {
+		/** A continuous pointer run can use the original endpoints. Gestures still see the individual GUI deltas. */
+		default void moveGui(double deltaX, double deltaY, @Nullable VerticalMotion vertical, long nowMillis) {
 			moveGui(deltaX, deltaY, nowMillis);
 		}
 		void scrollRows(double rows, long nowMillis);
 		/** Discard motion derived from the previous pointer baseline, not wheel input or selection. */
 		default void resetPointerInput() {}
+	}
+
+	public record VerticalMotion(double previous, double current, @NotNull Frame frame) {
+		double guiFrom(double start) { return (current - start) * frame.guiHeight() / frame.windowHeight(); }
 	}
 
 	/** A changed window, scale, focus or capture state invalidates the previous sample. */
@@ -72,16 +76,10 @@ public final class NativeSelectorInput {
 		if (!Double.isFinite(x) || !Double.isFinite(y)) { rePrime(); return true; }
 		if (!primed) { lastX = x; lastY = y; primed = true; return true; }
 		double dx = (x - lastX) * current.guiWidth() / current.windowWidth();
-		double nativeDy = y - lastY;
-		double numerator = nativeDy * current.guiHeight();
-		double dy = numerator / current.windowHeight();
+		@Nullable VerticalMotion vertical = y == lastY ? null : new VerticalMotion(lastY, y, current);
+		double dy = vertical == null ? 0 : vertical.guiFrom(lastY);
 		lastX = x; lastY = y;
-		if (dx != 0.0 || dy != 0.0) {
-			// Recover both the product and division remainders in GUI units without changing the raw delta.
-			double roundoff = (Math.fma(nativeDy, current.guiHeight(), -numerator)
-				+ Math.fma(-dy, current.windowHeight(), numerator)) / current.windowHeight();
-			sink.moveGui(dx, dy, roundoff, nowMillis);
-		}
+		if (dx != 0.0 || dy != 0.0) sink.moveGui(dx, dy, vertical, nowMillis);
 		return true;
 	}
 
