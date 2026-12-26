@@ -170,6 +170,18 @@ class InventoryGestureTest {
 		}
 	}
 
+	@Test void unevenFullMappingWheelSamplesReachTheSameTieAndCenteredWindow() {
+		for (@NotNull @Unmodifiable List<@NotNull Double> samples : List.of(List.of(3.5), List.of(0.3, 2.3, 0.9))) {
+			@NotNull Fixture f = new Fixture(11, false, false);
+			for (double sample : samples) assertTrue(f.wheel(sample));
+			// Ten intervals across 100 pixels put the tie between k3 and k4 at screen Y=35.
+			assertEquals("k4", f.list.selectedKey());
+			assertEquals(3.5, f.list.mappedPosition());
+			assertEquals(1.5, f.list.windowStart());
+			assertEquals(35, f.screenY());
+		}
+	}
+
 	@Test void splitSmallSamplesPreserveSubrowPointerTravelAndMatchBatch() {
 		@NotNull Fixture split = new Fixture(7, false, false);
 		@NotNull Fixture batch = new Fixture(7, false, false);

@@ -32,8 +32,14 @@ final class InventoryWheelMotion {
 		recent = BigDecimal.ZERO;
 	}
 
+	/** Finite projection of a single sample, not a value to accumulate across callbacks. */
 	double displacement(double rows, long nowMillis) {
-		if (!Double.isFinite(rows) || rows == 0) return 0;
+		return Math.clamp(exactDisplacement(rows, nowMillis).doubleValue(), -Double.MAX_VALUE, Double.MAX_VALUE);
+	}
+
+	/** Keep each piece of the integral exact until the list has added it to its position. */
+	@NotNull BigDecimal exactDisplacement(double rows, long nowMillis) {
+		if (!Double.isFinite(rows) || rows == 0) return BigDecimal.ZERO;
 		@NotNull BigDecimal amount = BigDecimal.valueOf(Math.abs(rows));
 		@NotNull BigDecimal travel = amount;
 		if (acceleration.signum() != 0) {
@@ -50,8 +56,8 @@ final class InventoryWheelMotion {
 			travel = amount.add(extra.multiply(acceleration));
 			remember(nowMillis, amount);
 		}
-		// Scale before the sole conversion to double: even a very large raw amount can scale down.
-		return Math.copySign(Math.min(Double.MAX_VALUE, travel.multiply(sensitivity).doubleValue()), rows);
+		@NotNull BigDecimal scaled = travel.multiply(sensitivity);
+		return rows < 0 ? scaled.negate() : scaled;
 	}
 
 	private void remember(long nowMillis, @NotNull BigDecimal amount) {

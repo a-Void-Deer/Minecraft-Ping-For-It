@@ -1,5 +1,6 @@
 package nx.pingwheel.common.client.spatial;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumSet;
@@ -121,7 +122,8 @@ public final class InventoryListModel {
 	private @Nullable String selectedKey;
 	/** Free: window start. Full Mapping: mapped row, even when the whole list fits. */
 	private double position;
-	private double additionError;
+	/** Exact origin for the next relative scroll. Absolute placement starts a new accumulation. */
+	private @Nullable BigDecimal scrollPosition;
 	private double axisX;
 	private double glideBaseY;
 	private @NotNull Direction direction = new Direction(Side.LEFT, Side.RIGHT);
@@ -169,7 +171,8 @@ public final class InventoryListModel {
 		scrolledKinds.clear();
 		backHoverFocused = false;
 		nextSequence = 0L;
-		position = additionError = 0;
+		position = 0;
+		scrollPosition = null;
 		selectedKey = null;
 		rows.clear();
 		byKey.clear();
@@ -196,7 +199,8 @@ public final class InventoryListModel {
 		rows.clear();
 		byKey.clear();
 		selectedKey = null;
-		position = additionError = 0;
+		position = 0;
+		scrollPosition = null;
 	}
 
 	/**
@@ -439,15 +443,17 @@ public final class InventoryListModel {
 	 * the pointer's row coordinate even if there are no hidden rows.
 	 */
 	public boolean scrollBy(double rows) {
-		if (this.rows.isEmpty() || !Double.isFinite(rows) || rows == 0) return false;
+		return Double.isFinite(rows) && rows != 0 && scrollBy(BigDecimal.valueOf(rows));
+	}
+
+	boolean scrollBy(@NotNull BigDecimal delta) {
+		if (rows.isEmpty() || delta.signum() == 0) return false;
 		double before = position;
-		// Compensate only for addition roundoff (e.g. ten 0.1-row inputs).
-		// Settle at exact half/whole rows, including both endpoints, so no
-		// accumulated error or excess travel is owed on reversal or growth.
-		double delta = rows - additionError;
+		@NotNull BigDecimal start = scrollPosition == null ? BigDecimal.valueOf(before) : scrollPosition;
+		// Clamp the sum, not just its projection, so reversal or growth never spends overshoot.
+		@NotNull BigDecimal next = start.add(delta).max(BigDecimal.ZERO).min(BigDecimal.valueOf(limit()));
 		if (!freeMode()) markScrolled();
-		setPosition(before + delta);
-		if (position * 2 != Math.rint(position * 2)) additionError = (position - before) - delta;
+		applyPosition(projectScroll(next), next);
 		if (freeMode() && position != before) {
 			// Item and fluid groups are contiguous. The span's ends cover both
 			// groups even if the pointer is outside the list during a long scroll.
@@ -461,13 +467,25 @@ public final class InventoryListModel {
 		return position != before;
 	}
 
-	private double limit() {
+	private static double projectScroll(@NotNull BigDecimal exact) {
+		double rounded = exact.doubleValue();
+		// Only a conversion onto a whole or half row can hide which side of that mark we reached.
+		if (rounded * 2 != Math.rint(rounded * 2)) return rounded;
+		int side = exact.compareTo(BigDecimal.valueOf(rounded));
+		return side < 0 ? Math.nextDown(rounded) : side > 0 ? Math.nextUp(rounded) : rounded;
+	}
+
+	private int limit() {
 		return Math.max(0, rows.size() - (freeMode() ? visibleRows : 1));
 	}
 
 	private void setPosition(double target) {
-		position = Math.clamp(target, 0, limit());
-		additionError = 0;
+		applyPosition(Math.clamp(target, 0, limit()), null);
+	}
+
+	private void applyPosition(double projected, @Nullable BigDecimal accumulated) {
+		position = projected;
+		scrollPosition = accumulated;
 		if (!freeMode()) selectedKey = keyAt((int) Math.round(position));
 	}
 

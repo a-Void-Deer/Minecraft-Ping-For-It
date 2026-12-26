@@ -318,9 +318,8 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 	private record RowReveal(@NotNull String key, long began, double offset) {}
 
 	/**
-	 * Project the reveal over the model's compensated wheel position. Writing
-	 * it back between touchpad samples would both change the travel and
-	 * discard the addition error that keeps decimal inputs on exact seams.
+	 * Project the reveal over the model's exact wheel position. Writing it back between
+	 * touchpad samples would include automatic travel and round away fractional input.
 	 */
 	@NotNullByDefault
 	private record WheelReveal(double windowStart, boolean down, long sampledAt) {

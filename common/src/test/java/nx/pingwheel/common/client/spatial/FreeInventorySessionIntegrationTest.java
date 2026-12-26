@@ -405,6 +405,35 @@ class FreeInventorySessionIntegrationTest {
 		assertWindow(split, start - 0.25);
 	}
 
+	@Test void unevenAcceleratedWheelSamplesReleaseTheSameRowAtItsExactTopEdge() {
+		@NotNull SpatialSelectorSettings settings = preferences();
+		settings.setInventoryWheelAcceleration(BigDecimal.valueOf(100));
+		for (@NotNull @Unmodifiable List<@NotNull Double> samples : List.of(
+			List.of(3.0), List.of(0.2, 1.0, 0.4, 1.0, 0.4), List.of(1.00000003, 1.99999997))) {
+			@NotNull SpatialSelectorSession<@NotNull String> session = open(20, settings, PANEL, VIEW);
+			session.moveGui(0, 5, 275);
+			for (double sample : samples) session.scrollRows(sample, 280);
+			// Three fast steps move 3.5 rows. The top of k6 is exactly at the stationary pointer.
+			assertEquals(new Point(240, 5), session.snapshot().radial().pointer());
+			assertRow(session, 6, 3.5, "k6");
+			assertEquals(3.5, session.snapshot().inventory().windowStart());
+			assertRelease(session, 281, "ref:k6", REQUEST);
+		}
+	}
+
+	@Test void handEditedSensitivityCanStopJustShortOfTheBoundaryBeforeATinyStepCrossesIt() {
+		@NotNull SpatialSelectorSettings settings = preferences();
+		settings.setInventoryWheelSensitivity(new BigDecimal("0.99999999999999999"));
+		@NotNull SpatialSelectorSession<@NotNull String> session = open(20, settings, PANEL, VIEW);
+		session.moveGui(0, 5, 275);
+		session.scrollRows(3.5, 280);
+		assertTrue(session.snapshot().inventory().windowStart() < 3.5);
+		assertEquals("k5", session.snapshot().inventory().selectedKey());
+		session.scrollRows(1e-16, 280);
+		assertTrue(session.snapshot().inventory().windowStart() > 3.5);
+		assertRelease(session, 281, "ref:k6", REQUEST);
+	}
+
 	@Test void aFittingListCannotChangeTargetsByWheel() {
 		@NotNull SpatialSelectorSession<@NotNull String> session = open(4);
 		session.scrollRows(10, 280);

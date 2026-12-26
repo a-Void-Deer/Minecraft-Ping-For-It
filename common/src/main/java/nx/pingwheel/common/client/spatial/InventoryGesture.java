@@ -394,7 +394,7 @@ public final class InventoryGesture {
 	/** Returns whether the Free window or the Full Mapping position actually changed. */
 	public boolean wheelRows(double rows, long nowMillis) {
 		if (isBackSideFocused() || !Double.isFinite(rows) || rows == 0) return false;
-		if (list.freeMode()) return list.scrollBy(wheel.displacement(rows, nowMillis));
+		if (list.freeMode()) return list.scrollBy(wheel.exactDisplacement(rows, nowMillis));
 
 		wheelLocked = true;
 		wheelUnlockTravel = 0;
