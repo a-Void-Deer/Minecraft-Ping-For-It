@@ -154,6 +154,9 @@ final class SpatialInventoryGlyphBatch implements SpatialOverlayRenderer.FillPai
 		}
 		int stop = end;
 		SpatialOverlayRenderer.clipped(batch, visible, () -> {
+			if (head.mode == Font.DisplayMode.NORMAL && first > 0 && groups.get(first - 1).mode == Font.DisplayMode.SEE_THROUGH) {
+				state.afterSeeThrough();
+			}
 			state.apply(head.color);
 			MultiBufferSource.@NotNull BufferSource buffers = batch.graphics().bufferSource();
 			for (int i = first; i < stop; i++) {

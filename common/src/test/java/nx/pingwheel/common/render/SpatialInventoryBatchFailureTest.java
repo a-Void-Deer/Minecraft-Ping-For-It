@@ -28,6 +28,7 @@ import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.core.LogEvent;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.NotNullByDefault;
+import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 import org.joml.Matrix4f;
 import org.junit.jupiter.api.BeforeAll;
@@ -49,7 +50,7 @@ class SpatialInventoryBatchFailureTest {
 	@BeforeAll static void bootstrap() { RecordingWheelGraphics.bootstrap(); }
 
 	@NotNullByDefault
-	private enum Fault { FONT, WRITE, SUBMIT, FADED_SUBMIT, SUBMIT_AND_CLOSE, CLOSE }
+	private enum Fault { NONE, FONT, WRITE, SUBMIT, FADED_SUBMIT, SUBMIT_AND_CLOSE, CLOSE }
 
 	@Test void nextRowFontFailureAbandonsBothTheCompleteRowAndTheInterruptedLabel() {
 		@NotNull Host host = interrupt(Fault.FONT, "row-text");
@@ -94,6 +95,18 @@ class SpatialInventoryBatchFailureTest {
 		assertEquals(2, host.popsAfterWrite, "one pop per clip, including the failing edge");
 		assertEquals(fault == Fault.SUBMIT_AND_CLOSE ? 1 : 0, host.failure.getSuppressed().length);
 		if (fault == Fault.SUBMIT_AND_CLOSE) assertSame(host.cleanup, host.failure.getSuppressed()[0]);
+	}
+
+	@Test void normalRowInheritsTheHostDepthMaskNotThePreviousFadedRowsCleanup() {
+		@NotNull Host host = new Host(Fault.NONE);
+		@NotNull Gui gui = new Gui(host);
+		@NotNull var view = list(List.of(row("edge", "α"), row("whole", "β"), row("blank", " ")), 0.25, 2);
+		@NotNull var painter = SpatialOverlayRenderer.nativePainter(new WheelQuadBatch(gui, UNMANAGED_HUD_HEAD), host.font(), null, host);
+		new SpatialOverlayRenderer.Session().drawFrame(menu(List.of()), view, null, null, STYLE, 0, null,
+			gui.guiWidth(), gui.guiHeight(), painter);
+		assertNotNull(host.normalAfterFade, "expected a clipped SEE_THROUGH row followed by a NORMAL row");
+		assertEquals(INITIAL.depthMask(), host.normalAfterFade.depthMask(), "NORMAL inherits the mask at submission, before frame cleanup");
+		assertEquals(INITIAL, host.state);
 	}
 
 	private static @NotNull Row row(@NotNull String id, @NotNull String name) {
@@ -177,10 +190,12 @@ class SpatialInventoryBatchFailureTest {
 	@NotNullByDefault
 	private static final class Host extends MultiBufferSource.BufferSource implements VertexConsumer, SpatialInventoryTextFade.Host {
 		private final @NotNull Fault fault;
+		private final @NotNull Atlas atlas = new Atlas(this);
 		private final @NotNull IllegalStateException failure = new IllegalStateException("inventory-primary");
 		private final @NotNull IllegalStateException cleanup = new IllegalStateException("inventory-cleanup");
 		private final @NotNull StringBuilder lookups = new StringBuilder();
 		private @NotNull Snapshot state = INITIAL;
+		private @Nullable Snapshot normalAfterFade;
 		private int writes, submissions, popsAfterWrite, flushes, flushesAtFailure = -1;
 		private boolean clipped, fadedInsideClip;
 
@@ -189,10 +204,7 @@ class SpatialInventoryBatchFailureTest {
 			if (flushesAtFailure < 0) flushesAtFailure = flushes;
 			return failure;
 		}
-		private @NotNull Font font() {
-			@NotNull Atlas atlas = new Atlas(this);
-			return new Font(id -> atlas, false);
-		}
+		private @NotNull Font font() { return new Font(id -> atlas, false); }
 		private boolean pendingText() { return lastSharedType != null && lastSharedType != RenderType.gui(); }
 		@Override public @NotNull VertexConsumer getBuffer(@NotNull RenderType type) {
 			if (lastSharedType != type) endLastBatch();
@@ -214,7 +226,8 @@ class SpatialInventoryBatchFailureTest {
 		@Override public void endBatch(@NotNull RenderType type) {
 			if (type != RenderType.gui()) {
 				submissions++;
-				fadedInsideClip = clipped && state.alpha() < INITIAL.alpha() && !state.depthTest();
+				if (fadedInsideClip && type == atlas.page.normal()) normalAfterFade = state;
+				fadedInsideClip = type == atlas.page.seeThrough() && clipped && state.alpha() < INITIAL.alpha() && !state.depthTest();
 				if (fadedInsideClip) depthMask(true); // Vanilla SEE_THROUGH clears COLOR_WRITE on exit.
 				if (fault == Fault.SUBMIT || submissions == 2 && (fault == Fault.FADED_SUBMIT || fault == Fault.SUBMIT_AND_CLOSE))
 					throw fail();

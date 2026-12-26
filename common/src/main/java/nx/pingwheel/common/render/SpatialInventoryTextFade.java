@@ -80,6 +80,11 @@ final class SpatialInventoryTextFade implements AutoCloseable {
 		host.color(color.red(), color.green(), color.blue(), color.alpha());
 	}
 
+	void afterSeeThrough() {
+		// COLOR_WRITE clears to true, but NORMAL inherits the incoming depth mask.
+		if (!saved.depthMask()) host.depthMask(false);
+	}
+
 	void draw(@NotNull WheelQuadBatch batch, @NotNull Font font, @NotNull FormattedCharSequence label,
 		double x, double y, double scale, @NotNull Ink ink) {
 		@NotNull GuiGraphics graphics = batch.graphics();
