@@ -356,17 +356,59 @@ class FreeInventorySessionIntegrationTest {
 		assertRelease(session, 334, "ref:k" + index, REQUEST);
 	}
 
-	@ParameterizedTest @ValueSource(booleans = {false, true})
-	void aClippedRowRealignsWhenReachableUnlessRealInputHasTakenOver(boolean moveWhileClipped) {
+	private static @NotNull SpatialSelectorSession<@NotNull String> clippedLastVisibleRow() {
 		@NotNull SpatialSelectorSession<@NotNull String> session = open(10);
 		session.moveGui(0, 45, 280);
+		assertRow(session, 4, 0, "k4");
 		session.constrainPointer(new Viewport(1200, 200, -240, 99), 281);
 		assertEquals(0, session.snapshot().radial().pointer().y(), 1e-9);
 		assertRow(session, 2, 0, "k2"); // The pending restoration cannot override a current hit.
+		return session;
+	}
+
+	@ParameterizedTest @ValueSource(booleans = {false, true})
+	void aClippedRowRealignsWhenReachableUnlessRealInputHasTakenOver(boolean moveWhileClipped) {
+		@NotNull SpatialSelectorSession<@NotNull String> session = clippedLastVisibleRow();
 		if (moveWhileClipped) session.moveGui(0, -20, 282);
 		session.constrainPointer(VIEW, 283);
 		assertRow(session, moveWhileClipped ? 1 : 4, 0, moveWhileClipped ? "k1" : "k4");
 		assertEquals(moveWhileClipped ? -20 : 45, session.snapshot().radial().pointer().y(), 1e-9);
+	}
+
+	@Test void restoringTheViewportKeepsTheOnlyRemainingRowUnderTheClippedPointer() {
+		@NotNull SpatialSelectorSession<@NotNull String> session = clippedLastVisibleRow();
+		assertTrue(session.updateContent(batch(2, true, List.of(item("k4", 1))), 282));
+		assertRow(session, 0, 0, "k4"); // The only row now spans [-5,15), not [35,55).
+		session.constrainPointer(VIEW, 283);
+		assertEquals(new Point(240, 0), session.snapshot().radial().pointer());
+		assertRelease(session, 284, "ref:k4", REQUEST);
+	}
+
+	@ParameterizedTest @ValueSource(booleans = {false, true})
+	void aClippedHeightSurvivesAQuantityChangeButCannotSelectAReplacement(boolean replace) {
+		@NotNull SpatialSelectorSession<@NotNull String> session = clippedLastVisibleRow();
+		assertTrue(session.updateContent(batch(2, false, List.of(item("k4", 1))), 282));
+		if (replace) {
+			@NotNull @Unmodifiable List<@NotNull InventoryRow<@NotNull String>> rows = items(10).stream()
+				.map((@NotNull InventoryRow<@NotNull String> row) -> row.key().equals("k4") ? item("other", 996) : row).toList();
+			assertTrue(session.updateContent(batch(3, true, rows), 283));
+		}
+		session.constrainPointer(VIEW, 284);
+		assertEquals(new Point(240, replace ? 0 : 45), session.snapshot().radial().pointer());
+		assertRelease(session, 285, replace ? "ref:k2" : "ref:k4", REQUEST);
+	}
+
+	@Test void resizingAClippedRowRestoresItsFractionInsteadOfStartingEdgeScroll() {
+		@NotNull SpatialSelectorSession<@NotNull String> session = open(10);
+		session.moveGui(0, 45, 280);
+		session.constrainPointer(new Viewport(1200, 200, -240, 59), 281);
+		assertEquals(new Point(240, 40), session.snapshot().radial().pointer()); // One quarter down k4.
+		session.updateListGeometry(new ListGeometry(2, 160, 20, 24, 10, 60), 282);
+		session.constrainPointer(VIEW, 283);
+		ticks(session, 283, 483);
+		assertRow(session, 4, 3, "k4");
+		assertEquals(new Point(240, 11), session.snapshot().radial().pointer()); // One quarter down [5,29).
+		assertRelease(session, 484, "ref:k4", REQUEST);
 	}
 
 	@ParameterizedTest @CsvSource({"2,false", "0.05,true", "1.37,true", "20,true"})

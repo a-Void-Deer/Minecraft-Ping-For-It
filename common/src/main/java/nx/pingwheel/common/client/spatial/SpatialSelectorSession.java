@@ -1342,7 +1342,8 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 
 	/** Pre-merge state in controller space. The old window may clamp twice before the final capacity is known. */
 	@NotNullByDefault
-	private record FreePosition(@Nullable String key, int index, @NotNull SpatialInventoryLayout panel, double y) {
+	private record FreePosition(@Nullable String key, int index, @NotNull SpatialInventoryLayout panel, double y,
+		@Nullable String pendingKey) {
 		double slot() { return index - panel.windowStart(); }
 
 		double targetY(@NotNull SpatialInventoryLayout next, int selected) {
@@ -1357,18 +1358,29 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 	private @Nullable FreePosition freePosition() {
 		if (!freeList || !list.isOpen()) return null;
 		double y = itemKey == null ? Objects.requireNonNull(radial.snapshot().pointer()).y() : Double.NaN;
-		return new FreePosition(list.selectedKey(), list.selectedIndex(), listLayout(), y);
+		return new FreePosition(list.selectedKey(), list.selectedIndex(), listLayout(), y, pendingRowKey());
+	}
+
+	private @Nullable String pendingRowKey() {
+		if (!Double.isFinite(pendingListY)) return null;
+		@NotNull SpatialInventoryLayout panel = listLayout();
+		return panel.containsRowY(pendingListY) ? list.keyAt(panel.rowAt(pendingListY, exactWindowStart())) : null;
 	}
 
 	private void restoreFreePosition(@NotNull FreePosition previous) {
 		if (wheelReveal != null) return; // Unchanged geometry and order, e.g. a count-only update.
-		if (!freeSelectionInitialized || previous.key() == null || !previous.key().equals(list.selectedKey())) {
-			// Before initialization or with no surviving hit, preserve the page. The current pointer alone
-			// decides whether there is a replacement, including after a lane reset.
-			if (previous.panel().windowStart() != list.windowStart()) list.setWindowStart(previous.panel().windowStart());
-			return;
+		boolean retained = freeSelectionInitialized && previous.key() != null && previous.key().equals(list.selectedKey());
+		if (retained) list.restoreSlot(previous.slot());
+		else if (previous.panel().windowStart() != list.windowStart()) {
+			// Without a surviving hit, preserve the page and let the current pointer choose any replacement.
+			list.setWindowStart(previous.panel().windowStart());
 		}
-		list.restoreSlot(previous.slot());
+
+		// Clipping can put the pointer on a different row. Restore the old height only if
+		// it still belongs to the same entry in the final window, not the footer or a replacement.
+		if (Double.isFinite(pendingListY) && (previous.pendingKey() == null || !previous.pendingKey().equals(pendingRowKey())))
+			pendingListY = Double.NaN;
+		if (!retained) return;
 		if (itemKey != null || listAlignmentPending) {
 			// A slot that still intersects a smaller panel can leave the retained
 			// row's center in the footer. Expose it before anchoring or returning.
