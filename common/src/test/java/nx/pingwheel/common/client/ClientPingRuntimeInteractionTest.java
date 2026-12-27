@@ -1886,6 +1886,64 @@ class ClientPingRuntimeInteractionTest {
 		assertTrue(f.creates().isEmpty()); assertEquals(1, f.validations.size());
 	}
 
+	@ParameterizedTest @ValueSource(booleans = {false, true})
+	void firstRowsArrivingOverBackCannotTurnTheInputIntoARowSelection(boolean clickOnly) {
+		@NotNull SpatialSelectorSettings settings = ClientConfig.HANDLER.getConfig().getSpatialSelector();
+		settings.setWheelControlMode(clickOnly ? WheelControlMode.LEFT_CLICK_ONLY : WheelControlMode.PING_KEY_AND_LEFT_CLICK);
+		settings.setSubmenuHoverEnabled(false);
+		@NotNull Fixture f = freeEdgeFixture();
+		f.press(0); f.frame(250, true); f.prime(); f.clickIntoList(260);
+		if (clickOnly) f.release(280);
+		f.frame(300, !clickOnly);
+		assertTrue(f.snapshot().inventory().entries().isEmpty());
+		SpatialInventoryLayout.@NotNull Button back = f.listPanel().backButton(SpatialInventoryLayout.ButtonSizes.DEFAULT);
+		f.moveToPanel(back.centerX(), back.centerY(), 310);
+		assertTrue(f.snapshot().inventoryView().backAffordance().focused());
+		f.inventoryRows(5);
+		if (clickOnly) f.click(330);
+		else f.release(330);
+		assertTrue(f.selects().isEmpty(), () -> "Back submitted " + f.selects().getFirst().entryKey());
+		assertTrue(f.creates().isEmpty()); assertTrue(f.validations.isEmpty());
+		if (clickOnly) {
+			assertFalse(f.snapshot().inventory().open());
+			assertEquals(2, f.snapshot().radial().menus().size(), "Back returns to Details");
+		} else f.assertInventoryExit(f.request(), null);
+	}
+
+	@ParameterizedTest @CsvSource({"gutter, true", "gap, true", "intent, true", "revoked, true",
+		"gutter, false", "gap, false", "intent, false", "revoked, false"})
+	void wideningTheListCannotGrantARowActionToAnExteriorInput(@NotNull String region, boolean clickOnly) {
+		@NotNull SpatialSelectorSettings settings = ClientConfig.HANDLER.getConfig().getSpatialSelector();
+		settings.setWheelControlMode(clickOnly ? WheelControlMode.LEFT_CLICK_ONLY : WheelControlMode.PING_KEY_AND_LEFT_CLICK);
+		settings.setSubmenuHoverEnabled(false);
+		settings.setContentIntentEnabled(true);
+		@NotNull Fixture f = freeEdgeFixture();
+		f.press(0); f.inventoryRows(itemMenuRowsWithK2()); f.frame(250, true); f.prime(); f.clickIntoList(260);
+		if (clickOnly) f.release(280);
+		f.frame(300, !clickOnly);
+		@NotNull SpatialInventoryLayout panel = f.listPanel();
+		SpatialInventoryLayout.@NotNull Button intent = panel.intentButton(SpatialInventoryLayout.ButtonSizes.DEFAULT, 2);
+		double x = switch (region) {
+			case "gutter" -> panel.rowRight() + 1;
+			case "gap" -> panel.centerX() + panel.width() / 2 + 1;
+			default -> intent.centerX();
+		};
+		f.moveToPanel(x, intent.centerY(), 310);
+		assertFalse(f.snapshot().inventoryView().selectedRowCommittable());
+		assertEquals(region.equals("intent") || region.equals("revoked"), f.snapshot().inventoryView().buttons().intentFocused());
+		f.access.panelWidth = 420; // The former exterior point now lies inside a row.
+		if (region.equals("revoked")) f.inventoryUpdate(320, 10, 2, 2, itemMenuRowsWithoutK2());
+		if (clickOnly) f.click(330);
+		else f.release(330);
+		assertTrue(f.selects().isEmpty()); assertTrue(f.creates().isEmpty()); assertTrue(f.validations.isEmpty());
+		if (!clickOnly) f.assertInventoryExit(f.request(), null);
+		else if (region.equals("intent")) assertEquals("ITEM:k2", f.snapshot().inventoryView().retainedRowKey());
+		else {
+			assertTrue(f.menu().menuId().endsWith(":inventory"));
+			assertTrue(f.snapshot().inventoryView().selectedRowCommittable(), "only a subsequent press can use the new row");
+		}
+	}
+
 	@Test void mixedListClickDoesNotSelectUntilPingRelease() {
 		@NotNull SpatialSelectorSettings settings = ClientConfig.HANDLER.getConfig().getSpatialSelector();
 		settings.setWheelControlMode(WheelControlMode.PING_KEY_AND_LEFT_CLICK);
@@ -2868,6 +2926,62 @@ class ClientPingRuntimeInteractionTest {
 		assertTrue(f.runtime.hasCompatibilityState());
 		assertEquals(1, f.creates().size(), "only the initial ordinary Ping may dispatch");
 		return f;
+	}
+
+	private static @NotNull Fixture virtualWheelOverInventory(@NotNull WheelControlMode mode) {
+		@NotNull ClientConfig config = ClientConfig.HANDLER.getConfig();
+		config.setLongPressCompatibilityMode(true);
+		config.getSpatialSelector().setWheelControlMode(mode);
+		config.getSpatialSelector().setSubmenuHoverEnabled(false);
+		@NotNull Fixture f = new Fixture();
+		f.press(0); f.release(10); f.press(115); f.release(116); f.press(230); f.release(231);
+		f.inventoryRows(5); f.frame(250, false); f.prime(); f.clickChoice("content", 260);
+		@NotNull String list = f.menu().choices().stream().filter(choice -> choice.id().endsWith(":inventory"))
+			.findFirst().orElseThrow().id();
+		f.focus(list, 340); f.frame(355, false);
+		assertEquals(list, f.menu().focusId());
+		return f;
+	}
+
+	@Test void overdueMixedClickReleasesTheVirtualWheelBeforeNavigatingIntoInventory() {
+		@NotNull Fixture f = virtualWheelOverInventory(WheelControlMode.PING_KEY_AND_LEFT_CLICK);
+		f.click(356);
+		@NotNull PingInteractionPhase afterClick = f.runtime.phase();
+		f.frame(357, false);
+		assertTrue(f.selects().isEmpty(), () -> afterClick + " after click, then submitted " + f.selects().getFirst().entryKey());
+		assertEquals(PingInteractionPhase.IDLE, afterClick);
+		assertEquals(1, f.creates().size()); assertFalse(f.runtime.hasCompatibilityState());
+	}
+
+	@Test void exactSliceMixedClickCanNavigateButDoesNotExtendTheVirtualHold() {
+		@NotNull Fixture f = virtualWheelOverInventory(WheelControlMode.PING_KEY_AND_LEFT_CLICK);
+		f.click(355);
+		assertTrue(f.snapshot().inventory().open()); assertTrue(f.selects().isEmpty());
+		f.frame(356, false);
+		f.assertInventoryExit(f.request(), "row2");
+		assertEquals(1, f.creates().size());
+	}
+
+	@Test void overdueClickOnlyPressEndsVirtualRecognitionThenNavigatesTheSameWheel() {
+		@NotNull Fixture f = virtualWheelOverInventory(WheelControlMode.LEFT_CLICK_ONLY);
+		SpatialSelectorSession.@NotNull ContentFence fence = f.snapshot().contentFence();
+		f.click(356);
+		assertFalse(f.runtime.hasCompatibilityState());
+		assertTrue(f.snapshot().inventory().open()); assertEquals(fence, f.snapshot().contentFence());
+		f.frame(357, false);
+		assertTrue(f.selects().isEmpty());
+		f.click(360);
+		f.assertInventoryExit(f.request(), "row2");
+		assertEquals(1, f.creates().size());
+	}
+
+	@Test void overdueMixedClickStillConfirmsThePreviouslyFocusedLeafExactlyOnce() {
+		@NotNull Fixture f = openVirtualWheel(WheelControlMode.PING_KEY_AND_LEFT_CLICK);
+		f.click(356);
+		assertEquals(2, f.creates().size()); assertEquals("danger", f.creates().getLast().pingType());
+		assertEquals(PingInteractionPhase.IDLE, f.runtime.phase());
+		f.frame(357, false); f.release(360);
+		assertEquals(2, f.creates().size()); assertFalse(f.runtime.hasCompatibilityState());
 	}
 
 	@Test void mixedVirtualWheelConfirmsItsNavigatedLeafOnlyAfterTheSliceExpires() {

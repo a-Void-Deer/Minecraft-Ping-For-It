@@ -311,6 +311,15 @@ public final class LongPressCompatibilityController {
 		return active.extend(rawPressTimestamp, effectiveSliceMillis());
 	}
 
+	/** A wheel click observes expiry without extending the sequence or advancing a presentation frame. */
+	void expireVirtualHoldBeforeClick(long now) {
+		@Nullable Candidate active = candidate;
+		if (active == null) return;
+		long threshold = effectiveSliceMillis();
+		if (strictlyBeyondGap(now, active.lastPressTimestamp, threshold))
+			terminateCandidate(active, now, threshold, Optional::empty);
+	}
+
 	/**
 	 * Handles one claimed raw release.  Compatibility releases are swallowed
 	 * only after a candidate press has claimed the sequence; the first normal

@@ -884,7 +884,7 @@ public final class ClientPingRuntime {
 		@Nullable InteractionToken releasing = baselineToken;
 		if (releasing == null) return noSelection();
 		long now = timeSource.nowMillis();
-		SpatialSelectorSession.@Nullable FreeItemRelease itemRelease = selector == null ? null : selector.previewFreeItemRelease();
+		SpatialSelectorSession.@Nullable InventoryInput inventoryInput = selector == null ? null : selector.previewInventoryInput();
 		if (ownsWheel(releasing) && selector != null) {
 			boolean freeInventory = isFreeInventoryPathActive();
 			NativeSelectorInput.@Nullable Frame frame = wheelInputFrame().orElse(null);
@@ -895,7 +895,7 @@ public final class ClientPingRuntime {
 				return noSelection();
 			}
 		}
-		return finishBaseline(releasing, now, itemRelease);
+		return finishBaseline(releasing, now, inventoryInput);
 	}
 
 	private boolean prepareSelection(NativeSelectorInput.@Nullable Frame frame, long now, boolean freeInventory) {
@@ -905,7 +905,7 @@ public final class ClientPingRuntime {
 
 	/** The only terminal selection path for both Ping release and an admitted wheel click. */
 	private LongPressCompatibilityController.@NotNull BaselineOutcome finishBaseline(@NotNull InteractionToken releasing,
-		long now, SpatialSelectorSession.@Nullable FreeItemRelease itemRelease) {
+		long now, SpatialSelectorSession.@Nullable InventoryInput inventoryInput) {
 		baselineHeld = false;
 		gestureSkipHold.reset();
 		if (preciseRefresh != null) preciseRefresh.leave();
@@ -919,7 +919,7 @@ public final class ClientPingRuntime {
 				opened.presentedPrecise().ifPresent(painted -> releaseContexts.putAll(painted.contexts()));
 				@Unmodifiable Map<String, CapturedPingContext> candidates = Map.copyOf(releaseContexts);
 				@Nullable NativeSelectorContent content = selectorContent;
-				@NotNull var result = machine.releaseSelectorAt(releasing, now, () -> proposal(opened.releaseIntent(now, itemRelease)),
+				@NotNull var result = machine.releaseSelectorAt(releasing, now, () -> proposal(opened.releaseIntent(now, inventoryInput)),
 					id -> Optional.ofNullable(candidates.get(id)));
 				action = result.action();
 				if (baselineToken != releasing || !activeInteraction.isCurrent(releasing)) {
@@ -1756,24 +1756,28 @@ public final class ClientPingRuntime {
 		if (!ownsWheel(token) || selector != opened) return true;
 
 		long now = timeSource.nowMillis();
+		// Adjudicate the surface at virtual release, not the child this click could open.
+		compatibilityController.expireVirtualHoldBeforeClick(now);
+		if (!ownsWheel(token) || selector != opened) return true;
 		boolean freeInventory = isFreeInventoryPathActive();
-		SpatialSelectorSession.@Nullable FreeItemRelease itemRelease = opened.previewFreeItemRelease();
-		// List clicks use the latest row under the pointer. An item menu instead owns its
-		// pre-refresh focus: a new width can move the menu or a revocation can prune it.
-		if (itemRelease == null && (!prepareSelection(frame, now, freeInventory)
+		SpatialSelectorSession.@Nullable InventoryInput inventoryInput = opened.previewInventoryInput();
+		boolean itemMenu = inventoryInput instanceof SpatialSelectorSession.FreeItemRelease;
+		// Preserve the pressed region before any relayout. Row references and button
+		// permissions are live; a row menu resolves its focus before its own refresh.
+		if (!itemMenu && (!prepareSelection(frame, now, freeInventory)
 			|| freeInventory && !opened.inventoryPathActive())) return true;
-		SpatialController.@Nullable PrimaryPress press = navigateWheelResult(token, () -> opened.pressPrimary(now));
+		SpatialController.@Nullable PrimaryPress press = navigateWheelResult(token, () -> opened.pressPrimary(now, inventoryInput));
 		if (press == null) return true;
 		switch (press) {
 			case IGNORED -> {}
 			case NAVIGATED -> synchronizePreciseBranch();
 			case ABANDON -> abandonWheel();
 			case CONFIRM -> {
-				if (itemRelease != null && (!prepareSelection(frame, now, true) || !opened.isItemActive())) return true;
+				if (itemMenu && (!prepareSelection(frame, now, true) || !opened.isItemActive())) return true;
 				// This release bypasses the Ping controllers. Neither may replay the old hold.
 				compatibilityController.reset();
 				rapidDangerController.reset();
-				finishBaseline(token, now, itemRelease);
+				finishBaseline(token, now, inventoryInput);
 			}
 		}
 		return true;

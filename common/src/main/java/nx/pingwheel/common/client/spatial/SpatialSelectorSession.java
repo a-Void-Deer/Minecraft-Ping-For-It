@@ -1072,18 +1072,40 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		return presentedPreciseFrame == null || focus == null ? null : presentedPreciseFrame.choices().get(focus);
 	}
 
-	/** Resolve exactly one press on the current surface. Only the runtime may end the hold. */
+	/** Preserve the kind of input across a synchronous preview/geometry refresh, never a stale row reference. */
+	@NotNullByDefault
+	public sealed interface InventoryInput permits FreeItemRelease, ListHit, IntentPress {}
+
+	@NotNullByDefault
+	private enum ListHit implements InventoryInput { BACK, ROW, EMPTY }
+
+	@NotNullByDefault
+	private record IntentPress(@NotNull String key) implements InventoryInput {}
+
+	public @Nullable InventoryInput previewInventoryInput() {
+		if (!wheelClick || !isListActive()) return previewFreeItemRelease();
+		if (list.isBackHoverFocused()) return ListHit.BACK;
+		if (intentButtonFocused && forwardKey != null) return new IntentPress(forwardKey);
+		return selectedRowCommittable() ? ListHit.ROW : ListHit.EMPTY;
+	}
+
 	public @NotNull PrimaryPress pressPrimary(long nowMillis) {
+		return pressPrimary(nowMillis, previewInventoryInput());
+	}
+
+	/** Resolve exactly one press on the original surface. Only the runtime may end the hold. */
+	public @NotNull PrimaryPress pressPrimary(long nowMillis, @Nullable InventoryInput input) {
 		if (!active || !wheelClick) return PrimaryPress.IGNORED;
 		boolean allowSelection = settings.wheelControlMode() == WheelControlMode.LEFT_CLICK_ONLY;
 		@NotNull PrimaryPress result;
-		if (isListActive()) {
-			if (list.isBackHoverFocused()) {
+		if (input instanceof ListHit || input instanceof IntentPress) {
+			if (!isListActive()) return PrimaryPress.IGNORED;
+			if (input == ListHit.BACK) {
 				result = radial.back(nowMillis) ? PrimaryPress.NAVIGATED : PrimaryPress.IGNORED;
-			} else if (intentButtonFocused) {
-				enterItem(null, nowMillis);
+			} else if (input instanceof IntentPress intent) {
+				enterItem(null, nowMillis, intent.key());
 				result = isItemActive() ? PrimaryPress.NAVIGATED : PrimaryPress.IGNORED;
-			} else return allowSelection && selectedRowCommittable() ? PrimaryPress.CONFIRM : PrimaryPress.IGNORED;
+			} else return allowSelection && input == ListHit.ROW && selectedRowCommittable() ? PrimaryPress.CONFIRM : PrimaryPress.IGNORED;
 		} else {
 			// An installed Precise leaf can disagree with the last painted version in either direction.
 			if (allowSelection && liveToken != null && isPreciseBranchActive()) {
@@ -1099,7 +1121,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 
 	/** Identity only. A null action is a release on this menu, not a release on the list beneath it. */
 	@NotNullByDefault
-	public record FreeItemRelease(@NotNull String key, @Nullable String action) {}
+	public record FreeItemRelease(@NotNull String key, @Nullable String action) implements InventoryInput {}
 
 	public @Nullable FreeItemRelease previewFreeItemRelease() {
 		if (!freeList || itemKey == null || !isItemActive()) return null;
@@ -1111,13 +1133,13 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		return releaseIntent(nowMillis, null);
 	}
 
-	public @NotNull SelectorIntent<@NotNull R> releaseIntent(long nowMillis, @Nullable FreeItemRelease itemRelease) {
+	public @NotNull SelectorIntent<@NotNull R> releaseIntent(long nowMillis, @Nullable InventoryInput input) {
 		if (!active) return new SelectorIntent.None<>();
 		gesture.cancelEdge();
 		@NotNull SelectorIntent<@NotNull R> result = new SelectorIntent.None<>();
 		boolean livePrecise = liveToken != null && isPreciseBranchActive();
 		@Nullable String preciseFocus = livePrecise ? radial.snapshot().focusId() : null;
-		if (itemRelease != null) {
+		if (input instanceof FreeItemRelease itemRelease) {
 			// The release refresh can move the origin or prune the menu. Never hit-test a second choice.
 			if (itemRelease.key().equals(itemKey) && isItemActive()) result = itemMenuIntent(itemRelease.action());
 			radial.cancel();
@@ -1126,7 +1148,10 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 				@NotNull Point pointer = Objects.requireNonNull(radial.snapshot().pointer());
 				list.pointAt(listLayout().hitRow(pointer.x(), pointer.y(), exactWindowStart()), false);
 			}
-			if (selectedRowCommittable()) result = inventoryIntent(list.selectedKey(), directItemType());
+			// A first batch can center the pointer on a row. Only an original row hit in
+			// button modes can submit; Ping-only still uses the latest hit as before.
+			if ((input == null || input == ListHit.ROW) && selectedRowCommittable())
+				result = inventoryIntent(list.selectedKey(), directItemType());
 			radial.cancel();
 		} else if (radial.release(nowMillis) instanceof SpatialController.Release.Committed committed) {
 			result = itemKey == null ? actions.getOrDefault(committed.action(), new SelectorIntent.None<>())
@@ -1354,13 +1379,19 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 	}
 
 	private void enterItem(@Nullable Point turn, long nowMillis) {
+		enterItem(turn, nowMillis, intentButtonFocused ? forwardKey : null);
+	}
+
+	private void enterItem(@Nullable Point turn, long nowMillis, @Nullable String intentKey) {
 		@NotNull SpatialInventoryLayout layout = listLayout();
-		if (freeList && forwardKey != null) {
+		@Nullable String departure = intentKey != null ? intentKey : forwardKey;
+		if (freeList && departure != null) {
 			// Outside the rows there is no direct selection. Restore the departure
 			// key only on completing Forward, and only if it still owns that row.
 			@NotNull Point pointer = Objects.requireNonNull(radial.snapshot().pointer());
-			int index = intentButtonFocused ? list.indexOf(forwardKey) : layout.hitRow(layout.centerX(), pointer.y(), exactWindowStart());
-			if (!forwardKey.equals(list.keyAt(index)) || allowedFor(forwardKey).isEmpty()) return;
+			int index = intentKey != null ? list.indexOf(intentKey) : layout.hitRow(layout.centerX(), pointer.y(), exactWindowStart());
+			if (index < layout.first() || index >= layout.endExclusive()
+				|| !departure.equals(list.keyAt(index)) || allowedFor(departure).isEmpty()) return;
 			list.pointAt(index, false);
 		}
 		@Nullable String key = list.selectedKey();
