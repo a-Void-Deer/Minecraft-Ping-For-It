@@ -263,8 +263,8 @@ mesh can carry text from several rows in both modes. The tests read back
 vertices to check color, fade, lighting and the order of overlapping glyphs
 from different font textures. Wide digits and an ellipsis test whether
 clipping a column cuts the correct part of each glyph. The selection stays
-behind the text, the pointer or track stays above it, and an oversized icon
-stays inside its slot.
+behind the text, the pointer or frame-edge ruler stays above it, and an
+oversized icon stays inside its slot.
 
 One test switches font textures on every other character and counts how
 often the whole GUI flushes. Another checks every glyph in long labels as
@@ -358,10 +358,10 @@ mirrored opposite Back, with the line growing through Entry Dwell. Before the
 stroke the line stays at rest, and the Intent clock does not fill the list
 Back line. A disabled Forward paints no Intent title or cue. With content
 intent off, the navigation test checks that the disabled side has no exterior
-track segment. Wheel selection restarts the drawn progress, and revoking the
+ruler segment. Wheel selection restarts the drawn progress, and revoking the
 row's last type removes the title and cue. When raw screen-edge travel
 completes the stroke, the navigation test checks the focused Intent title, its
-outward rear frame, its half-dwell progress and the track marker at that side's
+outward rear frame, its half-dwell progress and the gold bars at that side's
 endpoint while the pointer remains clamped.
 
 `SpatialOverlayRendererHighContrastTest` records native GUI submissions for child
@@ -399,11 +399,13 @@ both modes:
   strip, the right edge belongs to the row. Full Mapping has no scrollbar
   gutter, and its outer right edge belongs to the row.
 - In Full Mapping the layout includes only rows that reach the visible area.
-  Rows grow from 0.7× at either edge to 1× at the center, quickly at first
-  and then more slowly. They sit closer together near the edges without
-  overlapping. Only the outer rows can extend past the edges, where they
-  fade. With an even number of slots, the two ends mirror each other at rest.
-  In two slots, both ends are clipped and the center row still fits in full.
+  The tests compare the outer rows in panels with two through thirteen
+  slots, including the change in curve between nine and ten slots. They
+  vary the list length and scroll by fractions of a row. Rows sit closer
+  together near the edges without overlapping. A row can shrink below 0.7×
+  only as it fades past the edge of a tall panel. With an even number of
+  slots, the two ends mirror each other at rest. In two slots, both ends
+  are clipped and the center row still fits in full.
 - The first and last rows can each sit at the center, even in short lists or
   a list of one. The strip keeps its height and leaves the unused side blank.
   If the display swings a little past the first row, that row stays visible
@@ -447,8 +449,10 @@ both modes:
   it. Short lists keep the full strip and leave the unused side blank. When
   two half rows share a slot, their text clips at the edges. The frame shows
   one border when release is allowed. As the panel opens, the frame scales
-  with it and the half rows stay smaller. In two slots, both outer rows fade
-  as the panel closes. Their text stays between the moving header and footer.
+  with it and the half rows stay smaller. Rows, glyphs and icons keep
+  shrinking while fading beyond the resting edge and retrace the same path on
+  return. In two slots, both outer rows fade as the panel closes. Their text
+  stays between the moving header and footer.
 - **Clipping.** Tests move and scale the panel with half a row at either end.
   They check the limits passed to the renderer for text, fills, borders and
   icons. The original border ends at the clip without adding a line across
@@ -478,14 +482,16 @@ both modes:
   and stay separate without overlap when narrow. In a narrow one-slot strip,
   clipped hints may share an arrow or omit text, so the two operations must
   remain distinguishable, using different icons when the text does not
-  distinguish them. Their clips stay clear of the ruler. The tests check the
-  footer with all rows visible, with no rows and with no row selected.
-- **Track.** In Full Mapping, the submitted quads show a horizontal baseline
-  reaching both stops, visible tick marks and a light marker. Subpixel pointer
-  fractions move the marker, completed side travel reaches the Back or Intent
-  title, and a disabled side leaves the marker at the panel edge without an
-  Intent title. The ruler fades back in with the side controls rather than with
-  the retained panel. Free paints no track.
+  distinguish them. Their clips stay clear of the frame-edge rulers. The
+  tests check the footer with all rows visible, with no rows and with no row
+  selected.
+- **Ticks and gold bars.** In Full Mapping the tests compare the ticks with
+  the top and bottom edges of the selection frame. Both bars follow subpixel
+  movement from the center to either button, clear of its label. With Intent
+  disabled, the ticks and bars stop at the panel edge. Scrolling and adding
+  rows leave the ticks in place. At rest they clear the neighboring icons,
+  text and single-slot footer hints. They fade back in with the side controls.
+  Empty lists keep one ruler below the panel. Free has none.
 - **Header.** During a scan in Free with no status message, the recorded
   label shortens from `123/300+` to `300+` to `+` as the header narrows.
   With a status message, a separate check confirms that `123/300+` keeps
@@ -497,9 +503,11 @@ both modes:
 geometry and native-normalized list input. After a resize,
 `SpatialInventoryBackTest` checks that the detached list fits the available
 space as it closes. The middle row stays centered at the panel's scale.
-The two outer rows shrink and fade equally. `SpatialInventoryClearanceTest`
+The two outer rows shrink and fade equally for the new panel size.
+`SpatialInventoryClearanceTest`
 checks that an active child keeps only the retained row at the panel's scale
-without shrinking toward a row end and paints no list Intent title or track.
+without shrinking toward a row end and paints no list Intent title or
+frame-edge rulers.
 `SpatialOverlayRendererAncestorBreadcrumbTest`
 checks that hiding the ancestor's Back, sectors and dividers preserves the logical
 menu stack, breadcrumb and deadzone circle. It also checks the active child's
@@ -541,15 +549,21 @@ compare the session's selection with the renderer's drawing commands:
   brings the row fully into view and uses its final center as the menu anchor.
 - In Free, placing the pointer beside the footer starts scrolling on the first
   frame without selecting a row.
+- In Full Mapping, the test uses a tall viewport where the minimum mouse
+  speed applies even with 30 rows. At 0.75× sensitivity, two equal mouse
+  movements scroll the list by the same amount even as the row moves off
+  center and shrinks.
+  A half step of the wheel still moves the selection half a row.
 - In Full Mapping, a fractional wheel step moves the logical pointer and the
   mapped selection without painting a crosshair. Small vertical mouse
   movements do not undo that change. Releasing Ping selects the nearest row.
 - Full Mapping settles the displayed strip separately. Direct pointer updates,
   and wheel updates under reduced motion, paint immediately. Other wheel
   movement can glide first. The test scrolls the same distance in panels with
-  one and five slots, stopping just past the seventh step. Only the five-slot
-  panel puts the selected row far enough from the frame's center to rebound
-  after 200 ms. In one slot, the row eases into place without overshooting.
+  one and five slots, stopping just past the seventh step. The test compares
+  the displayed centers of the row and frame. Only the five-slot panel leaves
+  a gap large enough to trigger a rebound after 200 ms. In one slot, the row
+  eases into place without overshooting.
   The logical pointer, selected row, window and release target stay put.
   Reduced motion snaps at the same deadline without a rebound.
 - In Full Mapping, entries arrive above or below the selected row without

@@ -608,7 +608,7 @@ The mode in effect when capture begins applies until the selector closes.
 | Mode | Which row is selected? | What does the mouse wheel move? |
 | --- | --- | --- |
 | Free | The row under the pointer. Outside the rows, releasing Ping sends nothing. | The list moves under the pointer. |
-| Full Mapping | The top of the screen selects the first row and the bottom selects the last. Positions in between select the nearest row along that range. | The pointer moves with the selection. The list follows it. |
+| Full Mapping | The row nearest the current scroll position. The selection frame stays in the center. | Each step moves the list by one row. |
 
 #### Panel and row menu placement
 
@@ -666,8 +666,8 @@ semicircle behind it gains emphasis on focus. The frame and its
   by its frozen key rather than the current index. In Free, the scrollbar and
   footer hints are hidden while the row menu is open. The exterior Back frame
   and semicircle disappear with the other rows. In Full Mapping, the Intent
-  control and horizontal track disappear as well. Returning restores them and
-  the other visible rows through the usual transitions.
+  control, ticks and gold bars disappear as well. Returning restores them
+  and the other visible rows through the usual transitions.
 
 Filtering leaves the row model, order, selection, visible window and panel
 layout intact. With content intent off there is no row menu, so all ordinary
@@ -725,11 +725,15 @@ through it without snapping during slow, continuous vertical movement.
 Space beyond the first and last rows stays blank so either row can settle
 in the frame.
 
-The whole row scales with distance from the center of the frame. It is 0.7x at
-either end of the visible row region. Toward the center it grows to 1x,
-quickly at first and then more slowly. If the visible row region is too short
-for the scaled rows, the list clips the part of a row beyond it and fades the
-row at the edge. Scaled rows never overlap.
+The center row is full size. Each step outward shrinks the whole row a
+little more than the last. Normally, the fourth row above or below the
+center is 0.8×. If the panel has room for even half of a fifth row on each
+side, the curve adjusts across the panel so the outermost slots are 0.7×
+at rest. The curve stays the same as you scroll or more items arrive.
+
+Rows sit closer together near the edges without overlapping. The panel
+clips each departing row as it fades and shrinks. On tall panels the row
+can shrink below 0.7×. It grows along the same curve on the way back in.
 
 After 200 ms without an effective vertical position change, the selected row
 eases into the fixed frame. If its center is less than a quarter of a full
@@ -750,9 +754,12 @@ rows appear on screen. If that would hide the selected row or leave the
 display too far behind the input, the list catches up first.
 
 The footer shows the wheel hint and the mouse up/down hint together. The
-active list replaces the crosshair with the fixed frame and a horizontal
-track. The track has tick marks and a marker that follows horizontal pointer
-movement and side progress.
+active list hides the crosshair. Fixed ticks line the top and bottom edges
+of the selection frame. Two short gold bars, one on each edge, move
+together as you move the mouse horizontally. Beyond the frame, they follow
+the ticks along the top and bottom of the Back or Intent button, clear of
+its label. An empty list has no selection frame and shows a single row of
+ticks below the panel.
 
 Intent appears only when the selected row has a menu. It sits halfway down
 the side opposite Back. The control uses the [standard branch cue](#borders-and-branch-cues)
@@ -810,23 +817,29 @@ into view does not count. Returning from a row menu preserves the row order
 and the block on repeated Back gestures. It resets progress toward Back or
 Forward and clears the history of Back gestures and wheel input.
 
-**Full Mapping.** The pointer starts at the top of the screen with the first
-available row selected. For a screen of height `H`, pixel centers from `0`
+**Full Mapping.** The hidden pointer starts at the top of the screen with
+the first available row selected. On a screen of height `H`, pixel centers from `0`
 through `H - 1` span the whole list. The selection follows the nearest row,
 with a tie going to the lower one. The pointer can stay between two row
 positions. The window follows that continuous position, keeping it near the
 center where possible. A single row remains selectable at any height.
+
+At 1× sensitivity, moving the mouse vertically by one unscaled row height
+scrolls at least 1.5 rows. If the full-screen mapping is faster, that rate
+applies. The pointer sensitivity set at the start of the hold scales either
+rate. The minimum applies only to mouse selection. It leaves the distances
+and angles for side gestures unchanged.
 
 One wheel step moves the pointer by the distance between adjacent row
 positions on the screen. Half a step moves it half that distance. Turning
 the wheel temporarily locks vertical mouse movement to prevent drift.
 Horizontal movement remains available. To unlock, move the mouse vertically:
 
-1. Count net vertical travel in GUI units before applying pointer sensitivity.
-   Opposite movements cancel. Wheel input and automatic alignment add nothing.
+1. Count raw vertical travel in GUI units. Opposite movements cancel.
+   Wheel input and automatic alignment add nothing.
 2. Back focus clears this distance. Forward focus pauses the count.
-3. At the threshold, vertical control returns to the mouse. Only travel beyond
-   the threshold moves the pointer, scaled by the held sensitivity.
+3. At the threshold, vertical control returns to the mouse. Only travel
+   beyond the threshold moves the selection at the mouse speed above.
 
 Full Mapping keeps the selected row in view while it remains available. This
 applies when rows arrive or change order, when the view pans or resizes and

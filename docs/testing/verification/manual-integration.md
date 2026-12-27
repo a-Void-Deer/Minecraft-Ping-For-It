@@ -69,13 +69,14 @@ and [rendering](rendering.md#selector-overlay-layout-and-frame-rendering).
   borders and fills should fade as they disappear, stay still when scrolling
   stops and never cover the header or footer. Reverse at each end of the list
   and check for an immediate response.
-- [ ] In Full Mapping, repeat with a long list. Rows should scale from 0.7× at
-  either end of the visible row region to 1× at the centered focus frame, with
-  rows packed closer toward the ends. Text and icons should not cover the
-  header or footer, and scaled rows should not overlap. The fixed focus frame
-  and its border should stay in place. A partly visible edge row should be
-  clipped to the list and fade at the edge without moving the frame. A short
-  list should keep the full strip with the unused side blank.
+- [ ] In Full Mapping, compare the
+  [row sizes](../../architecture/picking/wheel.md#full-mapping-presentation)
+  in panels that fit nine and ten rows. Scroll slowly, then reverse. Rows
+  should shrink faster toward the edges and keep shrinking as they fade out.
+  They should grow smoothly on the way back in. Check that rows stay clear
+  of one another, the header and the footer. The selection frame should stay
+  put. With the same panel and fewer items, check that each slot keeps its
+  size and unused space stays blank.
 - [ ] In Full Mapping, stop moving the wheel and mouse and wait 200 ms. If the
   row's center is less than a quarter of a full row height from the fixed
   frame's center, the row should ease into place without overshooting. If a
@@ -83,20 +84,32 @@ and [rendering](rendering.md#selector-overlay-layout-and-frame-rendering).
   without rebounding. If the row's center is a quarter of that height or more
   from the frame center, it should swing past center once or twice, less each
   time, before stopping. In each case, the selected row, release target and
-  track marker should stay unchanged. Move the mouse or turn the wheel during
-  the settle and check that the display continues from its current position.
+  gold bars in the frame borders should stay unchanged. Move the mouse or
+  turn the wheel during the settle and check that the display continues from
+  its current position.
   Turn on reduced motion and repeat: the display should follow directly and
   snap after the same wait without a rebound.
-- [ ] In Full Mapping, check that you start on the first row and can reach
-  the last by moving to the bottom of the screen. The first and last rows
-  should occupy the centered focus frame. Turn the wheel by part of a step.
+- [ ] In Full Mapping, start on the first row and move down to the last.
+  Check that each can settle in the center frame. Turn the wheel by part of a step.
   The pointer is hidden, so check the actual selected row. A small vertical
   mouse drift should be filtered by the wheel lock and leave that selection
   unchanged. The Free scrollbar should be absent. The footer should show the
   wheel and mouse up/down hints together, on one line when wide and separate
   without overlap when narrow. Check that no crosshair, trail or native mouse
-  cursor appears. The horizontal track ticks should stay still while only the
-  marker moves horizontally.
+  cursor appears.
+- [ ] Move horizontally across the frame toward each button. Check that the
+  ticks stay fixed on the frame's top and bottom borders. The two gold bars
+  should move together and follow the button edges without covering the labels.
+  On a small panel, check that the ticks leave the neighboring rows clear
+  when scrolling stops.
+- [ ] In Full Mapping, check the
+  [minimum mouse speed](../../architecture/picking/wheel.md#selecting-rows-with-the-mouse-and-scroll-wheel)
+  on a list of four items. At 1× sensitivity, move down by two unscaled row
+  heights. The selection should advance from the first row to the fourth.
+  Halve the sensitivity and repeat with a new hold. It should take twice
+  the travel to reach the same position. Return to 1× and repeat on a long
+  list where the full-screen mapping is faster. The same movement should
+  scroll more than three rows.
 
 **Back and Intent in Full Mapping**
 
@@ -120,12 +133,12 @@ list for each check.
      open Inventory. Back should be on the left and Intent on the right.
   2. Enter Details the same way on a new visit. This time move about 10° left
      of straight up and pause. Back and Intent should swap sides, along with
-     their progress lines and the stops on the track. Only Intent should have
-     an overlapping rear frame.
+     their progress lines and the tick rows extending to them. Only Intent
+     should have an overlapping rear frame.
 - [ ] Turn off content intent and reopen the list. Push diagonally against
-  the Forward edge. The track marker should stop at the edge while the
+  the Forward edge. The gold bars should stop at the panel edge while the
   selection moves between rows. Intent should be absent. Reverse horizontally
-  and check that the marker responds immediately. After a wheel step, slight
+  and check that the bars respond immediately. After a wheel step, slight
   vertical drift should leave the selection unchanged. Keep moving vertically
   in one direction to regain control. Turn content intent back on and reopen
   the list. Check that Intent returns.
@@ -149,10 +162,10 @@ list for each check.
   as you moved down from the corner.
   On separate visits, continue straight on the same slope or reverse along
   a horizontal path. Neither movement should open the menu early.
-- [ ] Open the row menu. Check that the list's Intent title and horizontal
-  track disappear and the radial menu follows the usual pointer and follower
-  hiding rules. Go Back and check that the list hides the pointer again and
-  restores the same window, selection and frame.
+- [ ] Open the row menu. Check that the list's Intent title, tick rows and
+  gold bars disappear and the radial menu follows the usual pointer and
+  follower hiding rules. Go Back and check that the list hides the pointer
+  again and restores the same window, selection and frame.
 
 **Free**
 

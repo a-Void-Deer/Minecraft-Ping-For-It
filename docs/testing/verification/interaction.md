@@ -261,8 +261,10 @@ input cannot supply travel. Alignment and a blocked gesture cannot release the
 shared Back lock. Its external Back cases distinguish focus from a completed side
 stroke and check that an item push does not arm freeze protection.
 
-`SpatialSelectorSessionTest` adds screen-edge-clipped batched and split mixed-XY
-strokes that cannot manufacture a retrace or turn. A row change after Back focus
+`SpatialSelectorSessionTest` checks that clipping a diagonal at the screen
+edge cannot create a retrace or turn, whether the stroke arrives in one
+sample or several. In a short list, faster scrolling must not turn a straight
+diagonal or a slight withdrawal into a Back gesture. A row change after Back focus
 is lost cannot reuse the prior approach bearing. True perpendicular turns use a
 split or batched approach. Its list Back cases cover release suppression before
 dwell, withdrawal and fresh timing, screen-edge stroke completion and the held
@@ -306,26 +308,33 @@ direction changes. They check how far the mouse must move vertically to
 unlock the pointer after a wheel step. Even when the Free wheel settings
 vary, one wheel step in Full Mapping still moves the pointer by one row.
 
-`NativeSelectorInputTest` reaches the first and last rows at different GUI
-scales. `SpatialSelectorSessionTest` checks the mode in the snapshot, the
-position of the window and which row is sent on release. Together with
-`InventoryEdgeScrollTest`, it checks that leaving the pointer below the rows
-does not scroll the list. `SpatialInventoryNavigationIntegrationTest` checks
-that the mapped list consumes pointer and wheel input.
+`NativeSelectorInputTest` reaches both ends at different GUI scales. It
+compares the row sent on release after one mouse movement and after several
+smaller movements that reach the same midpoint. The test repeats this check
+after a wheel step and while the view pans horizontally. A movement just
+short of the midpoint must still select the upper row.
+
+`SpatialSelectorSessionTest` checks the mode, window position and release
+target. It varies pointer sensitivity on short lists, then checks when the
+minimum speed takes effect as rows arrive, the view resizes or the row
+height changes. It also checks immediate reversal at both ends and how much
+mouse travel remains after unlocking. Together with `InventoryEdgeScrollTest`,
+it checks that leaving the pointer below the rows does not scroll the list.
 
 #### How the rows settle
 
 `FullMappingMotionTest` checks how the selected row settles after 200 ms
-without a change in vertical position. When the gap between the row and frame
-centers is just under a quarter of a full row height, the row eases into place
-without overshooting. At exactly a quarter and just above it, the row swings
-past center and back, less each time. A whole wheel step that leaves the row
-centered causes no rebound. If a small wheel step interrupts the animation,
-the new glide starts where the rows are drawn. Reset cancels a glide, a
-short return to center or a pending rebound.
+without a change in vertical position. It measures the quarter-row threshold
+from the displayed row offset. Just under a quarter of a full row height, the
+row eases into place without overshooting. At exactly a quarter and just
+above it, the row swings past center and back, less each time. A whole wheel
+step that leaves the row centered causes no rebound. If a small wheel step
+interrupts the animation, the new glide starts where the rows are drawn.
+Reset cancels a glide, a short return to center or a pending rebound.
 
 `SpatialSelectorSessionTest` checks that only a change in mapped position
-restarts the wait. Settling leaves the logical pointer, selection and window
+restarts the wait. It moves a quarter of a row with both the mouse and the
+wheel. Settling leaves the logical pointer, selection and window
 unchanged. The next wheel step starts at the exact scroll position, including
 any fraction of a row.
 `SpatialInventoryNavigationIntegrationTest` checks that release uses the
