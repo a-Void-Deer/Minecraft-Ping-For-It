@@ -160,9 +160,7 @@ Within a radial menu, only enabled branches show a branch cue, even if release
 also commits a default action. Leaves, Back, disabled and reserved entries,
 inventory rows and the Free list's Forward control do not show it. The cue
 adds a rear frame and a progress line along the lower inside edge of the
-title frame. In Full Mapping, the side Intent control uses the ordinary
-branch overlapping rear frame and dwell progress while available. See
-[Full Mapping presentation](#full-mapping-presentation).
+title frame.
 
 Offset the rear frame away from the owning menu's origin, using the title's
 actual painted position as it moves. For a title directly left or right of
@@ -581,8 +579,7 @@ Open inventory from Details to see items and fluids in one panel. The
 interaction mode determines how you select a row.
 Move toward Forward to open that row's menu when [content intent](#details)
 permits it. Free opens immediately, while Full Mapping requires its
-[Forward dwell or turn](#moving-toward-back-or-forward). Back faces the
-parent menu.
+[Forward dwell or turn](#moving-toward-back-or-forward).
 
 Apply [inventory selection stay-open](#inventory-selection-stay-open) first.
 If the release goes to the list, it can submit only the selected row. The
@@ -615,9 +612,10 @@ The mode in effect when capture begins applies until the selector closes.
 
 #### Panel and row menu placement
 
-The panel, including its header and footer, grows with the content. The
-held [preferences](../../config/client.md#spatial-selector-interaction) set
-maximum width and height relative to the current GUI-scaled viewport.
+The panel size includes the header and footer. In Free, the panel grows as
+rows arrive. In Full Mapping, even a short list uses the full row area.
+The [preferences for this hold](../../config/client.md#spatial-selector-interaction)
+set the maximum width and height relative to the current GUI-scaled viewport.
 Inventory text keeps its configured size rather than shrinking to fit the panel.
 The minimum readable panel takes precedence on a small GUI and may exceed those
 proportions. The exterior Back affordance is not part of the content-panel size.
@@ -634,9 +632,9 @@ the row. Back points to that row. Rebasing the pointer starts a fresh trail.
 Opening a menu stops list scrolling. The menu stays attached to the same row
 even if its index changes. If the panel shrinks in Free, the list shifts just
 enough to keep that row fully visible. Back returns the pointer to its center.
-In Full Mapping, the fixed selection frame is the anchor. The parent row stays
-above the child with the existing clearance, authorization and Back return
-rules. The menu updates its choices as permissions change. When the row
+In Full Mapping, measure the vertical clearance from the fixed selection
+frame. The same rules for permissions and Back apply in both modes.
+The menu updates its choices as permissions change. When the row
 disappears or loses its last available choice, the selector returns to the
 list automatically. If that happens as you release Ping, the release cannot
 select another row in the list.
@@ -649,11 +647,11 @@ non-input relayout in
 [submenu centering and view translation](#submenu-centering-and-view-translation),
 so clearance holds from the first frame through the entire transition.
 
-The list fixes its Back and Forward sides when it opens. If the parent lies
-directly above or below, Back goes on the left. The rectangular localized
-Back frame sits outside the panel at the midpoint of the side facing the
-parent. Mirror it when Back is on the other side. An outward-facing semicircle
-behind it gains emphasis on focus. The frame and its
+The list fixes its Back and Forward sides when it opens. Back faces the
+parent menu. If the parent is directly or almost directly above or below
+the list, Back goes on the left. The rectangular frame with the localized
+Back label sits just outside the panel, halfway down that side. An outward-facing
+semicircle behind it gains emphasis on focus. The frame and its
 [dwell progress](#back-hover-return-state) stay distinct from that background.
 
 #### What the list draws
@@ -683,7 +681,14 @@ row. Row diagnostics use the affected resource lane and available row or
 resource identity. Opening, scrolling and quantity updates do not produce an
 itemized inventory log.
 
-If drawing clipped text fails, the wheel attempts to restore the previous clip
+The wheel can batch text across rows when it uses Minecraft's own font
+renderer at a known unmanaged HUD entry. Otherwise, it draws one label at a
+time. Each label keeps its own clipping and opacity. Solid fills share the
+wheel's rectangle batch. The wheel draws item and fluid icons separately
+and preserves the order of overlapping elements.
+
+If drawing fails, the wheel discards its own pending batches. If the failure
+occurs while drawing clipped text, it tries to restore the previous clip
 only at a known unmanaged HUD entry. In a managed or unknown context, closing
 the clip could submit incomplete text. The wheel propagates the drawing
 failure without triggering that submission.
@@ -694,7 +699,10 @@ header and footer. In Free, a row's opacity follows the fraction still in view.
 For example, after scrolling down a quarter of a row, the top row shows three
 quarters of its height at 75% opacity. The next row at the bottom shows a
 quarter at 25%. Text, icons, backgrounds and borders move and fade together.
-Drawing uses the same row positions as selection and never advances the list.
+
+Drawing never advances the list. Free selects the visible row under the
+pointer. [Full Mapping](#full-mapping-presentation) uses the exact logical
+scroll position for selection and release, even while the rows are moving.
 
 #### Free presentation
 
@@ -712,37 +720,43 @@ only the `+` fits. Full Mapping shows the plain position and total.
 
 #### Full Mapping presentation
 
-Free keeps its [existing presentation](#free-presentation) and crosshair.
-Full Mapping uses a centered fixed selection frame as the focus. When settled,
-the selected row occupies the frame. During slow continuous vertical movement,
-the displayed rows follow the continuous position without snapping. A short
-inventory keeps the full scrolling region rather than shrinking it. Rows
-extend above and below the frame, and an absent outward side stays blank. Both
-the first and last rows can therefore occupy the frame.
+The selection frame stays fixed at the center of the panel. The rows move
+through it without snapping during slow, continuous vertical movement.
+Space beyond the first and last rows stays blank so either row can settle
+in the frame.
 
-The whole row scales with distance from the center of the frame. It is 0.3x at
+The whole row scales with distance from the center of the frame. It is 0.7x at
 either end of the visible row region. Toward the center it grows to 1x,
-quickly at first and then more slowly. The Full Mapping footer shows the wheel
-hint and the mouse up/down hint together. The active list replaces the
-crosshair with a horizontal track with tick marks and a marker that follows
-horizontal pointer movement and side progress, plus the centered focus frame.
-Beyond the deadzone on the Intent side, the centered Intent control gains
-focus and highlights its frame.
+quickly at first and then more slowly. If the visible row region is too short
+for the scaled rows, the list clips the part of a row beyond it and fades the
+row at the edge. Scaled rows never overlap.
 
-Full Mapping keeps the parent-direction mirroring of the Back and Intent
-sides. The Intent control is centered on the side opposite Back. It uses the
-ordinary branch [overlapping rear frame and dwell
-progress](#borders-and-branch-cues) and is hidden when the row menu is
-unavailable.
+After 200 ms without an effective vertical position change, the selected row
+eases into the fixed frame. If its center is less than a quarter of a full
+row height from the frame's center, it stops without overshooting. An already
+centered row does not rebound. At a quarter row or more, the row makes one or
+two slight, shrinking swings before stopping. With reduced motion, the rows
+follow input immediately and snap into place after the same wait without a
+rebound.
 
-The display layer is separate from input. After continuous vertical movement
-or a wheel step, once 200 ms pass without an effective vertical change, the
-displayed center eases to the nearest row and may make one or two slight,
-shrinking swings before stopping. New input takes over from the currently
-displayed position without counting the unfinished animation as movement.
-With reduced motion, the display follows immediately and snaps after the same
-wait without a rebound. The display layer never changes selection, direct
-release, the logical pointer, the logical list window or Preview identity.
+Wheel input continues from the exact scroll position. For example, start on
+the first row and scroll down 0.75 rows. The second row settles in the
+frame, but the scroll position stays at 0.75. Scroll back 0.25 rows and the
+position becomes 0.50. Settling leaves the logical pointer, list window and
+Preview identity unchanged.
+
+If you scroll again during the animation, the next glide starts where the
+rows appear on screen. If that would hide the selected row or leave the
+display too far behind the input, the list catches up first.
+
+The footer shows the wheel hint and the mouse up/down hint together. The
+active list replaces the crosshair with the fixed frame and a horizontal
+track. The track has tick marks and a marker that follows horizontal pointer
+movement and side progress.
+
+Intent appears only when the selected row has a menu. It sits halfway down
+the side opposite Back. The control uses the [standard branch cue](#borders-and-branch-cues)
+and highlights its frame on focus.
 
 #### Returning from inventory
 
@@ -754,27 +768,32 @@ Other Back-side strokes do not return.
 
 Leaving the inventory path closes the list and clears the rows and selection.
 Unless the [stay-open session](#inventory-selection-stay-open) closes the
-whole selector, the return to Details depends on what triggered it:
+whole selector, you return to Details. If you go Back, the logical pointer
+stays put and the [radial pattern moves](#returning-one-level) to bring the
+Details origin to the pointer.
 
-- **Player goes Back:** Keep the logical pointer fixed. Move the remaining
-  radial pattern so the Details origin lands on it, following the
-  [user-return rules](#submenu-centering-and-view-translation).
-- **Selector goes back automatically:** Keep the menu in place. Put the pointer
-  on the edge of the parent's deadzone in the direction of the inventory entry
-  when the list opened. That point leaves the entry idle. Placing the pointer
-  adds no trail or gesture travel and cannot rearm held Back. If the point is
-  off screen, wait until it comes into view. In Free, releasing Ping while
-  that point is off screen cannot select a choice in Details. This also
-  applies if a resize moves the point off screen again. Moving the mouse
-  ends automatic placement.
+An automatic return leaves Details in place. The selector tries to place the
+pointer on the edge of the Details deadzone, where no choice has focus:
+
+- **Free:** The selector uses the direction to the center of the Inventory
+  sector that it recorded when the list opened. It keeps that return point
+  until you move the pointer. Releasing Ping before then cannot select a
+  choice in Details, even if the point starts off screen or a resize moves
+  it off screen again.
+- **Full Mapping:** The selector uses the current direction to the center of
+  the Inventory sector. It skips placement if Inventory is missing or
+  disabled, or if the deadzone radius is zero.
+
+If the point is off screen, placement waits until it comes into view. Moving
+the pointer yourself cancels any pending placement. Automatic placement adds
+no trail or gesture travel and cannot rearm held Back.
 
 #### Selecting rows with the mouse and scroll wheel
 
-The Free active list draws a moving virtual crosshair from the controller's
-sole logical pointer. In Full Mapping, the horizontal track ticks and focus
-frame replace that crosshair. Neither exposes a native cursor or hands camera
-look back to vanilla. [Mouse ownership](#mouse-ownership) remains in force. A
-row's Ping Type menu and a return to Details use the
+Both modes use the same logical pointer. Free draws it as a moving crosshair.
+Neither mode exposes a native cursor or hands camera look back to vanilla.
+[Mouse ownership](#mouse-ownership) remains in force. A row's Ping Type menu
+and a return to Details use the
 [ordinary radial pointer rules](#native-selector-presentation), so a
 qualifying painted follower can hide the pointer there. List input does not
 count as radial gesture travel.
@@ -796,8 +815,7 @@ available row selected. For a screen of height `H`, pixel centers from `0`
 through `H - 1` span the whole list. The selection follows the nearest row,
 with a tie going to the lower one. The pointer can stay between two row
 positions. The window follows that continuous position, keeping it near the
-center where possible. A single row remains selectable at any height. The
-display layer settles separately and never changes this selection.
+center where possible. A single row remains selectable at any height.
 
 One wheel step moves the pointer by the distance between adjacent row
 positions on the screen. Half a step moves it half that distance. Turning
@@ -806,7 +824,7 @@ Horizontal movement remains available. To unlock, move the mouse vertically:
 
 1. Count net vertical travel in GUI units before applying pointer sensitivity.
    Opposite movements cancel. Wheel input and automatic alignment add nothing.
-2. Back focus clears this distance. Moving toward Forward pauses the count.
+2. Back focus clears this distance. Forward focus pauses the count.
 3. At the threshold, vertical control returns to the mouse. Only travel beyond
    the threshold moves the pointer, scaled by the held sensitivity.
 
@@ -904,7 +922,7 @@ pixels. Do not add the two distances together.
 | --- | --- | --- |
 | At or inside the deadzone | No Back gesture yet. | No Forward gesture yet. |
 | Beyond the deadzone but short of the stroke | Hold the pointer at its current height. Show the hint, focus Back and suppress row release. | Hold the pointer at its current height and show the hint. Full Mapping still permits direct release. |
-| Stroke reached outside the deadzone | Allow [Back dwell](#back-hover-return-state), not an immediate return. [Back gestures](#headless-spatial-menu-model) can still return early. | In Free, enter the selected row's menu immediately if [Details](#details) permits it. In Full Mapping, reaching the stroke makes the row menu dwell-eligible. A disabled Forward never acts as Back. |
+| Stroke reached outside the deadzone | Allow [Back dwell](#back-hover-return-state), not an immediate return. [Back gestures](#headless-spatial-menu-model) can still return early. | If [Details](#details) permits the row menu, Free opens it immediately and Full Mapping starts Entry Dwell. A disabled Forward never acts as Back. |
 
 When the two distances coincide, landing exactly on the boundary does not
 start a side gesture. Moving farther out can trigger navigation even though
@@ -915,36 +933,49 @@ cross the scrollbar on the way. If you release after leaving the row but
 before its menu opens, the selector sends nothing. Starting from the header,
 footer or empty space cannot open a menu for a row you pointed at earlier.
 
-**Full Mapping Forward.** Content intent must permit the selected row's menu.
-Reaching the Forward horizontal stroke makes the row menu dwell-eligible. It
-opens after the snapshot's ordinary Entry Dwell, not the Back-hover duration,
-and works with gesture awareness on or off. With gesture awareness on, once
-the stroke is reached, a real turn can enter before dwell finishes. It reuses
-the ordinary branch turn qualifications: the same minimum focus interval,
-minimum outbound segment length and turn-angle threshold. Measured from the
-real inbound direction that crossed the panel edge, the outbound direction
-must meet that threshold against both the inbound direction and its reverse.
-Only a near-original-path reversal below the reverse-direction threshold
-counts as withdrawal. An inward diagonal that clears both thresholds is a
-turn. Continuing straight on the same slope, even past the stroke, and purely
-horizontal movement are not turns and can only wait for Entry Dwell. While
-Intent focus remains, an outbound turn segment that has begun can accumulate
-across several short samples. A qualifying turn keeps the full displacement
-after its corner, and a dwell-only entry places the pointer at the child
-menu's center.
+**Full Mapping Forward.** If the selected row has a menu, move past the
+deadzone on the Forward side to focus Intent. Continue to the entry stroke
+and pause. The timer uses the Entry Dwell set for this hold. Back-Hover
+Dwell applies only to Back. When the timer finishes, the row menu opens
+with the pointer at its center. Dwell works with Gesture Awareness on or off.
 
-Any wheel input that changes the continuous row position while the Forward
-side is focused restarts a full Entry Dwell and clears earlier turn evidence,
-including fractional input that leaves the selected row unchanged. The Entry
-Dwell clock starts only at the stroke and leaving the stroke clears only that
-clock. Leaving Intent focus discards an accumulating outbound turn segment.
-Selection invalidation or permission revocation discards that evidence as
-well.
+With Gesture Awareness on, you can turn to open the menu sooner. The same
+minimum focus time applies to Intent as to an [ordinary branch](#headless-spatial-menu-model).
 
-With content intent off, horizontal movement stops at the Forward-side panel
-edge. Excess horizontal input is discarded. Pushing there does not freeze
-vertical row movement, block vertical input in the same frame, prevent an
-immediate reversal or change the wheel's vertical unlock.
+- **Approach:** Reach the stroke **before** you turn. The line from where you
+  crossed the panel edge to the corner at or beyond the stroke defines
+  straight ahead. Extra input at the screen edge can start a dwell but cannot
+  supply missing travel for either part of a turn.
+- **Direction:** Move at least partly up or down. The new direction must be
+  at least the usual turn angle away from **both** straight ahead and straight
+  back along your approach.
+- **Distance:** The net distance from the corner must reach the same minimum
+  as for a branch turn. Several short movements can add up to that distance.
+
+If you continue straight, you still need to pause. Reversing or nearly
+retracing your path counts as withdrawal. For example, a 160° turn from
+straight ahead is only 20° from retracing your path. A 120° turn is 60°
+away and passes the angle test.
+
+![After a horizontal approach from the left, the 120° turn falls in the shaded range above the corner. The 160° turn is too close to straight back.](../../assets/diagrams/full-mapping-turn.svg)
+
+When a turn opens the row menu, the pointer's offset from the menu's center
+equals your full movement since the corner.
+
+Pulling back inside the stroke clears only the dwell timer. A short inward
+turn can still finish there while Intent stays focused. Losing Intent focus,
+changing the selected row or losing access to its menu clears both the dwell
+and any unfinished turn.
+
+At or beyond the stroke, moving the pointer restarts Entry Dwell. Scrolling
+also restarts the full dwell if the exact scroll position changes, even on
+the same row. Any valid nonzero wheel input clears the turn history, even
+when the list is already at its limit.
+
+With content intent off in Full Mapping, horizontal movement stops at the
+Forward edge of the panel. The selector discards overshoot so you can reverse
+immediately. You can still move vertically in the same frame, subject to the
+[usual wheel lock](#selecting-rows-with-the-mouse-and-scroll-wheel).
 
 While a side gesture holds the pointer at one height, vertical mouse movement
 can still help identify a Back turn or a Full Mapping Intent turn. For

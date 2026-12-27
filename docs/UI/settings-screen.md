@@ -355,8 +355,9 @@ Free shows three sliders, each on its own row:
   pointer is above or below the rows.
 - **Wheel Sensitivity** sets how far the list scrolls per wheel step before
   acceleration.
-- **Wheel Acceleration** shows Off at the left end and a percentage elsewhere.
-  The steps get larger in the upper half of the slider.
+- **Wheel Acceleration** shows Off when its value is zero. Otherwise it shows
+  the exact percentage, even if the handle sits at the far left. The
+  steps get larger in the upper half of the slider.
 
 Wheel Sensitivity, Inventory Edge Scroll Rate and Virtual Pointer Sensitivity
 use the same slider stops. You can adjust each one independently.

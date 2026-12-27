@@ -293,6 +293,8 @@ for the saved choice and default.
 
 ### Full Mapping
 
+#### Selection and release
+
 `InventoryListModelTest` checks which row is nearest as the pointer moves
 between rows. It covers ties, a window centered on the selection and lists
 short enough to fit on one page. `InventoryGestureTest` compares the mouse
@@ -311,53 +313,65 @@ position of the window and which row is sent on release. Together with
 does not scroll the list. `SpatialInventoryNavigationIntegrationTest` checks
 that the mapped list consumes pointer and wheel input.
 
-`SpatialSelectorSessionTest` checks that only effective mapped input renews the
-idle wait before the displayed strip settles. Settling changes neither the
-logical pointer nor selection, and later wheel input continues from the exact
-fraction. `SpatialInventoryNavigationIntegrationTest` checks that the displayed
-row still settles to the selection and that release uses the logical fraction,
-not the old displayed position. The drawn strip details are under
-[rendering verification](rendering.md#selector-overlay-layout-and-frame-rendering).
+#### How the rows settle
 
-The Forward side can open the selected row's menu through Entry Dwell or, with
-gesture awareness enabled, an early turn. `SpatialSelectorSessionTest`,
-`InventoryGestureTest`, `NativeSelectorInputTest` and
-`SpatialInventoryNavigationIntegrationTest` check that the stroke starts Entry
-Dwell, the held settings fix its duration, and the list Back timer is not used.
-On a dwell-only entry, the pointer is at the child menu's center. Reaching the
-stroke also works in mirrored layouts and when raw screen-edge travel completes
-a clipped stroke. Screen-edge credit cannot supply a missing outbound corner or
-diagonal tail.
+`FullMappingMotionTest` checks how the selected row settles after 200 ms
+without a change in vertical position. When the gap between the row and frame
+centers is just under a quarter of a full row height, the row eases into place
+without overshooting. At exactly a quarter and just above it, the row swings
+past center and back, less each time. A whole wheel step that leaves the row
+centered causes no rebound. If a small wheel step interrupts the animation,
+the new glide starts where the rows are drawn. Reset cancels a glide, a
+short return to center or a pending rebound.
 
-A turn requires a prior real stroke, the minimum focus interval, enough
-outbound length and an outbound direction that clears the ordinary angle
-threshold against both the real exterior approach and its reverse. The real
-approach starts where the pointer crosses the panel edge. The tests check a
-near-original-path reversal below the reverse-direction threshold and an inward
-diagonal that clears both thresholds. A diagonal that reaches the stroke, a
-straight continuation on the same slope, a pure horizontal reversal and a
-39-degree extension do not enter. Viewport clamping cannot make a horizontal
-continuation a departure. Split samples accumulate, a short inward turn can
-retain its qualified corner, and a real turn enters with the whole outbound
-displacement after the corner. A baseline loss, selected-row change, geometry
-reset or lost selection authority needs fresh physical evidence. With content
-intent off, the side is disabled: horizontal travel stops at the panel edge,
-overshoot is discarded, and vertical selection, ordinary wheel unlock and an
-immediate reversal still work.
+`SpatialSelectorSessionTest` checks that only a change in mapped position
+restarts the wait. Settling leaves the logical pointer, selection and window
+unchanged. The next wheel step starts at the exact scroll position, including
+any fraction of a row.
+`SpatialInventoryNavigationIntegrationTest` checks that release uses the
+logical position even during the animation. See the
+[rendering tests](rendering.md#selector-overlay-layout-and-frame-rendering)
+for the comparison between one and five visible slots.
 
-Changing the continuous row position with the wheel while the side is focused
-clears turn evidence, even when the selected key stays the same. A full Entry
-Dwell restarts only once the stroke is reached. Quantity-only updates keep the
-running dwell. `NativeSelectorInputTest` checks that a fractional wheel change
-inside one row clears the turn and restarts the dwell without a viewport, and
-`ClientPingRuntimeInteractionTest` checks that release before the restarted
-deadline uses the new row while release after the menu opens in its deadzone
-does not fall through to the list. Revoking the selected row's last type
-removes the Intent title and its release border. Restoring it needs a fresh
-turn or dwell.
+#### Opening the selected row's menu
 
-Free retains the existing crosshair, scrollbar, free pointer movement, edge
-scrolling and immediate Forward entry. Its existing cases cover those rules.
+The [Forward gesture examples](../../architecture/picking/wheel.md#moving-toward-back-or-forward)
+show how to measure a turn from the path across the panel edge.
+
+- **Dwell.** Between the deadzone and the stroke, Intent has focus but the
+  timer stays idle. With Intent on either side of the panel, reaching the
+  stroke starts Entry Dwell. The menu opens at that deadline even when
+  Back-Hover Dwell is longer. The pointer lands at the center of the menu.
+- **Early entry.** With Gesture Awareness on, `SpatialSelectorSessionTest`
+  checks how long Intent must stay focused and how far the mouse must move
+  from the corner to open the menu early. A diagonal move that first reaches
+  the stroke leaves the list open. The turn must come afterward.
+- **Direction.** Neither continuing on the same slope nor reversing
+  horizontally opens the menu early. With Intent on
+  either side, `InventoryGestureTest` accepts the 120° turn and rejects the
+  160° turn. The session also rejects a shallow turn of about 39°.
+- **Split movement.** Several short movements can complete a turn. A short
+  inward move keeps the corner while Intent stays focused. The pointer's offset
+  from the menu center matches the full movement since the corner.
+- **Screen edge.** Moving the mouse farther when the pointer stops at the
+  edge can complete the stroke for dwell. It cannot supply a missing corner
+  or the part of a diagonal beyond the edge. `InventoryGestureTest` checks
+  that clipping cannot make a straight path or a horizontal move count as a turn.
+- **Interruptions.** If the mouse input baseline resets, the selected row
+  changes or the panel layout resets, the player must start a new gesture.
+  Revoking the row's last allowed Ping Type removes the Intent title and
+  release border. Restoring permission requires a new turn or dwell.
+- **Scrolling.** While Intent has focus, scrolling to a different
+  position cancels the turn. A full dwell restarts only at or beyond the
+  stroke. `NativeSelectorInputTest` checks both effects for a fractional step
+  within one row, even without a viewport. A quantity change alone leaves the
+  timer running.
+- **Release.** `ClientPingRuntimeInteractionTest` changes rows during a
+  dwell. Releasing Ping before the new deadline selects the new row. Once
+  the menu opens, releasing in its deadzone selects nothing.
+- **Content intent off.** Forward is disabled. Horizontal movement stops at
+  the panel edge and discards overshoot. Vertical selection, wheel unlock and
+  immediate reversal still work.
 
 ### Scrolling and row order in Free
 
@@ -473,11 +487,15 @@ which authorized entry remains. Resetting one group preserves selection,
 order and permissions in the other. Browsing a completed Preview keeps its
 request and uses the latest authorized reference.
 
+The [configuration tests](configuration-ui.md#inventory-and-spatial-selector-configuration)
+check that a settings snapshot keeps the chosen interaction mode after an edit.
+
 `ClientPingRuntimeInteractionTest` checks several event sequences:
 
-- **Press and release.** Changing the mode or any of the pointer, edge or
-  wheel settings during a hold affects the next hold. In Free, release can
-  select a replacement row under a stationary pointer using its new reference.
+- **Press and release.** In Free, the current hold keeps its pointer
+  sensitivity, wheel settings and edge scroll rate after an edit. The next
+  hold uses the new scrolling settings. A release can select a replacement
+  row under a stationary pointer using its new reference.
   A separate case releases Ping over Back in a row menu before the timer
   finishes. If Preview removes that row on release, the client closes the
   list without sending `SELECT` for the row now under the pointer.

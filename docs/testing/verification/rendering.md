@@ -257,6 +257,33 @@ an interrupted frame cannot acknowledge a choice. The clipped text cases compare
 the known unmanaged HUD entry with managed and unknown calls. They check that
 cleanup never submits a partial glyph or retries a failed clip close.
 
+`SpatialInventoryBatchTest` counts the nonempty meshes that Minecraft's font
+renderer builds for names, quantities and group labels. It checks that one
+mesh can carry text from several rows in both modes. The tests read back
+vertices to check color, fade, lighting and the order of overlapping glyphs
+from different font textures. Wide digits and an ellipsis test whether
+clipping a column cuts the correct part of each glyph. The selection stays
+behind the text, the pointer or track stays above it, and an oversized icon
+stays inside its slot.
+
+One test switches font textures on every other character and counts how
+often the whole GUI flushes. Another checks every glyph in long labels as
+the batch fills up, including a label too long to fit in one batch.
+
+`SpatialInventoryBatchFailureTest` interrupts the next row while the first
+is waiting to draw. It checks that neither row reaches the host. Other cases
+fail during a write, submission or clip change. The tests check that cleanup
+restores the pose and shader state, attempts each clip close only once and
+never replays the batch. A failed frame cannot confirm a choice drawn in the
+previous frame. A glyph lookup failure identifies the row in the log.
+Failures while submitting a shared batch identify the stage alone.
+In managed or unknown contexts, cleanup leaves incomplete text in the
+host's queue.
+
+With depth writes off, the same fixture draws a faded row followed by a
+full row. It checks that depth writes are still off when the renderer
+submits the full row's text.
+
 `SpatialOverlayRendererTimingTest`, `SpatialOverlayTransitionsTest`,
 `WheelOverlayRendererLayoutTest`, `SpatialOverlayRendererStyleTest`,
 `SpatialOverlayRendererSectorTest` and `WheelOpacityTest` cover CPU overlay
@@ -371,13 +398,16 @@ both modes:
   is hidden or Back is on the right. The panel edges stay put. Without that
   strip, the right edge belongs to the row. Full Mapping has no scrollbar
   gutter, and its outer right edge belongs to the row.
-- A mapped strip publishes only rows that intersect it, with disjoint scaled
-  bounds and scales between 0.3 and 1. Its pitch tightens toward both edges,
-  and even capacities fit two scale-floor rows around a full-size center. At
-  both list ends the selected row sits at the panel center, including one-row
-  and short lists. The strip keeps its full height and the absent outward side
-  stays empty. A small displayed overshoot past the first row remains visible
-  with that row offset from center.
+- In Full Mapping the layout includes only rows that reach the visible area.
+  Rows grow from 0.7× at either edge to 1× at the center, quickly at first
+  and then more slowly. They sit closer together near the edges without
+  overlapping. Only the outer rows can extend past the edges, where they
+  fade. With an even number of slots, the two ends mirror each other at rest.
+  In two slots, both ends are clipped and the center row still fits in full.
+- The first and last rows can each sit at the center, even in short lists or
+  a list of one. The strip keeps its height and leaves the unused side blank.
+  If the display swings a little past the first row, that row stays visible
+  just off center.
 - After a resize, a view without a selection keeps its fractional position and
   ignores an old row anchor. Free keeps the selected row in place where it
   fits. A detached Full Mapping view rests on its selected key, while a moving
@@ -413,15 +443,12 @@ both modes:
   the fade. On return, the first menu's row fades in with its neighbors.
   The first batch of rows in an empty list appears immediately. So does a
   replacement row, even if its neighbors are still fading in.
-- **Full Mapping strip.** The fixed selection frame stays at the panel center.
-  The selected row occupies it at rest and moves through it during scrolling.
-  The recorded rows keep the whole strip at both list ends, including short
-  lists, and leave the missing outward side empty. Rows scale toward the
-  center, tighten toward both edges and fade an entering edge without shifting
-  the frame. Mapped half rows clip only text and leave one full-size authorized
-  frame. Whole-row icons scale and clip at the panel boundary rather than a
-  scaled copy. A one-slot mapped strip preserves the exposed end of both
-  half-visible icons inside the bands.
+- **Full Mapping strip.** The fixed frame stays centered as rows move through
+  it. Short lists keep the full strip and leave the unused side blank. When
+  two half rows share a slot, their text clips at the edges. The frame shows
+  one border when release is allowed. As the panel opens, the frame scales
+  with it and the half rows stay smaller. In two slots, both outer rows fade
+  as the panel closes. Their text stays between the moving header and footer.
 - **Clipping.** Tests move and scale the panel with half a row at either end.
   They check the limits passed to the renderer for text, fills, borders and
   icons. The original border ends at the clip without adding a line across
@@ -430,11 +457,17 @@ both modes:
 - **Icons.** Item and fluid icons fade without changing tint. At several
   fractional positions, the tests compare the submitted vertices with the
   clip around the icon. It must contain the full 16×16 icon on a complete
-  row and keep an oversized model inside the same slot. Later rectangles
-  draw outside the row clip. If an item fails to draw, the queue stays
-  unflushed. The test checks clip recovery at a known unmanaged HUD entry.
+  row and keep an oversized model inside the same slot. In one- and two-slot
+  Full Mapping panels, the clip follows the panel edge as the icon shrinks.
+  A single slot can expose half of each of two icons. The tests check that
+  even the last pixel of a fading icon fits inside the clip. If rounding leaves
+  no space, the renderer skips the icon without changing the scissor.
+  Later rectangles draw outside the row clip.
+  If an item fails to draw, the queue stays unflushed. The test checks clip
+  recovery at a known unmanaged HUD entry.
 - **Text.** The tests record the font mode, vertex color and shader color
-  for a partial row. They check the combined opacity at low and high settings,
+  for a partial row. In Full Mapping, glyphs shrink and fade with the row.
+  The tests check the combined opacity at low and high settings,
   including a value that rounds to zero. They simulate switching fonts and
   failures while drawing or submitting glyphs. They check that the renderer
   restores color and depth settings without retrying incomplete text. The
@@ -453,15 +486,18 @@ both modes:
   title, and a disabled side leaves the marker at the panel edge without an
   Intent title. The ruler fades back in with the side controls rather than with
   the retained panel. Free paints no track.
-- **Header.** During a scan, the recorded header in Free includes the number
-  of rows found so far. As the header narrows, the renderer drops the selected
-  row number first. Even with a status message, the recorded label retains
-  `+` when only one character fits. The tests compare this with completed
-  scans and Full Mapping.
+- **Header.** During a scan in Free with no status message, the recorded
+  label shortens from `123/300+` to `300+` to `+` as the header narrows.
+  With a status message, a separate check confirms that `123/300+` keeps
+  its `+` when the full label just fits. Other cases cover an empty scan
+  (`0+`), completed scans and Full Mapping.
 
 `SpatialInventoryBackTest`, `SpatialInventoryClearanceTest` and
 `SpatialInventoryNavigationIntegrationTest` cover Back navigation, clearance
-geometry and native-normalized list input. `SpatialInventoryClearanceTest`
+geometry and native-normalized list input. After a resize,
+`SpatialInventoryBackTest` checks that the detached list fits the available
+space as it closes. The middle row stays centered at the panel's scale.
+The two outer rows shrink and fade equally. `SpatialInventoryClearanceTest`
 checks that an active child keeps only the retained row at the panel's scale
 without shrinking toward a row end and paints no list Intent title or track.
 `SpatialOverlayRendererAncestorBreadcrumbTest`
@@ -510,11 +546,12 @@ compare the session's selection with the renderer's drawing commands:
   movements do not undo that change. Releasing Ping selects the nearest row.
 - Full Mapping settles the displayed strip separately. Direct pointer updates,
   and wheel updates under reduced motion, paint immediately. Other wheel
-  movement can glide first. After 200 ms without effective movement, the
-  displayed row eases to the nearest row, crosses center and rebounds by less
-  before stopping. Reduced motion snaps at the same deadline without a
-  rebound. The logical pointer, selected row, window and release target stay
-  put.
+  movement can glide first. The test scrolls the same distance in panels with
+  one and five slots, stopping just past the seventh step. Only the five-slot
+  panel puts the selected row far enough from the frame's center to rebound
+  after 200 ms. In one slot, the row eases into place without overshooting.
+  The logical pointer, selected row, window and release target stay put.
+  Reduced motion snaps at the same deadline without a rebound.
 - In Full Mapping, entries arrive above or below the selected row without
   changing the panel width. The tests add them just before the first frame
   of the row menu and again in a separate run after the menu settles. They
