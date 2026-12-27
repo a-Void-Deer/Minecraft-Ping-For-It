@@ -505,6 +505,31 @@ class FreeInventorySessionIntegrationTest {
 		}
 	}
 
+	@ParameterizedTest
+	@CsvSource({"FULL_MAPPING,60,0,0", "FULL_MAPPING,20,0,0", "FULL_MAPPING,20,8,0",
+		"FREE,60,0,0", "FREE,20,0,0", "FREE,20,8,0", "FREE,20,8,100"})
+	void nativeHalfStepReachesTheSameBoundaryAcrossMilliseconds(@NotNull InventoryInteractionMode mode,
+		int ticks, int interval, int acceleration) {
+		@NotNull SpatialSelectorSettings settings = preferences();
+		settings.setInventoryInteractionMode(mode);
+		settings.setInventoryWheelAcceleration(BigDecimal.valueOf(acceleration));
+		settings.setReduceMotion(true); // Sample the mapping before settling, without a visual glide.
+		@NotNull SpatialSelectorSession<@NotNull String> session = enter(21, settings, PANEL, VIEW);
+		NativeSelectorInput.@NotNull Frame frame = new NativeSelectorInput.Frame(7, 2400, 1200, 1200, 600, true, false);
+		@NotNull NativeSelectorInput input = new NativeSelectorInput(session);
+		input.open();
+		boolean free = mode == InventoryInteractionMode.FREE;
+		if (free) {
+			input.prime(1200, 600, frame);
+			assertTrue(input.onMove(7, 1200, 610, frame, 280)); // Y=5, the center of k2.
+		}
+		for (int i = 0; i < 60 / ticks; i++) assertTrue(input.onScroll(7, 0, -ticks / 120.0, frame, 300L + i * interval));
+		SpatialSelectorSession.@NotNull Snapshot snapshot = session.snapshot();
+		assertAll(() -> assertEquals(0.5, free ? snapshot.inventory().windowStart() : snapshot.inventoryView().mapping().center()),
+			() -> assertEquals(free ? "k3" : "k1", snapshot.inventory().selectedKey()),
+			() -> assertRelease(session, 317, free ? "ref:k3" : "ref:k1", REQUEST));
+	}
+
 	@ParameterizedTest @CsvSource({"0.74999999999999999,2", "0.75,3"})
 	void aSingleNotchMustReachTheActualBoundaryUnderThePanelCenter(@NotNull BigDecimal sensitivity, int expected) {
 		@NotNull SpatialSelectorSettings settings = preferences();

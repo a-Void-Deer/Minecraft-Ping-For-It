@@ -1,12 +1,14 @@
 package nx.pingwheel.common.client.spatial;
 
 import java.math.BigDecimal;
+import java.util.List;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -40,6 +42,44 @@ class InventoryWheelMotionTest {
 		assertEquals(1.875, wheel.displacement(1, 119));
 		assertEquals(1.625, wheel.displacement(1, 120));
 		assertEquals(1.375, wheel.displacement(1, 121));
+	}
+
+	@ParameterizedTest @CsvSource({"20,8", "20,120", "1,8"})
+	void nativeFractionsKeepTheirExactSensitivityAcrossAccelerationWindows(int ticks, int interval) {
+		@NotNull InventoryWheelMotion wheel = new InventoryWheelMotion(new BigDecimal("0.99999999999999999"), BigDecimal.valueOf(100));
+		@NotNull BigDecimal total = BigDecimal.ZERO;
+		for (int i = 0; i < 60 / ticks; i++) total = total.add(wheel.exactDisplacement(ticks / 120.0, i * interval));
+		assertEquals(0, new BigDecimal("0.499999999999999995").compareTo(total), total.toString());
+	}
+
+	@Test void nativeTravelSurvivesExpiryButOnlyUnexpiredTicksAccelerateTheNextStep() {
+		@NotNull InventoryWheelMotion wheel = new InventoryWheelMotion(BigDecimal.ONE, BigDecimal.valueOf(100));
+		@NotNull BigDecimal total = BigDecimal.ZERO;
+		for (int i = 0; i < 3; i++) total = total.add(wheel.exactDisplacement(20 / 120.0, i * 8));
+		// Only 40 ticks remain at 120 ms. Another 80 reach the first notch, so just the
+		// following half step earns the extra 1/32 row. The final 40 ticks start cold.
+		total = total.add(wheel.exactDisplacement(80 / 120.0, 120));
+		total = total.add(wheel.exactDisplacement(0.5, 121));
+		total = total.add(wheel.exactDisplacement(40 / 120.0, 241));
+		assertEquals(0, new BigDecimal("2.03125").compareTo(total), total.toString());
+	}
+
+	@ParameterizedTest @ValueSource(ints = {0, 1, 2})
+	void aSingleNeighborAcrossMillisecondsIsNotANativeTick(int changed) {
+		for (double fraction : List.of(Math.nextDown(20 / 120.0), Math.nextUp(20 / 120.0))) {
+			@NotNull InventoryWheelMotion wheel = new InventoryWheelMotion(BigDecimal.ONE, BigDecimal.ZERO);
+			@NotNull BigDecimal total = BigDecimal.ZERO;
+			for (int i = 0; i < 3; i++) total = total.add(wheel.exactDisplacement(i == changed ? fraction : 20 / 120.0, i * 8));
+			assertEquals(Double.compare(fraction, 20 / 120.0), total.compareTo(BigDecimal.valueOf(0.5)), total.toString());
+		}
+	}
+
+	@Test void reachingAnEndpointOrReversingDiscardsThePreviousNativeFraction() {
+		@NotNull InventoryWheelMotion wheel = new InventoryWheelMotion(BigDecimal.ONE, BigDecimal.ZERO);
+		@NotNull BigDecimal first = wheel.exactDisplacement(20 / 120.0, 0);
+		wheel.endSample();
+		assertEquals(0, first.compareTo(wheel.exactDisplacement(20 / 120.0, 8)));
+		assertEquals(0, first.negate().compareTo(wheel.exactDisplacement(-20 / 120.0, 16)));
 	}
 
 	@Test void reversalRewindAndAnOverflowingAgeEachStartAFreshBurst() {
