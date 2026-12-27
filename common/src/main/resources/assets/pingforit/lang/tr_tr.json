@@ -431,7 +431,7 @@
   ,"settings.pingforit.spatial_selector.content_intent_enabled.tooltip": "Bir eşya veya özellik için Ping Türünü seçin.\nKapalı: doğrudan Dikkat gönderir.\nAçık: göndermeden önce Ping Türünü seçersiniz."
   ,"settings.pingforit.spatial_selector.inventory_interaction_mode": "Envanterde Gezinme"
   ,"settings.pingforit.spatial_selector.inventory_interaction_mode.tooltip": "İmleçle satırları nasıl seçeceğinizi belirleyin."
-  ,"settings.pingforit.spatial_selector.inventory_interaction_mode.full_mapping.tooltip": "Liste açıldığında imleç ekranın üst kenarındadır ve ilk satır seçilidir. İmleci aşağı kaydırarak satırları sırayla seçebilirsiniz. Ekranın alt kenarında son satıra ulaşırsınız."
+  ,"settings.pingforit.spatial_selector.inventory_interaction_mode.full_mapping.tooltip": "İlk satır listenin ortasındaki seçim çerçevesinde görünür. Seçili satırı değiştirmek için fareyi yukarı veya aşağı hareket ettirin ya da fare tekerleğini kullanın."
   ,"settings.pingforit.spatial_selector.inventory_interaction_mode.free.tooltip": "İmleci işaretlemek istediğiniz satıra getirin. Listeyi kaydırmak için imleci listenin yukarısına veya aşağısına taşıyın."
   ,"settings.pingforit.spatial_selector.inventory_edge_scroll_rate": "Envanter Kenarı Kaydırma Hızı: %s"
   ,"settings.pingforit.spatial_selector.inventory_edge_scroll_rate.tooltip": "İmleç listenin yukarısında veya aşağısındayken listenin ne kadar hızlı kayacağını ayarlayın."

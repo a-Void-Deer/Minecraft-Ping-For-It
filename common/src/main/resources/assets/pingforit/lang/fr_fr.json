@@ -485,7 +485,7 @@
   ,"settings.pingforit.spatial_selector.content_intent_enabled.tooltip": "Choisir le type de ping d'un objet ou d'une propriété.\nDésactivé : envoyer directement Attention.\nActivé : choisir le type de ping avant l'envoi."
   ,"settings.pingforit.spatial_selector.inventory_interaction_mode": "Navigation dans l'inventaire"
   ,"settings.pingforit.spatial_selector.inventory_interaction_mode.tooltip": "Choisissez comment parcourir l'inventaire avec le pointeur."
-  ,"settings.pingforit.spatial_selector.inventory_interaction_mode.full_mapping.tooltip": "Au départ, le pointeur est en haut de l'écran et la première ligne est sélectionnée. Descendez le pointeur pour parcourir la liste. En bas de l'écran, vous atteignez la dernière ligne."
+  ,"settings.pingforit.spatial_selector.inventory_interaction_mode.full_mapping.tooltip": "La première ligne apparaît dans le cadre de sélection, au centre de la liste. Pour changer de ligne, déplacez la souris verticalement ou utilisez la molette."
   ,"settings.pingforit.spatial_selector.inventory_interaction_mode.free.tooltip": "Pointez la ligne à marquer. Placez le pointeur au-dessus ou en dessous des lignes pour faire défiler la liste."
   ,"settings.pingforit.spatial_selector.inventory_edge_scroll_rate": "Vitesse de défilement au bord de l'inventaire : %s"
   ,"settings.pingforit.spatial_selector.inventory_edge_scroll_rate.tooltip": "Réglez la vitesse de défilement automatique quand le pointeur se trouve au-dessus ou en dessous des lignes."

@@ -433,7 +433,7 @@
   ,"settings.pingforit.spatial_selector.content_intent_enabled.tooltip": "為物品或屬性選擇標記類型。\n關閉：直接發送注意標記。\n開啟：發送前選擇標記類型。"
   ,"settings.pingforit.spatial_selector.inventory_interaction_mode": "庫存頁互動方式"
   ,"settings.pingforit.spatial_selector.inventory_interaction_mode.tooltip": "選擇如何用指標瀏覽庫存。"
-  ,"settings.pingforit.spatial_selector.inventory_interaction_mode.full_mapping.tooltip": "開啟清單時，指標在螢幕頂端，第一列已選取。向下移動指標可依序選取各列，移到螢幕底端就會選取最後一列。"
+  ,"settings.pingforit.spatial_selector.inventory_interaction_mode.full_mapping.tooltip": "開啟清單時，第一列位於中央的選取框中。上下移動滑鼠或轉動滾輪即可切換選取項目。"
   ,"settings.pingforit.spatial_selector.inventory_interaction_mode.free.tooltip": "指標從清單中央開始。直接指向想標記的物品或流體。將指標移到清單上方或下方，清單就會自動捲動。"
   ,"settings.pingforit.spatial_selector.inventory_edge_scroll_rate": "庫存邊緣捲動速度：%s"
   ,"settings.pingforit.spatial_selector.inventory_edge_scroll_rate.tooltip": "調整指標移到清單上方或下方時的自動捲動速度。靠近螢幕頂端或底端時，清單捲動得最快。"

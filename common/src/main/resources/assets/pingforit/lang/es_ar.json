@@ -485,7 +485,7 @@
   ,"settings.pingforit.spatial_selector.content_intent_enabled.tooltip": "Elegir el tipo de ping para un objeto o una propiedad.\nDesactivado: enviar Atención directamente.\nActivado: elegir el tipo de ping antes de enviar."
   ,"settings.pingforit.spatial_selector.inventory_interaction_mode": "Controles del inventario"
   ,"settings.pingforit.spatial_selector.inventory_interaction_mode.tooltip": "Elegí cómo recorrer el inventario con el puntero."
-  ,"settings.pingforit.spatial_selector.inventory_interaction_mode.full_mapping.tooltip": "El puntero empieza en la parte superior de la pantalla con la primera fila seleccionada. Bajalo para recorrer las filas. Al llegar al borde inferior, seleccionás la última."
+  ,"settings.pingforit.spatial_selector.inventory_interaction_mode.full_mapping.tooltip": "La primera fila aparece en el marco de selección, en el centro de la lista. Para cambiar de fila, mové el ratón de arriba abajo o usá la rueda."
   ,"settings.pingforit.spatial_selector.inventory_interaction_mode.free.tooltip": "Apuntá directamente a la fila que querés marcar. Mové el puntero por encima o por debajo de las filas para desplazar la lista."
   ,"settings.pingforit.spatial_selector.inventory_edge_scroll_rate": "Desplazamiento automático del inventario: %s"
   ,"settings.pingforit.spatial_selector.inventory_edge_scroll_rate.tooltip": "Ajustá la velocidad del desplazamiento automático cuando el puntero queda por encima o por debajo de las filas."

@@ -480,7 +480,7 @@
   ,"settings.pingforit.spatial_selector.content_intent_enabled.tooltip": "Den Ping-Typ für einen Gegenstand oder eine Eigenschaft wählen.\nAus: direkt Achtung senden.\nAn: den Ping-Typ vor dem Senden wählen."
   ,"settings.pingforit.spatial_selector.inventory_interaction_mode": "Steuerung der Inventarliste"
   ,"settings.pingforit.spatial_selector.inventory_interaction_mode.tooltip": "Lege fest, wie du mit dem Zeiger eine Zeile auswählst."
-  ,"settings.pingforit.spatial_selector.inventory_interaction_mode.full_mapping.tooltip": "Der Zeiger startet am oberen Bildschirmrand. Die erste Zeile ist ausgewählt. Bewege den Zeiger nach unten, um die Zeilen durchzugehen. Am unteren Bildschirmrand erreichst du die letzte Zeile."
+  ,"settings.pingforit.spatial_selector.inventory_interaction_mode.full_mapping.tooltip": "Die erste Zeile erscheint im Auswahlrahmen in der Mitte der Liste. Bewege die Maus auf und ab oder drehe das Mausrad, um die Zeile zu wechseln."
   ,"settings.pingforit.spatial_selector.inventory_interaction_mode.free.tooltip": "Zeige auf den Eintrag, den du markieren möchtest. Zum Scrollen bewegst du den Zeiger über die erste oder unter die letzte sichtbare Zeile."
   ,"settings.pingforit.spatial_selector.inventory_edge_scroll_rate": "Scrollgeschwindigkeit am Inventarrand: %s"
   ,"settings.pingforit.spatial_selector.inventory_edge_scroll_rate.tooltip": "Lege fest, wie schnell die Liste scrollt, wenn der Zeiger oberhalb oder unterhalb der Zeilen steht."

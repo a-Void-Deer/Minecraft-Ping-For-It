@@ -431,7 +431,7 @@
   ,"settings.pingforit.spatial_selector.content_intent_enabled.tooltip": "Wybierz typ pingu dla przedmiotu lub właściwości.\nWyłączone: wyślij od razu Uwagę.\nWłączone: wybierz typ pingu przed wysłaniem."
   ,"settings.pingforit.spatial_selector.inventory_interaction_mode": "Przeglądanie ekwipunku"
   ,"settings.pingforit.spatial_selector.inventory_interaction_mode.tooltip": "Wybierz, jak zaznaczać wiersze za pomocą wskaźnika."
-  ,"settings.pingforit.spatial_selector.inventory_interaction_mode.full_mapping.tooltip": "Na początku wskaźnik jest u góry ekranu i zaznaczony jest pierwszy wiersz. Przesuwaj wskaźnik w dół, aby zaznaczać kolejne wiersze. Przy dolnej krawędzi ekranu zaznaczysz ostatni."
+  ,"settings.pingforit.spatial_selector.inventory_interaction_mode.full_mapping.tooltip": "Pierwszy wiersz pojawia się w ramce zaznaczenia na środku listy. Przesuwaj mysz w górę lub w dół albo kręć kółkiem, aby zmieniać zaznaczony wiersz."
   ,"settings.pingforit.spatial_selector.inventory_interaction_mode.free.tooltip": "Wskaż bezpośrednio wiersz, który chcesz oznaczyć. Przesuń wskaźnik powyżej lub poniżej wierszy, aby przewinąć listę."
   ,"settings.pingforit.spatial_selector.inventory_edge_scroll_rate": "Szybkość przewijania na krawędzi ekwipunku: %s"
   ,"settings.pingforit.spatial_selector.inventory_edge_scroll_rate.tooltip": "Ustaw szybkość automatycznego przewijania, gdy wskaźnik jest nad listą lub pod nią."
