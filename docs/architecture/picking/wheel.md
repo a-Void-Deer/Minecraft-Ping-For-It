@@ -330,6 +330,11 @@ menu is active, without anchoring to a screen pixel or warping the native
 cursor. The offset changes smoothly, or snaps with reduced motion. It does
 not change gesture thresholds or selection rules.
 
+In Free, a row menu opens with the pointer at its center, even if the view
+must shift to bring that point on screen. You can use Back while the view
+pans. If you release Ping before the first frame shows the menu, the exit
+animation uses the list's last displayed position.
+
 ### Returning one level
 
 When the player goes Back, the parent moves to the pointer rather than the
@@ -639,6 +644,12 @@ disappears or loses its last available choice, the selector returns to the
 list automatically. If that happens as you release Ping, the release cannot
 select another row in the list.
 
+When you release Ping in a Free row menu, the selector checks which Ping Type
+has focus before refreshing Preview. If the row and that Ping Type are still
+available, it sends your choice with the latest row reference. Otherwise it
+sends nothing. Releasing in the center deadzone or over Back selects nothing,
+even if the refresh moves a choice under the pointer.
+
 The horizontal clearance must cover both the child menu's outer sector radius
 and the full extent of its localized Back frame toward the panel. Neither the
 sector background nor the frame itself may intersect the panel. Measure the
@@ -805,8 +816,13 @@ and a return to Details use the
 qualifying painted follower can hide the pointer there. List input does not
 count as radial gesture travel.
 
-Both modes accept fractional wheel steps. At either end, the selector discards
-extra movement in that direction. You can reverse direction immediately.
+In both modes, splitting one continuous vertical mouse movement across input
+events gives the same selection, even at a boundary between rows. Fractional
+wheel steps also add up across events. In Free, the timing of those events
+can affect acceleration.
+
+At either end, the selector discards extra movement in that direction.
+You can reverse direction immediately.
 Back focus suppresses manual wheel input. An empty list has no selection or
 row menu. A panel that fits just one row can still scroll through a longer list.
 
@@ -856,8 +872,9 @@ Only the visible part of a row can be selected. The line between two rows
 belongs to the lower one. The header, footer and space outside the panel have
 no direct target. The strip reserved for the scrollbar also has no target,
 even when the scrollbar is hidden. On release, the selector checks the row
-under the pointer against the latest Preview and permissions. If there is no
-valid target, it sends no Ping.
+under the pointer against the latest Preview and permissions. If a new row
+has taken that spot, the selector uses the new row's reference. If there is
+no valid target, it sends no Ping.
 
 Turning the wheel slides the list under the pointer. The pointer stays free
 to move in either direction. For example, if you point at the third row and
@@ -886,6 +903,11 @@ direction, the next step starts from the position you see.
 keeps the selected entry at the same height in the panel where possible,
 even between whole rows. If the panel shrinks, the list moves that entry
 only as far as needed to fit. A pan moves the panel and pointer together.
+
+If the screen edge forces the pointer off a row, Free can restore its old
+height when there is room again. The same entry must still occupy that
+height. If the row changes size while the pointer stays on it, Free keeps
+the pointer at the same fraction of the way down the row.
 Automatic placement follows the [viewport limits](#confinement-and-relayout)
 and gives way to player input. Moving a side boundary or correcting the pointer
 clears the old Back gesture history. A count update alone leaves it intact.
@@ -926,7 +948,9 @@ movement inside the panel has no side intent. Crossing an edge starts progress
 at zero. Count only travel outside that edge and clear progress on returning
 inside. Input within the inclusive vertical-intent cone filters out only that
 sample's horizontal component. Vertical or filtered movement cannot start
-side intent or erase earlier progress.
+side intent or erase earlier progress. A continuous movement toward Forward
+can reach the stroke over several input events, even when the stroke ends
+exactly at the screen edge.
 
 Measure the hold's deadzone and stroke **from the same panel edge** in GUI
 pixels. Do not add the two distances together.

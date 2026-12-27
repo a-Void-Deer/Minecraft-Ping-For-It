@@ -549,6 +549,12 @@ compare the session's selection with the renderer's drawing commands:
   brings the row fully into view and uses its final center as the menu anchor.
 - In Free, placing the pointer beside the footer starts scrolling on the first
   frame without selecting a row.
+- In Free, opening the bottom row's menu puts the pointer at its center.
+  Releasing there selects nothing before or after the first frame, with or
+  without reduced motion. Before the first menu frame, the recorded exit
+  offset matches the list's. After that frame, it matches the menu's.
+  Back works during the pan and restores the list's offset. Reopening the
+  menu and moving to Request selects that row.
 - In Full Mapping, the test uses a tall viewport where the minimum mouse
   speed applies even with 30 rows. At 0.75× sensitivity, two equal mouse
   movements scroll the list by the same amount even as the row moves off

@@ -254,6 +254,11 @@ the list Back turn's own approach, corner and outbound evidence, including split
 outbound samples, net direction, and rejection of screen-edge or raw overshoot
 that does not produce a real Back stroke.
 
+In Free, the tests place Forward on each side of the panel. One movement and
+two unequal movements both reach the entry stroke, even when it ends at the
+screen edge. Stopping just short focuses Forward without opening the menu.
+The vertical gesture filter keeps a steep diagonal from adding sideways travel.
+
 `SpatialControllerTest` covers the row-anchored radial item or fluid submenu
 retrace toward its row and its parent-row anchor. Its retrace-travel cases also
 cover `repositionExternal`, rebase and viewport clipping whose follow-up tiny
@@ -308,11 +313,20 @@ direction changes. They check how far the mouse must move vertically to
 unlock the pointer after a wheel step. Even when the Free wheel settings
 vary, one wheel step in Full Mapping still moves the pointer by one row.
 
-`NativeSelectorInputTest` reaches both ends at different GUI scales. It
-compares the row sent on release after one mouse movement and after several
-smaller movements that reach the same midpoint. The test repeats this check
-after a wheel step and while the view pans horizontally. A movement just
-short of the midpoint must still select the upper row.
+`NativeSelectorInputTest` reaches both ends at different GUI scales. At both
+the minimum mouse speed and the faster full-screen rate, it compares one
+movement with several that reach the same midpoint. Releasing there selects
+the lower row. Stopping just short from above selects the upper row. Cases
+include horizontal panning and a direction change while the wheel lock is
+active. At 0.3× pointer sensitivity, the tests check which row is selected
+when the movement left after unlocking reaches a midpoint.
+
+Other cases combine a third of a wheel step with vertical mouse movement.
+The pointer reaches the same midpoint in either order. When new rows make the
+full-screen rate faster than the minimum, the tests check the mouse input
+that reaches a midpoint and the nearest representable inputs on either
+side. Changing row height partway through unlocking preserves the distance
+already traveled.
 
 `SpatialSelectorSessionTest` checks the mode, window position and release
 target. It varies pointer sensitivity on short lists, then checks when the
@@ -398,12 +412,18 @@ selected key, even if that key disappeared briefly. Next it tries a surviving
 row in the old order, then the old index within the new bounds. The tests
 also check an empty list and the first batch of entries.
 
-`InventoryWheelMotionTest` compares one wheel step with several smaller
-movements at the same instant. It checks that sensitivity applies once and
-that acceleration uses the previous 120 ms of travel in the same direction.
-The cases include pauses, reversals, a clock moving backwards and elapsed
-times too large to represent. An extreme input reaches the limit after
-scaling without distorting later steps.
+`InventoryWheelMotionTest` compares a single wheel movement with smaller
+movements reported together or milliseconds apart. It checks how sensitivity
+scales the distance on the rising and flat parts of the acceleration curve.
+A tiny extra movement still counts. In a sequence that totals half a step,
+changing one input by the smallest representable amount puts the total on
+the corresponding side of the boundary.
+
+Sensitivity applies once. Only travel in the same direction during the last
+120 ms contributes to acceleration. Earlier travel still counts toward the
+distance scrolled. Cases include pauses, reversals, reaching an endpoint, a
+clock moving backwards and elapsed times too large to represent. An extreme
+input reaches the limit after scaling without distorting later steps.
 
 `InventoryGestureTest` compares lists with and without hidden rows. The wheel
 moves the list under the pointer, which can still move freely in both axes.
@@ -448,6 +468,11 @@ pointer, enters row menus and checks what the session sends on release:
   pointer's position within the row through growth, panning and resizing.
   Enlarging the panel can bring a row under a stationary pointer. If a resize
   pushes the pointer off screen, moving the mouse takes control back.
+- **Restoring the viewport.** The screen edge pushes the pointer off a row.
+  When the viewport has room again, the pointer returns to its old height
+  if only the quantity changed. It stays put if the entry moved or another
+  took its place. When fewer rows fit, the pointer stays a quarter of the
+  way down the retained row and scrolling stays idle.
 - **Wheel input.** With acceleration on, the tests compare three steps sent
   together with the same input split into uneven amounts at the same instant.
   Both put a row boundary exactly under the pointer and select the lower row
@@ -477,7 +502,9 @@ pointer, enters row menus and checks what the session sends on release:
   Other cases change the row order, permissions or reference. Removing a
   menu and restoring the same key cannot revive an old action. An automatic
   return to Details cannot select a parent choice while the intended pointer
-  position is off screen.
+  position is off screen. At 3× GUI scale, moving toward Forward in one
+  mouse event or two opens the same row's menu. Stopping just short leaves
+  the pointer outside the rows, so releasing Ping selects nothing.
 
 The session tests also move the pointer above and below the rows at different
 horizontal positions. Scrolling works over the header and footer and beyond
@@ -505,12 +532,17 @@ check that a settings snapshot keeps the chosen interaction mode after an edit.
   sensitivity, wheel settings and edge scroll rate after an edit. The next
   hold uses the new scrolling settings. A release can select a replacement
   row under a stationary pointer using its new reference.
-  A separate case releases Ping over Back in a row menu before the timer
-  finishes. If Preview removes that row on release, the client closes the
-  list without sending `SELECT` for the row now under the pointer.
   If inventory access ends, release closes the list without a parent action.
   In Full Mapping, a first batch that arrives just before release cannot
   supply a selection before the next update.
+- **Free row menus.** Request has focus when the player releases Ping. A
+  Preview update widens the panel and moves Attention under the pointer.
+  If the row still allows Request, the client sends Request with the new
+  reference. Otherwise it sends nothing. If an earlier frame already moved
+  focus to Attention, the client sends Attention on release. Releasing at
+  the center selects nothing. Another case releases Ping over Back before
+  its timer finishes. If Preview removes the row on release, the client
+  closes the list without sending `SELECT` for the row under the pointer.
 - **Frames.** In Free, the tests check when completed Preview updates take
   effect: on mouse movement, on wheel input and while the list stays open
   after release. Input outside inventory defers the update until the next
@@ -544,13 +576,19 @@ and select the lower row on release. Other cases split the motion into two
 unequal steps that cross or stop at the selector's logical `Y = 0`. A separate
 test reverses direction at the screen edge and changes the GUI scale. Moving
 the pointer to the closest representable position above the boundary selects
-the upper row.
+the upper row. At 0.3× sensitivity, a single movement and two unequal movements
+both put the pointer exactly on a row boundary in Free.
 
 `FreeInventorySessionIntegrationTest` sends half a wheel step through the
 native adapter in both modes. It splits the same 60 wheel ticks across 1,
 2, 3 or 60 callbacks in the same millisecond, including uneven splits. The
 tests compare the window and the reference chosen on release. In Free they
-also let the list finish revealing a partial row.
+also let the list finish revealing a partial row. Three equal movements
+8 ms apart reach the same half step in each mode. Free repeats the check
+with acceleration enabled. At 0.75× wheel sensitivity, scrolling back half
+a row from the bottom puts the lower row's top edge under the pointer.
+Releasing Ping selects that row even when the acceleration history expires
+between movements.
 
 The input and runtime tests interrupt mouse ownership during a callback and
 between frames. Only an active Free list with mouse input can advance edge
