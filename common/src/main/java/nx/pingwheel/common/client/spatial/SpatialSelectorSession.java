@@ -346,11 +346,12 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		}
 	}
 
-	/** The start of uninterrupted native Y travel, not another pointer. */
+	/** The start of uninterrupted list Y travel, not another pointer. */
 	@NotNullByDefault
-	private record FreeYOrigin(double nativeY, double logicalY) {}
-	private @Nullable FreeYOrigin freeYOrigin;
-	private double freeYRoundoff;
+	private record ListYOrigin(double nativeY, double logicalY, boolean nativeInput) {}
+	private @Nullable ListYOrigin listYOrigin;
+	private double directGuiTravel;
+	private double listYRoundoff;
 	private boolean pendingInitialX;
 	/** A placement goal, not another pointer. Never chase an unreachable row along the screen edge. */
 	private double pendingListY = Double.NaN;
@@ -415,9 +416,10 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		boolean corrected = radial.constrainPointer(viewport, nowMillis, freeList);
 		if (!isListActive()) return;
 		if (corrected) resetSideEvidence();
+		if (!freeList && !viewport.equals(previous)) resetListYInput();
 		if (freeList) {
 			if (corrected || resized) {
-				resetFreeY();
+				resetListYInput();
 				settleWheelReveal();
 			}
 			// Pure panning moves the list and the pointer together. Only a real clip
@@ -500,7 +502,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 	}
 
 	private void alignListPoint(@NotNull Point pointer, @NotNull Point aligned, long nowMillis) {
-		resetFreeY();
+		resetListYInput();
 		if (aligned.equals(pointer)) return;
 		settleWheelReveal();
 		radial.alignExternalPointer(aligned.x(), aligned.y(), nowMillis);
@@ -512,15 +514,16 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		gesture.resetForwardEvidence();
 	}
 
-	private void resetFreeY() {
-		freeYOrigin = null;
-		freeYRoundoff = 0;
+	private void resetListYInput() {
+		listYOrigin = null;
+		directGuiTravel = 0;
+		listYRoundoff = 0;
 	}
 
 	/** Initial native capture follows trajectory replay. Its cursor warp cannot cancel a replayed corner. */
 	@Override
 	public void beginPointerInput() {
-		resetFreeY();
+		resetListYInput();
 		settleWheelReveal();
 		gesture.cancelEdge();
 	}
@@ -540,7 +543,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 	@Override
 	public void moveGui(double deltaX, double deltaY, NativeSelectorInput.@Nullable VerticalMotion vertical, long nowMillis) {
 		if (!active || !Double.isFinite(deltaX) || !Double.isFinite(deltaY)) {
-			freeYOrigin = null;
+			listYOrigin = null;
 			return;
 		}
 		if (isListActive()) {
@@ -632,34 +635,60 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 	private @NotNull Point moveListY(@NotNull Point pointer, @NotNull Viewport viewport, double rawDy,
 		NativeSelectorInput.@Nullable VerticalMotion vertical, long nowMillis) {
 		double admitted = gesture.verticalDelta(rawDy);
-		if (admitted != rawDy) freeYOrigin = null; // Never recover input held back by side intent.
+		if (!freeList && gesture.sideIntent()) resetListYInput();
+		if (admitted != rawDy) listYOrigin = null; // Never recover input held back by the wheel or side intent.
 		if (admitted == 0) return pointer;
-		@NotNull Point after;
-		if (freeList && vertical != null && admitted == rawDy) {
+		double mappedPixelsPerRow = !freeList && list.size() > 1 && viewport.height() > 1
+			? (viewport.height() - 1.0) / (list.size() - 1.0) : 0;
+		double maxTravelPerRow = geometry.rowHeight() / 1.5;
+		boolean useSpeedFloor = mappedPixelsPerRow > maxTravelPerRow;
+		boolean compensate = freeList || useSpeedFloor;
+		if (compensate && vertical != null && admitted == rawDy) {
 			// Convert the whole admitted span once. Even a compensated sum of rounded thirds
 			// can leave a residual at zero, or lose a small correction against a large final step.
-			if (freeYOrigin == null) freeYOrigin = new FreeYOrigin(vertical.previous(), pointer.y());
-			double y = freeYOrigin.logicalY() + scalePointerDelta(vertical.guiFrom(freeYOrigin.nativeY()));
-			after = radial.moveExternalPointerToYWithoutTrail(y, nowMillis);
-			freeYRoundoff = 0;
+			if (listYOrigin == null || !listYOrigin.nativeInput())
+				listYOrigin = new ListYOrigin(vertical.previous(), pointer.y(), true);
+			admitted = vertical.guiFrom(listYOrigin.nativeY());
+			listYRoundoff = 0;
+		} else if (useSpeedFloor && vertical == null) {
+			// Replay has no native endpoints. Sum raw GUI travel before projecting it onto the screen.
+			if (listYOrigin == null || listYOrigin.nativeInput()) {
+				resetListYInput();
+				listYOrigin = new ListYOrigin(0, pointer.y(), false);
+			}
+			double corrected = admitted + listYRoundoff;
+			admitted = directGuiTravel + corrected;
+			listYRoundoff = corrected - (admitted - directGuiTravel);
+			directGuiTravel = admitted;
+		} else listYOrigin = null;
+
+		double dy;
+		if (useSpeedFloor) {
+			// Divide by the held travel per row first so a half-step stays half a step before projection.
+			double rows = admitted / (maxTravelPerRow / pointerSensitivity);
+			dy = Math.clamp(rows * mappedPixelsPerRow, -Double.MAX_VALUE, Double.MAX_VALUE);
+		} else dy = scalePointerDelta(admitted);
+		@NotNull Point after;
+		if (listYOrigin != null) {
+			after = radial.moveExternalPointerToYWithoutTrail(listYOrigin.logicalY() + dy, nowMillis);
 		} else {
-			freeYOrigin = null;
-			double dy = scalePointerDelta(admitted);
 			if (dy == 0) return pointer;
-			double correction = freeList ? freeYRoundoff + Math.fma(admitted, pointerSensitivity, -dy) : 0;
+			// Carry pointer addition roundoff across split samples, not overshoot at either edge.
+			double correction = compensate ? listYRoundoff : 0;
+			if (freeList) correction += Math.fma(admitted, pointerSensitivity, -dy);
 			double requested = Math.clamp(dy + correction, -Double.MAX_VALUE, Double.MAX_VALUE);
 			double moved = radial.moveExternalPointerWithoutTrail(0, requested, nowMillis).y();
 			after = moved == 0 ? pointer : Objects.requireNonNull(radial.snapshot().pointer());
-			if (freeList) freeYRoundoff = (dy - moved) + correction;
-			else if (moved != 0) {
-				double position = list.mappedPosition();
-				gesture.selectAt(after.y(), viewport);
-				if (position != list.mappedPosition())
-					mappingMotion.move(position, list.mappedPosition(), nowMillis, false, settings.reduceMotion(), mappingCapacity());
-			}
+			listYRoundoff = compensate ? (dy - moved) + correction : 0;
 		}
-		if (freeList && (after.y() <= -viewport.centerY() - viewport.viewY()
-			|| after.y() >= viewport.height() - 1.0 - viewport.centerY() - viewport.viewY())) resetFreeY();
+		if (!freeList && after.y() != pointer.y()) {
+			double position = list.mappedPosition();
+			gesture.selectAt(after.y(), viewport);
+			if (position != list.mappedPosition())
+				mappingMotion.move(position, list.mappedPosition(), nowMillis, false, settings.reduceMotion(), mappingCapacity());
+		}
+		if (after.y() <= -viewport.centerY() - viewport.viewY()
+			|| after.y() >= viewport.height() - 1.0 - viewport.centerY() - viewport.viewY()) resetListYInput();
 		return after;
 	}
 
@@ -671,6 +700,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 	@Override
 	public void scrollRows(double rowDelta, long nowMillis) {
 		if (!isListActive() || !Double.isFinite(rowDelta) || rowDelta == 0 || gesture.isBackSideFocused()) return;
+		if (!freeList) resetListYInput();
 		double displayed = visibleWindowStart();
 		if (wheelReveal != null && wheelReveal.continues(rowDelta, nowMillis)) wheelReveal = null;
 		else settleWheelReveal();
@@ -1007,7 +1037,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		forwardKey = null;
 		reveal = null;
 		wheelReveal = null;
-		resetFreeY();
+		resetListYInput();
 		listPanel = null;
 		projectedRows = null;
 		pendingInitialX = false;
@@ -1364,6 +1394,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 			// Row count and capacity do not move the logical Back edge. Only an
 			// actual pointer correction or a changed side boundary invalidates it.
 			if (next.width() != geometry.width() && isListActive()) resetSideEvidence();
+			if (!freeList && next.rowHeight() != geometry.rowHeight()) resetListYInput();
 			geometry = next;
 			listPanel = null;
 			list.setVisibleRows(next.visibleRows());
@@ -1432,7 +1463,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 			forwardKey = null;
 			reveal = null;
 			wheelReveal = null;
-			resetFreeY();
+			resetListYInput();
 			freeSelectionInitialized = false;
 			pendingInitialX = false;
 			pendingListY = Double.NaN;
@@ -1465,7 +1496,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 			} else if (userReturn || !listWasActive) {
 				// Only the user-return path already translated the entire pattern.
 				// Neither path reopens the model or rearms the shared held-Back latch.
-				resetFreeY(); // A row menu took its own input, even if returning requires no pointer alignment.
+				resetListYInput(); // A row menu took its own input, even if returning requires no pointer alignment.
 				gesture.rebase();
 				resetMapping();
 				list.setBackHoverFocused(false);

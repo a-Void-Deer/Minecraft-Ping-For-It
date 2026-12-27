@@ -48,8 +48,10 @@ import nx.pingwheel.common.testing.DiagnosticLogCapture;
 import static org.junit.jupiter.api.Assertions.*;
 
 class SpatialSelectorSessionTest {
-	private static final SpatialSelectorSession.ListGeometry GEOMETRY =
+	private static final SpatialSelectorSession.@NotNull ListGeometry GEOMETRY =
 		new SpatialSelectorSession.ListGeometry(4, 180, 17, 23, 19, 85);
+	// Input for the short lists using GEOMETRY: at 1×, travelling two 23-pixel row heights covers three rows.
+	private static final double SHORT_ROW_TRAVEL = 46.0 / 3;
 	private static final NativeSelectorInput.Frame ONE_THIRD_GUI_FRAME =
 		new NativeSelectorInput.Frame(1, 1203, 603, 401, 201, true, false);
 	private static final NativeSelectorInput.Frame ONE_THIRD_WIDE_GUI_FRAME =
@@ -85,9 +87,9 @@ class SpatialSelectorSessionTest {
 		session.moveGui(0, 9, 415);
 		assertPointer(session, 360, 0, "the signed raw net +13 has not paid the 14-pixel unlock toll");
 		assertEquals("b", session.snapshot().inventory().selectedKey());
-		session.moveGui(0, 7, 416); // Raw net +20: 6 unspent pixels move 12 at 2x.
-		assertPointer(session, 360, 12, "the crosshair stays at its actual Y rather than snapping to the new row");
-		assertEquals("c", session.snapshot().inventory().selectedKey(), "Y=12 is beyond the midpoint to the last row");
+		session.moveGui(0, 6.75, 416); // Only 5.75 raw pixels remain. At 2× that is half a row height, or 0.75 rows.
+		assertPointer(session, 360, 15, "only the excess gets both the mouse speed floor and the held sensitivity");
+		assertEquals("c", session.snapshot().inventory().selectedKey(), "Y=15 is beyond the midpoint to the last row");
 		session.moveGui(0, -Double.MAX_VALUE, 417);
 		assertPointer(session, 360, -20, "the list also clamps huge finite input instead of dropping it");
 		assertEquals("a", session.snapshot().inventory().selectedKey());
@@ -209,20 +211,95 @@ class SpatialSelectorSessionTest {
 		assertFreshOutwardSampleSuppressesSelect(outward, description, freshOutwardX);
 	}
 
-	@Test void absoluteSelectionKeepsSmallPointerSamplesAndEndpointReversal() {
-		var session = openedList(false, new Content());
+	@Test void shortListAccumulatesSmallMouseSamplesToTheTieAndReversesImmediatelyAtBothEndpoints() {
+		@NotNull SpatialSelectorSession<@NotNull String> session = openedList(false, new Content());
 		assertEquals(InventoryInteractionMode.FULL_MAPPING, session.snapshot().inventoryView().interactionMode());
 		assertPointer(session, 360, -100);
-		var trail = session.snapshot().radial().trail();
-		for (int i = 0; i < 49; i++) session.moveGui(0, 1, 280 + i);
+		@NotNull @Unmodifiable List<SpatialController.@NotNull Point> trail = session.snapshot().radial().trail();
+		double hundredth = SHORT_ROW_TRAVEL / 100;
+		for (int i = 0; i < 49; i++) session.moveGui(0, hundredth, 280 + i);
 		assertPointer(session, 360, -51); assertEquals("a", session.snapshot().inventory().selectedKey());
-		session.moveGui(0, 1, 330); assertEquals("b", session.snapshot().inventory().selectedKey());
+		session.moveGui(0, hundredth, 330); assertEquals("b", session.snapshot().inventory().selectedKey());
 		assertPointer(session, 360, -50, "mouse selection never snaps to a row representative");
 		session.moveGui(0, Double.MAX_VALUE, 340); assertPointer(session, 360, 100);
 		assertEquals("c", session.snapshot().inventory().selectedKey());
-		session.moveGui(0, -1, 350); assertPointer(session, 360, 99);
+		session.moveGui(0, -hundredth, 350); assertPointer(session, 360, 99);
 		session.moveGui(0, -Double.MAX_VALUE, 360); assertPointer(session, 360, -100);
+		session.moveGui(0, hundredth, 370); assertPointer(session, 360, -99);
 		assertEquals("a", session.snapshot().inventory().selectedKey()); assertEquals(trail, session.snapshot().radial().trail());
+	}
+
+	private static @NotNull Stream<@NotNull Arguments> mappedGuiHalfSteps() {
+		return Stream.of(
+			Arguments.of(List.of(6.0), "b"),
+			Arguments.of(List.of(1.0, 1.0, 1.0, 1.0, 1.0, 1.0), "b"),
+			Arguments.of(List.of(Math.nextDown(6.0)), "a"),
+			Arguments.of(List.of(-6.0), "c"),
+			Arguments.of(List.of(-1.0, -5.0), "c"));
+	}
+
+	@ParameterizedTest @MethodSource("mappedGuiHalfSteps")
+	void directGuiSamplesKeepBothHalfStepTiesAndDoNotRoundUpShortTravel(
+		@NotNull @Unmodifiable List<@NotNull Double> samples, @NotNull String key) {
+		@NotNull SpatialSelectorSession<@NotNull String> session = openedList(settings(false), InventoryListModel.Side.LEFT,
+			360, new SpatialSelectorSession.ListGeometry(3, 180, 17, 18, 19, 85));
+		boolean fromBottom = samples.getFirst() < 0;
+		if (fromBottom) session.moveGui(0, 4096, 410);
+		assertPointer(session, 360, fromBottom ? 100 : -100);
+		// Six GUI pixels are one third of a row height: half a row from either endpoint.
+		for (int i = 0; i < samples.size(); i++) session.moveGui(0, samples.get(i), 411 + i);
+		SpatialSelectorSession.@NotNull Snapshot hit = session.snapshot();
+		double center = hit.inventoryView().mapping().center();
+		assertAll(() -> assertPointer(session, 360, fromBottom ? 50 : -50),
+			() -> {
+				if (key.equals("a")) assertTrue(center < 0.5, "the sample just short of six pixels cannot reach the tie");
+				else assertEquals(fromBottom ? 1.5 : 0.5, center);
+			},
+			() -> assertEquals(key, hit.inventory().selectedKey()),
+			() -> assertEquals("opaque:" + key, assertInstanceOf(SelectorIntent.SelectInventory.class, session.releaseIntent(417)).reference()));
+	}
+
+	@ParameterizedTest @CsvSource({"0.5, -62.5, a", "1, -25, b", "2, 50, c"})
+	void shortListAppliesTheFrozenSensitivityOnceAfterTheSpeedFloor(@NotNull BigDecimal sensitivity,
+		double expectedY, @NotNull String key) {
+		@NotNull SpatialSelectorSettings live = fullMappingPreferences();
+		live.setStroke(64);
+		live.setDwellMillis(120);
+		live.setVirtualPointerSensitivity(sensitivity);
+		@NotNull SpatialSelectorSession<@NotNull String> session = openedList(live.snapshot(), InventoryListModel.Side.LEFT,
+			360, new SpatialSelectorSession.ListGeometry(4, 180, 17, 22, 19, 85));
+		live.setVirtualPointerSensitivity(new BigDecimal("1.75"));
+		// One half of a full-size row height at 1× means 0.75 rows. The logical marks stay at -100, 0 and 100.
+		session.moveGui(0, 11, 410);
+		assertPointer(session, 360, expectedY);
+		assertEquals(key, session.snapshot().inventory().selectedKey());
+		assertEquals("opaque:" + key, assertInstanceOf(SelectorIntent.SelectInventory.class, session.releaseIntent(411)).reference());
+	}
+
+	@Test void discoveryAndResizeSwitchBetweenTheMouseFloorAndFullScreenTravelWithoutLosingTheFraction() {
+		@NotNull SpatialSelectorSession<@NotNull String> session = openedList(false, new Content());
+		session.moveGui(0, 0.75 * SHORT_ROW_TRAVEL, 280);
+		assertPointer(session, 360, -25);
+		assertEquals("b", session.snapshot().inventory().selectedKey());
+
+		// The same 0.75 row now lies 7.5 pixels from the top. With 21 entries across 200 pixels the mouse is 1:1.
+		assertTrue(session.updateContent(inventory(target("ordinary", "entity_block", true), 2, false,
+			IntStream.range(0, 18).mapToObj(i -> row("new" + i, 100L - i)).toList()), 290));
+		assertPointer(session, 360, -92.5);
+		assertEquals("b", session.snapshot().inventory().selectedKey());
+		session.moveGui(0, 7.5, 300);
+		assertPointer(session, 360, -85);
+		assertEquals("c", session.snapshot().inventory().selectedKey(), "the lower row wins the 1.5 tie");
+
+		// Twice the screen span puts the same tie at 30 pixels and makes the floor active again.
+		session.constrainPointer(new SpatialController.Viewport(1200, 401, -360, -0.5), 310);
+		assertPointer(session, 360, -170);
+		assertEquals("c", session.snapshot().inventory().selectedKey());
+		session.moveGui(0, SHORT_ROW_TRAVEL / 2, 320);
+		assertPointer(session, 360, -160);
+		session.scrollRows(0.5, 330);
+		assertPointer(session, 360, -150);
+		assertEquals("opaque:new0", assertInstanceOf(SelectorIntent.SelectInventory.class, session.releaseIntent(331)).reference());
 	}
 
 	@Test void fullMappingCentersTheWindowAndNeverCoastsWhenScreenYIsBelowTheRowArea() {
@@ -231,7 +308,7 @@ class SpatialSelectorSessionTest {
 		assertTrue(session.updateContent(inventory(target, 2, false,
 			IntStream.range(0, 8).mapToObj(i -> row("new" + i, 8L - i)).toList()), 272));
 		// Eleven rows span 200 GUI units. The representative for index 8 is below the four-row panel.
-		session.moveGui(0, 160, 280);
+		session.moveGui(0, 8 * SHORT_ROW_TRAVEL, 280);
 		assertPointer(session, 360, 60);
 		assertEquals(8, session.snapshot().inventory().selectedIndex());
 		// Four visible rows put the middle halfway between the second and third centers.
@@ -255,11 +332,11 @@ class SpatialSelectorSessionTest {
 	@ParameterizedTest @ValueSource(booleans = {false, true})
 	void onlyEffectiveMappedInputDelaysTheVisualSnapAndRebound(boolean wheel) {
 		@NotNull SpatialSelectorSession<@NotNull String> session = openedList(false, new Content());
-		// Three rows over 200 GUI pixels: each quarter step advances exactly 25 pixels.
+		// Mouse and wheel use different input distances for the same 25-pixel logical quarter step.
 		for (int step = 1; step <= 3; step++) {
 			long at = 300 + (step - 1) * 175L;
 			if (wheel) session.scrollRows(0.25, at);
-			else session.moveGui(0, 25, at);
+			else session.moveGui(0, SHORT_ROW_TRAVEL / 4, at);
 			assertPointer(session, 360, -100 + 25 * step);
 			assertEquals(step == 1 ? "a" : "b", session.snapshot().inventory().selectedKey(), "the half-row tie is immediate");
 			if (!wheel) assertEquals(step * 0.25, session.snapshot().inventoryView().mapping().center(), 1e-9);
@@ -318,7 +395,7 @@ class SpatialSelectorSessionTest {
 
 	@Test void shortMisalignmentSettlesMonotonicallyWithoutChangingLogicalPointerOrSelection() {
 		@NotNull SpatialSelectorSession<@NotNull String> session = openedList(false, new Content());
-		session.moveGui(0, 2, 300); // 0.02 row, far below a quarter of the central row height.
+		session.moveGui(0, 0.02 * SHORT_ROW_TRAVEL, 300); // Far below a quarter of the central row height.
 		var before = session.snapshot();
 		double start = before.inventoryView().mapping().center();
 		assertEquals(0.02, start, 1e-9);
@@ -349,8 +426,9 @@ class SpatialSelectorSessionTest {
 	}
 
 	@Test void unchangedViewportDoesNotSnapMouseAndDiscoveryAlignsRetainedKeyWithoutFreezingOrdering() {
-		var session = openedList(false, new Content());
-		session.moveGui(0, 13, 280);
+		@NotNull SpatialSelectorSession<@NotNull String> session = openedList(false, new Content());
+		session.moveGui(0, 0.13 * SHORT_ROW_TRAVEL, 280);
+		assertPointer(session, 360, -87);
 		var pointer = session.snapshot().radial().pointer();
 		long epoch = session.snapshot().radial().trailEpoch();
 		session.constrainPointer(session.snapshot().viewport(), 281);
@@ -377,8 +455,8 @@ class SpatialSelectorSessionTest {
 	}
 
 	@Test void horizontalProjectionAnimationPreservesContinuousMouseSelection() {
-		var session = openedList(false, new Content());
-		session.moveGui(0, 13, 280);
+		@NotNull SpatialSelectorSession<@NotNull String> session = openedList(false, new Content());
+		session.moveGui(0, 0.13 * SHORT_ROW_TRAVEL, 280);
 		long epoch = session.snapshot().radial().trailEpoch();
 		for (int i = 1; i <= 20; i++) {
 			var before = session.snapshot();
@@ -386,7 +464,7 @@ class SpatialSelectorSessionTest {
 			assertEquals(before.radial().pointer(), session.snapshot().radial().pointer());
 			assertEquals(before.inventory(), session.snapshot().inventory());
 			assertEquals(epoch, session.snapshot().radial().trailEpoch(), "X projection changes never rebase Y");
-			session.moveGui(0, 2, 281 + i * 2);
+			session.moveGui(0, 0.02 * SHORT_ROW_TRAVEL, 281 + i * 2);
 			assertPointer(session, 360, -87 + 2 * i);
 			assertEquals(i < 19 ? "a" : "b", session.snapshot().inventory().selectedKey());
 		}
@@ -397,8 +475,8 @@ class SpatialSelectorSessionTest {
 	}
 
 	@Test void verticalProjectionPreservesScreenYAndContinuousMouseSelection() {
-		var session = openedList(false, new Content());
-		session.moveGui(0, 13, 280);
+		@NotNull SpatialSelectorSession<@NotNull String> session = openedList(false, new Content());
+		session.moveGui(0, 0.13 * SHORT_ROW_TRAVEL, 280);
 		for (int i = 1; i <= 20; i++) {
 			var before = session.snapshot();
 			double screenY = before.radial().pointer().y() + before.viewport().centerY() + before.viewport().viewY();
@@ -407,34 +485,42 @@ class SpatialSelectorSessionTest {
 			var after = session.snapshot();
 			assertEquals(screenY, after.radial().pointer().y() + after.viewport().centerY() + viewY, 1e-9);
 			assertEquals(before.inventory(), after.inventory(), "projection cannot select or freeze discovery ordering");
-			session.moveGui(0, 2, 281 + i * 2);
+			session.moveGui(0, 0.02 * SHORT_ROW_TRAVEL, 281 + i * 2);
 			assertEquals(13 + 2 * i, session.snapshot().radial().pointer().y() + 100.5 + viewY, 1e-9);
 			assertEquals(i < 19 ? "a" : "b", session.snapshot().inventory().selectedKey());
 		}
 	}
 
 	@Test void viewportAlignmentPreservesSignedWheelUnlockAndOnlyAdmitsExcess() {
-		var session = openedList(false, new Content());
+		@NotNull SpatialSelectorSession<@NotNull String> session = openedList(false, new Content());
 		session.scrollRows(1, 280); assertPointer(session, 360, 0);
 		session.moveGui(0, 10, 281); session.moveGui(0, -4, 282);
 		var before = session.snapshot().inventory();
 		session.constrainPointer(new SpatialController.Viewport(100, 101, -510, 0), 290);
 		assertEquals(before, session.snapshot().inventory()); assertPointer(session, 460, -0.5);
 		session.moveGui(0, 7, 300); assertPointer(session, 460, -0.5);
-		session.moveGui(0, 3, 310); assertPointer(session, 460, 1.5);
-		session.moveGui(0, 24, 330); assertEquals("c", session.snapshot().inventory().selectedKey());
+		// One raw pixel is still owed. Each quarter row now spans 12.5 logical pixels.
+		session.moveGui(0, 1 + SHORT_ROW_TRAVEL / 4, 310);
+		assertPointer(session, 460, 12);
+		assertEquals("b", session.snapshot().inventory().selectedKey());
+		session.moveGui(0, SHORT_ROW_TRAVEL / 4, 330);
+		assertPointer(session, 460, 24.5);
+		assertEquals("c", session.snapshot().inventory().selectedKey());
 		assertTrue(current(session).menuId().endsWith(":inventory"));
 	}
 
-	@Test void rowHeightAndCapacityAreLayoutOnlyAndDoNotRecalibrateAbsoluteMouseSelection() {
-		var session = openedList(false, new Content());
-		session.moveGui(0, 30, 280);
-		var pointer = session.snapshot().radial().pointer();
-		var trail = session.snapshot().radial().trail();
-		session.updateListGeometry(new SpatialSelectorSession.ListGeometry(1, 180, 40, 200, 60, 85), 281);
-		assertEquals(pointer, session.snapshot().radial().pointer());
-		assertEquals(trail, session.snapshot().radial().trail());
-		session.moveGui(0, 20, 282);
+	@ParameterizedTest @CsvSource({"15, 2", "200, 20"})
+	void relayoutPreservesPositionButTheNewRowHeightGovernsFutureMouseTravel(int rowHeight, int travel) {
+		@NotNull SpatialSelectorSession<@NotNull String> session = openedList(false, new Content());
+		session.moveGui(0, 0.30 * SHORT_ROW_TRAVEL, 280);
+		assertPointer(session, 360, -70);
+		SpatialSelectorSession.@NotNull Snapshot before = session.snapshot();
+		session.updateListGeometry(new SpatialSelectorSession.ListGeometry(1, 180, 40, rowHeight, 60, 85), 281);
+		assertEquals(before.radial().pointer(), session.snapshot().radial().pointer());
+		assertEquals(before.radial().trail(), session.snapshot().radial().trail());
+		assertEquals("a", session.snapshot().inventory().selectedKey());
+		// The remaining fifth of a row takes 2 GUI pixels with 15-pixel rows, or 20 at the original screen rate.
+		session.moveGui(0, travel, 282);
 		assertPointer(session, 360, -50);
 		assertEquals("b", session.snapshot().inventory().selectedKey());
 		assertEquals(1, session.snapshot().inventoryView().visibleRows());
@@ -526,7 +612,7 @@ class SpatialSelectorSessionTest {
 		session.moveGui(sign * 16, 0, 411);
 		assertFalse(session.snapshot().inventoryView().backAffordance().focused(), "the exact deadzone boundary has no Back focus");
 		assertFalse(session.snapshot().inventoryView().mapping().intentFocused());
-		session.moveGui(0, 1, 412);
+		session.moveGui(0, SHORT_ROW_TRAVEL / 100, 412);
 		assertEquals(-99, session.snapshot().radial().pointer().y(), 0, "Y is admitted at the inclusive deadzone boundary");
 		session.moveGui(sign, 0, 413);
 		assertEquals(!forward, session.snapshot().inventoryView().backAffordance().focused(), "Back focuses strictly beyond the held deadzone");
@@ -630,7 +716,7 @@ class SpatialSelectorSessionTest {
 		double sign = forward ? 1 : -1;
 		var direct = openedList(held, InventoryListModel.Side.LEFT);
 		direct.moveGui(sign * 130, 0, 410); // 90 from the axis to the panel edge, then 40 exterior pixels.
-		direct.moveGui(0, 100, 411);
+		direct.moveGui(0, SHORT_ROW_TRAVEL, 411);
 		assertEquals("b", direct.snapshot().inventory().selectedKey(), "exact equality permits ordinary mouse row selection");
 		var selected = assertInstanceOf(SelectorIntent.SelectInventory.class, direct.releaseIntent(412));
 		assertEquals("opaque:b", selected.reference());
@@ -793,13 +879,15 @@ class SpatialSelectorSessionTest {
 		return preferences.snapshot();
 	}
 
-	private static SpatialSelectorSession<String> listAtOffset(SpatialSelectorSettings.Snapshot settings,
-		InventoryListModel.Side side, double y) {
-		var session = openedList(settings, side);
-		var menu = current(session);
+	private static @NotNull SpatialSelectorSession<@NotNull String> listAtOffset(SpatialSelectorSettings.@NotNull Snapshot settings,
+		InventoryListModel.@NotNull Side side, double y) {
+		@NotNull SpatialSelectorSession<@NotNull String> session = openedList(settings, side);
+		SpatialController.@NotNull MenuView menu = current(session);
 		session.constrainPointer(new SpatialController.Viewport(1201, 201, -menu.origin().x() - 0.5, -menu.origin().y() - 0.5), 401);
-		session.moveGui(0, (menu.origin().y() + y - session.snapshot().radial().pointer().y())
-			/ settings.virtualPointerSensitivity().doubleValue(), 402);
+		// The panel midpoint is row b, 100 logical pixels below a. Only this setup move is list browsing.
+		double rows = 1 + y / 100;
+		session.moveGui(0, rows * SHORT_ROW_TRAVEL / settings.virtualPointerSensitivity().doubleValue(), 402);
+		assertPointer(session, menu.origin().x(), menu.origin().y() + y);
 		return session;
 	}
 
@@ -863,7 +951,8 @@ class SpatialSelectorSessionTest {
 		assertTrue(session.snapshot().inventoryView().backAffordance().focused());
 		session.moveGui(-sign * 15, 0, 420);
 		assertFalse(session.snapshot().inventoryView().backAffordance().focused());
-		session.moveGui(0, 110, 430);
+		session.moveGui(0, 1.1 * SHORT_ROW_TRAVEL, 430); // From 55 above the midpoint to 55 below, not the clamp.
+		assertEquals(current(session).origin().y() + 55, session.snapshot().radial().pointer().y(), 1e-9);
 		assertEquals("c", session.snapshot().inventory().selectedKey());
 		session.moveGui(sign * 54, 0, 440);
 		session.moveGui(sign * 8, 0, 480);
@@ -1082,7 +1171,7 @@ class SpatialSelectorSessionTest {
 		double axis = session.snapshot().inventory().axisX();
 		if (reach < 90) session.constrainPointer(new SpatialController.Viewport(121, 201, -axis - 0.5, -0.5), 405);
 		double stop = axis + forward * reach;
-		session.moveGui(forward * 1000, 75, 410);
+		session.moveGui(forward * 1000, 0.75 * SHORT_ROW_TRAVEL, 410);
 		assertPointer(session, stop, -25, "the same diagonal sample must still select vertically");
 		assertEquals("b", session.snapshot().inventory().selectedKey());
 		session.tick(530);
@@ -1095,7 +1184,7 @@ class SpatialSelectorSessionTest {
 		session.scrollRows(0.25, 540);
 		session.moveGui(0, -13, 550);
 		assertPointer(session, stop, 0, "the ordinary wheel lock is still enforced");
-		session.moveGui(0, -52, 560); // Net -65, with -51 remaining after unlock.
+		session.moveGui(0, -1 - 0.51 * SHORT_ROW_TRAVEL, 560); // Pay the last raw pixel, then cross the tie by 0.01 row.
 		assertPointer(session, stop, -51);
 		session.moveGui(-forward, 0, 570);
 		assertPointer(session, stop - forward, -51, "the first reverse pixel has no overshoot debt");

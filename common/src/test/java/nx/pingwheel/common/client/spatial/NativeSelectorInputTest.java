@@ -6,12 +6,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.NotNullByDefault;
+import org.jetbrains.annotations.Unmodifiable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import nx.pingwheel.common.config.InventoryInteractionMode;
 import nx.pingwheel.common.config.SpatialSelectorSettings;
@@ -94,7 +98,8 @@ class NativeSelectorInputTest {
 		assertEquals(new SpatialController.Point(2.5, 4), sink.moves.getFirst());
 	}
 
-	private static @NotNull SpatialSelectorSession<@NotNull String> mappedSession(@NotNull SpatialSelectorSettings preferences) {
+	private static @NotNull SpatialSelectorSession<@NotNull String> openMappedList(@NotNull SpatialSelectorSettings preferences,
+		int rowHeight) {
 		SpatialSelectorSession.@NotNull CapturedTarget target = new SpatialSelectorSession.CapturedTarget("ordinary", new ResolvedTarget(
 			new Target.BlockTarget("minecraft:overworld", 1, 2, 3, "minecraft:chest"),
 			TargetTypeCatalog.builtIn().findById("entity_block").orElseThrow()), Optional.of(BlockFace.NORTH), Optional.empty());
@@ -106,9 +111,17 @@ class NativeSelectorInputTest {
 				new SpatialSelectorSession.InventoryRow<>("c", "c", 1L, "minecraft:stone", Status.READY, "opaque:c")),
 			List.of(attention), attention);
 		preferences.setInventoryInteractionMode(InventoryInteractionMode.FULL_MAPPING);
-		return new SpatialSelectorSession<>(target, Map.of(), preferences.snapshot(), fence,
+		preferences.setVirtualPointerSensitivity(BigDecimal.ONE);
+		@NotNull SpatialSelectorSession<@NotNull String> session = new SpatialSelectorSession<>(target, Map.of(), preferences.snapshot(), fence,
 			(ignored, requestedFence) -> new SpatialSelectorSession.ContentProjection<>(fence, 1, false, Status.READY, List.of(), preview),
-			new SpatialSelectorSession.ListGeometry(3, 180, 17, 20, 19, 85));
+			new SpatialSelectorSession.ListGeometry(3, 180, 17, rowHeight, 19, 85));
+		session.open(0);
+		session.moveGui(100, -100, 1);
+		session.tick(121);
+		session.moveGui(100, 0, 122);
+		session.tick(242);
+		assertTrue(session.snapshot().inventory().open());
+		return session;
 	}
 
 	@ParameterizedTest @CsvSource({"0, a", "0.25, a", "1, b"})
@@ -116,14 +129,7 @@ class NativeSelectorInputTest {
 		@NotNull SpatialSelectorSettings preferences = navigationPreferences();
 		preferences.setGestureAwarenessEnabled(true);
 		preferences.setContentIntentEnabled(true);
-		preferences.setVirtualPointerSensitivity(BigDecimal.ONE);
-		@NotNull SpatialSelectorSession<@NotNull String> session = mappedSession(preferences);
-		session.open(0);
-		session.moveGui(100, -100, 1);
-		session.tick(121);
-		session.moveGui(100, 0, 122);
-		session.tick(242);
-		assertTrue(session.snapshot().inventory().open());
+		@NotNull SpatialSelectorSession<@NotNull String> session = openMappedList(preferences, 20);
 		assertNull(session.snapshot().viewport());
 		NativeSelectorInput.@NotNull Frame frame = frame(1200, 600, true, false);
 		@NotNull NativeSelectorInput input = new NativeSelectorInput(session);
@@ -144,50 +150,82 @@ class NativeSelectorInputTest {
 		assertEquals(key, session.snapshot().inventoryView().retainedRowKey());
 	}
 
+	private static @NotNull Stream<@NotNull Arguments> mappedNativeHalfSteps() {
+		// Absolute native positions, starting with the baseline. At 3×, 22 pixels cover a third of the
+		// full-size row height (the a/b tie). At 1× they cover the full height (the b/c tie).
+		return Stream.of(
+			Arguments.of(201, 3, -50, "b", List.of(300.0, 322.0)),
+			Arguments.of(201, 3, -50, "b", IntStream.rangeClosed(300, 322).asDoubleStream().boxed().toList()),
+			Arguments.of(201, 3, -50, "a", List.of(300.0, Math.nextDown(322.0))),
+			Arguments.of(360, 3, -90.25, "b", List.of(0.0, 22.0)),
+			Arguments.of(360, 3, -90.25, "b", List.of(0.0, 3.0, 22.0)),
+			Arguments.of(360, 3, -90.25, "b", IntStream.rangeClosed(0, 22).asDoubleStream().boxed().toList()),
+			Arguments.of(360, 3, -90.25, "a", List.of(0.0, Math.nextDown(22.0))),
+			Arguments.of(720, 1, 179.25, "c", List.of(0.0, 22.0)),
+			Arguments.of(720, 1, 179.25, "c", List.of(0.0, 9.0, 22.0)));
+	}
+
+	@ParameterizedTest @MethodSource("mappedNativeHalfSteps")
+	void nativeSplitsPreserveMappedHalfStepsAndTheirUpperNeighborOnRelease(int height, int scale, double tieY,
+		@NotNull String key, @NotNull @Unmodifiable List<@NotNull Double> positions) {
+		@NotNull SpatialSelectorSession<@NotNull String> session = openMappedList(navigationPreferences(), 22);
+		session.constrainPointer(new SpatialController.Viewport(600, height, -200, height % 2 == 0 ? 0 : -0.5), 243);
+		NativeSelectorInput.@NotNull Frame frame = new NativeSelectorInput.Frame(7, 600 * scale, height * scale, 600, height, true, false);
+		@NotNull NativeSelectorInput input = new NativeSelectorInput(session);
+		input.open();
+		long now = 300;
+		for (double y : positions) assertTrue(input.onMove(7, 300 * scale, y, frame, now++));
+		long releaseAt = now;
+		SpatialSelectorSession.@NotNull Snapshot hit = session.snapshot();
+		double center = hit.inventoryView().mapping().center();
+		assertAll("logical Y = " + hit.radial().pointer().y(),
+			() -> assertEquals(tieY, hit.radial().pointer().y(), 1e-9),
+			() -> {
+				if (key.equals("a")) assertTrue(center < 0.5, "the native neighbor is genuinely short of the tie");
+				else assertEquals(scale == 3 ? 0.5 : 1.5, center);
+			},
+			() -> assertEquals(key, hit.inventory().selectedKey()),
+			() -> assertEquals("opaque:" + key, assertInstanceOf(SelectorIntent.SelectInventory.class, session.releaseIntent(releaseAt)).reference()));
+	}
+
 	@Test
 	void ownedGuiScaledNativePositionsMoveListPointerAcrossAbsoluteEndpointsWithoutHandoffTravel() {
-		@NotNull SpatialSelectorSettings preferences = navigationPreferences();
-		@NotNull SpatialSelectorSession<@NotNull String> session = mappedSession(preferences);
-		session.open(0);
-		long contentMoveAt = 1L;
-		session.moveGui(100, -100, contentMoveAt);
-		long contentEnteredAt = contentMoveAt + preferences.getDwellMillis();
-		session.tick(contentEnteredAt);
-		long inventoryMoveAt = contentEnteredAt + 1L;
-		session.moveGui(100, 0, inventoryMoveAt);
-		long inventoryEnteredAt = inventoryMoveAt + preferences.getDwellMillis();
-		session.tick(inventoryEnteredAt);
-		assertTrue(session.snapshot().inventory().open());
+		@NotNull SpatialSelectorSession<@NotNull String> session = openMappedList(navigationPreferences(), 20);
 		double axis = session.snapshot().radial().pointer().x();
-		session.constrainPointer(new SpatialController.Viewport(600, 81, -axis, -0.5), inventoryEnteredAt + 1L);
-		var pointer = session.snapshot().radial().pointer(); var trail = session.snapshot().radial().trail();
-		var owned = frame(1200, 600, true, false);
-		var input = new NativeSelectorInput(session); input.open();
-		input.onMove(7, 100, 100, owned, inventoryEnteredAt + 2L); // prime, not input
-		input.onMove(8, 100, 10000, owned, inventoryEnteredAt + 3L); // foreign window, not a new baseline
-		input.onMove(7, 100, 138, owned, inventoryEnteredAt + 4L); // 38 window px = 19 GUI px, below the absolute first-row boundary
+		session.constrainPointer(new SpatialController.Viewport(600, 81, -axis, -0.5), 243);
+		SpatialController.@NotNull Snapshot start = session.snapshot().radial();
+		assertEquals(-40, start.pointer().y());
+		NativeSelectorInput.@NotNull Frame owned = new NativeSelectorInput.Frame(7, 1800, 243, 600, 81, true, false);
+		@NotNull NativeSelectorInput input = new NativeSelectorInput(session);
+		input.open();
+		input.onMove(7, 100, 100, owned, 244); // prime, not input
+		input.onMove(8, 100, 10000, owned, 245); // foreign window, not a new baseline
+		// At 3× GUI scale the first tie takes 20 window pixels, not 20 GUI pixels.
+		input.onMove(7, 100, 119, owned, 246);
 		assertEquals("a", session.snapshot().inventory().selectedKey());
-		input.onMove(7, 100, 140, owned, inventoryEnteredAt + 5L);
+		input.onMove(7, 100, 120, owned, 247);
+		assertEquals(-20, session.snapshot().radial().pointer().y());
 		assertEquals("b", session.snapshot().inventory().selectedKey());
-		var rescaled = new NativeSelectorInput.Frame(7, 1200, 800, 300, 200, true, false);
-		input.onMove(7, -4000, -4000, rescaled, inventoryEnteredAt + 6L);
+		NativeSelectorInput.@NotNull Frame rescaled = new NativeSelectorInput.Frame(7, 1200, 162, 600, 81, true, false);
+		input.onMove(7, -4000, -4000, rescaled, 248);
 		assertEquals("b", session.snapshot().inventory().selectedKey(), "scale handoff cannot synthesize reverse travel");
-		input.onMove(7, -4000, -3840, rescaled, inventoryEnteredAt + 7L); // 160 window px = 40 GUI px
+		assertEquals(-20, session.snapshot().radial().pointer().y());
+		input.onMove(7, -4000, -3960, rescaled, 249); // At 2×, 40 window pixels cover a full row height: 1.5 rows.
+		assertEquals(40, session.snapshot().radial().pointer().y());
 		assertEquals("c", session.snapshot().inventory().selectedKey());
-		var unowned = new NativeSelectorInput.Frame(7, 1200, 800, 300, 200, true, false, false);
-		assertFalse(input.onMove(7, 5000, 5000, unowned, inventoryEnteredAt + 8L));
-		input.onMove(7, 2000, 2000, rescaled, inventoryEnteredAt + 9L);
+		NativeSelectorInput.@NotNull Frame unowned = new NativeSelectorInput.Frame(7, 1200, 162, 600, 81, true, false, false);
+		assertFalse(input.onMove(7, 5000, 5000, unowned, 250));
+		input.onMove(7, 2000, 2000, rescaled, 251);
 		assertEquals("c", session.snapshot().inventory().selectedKey());
-		input.onMove(7, 2000, 1840, rescaled, inventoryEnteredAt + 10L);
+		input.onMove(7, 2000, 1960, rescaled, 252);
 		assertEquals("b", session.snapshot().inventory().selectedKey(), "native reversal moves immediately from the endpoint");
-		input.synchronize(new NativeSelectorInput.Frame(7, 1200, 800, 300, 200, false, false));
-		input.onMove(7, -1000, -1000, rescaled, inventoryEnteredAt + 11L);
+		input.synchronize(new NativeSelectorInput.Frame(7, 1200, 162, 600, 81, false, false));
+		input.onMove(7, -1000, -1000, rescaled, 253);
 		assertEquals("b", session.snapshot().inventory().selectedKey(), "focus handoff primes without travel");
-		assertEquals(pointer.x(), session.snapshot().radial().pointer().x());
-		assertEquals(pointer.y() + 20, session.snapshot().radial().pointer().y());
-		assertEquals(trail, session.snapshot().radial().trail());
-		var intent = assertInstanceOf(SelectorIntent.SelectInventory.class, session.releaseIntent(inventoryEnteredAt + 12L));
-		assertEquals("opaque:b", intent.reference());
+		assertEquals(start.pointer().x(), session.snapshot().radial().pointer().x());
+		assertEquals(-20, session.snapshot().radial().pointer().y());
+		assertEquals(start.trail(), session.snapshot().radial().trail());
+		assertEquals("opaque:b", assertInstanceOf(SelectorIntent.SelectInventory.class, session.releaseIntent(254)).reference());
 	}
 
 	private static @NotNull SpatialSelectorSession<@NotNull String> openFreeListAtScaleThree(@NotNull BigDecimal sensitivity,

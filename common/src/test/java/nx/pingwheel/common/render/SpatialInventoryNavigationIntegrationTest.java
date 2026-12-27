@@ -269,12 +269,18 @@ class SpatialInventoryNavigationIntegrationTest {
 		double backSign() {
 			return snapshot().inventory().direction().back() == InventoryListModel.Side.LEFT ? -1.0 : 1.0;
 		}
-		double optionStep() { return (nativeFrame.guiHeight() - 1.0) / (snapshot().inventory().entries().size() - 1.0); }
+		double pointerStep() { return (nativeFrame.guiHeight() - 1.0) / (snapshot().inventory().entries().size() - 1.0); }
+		/** Raw GUI travel per row, not the hidden pointer's spacing or a side gesture distance. */
+		double mouseStep() {
+			return Math.min(pointerStep(), geometry.rowHeight() / 1.5) / settings.virtualPointerSensitivity().doubleValue();
+		}
+		double pointerScreenY() {
+			SpatialSelectorSession.@NotNull Snapshot state = snapshot();
+			return state.radial().pointer().y() + state.viewport().centerY() + state.viewport().viewY();
+		}
 		/** Exercise only real native Y input after callers have explicitly paid any wheel lock. */
-		void moveToOption(int index) {
-			var state = snapshot();
-			double screenY = state.radial().pointer().y() + state.viewport().centerY() + state.viewport().viewY();
-			move(0, index * optionStep() - screenY, now + 1);
+		void moveToOption(double index) {
+			move(0, (index - pointerScreenY() / pointerStep()) * mouseStep(), now + 1);
 		}
 		/** Reach the actual logical panel edge, then pay the requested exterior distance. */
 		void side(double sign, double exterior) {
@@ -395,6 +401,9 @@ class SpatialInventoryNavigationIntegrationTest {
 				assertNotNull(selection.outlineColor());
 				assertEquals(panel.x(), frame.x(), 1e-8);
 				assertEquals(panel.y(), frame.y(), 1e-8, "the release frame stays fixed even while its row moves");
+				assertEquals(panel.scale(), frame.scale(), 1e-8, "only the panel transition scales the fixed frame");
+				assertEquals(geometry.width(), selection.width(), 1e-8);
+				assertEquals(geometry.rowHeight(), selection.height(), 1e-8);
 			}
 		}
 		void assertSelected(int expected) {
@@ -698,8 +707,9 @@ class SpatialInventoryNavigationIntegrationTest {
 		assertEquals(0, f.painter.mappedPointerY(), 1e-8);
 		double middle = f.nativeFrame.guiHeight() / 2.0;
 		assertEquals(middle, paintedRowY(f.painter, "k0"), 1e-8);
-		// Thirty entries span 29 intervals. A quarter of the screen maps to 7.25, above the panel.
+		// Thirty entries in 400px already beat the mouse speed floor. A quarter screen maps to 7.25.
 		double quarterScreen = (f.nativeFrame.guiHeight() - 1.0) / 4;
+		assertTrue(f.pointerStep() < f.geometry.rowHeight() / 1.5);
 		f.move(0, quarterScreen, f.now + 1);
 		f.frame(f.now);
 		f.assertWindow(5.25);
@@ -712,7 +722,7 @@ class SpatialInventoryNavigationIntegrationTest {
 		f.frame(f.now);
 		f.assertWindow(5.75);
 		f.assertDirectRow(8);
-		assertEquals(quarterScreen + f.optionStep() / 2, f.painter.mappedPointerY(), 1e-8, "one half-step moves the logical pointer immediately");
+		assertEquals(quarterScreen + f.pointerStep() / 2, f.painter.mappedPointerY(), 1e-8, "one half-step moves the logical pointer immediately");
 		assertTrue(f.painter.mappedPointerY() < inventoryLayer(f.painter, SpatialOverlayRenderer.HeaderPaint.class).y(),
 			"no Free row hit at this screen height");
 		f.frame(f.now + 150);
@@ -722,8 +732,31 @@ class SpatialInventoryNavigationIntegrationTest {
 		f.frame(f.now);
 		f.assertWindow(5.75);
 		f.assertDirectRow(8);
-		assertEquals(quarterScreen + f.optionStep() / 2, f.painter.mappedPointerY(), 1e-8, "Full Mapping suppresses mouse drift after scrolling");
+		assertEquals(quarterScreen + f.pointerStep() / 2, f.painter.mappedPointerY(), 1e-8, "Full Mapping suppresses mouse drift after scrolling");
 		assertEquals("opaque:k8", assertInstanceOf(SelectorIntent.SelectInventory.class, f.session.releaseIntent(f.now + 1)).reference());
+	}
+
+	@Test
+	void sparseMappingSpeedsUpOnlyMouseTravelBeforeSensitivityAndKeepsTheWheelOnScreenSteps() {
+		@NotNull Fixture f = new Fixture(800, 581, true, 0, 20, false, true, 0.5, 0.3,
+			(@NotNull SpatialSelectorSettings settings) -> settings.setVirtualPointerSensitivity(new BigDecimal("0.75")));
+		f.openList(false);
+		// 29 screen intervals of 20px. At 0.75 sensitivity a full row of raw mouse travel moves 1.125 rows.
+		assertEquals(20, f.pointerStep());
+		assertTrue(f.geometry.rowHeight() < 1.5 * f.pointerStep());
+		double halfRow = f.geometry.rowHeight() / 2;
+		f.move(0, halfRow, f.now + 1);
+		f.frame(f.now);
+		assertEquals(11.25, f.painter.mappedPointerY(), 1e-8);
+		f.move(0, halfRow, f.now + 1);
+		f.frame(f.now);
+		f.assertDirectRow(1);
+		assertEquals(22.5, f.painter.mappedPointerY(), 1e-8, "a scaled off-center row must not change the next mouse step");
+		f.scroll(0.5);
+		f.frame(f.now);
+		f.assertDirectRow(2);
+		assertEquals(32.5, f.painter.mappedPointerY(), 1e-8, "the wheel adds half a logical interval without either mouse multiplier");
+		assertEquals("opaque:k2", assertInstanceOf(SelectorIntent.SelectInventory.class, f.session.releaseIntent(f.now)).reference());
 	}
 
 	@ParameterizedTest
@@ -734,7 +767,7 @@ class SpatialInventoryNavigationIntegrationTest {
 		f.moveToOption(7);
 		f.frame(f.now + 180);
 		if (wheel) f.scroll(0.75);
-		else f.move(0, 0.75 * f.optionStep(), f.now + 1);
+		else f.move(0, 0.75 * f.mouseStep(), f.now + 1);
 		long moved = f.now;
 		f.frame(moved);
 		f.assertDirectRow(8);
@@ -753,7 +786,7 @@ class SpatialInventoryNavigationIntegrationTest {
 			f.frame(moved + elapsed);
 			f.assertDirectRow(8);
 			f.assertWindow(5.75);
-			assertEquals(7.75 * f.optionStep(), f.painter.mappedPointerY(), 1e-8);
+			assertEquals(7.75 * f.pointerStep(), f.painter.mappedPointerY(), 1e-8);
 			double delta = paintedRowY(f.painter, "k8") - middle;
 			if (reduced) assertEquals(0, delta, 1e-8);
 			else if (elapsed == 210) assertTrue(delta > 0 && delta < fractional - middle,
@@ -778,7 +811,7 @@ class SpatialInventoryNavigationIntegrationTest {
 		f.openList(false);
 		assertEquals(slots, f.geometry.visibleRows());
 		// The same sub-quarter wheel fraction straddles the visual threshold on these two strips.
-		double position = 7.2275;
+		double position = 7.248;
 		f.scroll(position);
 		long moved = f.now;
 		double window = f.snapshot().inventory().windowStart();
@@ -796,7 +829,7 @@ class SpatialInventoryNavigationIntegrationTest {
 			f.frame(moved + elapsed);
 			f.assertDirectRow(7);
 			f.assertWindow(window);
-			assertEquals(position * f.optionStep(), f.painter.mappedPointerY(), 1e-8);
+			assertEquals(position * f.pointerStep(), f.painter.mappedPointerY(), 1e-8);
 			assertEquals(frame.y(), inventoryLayer(f.painter, SpatialOverlayRenderer.InventorySelectionPaint.class).y(), 1e-8);
 			double next = frame.y() - paintedRowY(f.painter, "k7");
 			if (elapsed == 210) assertTrue(next > 0 && next < gap, "ease instead of snapping");
@@ -1211,7 +1244,8 @@ class SpatialInventoryNavigationIntegrationTest {
 				settings.setDwellMillis(400);
 			});
 		f.openList(false, leftEntry);
-		f.move(0, 7.75 * f.optionStep(), f.now + 1);
+		f.moveToOption(7.75);
+		assertEquals(7.75 * f.pointerStep(), f.pointerScreenY(), 1e-8);
 		f.side(leftEntry ? -1 : 1, 61);
 		assertNull(f.snapshot().inventoryView().retainedRowKey());
 		f.move(0, 90, f.now + 80);
@@ -1735,13 +1769,13 @@ class SpatialInventoryNavigationIntegrationTest {
 		f.scroll(0.75);
 		f.frame(f.now);
 		f.assertDirectRow(1);
-		assertEquals(0.75 * f.optionStep(), f.painter.mappedPointerY(), 1e-8);
+		assertEquals(0.75 * f.pointerStep(), f.painter.mappedPointerY(), 1e-8);
 		f.resize(640, 360);
-		assertEquals(0.75 * f.optionStep(), f.painter.mappedPointerY(), 1e-8, "resize rescales the unsnapped position");
+		assertEquals(0.75 * f.pointerStep(), f.painter.mappedPointerY(), 1e-8, "resize rescales the unsnapped position");
 		f.scroll(0.25);
 		f.frame(f.now);
 		f.assertDirectRow(1);
-		assertEquals(f.optionStep(), f.painter.mappedPointerY(), 1e-8, "the next fraction continues from the pre-resize position");
+		assertEquals(f.pointerStep(), f.painter.mappedPointerY(), 1e-8, "the next fraction continues from the pre-resize position");
 		f.side(f.backSign(), f.settings.stroke() + 1);
 		long started = f.now;
 		f.frame(started + f.settings.effectiveBackDwellMillis() / 2);
