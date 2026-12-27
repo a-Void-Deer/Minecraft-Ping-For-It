@@ -21,7 +21,7 @@ final class InventoryWheelMotion {
 	private static final @NotNull BigDecimal TAIL_OFFSET = BigDecimal.valueOf(3L * WHEEL_DELTA);
 	// Use 8 * WHEEL_DELTA² units per row so even the quadratic integral needs no division.
 	private static final @NotNull BigDecimal UNITS_PER_TICK = BigDecimal.valueOf(8L * WHEEL_DELTA);
-	private static final @NotNull BigDecimal UNITS_PER_ROW = UNITS_PER_TICK.multiply(TICKS_PER_STEP);
+	static final @NotNull BigDecimal UNITS_PER_ROW = UNITS_PER_TICK.multiply(TICKS_PER_STEP);
 	private static final @NotNull BigInteger RECURRING_FACTOR = BigInteger.valueOf(9);
 	private static final int MAX_INPUT_SCALE = BigDecimal.valueOf(Double.MIN_VALUE).scale();
 
@@ -118,6 +118,11 @@ final class InventoryWheelMotion {
 
 	/** Scale the exact integral before converting the accumulated motion to rows. */
 	@NotNull BigDecimal exactDisplacement(double rows, long nowMillis) {
+		return project(signedUnits(rows, nowMillis));
+	}
+
+	/** Full Mapping consumes the integral directly, before a recurring tick fraction is rounded. */
+	@NotNull BigDecimal signedUnits(double rows, long nowMillis) {
 		if (!Double.isFinite(rows) || rows == 0) return BigDecimal.ZERO;
 		if (positive != (rows > 0) || nowMillis < lastMillis) reset();
 		positive = rows > 0;
@@ -136,7 +141,7 @@ final class InventoryWheelMotion {
 			travel = travel.add(extra.multiply(acceleration));
 			remember(nowMillis, ticks);
 		}
-		@NotNull BigDecimal scaled = project(travel.multiply(sensitivity));
+		@NotNull BigDecimal scaled = travel.multiply(sensitivity);
 		return rows < 0 ? scaled.negate() : scaled;
 	}
 

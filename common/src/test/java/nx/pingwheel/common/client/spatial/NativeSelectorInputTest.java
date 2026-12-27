@@ -295,23 +295,29 @@ class NativeSelectorInputTest {
 		return session;
 	}
 
+	private static SpatialSelectorSession.@NotNull ContentProjection<@NotNull String> mappedProjection(int rows, long revision) {
+		@NotNull PingType attention = PingTypeCatalog.builtIn().findById("attention").orElseThrow();
+		SpatialSelectorSession.@NotNull InventoryPreview<@NotNull String> preview = new SpatialSelectorSession.InventoryPreview<>("inventory", Status.READY,
+			IntStream.range(0, rows).mapToObj(i -> new SpatialSelectorSession.InventoryRow<>("k" + i, "k" + i, 100L - i,
+				"minecraft:stone", Status.READY, "ref:k" + i)).toList(), List.of(attention), attention);
+		return new SpatialSelectorSession.ContentProjection<>(new SpatialSelectorSession.ContentFence(31, 42, 53, "ordinary"),
+			revision, false, Status.READY, List.of(), preview);
+	}
+
 	private static @NotNull SpatialSelectorSession<@NotNull String> openListAtScaleThree(@NotNull InventoryInteractionMode mode,
 		@NotNull BigDecimal sensitivity, int rows, double originY, SpatialSelectorSession.@NotNull ListGeometry geometry) {
 		SpatialSelectorSession.@NotNull CapturedTarget target = new SpatialSelectorSession.CapturedTarget("ordinary", new ResolvedTarget(
 			new Target.BlockTarget("minecraft:overworld", 1, 2, 3, "minecraft:chest"),
 			TargetTypeCatalog.builtIn().findById("entity_block").orElseThrow()), Optional.of(BlockFace.NORTH), Optional.empty());
-		SpatialSelectorSession.@NotNull ContentFence fence = new SpatialSelectorSession.ContentFence(31, 42, 53, "ordinary");
-		@NotNull PingType attention = PingTypeCatalog.builtIn().findById("attention").orElseThrow();
-		SpatialSelectorSession.@NotNull InventoryPreview<@NotNull String> preview = new SpatialSelectorSession.InventoryPreview<>("inventory", Status.READY,
-			IntStream.range(0, rows).mapToObj(i -> new SpatialSelectorSession.InventoryRow<>("k" + i, "k" + i, 100L - i,
-				"minecraft:stone", Status.READY, "ref:k" + i)).toList(), List.of(attention), attention);
+		SpatialSelectorSession.@NotNull ContentProjection<@NotNull String> initial = mappedProjection(rows, 1);
+		SpatialSelectorSession.@NotNull ContentFence fence = initial.fence();
 		@NotNull SpatialSelectorSettings preferences = navigationPreferences();
 		preferences.setInventoryInteractionMode(mode);
 		preferences.setVirtualPointerSensitivity(sensitivity);
 		preferences.setGestureAwarenessEnabled(false);
 		if (mode == InventoryInteractionMode.FULL_MAPPING) preferences.setReduceMotion(true); // No wheel glide over the logical center.
 		@NotNull SpatialSelectorSession<@NotNull String> session = new SpatialSelectorSession<>(target, Map.of(), preferences.snapshot(), fence,
-			(ignored, requestedFence) -> new SpatialSelectorSession.ContentProjection<>(fence, 1, false, Status.READY, List.of(), preview), geometry);
+			(ignored, requestedFence) -> initial, geometry);
 		session.open(0);
 		session.constrainPointer(new SpatialController.Viewport(640, 360, -240, -originY), 1);
 		double scale = sensitivity.doubleValue();
@@ -397,6 +403,82 @@ class NativeSelectorInputTest {
 			() -> assertEquals(side, Double.compare(hit.radial().pointer().y(), tieY)),
 			() -> assertEquals(key, hit.inventory().selectedKey()),
 			() -> assertEquals("ref:" + key, assertInstanceOf(SelectorIntent.SelectInventory.class, session.releaseIntent(330)).reference()));
+	}
+
+	private static void assertMappedMidpoint(@NotNull SpatialSelectorSession<@NotNull String> session, int side, long nowMillis) {
+		SpatialSelectorSession.@NotNull Snapshot hit = session.snapshot();
+		@NotNull String key = side < 0 ? "k1" : "k2";
+		assertAll(() -> assertEquals(side, Double.compare(hit.inventoryView().mapping().center(), 1.5)),
+			() -> assertEquals(key, hit.inventory().selectedKey()),
+			() -> assertEquals("ref:" + key, assertInstanceOf(SelectorIntent.SelectInventory.class, session.releaseIntent(nowMillis)).reference()));
+	}
+
+	private static @NotNull Stream<@NotNull Arguments> fullMappingSpeedChangeMidpoints() {
+		// 32 rows at 2×: one wheel step adds 1 row; 36 native pixels spend 28 unlocking and
+		// cover 4 × 1.5 / 22 = 3/11 rows. After 50 rows, 5 more native pixels cover
+		// 2.5 × 49 / 539 = 5/22 rows. 1 + 3/11 + 5/22 = 1.5.
+		return Stream.of(
+			Arguments.of(581.0, 0),
+			Arguments.of(Math.nextDown(581.0), -1),
+			Arguments.of(Math.nextUp(581.0), 1));
+	}
+
+	@ParameterizedTest @MethodSource("fullMappingSpeedChangeMidpoints")
+	void fullMappingSpeedChangeKeepsTheExactMidpointAndItsNeighbors(double endY, int side) {
+		@NotNull SpatialSelectorSession<@NotNull String> session = openListAtScaleThree(InventoryInteractionMode.FULL_MAPPING,
+			BigDecimal.ONE, 32, 0, new SpatialSelectorSession.ListGeometry(5, 160, 35, 22, 15, 60));
+		session.constrainPointer(new SpatialController.Viewport(960, 540, -240, 0), 275);
+		NativeSelectorInput.@NotNull Frame frame = new NativeSelectorInput.Frame(7, 1920, 1080, 960, 540, true, false);
+		@NotNull NativeSelectorInput input = new NativeSelectorInput(session);
+		input.open();
+		input.prime(960, 540, frame);
+		assertTrue(input.onScroll(7, 0, -1, frame, 280));
+		assertTrue(input.onMove(7, 960, 576, frame, 300));
+		assertEquals(1 + 3.0 / 11, session.snapshot().inventoryView().mapping().center(), 1e-12);
+		assertTrue(session.updateContent(mappedProjection(50, 2), 310));
+		assertEquals(1 + 3.0 / 11, session.snapshot().inventoryView().mapping().center(), 1e-12);
+		assertTrue(input.onMove(7, 960, endY, frame, 320));
+		assertMappedMidpoint(session, side, 321);
+	}
+
+	private static @NotNull Stream<@NotNull Arguments> fullMappingUnlockAfterFractionalWheelMidpoints() {
+		// 3×, 11 rows of height 24: 40/120 row leaves the pointer at 1/3. Of 98 native
+		// pixels, 42 unlock; the remaining 56/3 GUI cover (56/3) × 1.5 / 24 = 56/48 = 7/6
+		// rows. 1/3 + 7/6 = 1.5.
+		return Stream.of(
+			Arguments.of(638.0, 0),
+			Arguments.of(Math.nextDown(638.0), -1),
+			Arguments.of(Math.nextUp(638.0), 1));
+	}
+
+	@ParameterizedTest @MethodSource("fullMappingUnlockAfterFractionalWheelMidpoints")
+	void fullMappingUnlockAfterFractionalWheelKeepsTheExactMidpointAndItsNeighbors(double endY, int side) {
+		@NotNull SpatialSelectorSession<@NotNull String> session = openListAtScaleThree(InventoryInteractionMode.FULL_MAPPING,
+			BigDecimal.ONE, 11, 0, new SpatialSelectorSession.ListGeometry(5, 160, 38, 24, 38, 60));
+		NativeSelectorInput.@NotNull Frame frame = new NativeSelectorInput.Frame(7, 1920, 1080, 640, 360, true, false);
+		@NotNull NativeSelectorInput input = new NativeSelectorInput(session);
+		input.open();
+		input.prime(960, 540, frame);
+		assertTrue(input.onScroll(7, 0, -40 / 120.0, frame, 280));
+		assertEquals(1.0 / 3, session.snapshot().inventoryView().mapping().center(), 1e-12);
+		assertTrue(input.onMove(7, 960, endY, frame, 300));
+		assertMappedMidpoint(session, side, 301);
+	}
+
+	@Test
+	void fullMappingMouseTravelThenFractionalWheelKeepsTheMidpoint() {
+		// Reverse handoff at the same geometry: 56 native pixels are 56/3 GUI pixels, or
+		// (56/3) × 1.5 / 24 = 7/6 rows. Scrolling 40/120 adds 1/3; 7/6 + 1/3 = 1.5.
+		@NotNull SpatialSelectorSession<@NotNull String> session = openListAtScaleThree(InventoryInteractionMode.FULL_MAPPING,
+			BigDecimal.ONE, 11, 0, new SpatialSelectorSession.ListGeometry(5, 160, 38, 24, 38, 60));
+		NativeSelectorInput.@NotNull Frame frame = new NativeSelectorInput.Frame(7, 1920, 1080, 640, 360, true, false);
+		@NotNull NativeSelectorInput input = new NativeSelectorInput(session);
+		input.open();
+		input.prime(960, 540, frame);
+		assertTrue(input.onMove(7, 960, 596, frame, 280));
+		assertEquals(7.0 / 6, session.snapshot().inventoryView().mapping().center(), 1e-12);
+		assertTrue(input.onScroll(7, 0, -40 / 120.0, frame, 300));
+		assertMappedMidpoint(session, 0, 301);
 	}
 
 	@Test void newRowMetricsRebaseMappedTravelButKeepPartialRawWheelUnlock() {

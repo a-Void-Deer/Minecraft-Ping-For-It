@@ -1,6 +1,8 @@
 package nx.pingwheel.common.client.spatial;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.math.MathContext;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumSet;
@@ -90,6 +92,34 @@ public final class InventoryListModel {
 		}
 	}
 
+	/** Full Mapping must keep recurring fractions across input handoffs and changes of mouse speed. */
+	@NotNullByDefault
+	record MappedRow(@NotNull BigInteger numerator, @NotNull BigInteger denominator) {
+		static final @NotNull MappedRow ZERO = new MappedRow(BigInteger.ZERO, BigInteger.ONE);
+
+		@NotNull MappedRow plus(@NotNull BigDecimal travel, @NotNull BigDecimal unitsPerRow) {
+			// Express both in the same decimal units, then reduce the sum so repeated samples
+			// at the same rate do not keep multiplying the denominator.
+			int scale = Math.max(travel.scale(), unitsPerRow.scale());
+			@NotNull BigInteger units = unitsPerRow.setScale(scale).unscaledValue();
+			@NotNull BigInteger n = numerator.multiply(units).add(travel.setScale(scale).unscaledValue().multiply(denominator));
+			@NotNull BigInteger d = denominator.multiply(units);
+			@NotNull BigInteger gcd = n.gcd(d);
+			return new MappedRow(n.divide(gcd), d.divide(gcd));
+		}
+
+		@NotNull MappedRow clamp(int last) {
+			if (numerator.signum() <= 0 || last == 0) return ZERO;
+			@NotNull BigInteger end = BigInteger.valueOf(last);
+			return numerator.compareTo(end.multiply(denominator)) >= 0 ? new MappedRow(end, BigInteger.ONE) : this;
+		}
+
+		/** Round the clamped, nonnegative row to the nearest index. An exact half rounds up. */
+		int nearest() {
+			return numerator.add(denominator.shiftRight(1)).divide(denominator).intValueExact();
+		}
+	}
+
 	@NotNullByDefault
 	private static final class Row {
 		final @NotNull InventoryResourceKind resourceKind;
@@ -120,10 +150,12 @@ public final class InventoryListModel {
 	private boolean backHoverFocused;
 	private long nextSequence;
 	private @Nullable String selectedKey;
-	/** Free: window start. Full Mapping: mapped row, even when the whole list fits. */
+	/** Free: window start. Full Mapping: projection for display and movement comparisons only. */
 	private double position;
-	/** Exact origin for the next relative scroll. Absolute placement starts a new accumulation. */
+	/** Free window accumulation. Full Mapping keeps its exact row even after a wheel sample ends. */
 	private @Nullable BigDecimal scrollPosition;
+	private @NotNull MappedRow mappedRow = MappedRow.ZERO;
+	private boolean mappedWheelSample;
 	private double axisX;
 	private double glideBaseY;
 	private @NotNull Direction direction = new Direction(Side.LEFT, Side.RIGHT);
@@ -171,8 +203,7 @@ public final class InventoryListModel {
 		scrolledKinds.clear();
 		backHoverFocused = false;
 		nextSequence = 0L;
-		position = 0;
-		scrollPosition = null;
+		resetPosition();
 		selectedKey = null;
 		rows.clear();
 		byKey.clear();
@@ -199,8 +230,14 @@ public final class InventoryListModel {
 		rows.clear();
 		byKey.clear();
 		selectedKey = null;
+		resetPosition();
+	}
+
+	private void resetPosition() {
 		position = 0;
 		scrollPosition = null;
+		mappedRow = MappedRow.ZERO;
+		mappedWheelSample = false;
 	}
 
 	/**
@@ -326,16 +363,17 @@ public final class InventoryListModel {
 
 	private void restorePosition(int oldIndex, int oldCapacity) {
 		int index = selectedIndex();
+		if (!freeMode()) {
+			int shift = oldIndex >= 0 && index >= 0 ? index - oldIndex : 0;
+			if (shift != 0) setMapped(mappedRow.plus(BigDecimal.valueOf(shift), BigDecimal.ONE), false);
+			else if (position >= limit()) setMapped(mappedRow, false);
+			return;
+		}
 		double next = position;
-		if (freeMode()) {
-			// A window may scroll past the old selection before the caller refreshes the hit.
-			double slot = oldIndex - position;
-			if (index >= 0 && slot > -1 && slot < oldCapacity && (index != oldIndex || slot >= visibleRows)) {
-				next = restoredStart(index, slot, rows.size(), visibleRows);
-			}
-		} else if (oldIndex >= 0 && index >= 0 && index != oldIndex) {
-			// Translation to a larger index can round the last representable point up to a tie.
-			next = Math.min(position + (index - oldIndex), Math.nextDown(index + 0.5));
+		// A window may scroll past the old selection before the caller refreshes the hit.
+		double slot = oldIndex - position;
+		if (index >= 0 && slot > -1 && slot < oldCapacity && (index != oldIndex || slot >= visibleRows)) {
+			next = restoredStart(index, slot, rows.size(), visibleRows);
 		}
 		if (next != position || position > limit()) setPosition(next);
 	}
@@ -446,21 +484,38 @@ public final class InventoryListModel {
 		return Double.isFinite(rows) && rows != 0 && scrollBy(BigDecimal.valueOf(rows));
 	}
 
-	/** No relative input carries across an absolute placement or a clamped endpoint. */
+	/** A new absolute placement or a clamped endpoint ends a wheel sample, not the row coordinate. */
+	boolean continuesWheelSample() {
+		return freeMode() ? scrollPosition != null : mappedWheelSample;
+	}
+
 	@Nullable BigDecimal scrollPosition() {
 		return scrollPosition;
 	}
 
+	@NotNull MappedRow mappedRow() {
+		return mappedRow;
+	}
+
+	boolean scrollMapped(@NotNull BigDecimal travel, @NotNull BigDecimal unitsPerRow) {
+		if (freeMode() || rows.isEmpty() || travel.signum() == 0) return false;
+		double before = position;
+		markScrolled();
+		setMapped(mappedRow.plus(travel, unitsPerRow), true);
+		markScrolled();
+		return position != before;
+	}
+
 	boolean scrollBy(@NotNull BigDecimal delta) {
+		if (!freeMode()) return scrollMapped(delta, BigDecimal.ONE);
 		if (rows.isEmpty() || delta.signum() == 0) return false;
 		double before = position;
 		@NotNull BigDecimal start = scrollPosition == null ? BigDecimal.valueOf(before) : scrollPosition;
 		// Clamp the sum, not just its projection, so reversal or growth never spends overshoot.
 		@NotNull BigDecimal next = start.add(delta).max(BigDecimal.ZERO).min(BigDecimal.valueOf(limit()));
-		if (!freeMode()) markScrolled();
-		double projected = projectScroll(next);
-		applyPosition(projected, projected == 0 || projected == limit() ? null : next);
-		if (freeMode() && position != before) {
+		position = projectScroll(next, BigDecimal.ONE);
+		scrollPosition = position == 0 || position == limit() ? null : next;
+		if (position != before) {
 			// Item and fluid groups are contiguous. The span's ends cover both
 			// groups even if the pointer is outside the list during a long scroll.
 			int first = (int) Math.floor(Math.min(before, position));
@@ -473,11 +528,12 @@ public final class InventoryListModel {
 		return position != before;
 	}
 
-	private static double projectScroll(@NotNull BigDecimal exact) {
-		double rounded = exact.doubleValue();
+	private static double projectScroll(@NotNull BigDecimal numerator, @NotNull BigDecimal denominator) {
+		double rounded = denominator.equals(BigDecimal.ONE) ? numerator.doubleValue()
+			: numerator.divide(denominator, MathContext.DECIMAL128).doubleValue();
 		// Only a conversion onto a whole or half row can hide which side of that mark we reached.
 		if (rounded * 2 != Math.rint(rounded * 2)) return rounded;
-		int side = exact.compareTo(BigDecimal.valueOf(rounded));
+		int side = numerator.compareTo(BigDecimal.valueOf(rounded).multiply(denominator));
 		return side < 0 ? Math.nextDown(rounded) : side > 0 ? Math.nextUp(rounded) : rounded;
 	}
 
@@ -486,13 +542,24 @@ public final class InventoryListModel {
 	}
 
 	private void setPosition(double target) {
-		applyPosition(Math.clamp(target, 0, limit()), null);
+		if (freeMode()) {
+			position = Math.clamp(target, 0, limit());
+			scrollPosition = null;
+		} else setMapped(MappedRow.ZERO.plus(BigDecimal.valueOf(target), BigDecimal.ONE), false);
 	}
 
-	private void applyPosition(double projected, @Nullable BigDecimal accumulated) {
-		position = projected;
-		scrollPosition = accumulated;
-		if (!freeMode()) selectedKey = keyAt((int) Math.round(position));
+	void selectMapped(@NotNull MappedRow target) {
+		if (freeMode() || rows.isEmpty()) return;
+		double before = position;
+		setMapped(target, false);
+		if (position != before) markScrolled();
+	}
+
+	private void setMapped(@NotNull MappedRow target, boolean wheel) {
+		mappedRow = target.clamp(limit());
+		selectedKey = keyAt(mappedRow.nearest());
+		position = projectScroll(new BigDecimal(mappedRow.numerator()), new BigDecimal(mappedRow.denominator()));
+		mappedWheelSample = wheel && position > 0 && position < limit();
 	}
 
 	/**

@@ -465,30 +465,12 @@ public final class InventoryGesture {
 		list.selectMapped(preserveSide(pointerY, pointerAt(halfStep, last, viewport), position, halfStep));
 	}
 
-	/** Round once, preserving which side of a whole or half unit the exact span reached. */
-	private static double projectTravel(@NotNull BigDecimal numerator, @NotNull BigDecimal denominator) {
-		double value = numerator.divide(denominator, MathContext.DECIMAL128).doubleValue();
-		if (!Double.isFinite(value) || value * 2 != Math.rint(value * 2)) return value;
-		int side = numerator.compareTo(BigDecimal.valueOf(value).multiply(denominator));
-		return side < 0 ? Math.nextDown(value) : side > 0 ? Math.nextUp(value) : value;
-	}
-
-	/** Both native rates add the starting row before dividing. Projecting the two terms separately can lose a tie. */
-	void selectByTravel(@NotNull BigDecimal startRow, @NotNull BigDecimal travel, @NotNull BigDecimal travelPerRow) {
-		double position = projectTravel(startRow.multiply(travelPerRow).add(travel), travelPerRow);
-		selectPosition(position);
-	}
-
 	/** GUI replay has already rounded the input and its corresponding half-step marks to doubles. */
 	void selectByTravel(double startRow, double travel, double travelPerRow) {
 		double position = startRow + travel / travelPerRow;
 		double halfStep = Math.rint(position * 2) * 0.5;
 		double mark = (halfStep - startRow) * travelPerRow;
-		selectPosition(preserveSide(travel, mark, position, halfStep));
-	}
-
-	private void selectPosition(double position) {
-		double next = Math.clamp(position, 0, list.size() - 1.0);
+		double next = Math.clamp(preserveSide(travel, mark, position, halfStep), 0, list.size() - 1.0);
 		if (next != list.mappedPosition()) list.selectMapped(next);
 	}
 
@@ -544,14 +526,13 @@ public final class InventoryGesture {
 	/** Returns whether the Free window or the Full Mapping position actually changed. */
 	public boolean wheelRows(double rows, long nowMillis) {
 		if (isBackSideFocused() || !Double.isFinite(rows) || rows == 0) return false;
-		if (list.scrollPosition() == null) wheel.endSample();
-		if (!list.freeMode()) {
-			wheelLocked = true;
-			wheelUnlockTravel = BigDecimal.ZERO;
-			resetBackEvidence();
-			resetForwardEvidence();
-		}
-		return list.scrollBy(wheel.exactDisplacement(rows, nowMillis));
+		if (!list.continuesWheelSample()) wheel.endSample();
+		if (list.freeMode()) return list.scrollBy(wheel.exactDisplacement(rows, nowMillis));
+		wheelLocked = true;
+		wheelUnlockTravel = BigDecimal.ZERO;
+		resetBackEvidence();
+		resetForwardEvidence();
+		return list.scrollMapped(wheel.signedUnits(rows, nowMillis), InventoryWheelMotion.UNITS_PER_ROW);
 	}
 
 	public boolean sideIntent() { return beyondSharedThreshold || Math.abs(horizontalProgress) > deadzone; }

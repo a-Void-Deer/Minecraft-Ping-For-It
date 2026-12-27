@@ -346,11 +346,10 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		}
 	}
 
-	/** Start of uninterrupted travel: logical Y or continuous row position, including a fractional wheel origin. */
+	/** Logical Y or replay position, plus the exact starting row for native Full Mapping spans. */
 	@NotNullByDefault
-	private record ListYOrigin(double nativeY, double position, boolean nativeInput, @Nullable BigDecimal wheelRow) {
-		@NotNull BigDecimal startRow() { return wheelRow == null ? BigDecimal.valueOf(position) : wheelRow; }
-	}
+	private record ListYOrigin(double nativeY, double position, boolean nativeInput,
+		InventoryListModel.@NotNull MappedRow startRow) {}
 	private static final double MIN_ROWS_PER_HEIGHT = 1.5;
 	private @Nullable ListYOrigin listYOrigin;
 	/** Wheel credit less the signed unlock distance, in the same units as the native travel numerator. */
@@ -654,8 +653,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 	private @NotNull ListYOrigin travelOrigin(NativeSelectorInput.@Nullable VerticalMotion vertical, double start) {
 		if (listYOrigin == null || listYOrigin.nativeInput() != (vertical != null)) {
 			resetListYInput();
-			listYOrigin = new ListYOrigin(vertical == null ? 0 : vertical.previous(), start, vertical != null,
-				freeList ? null : list.scrollPosition());
+			listYOrigin = new ListYOrigin(vertical == null ? 0 : vertical.previous(), start, vertical != null, list.mappedRow());
 			if (vertical != null) nativeAdjustment = gesture.wheelUnlockTravel(vertical.frame().windowHeight());
 		}
 		return listYOrigin;
@@ -695,8 +693,8 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 				double pixels = useSpeedFloor ? geometry.rowHeight() : viewport.height() - 1.0;
 				@NotNull BigDecimal travel = vertical.guiNumerator(origin.nativeY(), nativeAdjustment)
 					.multiply(settings.virtualPointerSensitivity()).multiply(BigDecimal.valueOf(rows));
-				gesture.selectByTravel(origin.startRow(), travel,
-					BigDecimal.valueOf(vertical.frame().windowHeight()).multiply(BigDecimal.valueOf(pixels)));
+				@NotNull BigDecimal unitsPerRow = BigDecimal.valueOf(vertical.frame().windowHeight()).multiply(BigDecimal.valueOf(pixels));
+				list.selectMapped(origin.startRow().plus(travel, unitsPerRow));
 			}
 			after = radial.moveExternalPointerToYWithoutTrail(gesture.selectedY(viewport), nowMillis);
 		} else if (vertical != null) {
