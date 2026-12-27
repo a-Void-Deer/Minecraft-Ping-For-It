@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class FullMappingMotionTest {
 	private static final int CAPACITY = 4;
 	/** Capacity 4 projects this distance exactly onto a quarter of the full central row height. */
-	private static final double QUARTER_HEIGHT_DISTANCE = 0.22528585235010845;
+	private static final double QUARTER_HEIGHT_DISTANCE = 0.245895283053914;
 	private final @NotNull FullMappingMotion motion = new FullMappingMotion();
 
 	@Test void slowMouseTravelAcrossAHalfRowNeverPullsTowardEitherSelection() {

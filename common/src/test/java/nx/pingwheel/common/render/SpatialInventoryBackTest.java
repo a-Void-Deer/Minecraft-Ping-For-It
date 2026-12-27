@@ -207,8 +207,9 @@ class SpatialInventoryBackTest {
 				"four logical slots leave two scaled neighbors on each side of the centered exit");
 			assertEquals(panel.y(), rows.get(2).y(), 1e-8);
 			assertEquals(panel.scale(), rows.get(2).scale(), 1e-8);
-			assertEquals(0.7 * panel.scale(), rows.getFirst().scale(), 1e-8);
-			assertEquals(0.7 * panel.scale(), rows.getLast().scale(), 1e-8);
+			// The resized four-slot strip uses the ordinary two-step scale, not the old large panel's curve.
+			assertEquals(0.95 * panel.scale(), rows.getFirst().scale(), 1e-8);
+			assertEquals(0.95 * panel.scale(), rows.getLast().scale(), 1e-8);
 			assertEquals(panel.y() - rows.getFirst().y(), rows.getLast().y() - panel.y(), 1e-8);
 			assertEquals(rows.getFirst().alpha(), rows.getLast().alpha(), 1e-8);
 			assertTrue(rows.getFirst().alpha() > 0 && rows.getFirst().alpha() < rows.get(2).alpha());

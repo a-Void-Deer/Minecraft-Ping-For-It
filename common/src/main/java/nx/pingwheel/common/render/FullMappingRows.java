@@ -5,11 +5,7 @@ import org.jetbrains.annotations.NotNullByDefault;
 
 /** Immutable Full Mapping projection. Distances and offsets are in unscaled row heights. */
 @NotNullByDefault
-record FullMappingRows(int capacity, double center, double radius, int first, int endExclusive) {
-	private static final double EDGE_SCALE = 0.7;
-	private static final double LOSS = 1.0 - EDGE_SCALE;
-	private static final double MEAN_SCALE = 1.0 - LOSS / 3.0;
-	private static final double EDGE_PITCH = EDGE_SCALE / MEAN_SCALE;
+record FullMappingRows(int capacity, double center, double radius, double curvature, int first, int endExclusive) {
 	private static final double FADE_DISTANCE = 0.5;
 
 	private static double radius(int capacity) {
@@ -18,42 +14,58 @@ record FullMappingRows(int capacity, double center, double radius, int first, in
 		return Math.max(0.5, capacity / 2);
 	}
 
+	private static double curvature(double radius) {
+		// Limit the loss at the settled edge, not the scale of a row fading past it.
+		return Math.min(1.0 / 80.0, 0.3 / (radius * radius));
+	}
+
 	static @NotNull FullMappingRows of(@NotNull SpatialInventoryView view, int capacity) {
 		int total = view.rows().size(), selected = view.selectedIndex();
-		double radius = radius(capacity);
+		double radius = radius(capacity), curvature = curvature(radius);
 		// A glide may cross either list end. Limit its lag only to keep the selected key visible.
 		double sample = view.mapping().center();
 		double center = selected >= 0 && selected < total ? Math.clamp(sample, selected - radius, selected + radius)
 			: Math.clamp(sample, 0, total - 1);
-		// Beyond the radius the pitch is constant. Stop at whichever comes first:
-		// the end of the fade or the last sliver clearing the strip.
-		double room = capacity / 2.0 - radius + EDGE_SCALE / 2.0;
-		double reach = radius + Math.min(FADE_DISTANCE, room / EDGE_PITCH);
-		int first = Math.max(0, (int) Math.floor(center - reach) + 1);
-		int end = Math.min(total, (int) Math.ceil(center + reach));
-		return new FullMappingRows(capacity, center, radius, first, end);
+		// Only one candidate per side can be past the radius. Check its actual
+		// distance even if adding the fade reach rounded onto an integer.
+		double reach = radius + FADE_DISTANCE;
+		int first = Math.max(0, (int) Math.ceil(center - reach));
+		int end = (int) Math.min(total, Math.floor(center + reach) + 1);
+		if (!visible(Math.abs(first - center), capacity, radius, curvature)) first++;
+		if (!visible(Math.abs(end - 1 - center), capacity, radius, curvature)) end--;
+		return new FullMappingRows(capacity, center, radius, curvature, first, end);
+	}
+
+	private static boolean visible(double distance, int capacity, double radius, double curvature) {
+		return distance <= radius || distance < radius + FADE_DISTANCE
+			&& project(distance, radius, curvature) < capacity / 2.0 + scale(distance, curvature) / 2.0;
 	}
 
 	double scale(int index) {
-		double fraction = Math.min(1.0, Math.abs(index - center) / radius);
-		return 1.0 - LOSS * fraction * fraction;
+		return scale(index - center, curvature);
+	}
+
+	private static double scale(double delta, double curvature) {
+		return Math.max(0.0, 1.0 - curvature * delta * delta);
 	}
 
 	double offset(int index) {
-		return project(index - center, radius);
+		return project(index - center, radius, curvature);
 	}
 
 	static double projectedOffset(int capacity, double delta) {
-		return project(delta, radius(capacity));
+		double radius = radius(capacity);
+		return project(delta, radius, curvature(radius));
 	}
 
-	private static double project(double delta, double radius) {
+	private static double project(double delta, double radius, double curvature) {
 		// Normalize the integral of the scale curve so the edge lands at the
 		// radius. Continue at its final pitch without a change in velocity.
+		double edgeLoss = curvature * radius * radius;
+		double meanScale = 1.0 - edgeLoss / 3.0;
 		double distance = Math.abs(delta);
-		if (distance >= radius) return Math.copySign(radius + (distance - radius) * EDGE_PITCH, delta);
-		double fraction = delta / radius;
-		return delta * (1.0 - LOSS * fraction * fraction / 3.0) / MEAN_SCALE;
+		if (distance >= radius) return Math.copySign(radius + (distance - radius) * (1.0 - edgeLoss) / meanScale, delta);
+		return delta * (1.0 - curvature * delta * delta / 3.0) / meanScale;
 	}
 
 	double opacity(int index) {

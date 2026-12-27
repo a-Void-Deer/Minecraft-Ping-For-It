@@ -266,41 +266,117 @@ class SpatialInventoryLayoutTest {
 		assertEquals(0, rebound.first());
 	}
 
-	@Test
-	void fullMappingGrowsQuicklyFromBothEdgesThenMoreSlowlyNearTheCenter() {
-		@NotNull SpatialInventoryView view = new SpatialInventoryView("list", true, rows(30), 10, 6, 9,
+	@ParameterizedTest
+	@CsvSource({"2, 0.9875", "3, 0.9875", "4, 0.95", "5, 0.95", "6, 0.8875", "7, 0.8875",
+		"8, 0.8", "9, 0.8", "10, 0.7", "11, 0.7", "12, 0.7", "13, 0.7"})
+	void fullMappingGrowsQuicklyFromBothEdgesThenMoreSlowlyNearTheCenter(int capacity, double edgeScale) {
+		int radius = capacity / 2;
+		@NotNull SpatialInventoryView view = new SpatialInventoryView("list", true, rows(30), 10, 10 - radius, capacity,
 			true, Status.READY, 0, 0);
 		@NotNull SpatialInventoryLayout panel = SpatialInventoryLayout.of(view, 0, 0, 140, 26, 22, 26);
+		assertEquals(10 - radius, panel.first());
+		assertEquals(10 + radius + 1, panel.endExclusive());
 		assertEquals(1, panel.rowScale(10));
 		assertEquals(1, panel.visibleFraction(10));
-		assertEquals(0.7, panel.rowScale(14), 1e-9);
+		assertEquals(edgeScale, panel.rowScale(10 + radius), 1e-9);
 		double previousLoss = 0, previousPitch = Double.POSITIVE_INFINITY;
-		for (int distance = 1; distance <= 4; distance++) {
+		for (int distance = 1; distance <= radius; distance++) {
 			int upper = 10 - distance, lower = 10 + distance;
 			assertEquals(-panel.rowCenterY(upper), panel.rowCenterY(lower), 1e-9);
 			assertEquals(panel.rowScale(upper), panel.rowScale(lower), 1e-9);
 			assertEquals(panel.visibleFraction(upper), panel.visibleFraction(lower), 1e-9);
 			assertTrue(panel.visibleFraction(lower) < panel.visibleFraction(lower - 1));
 			double loss = panel.rowScale(lower - 1) - panel.rowScale(lower);
+			assertEquals((2 * distance - 1) * (1 - panel.rowScale(11)), loss, 1e-9,
+				"successive losses follow the odd numbers on one quadratic curve, including the inner fallback rows");
 			double pitch = panel.rowCenterY(lower) - panel.rowCenterY(lower - 1);
 			assertTrue(loss > previousLoss, "the same step inward gains more scale near the edge");
 			assertTrue(pitch > 0 && pitch < previousPitch, "outer rows pack more closely");
 			previousLoss = loss;
 			previousPitch = pitch;
 		}
-		@NotNull SpatialInventoryLayout leaving = SpatialInventoryLayout.of(view.withMapping(new Mapping(10.25, 0, 0, false, null)),
-			0, 0, 140, 26, 22, 26);
-		assertEquals(panel.rowScale(6), leaving.rowScale(6));
-		assertTrue(leaving.rowCenterY(6) < panel.rowCenterY(6));
-		assertEquals(panel.visibleFraction(6) / 2, leaving.visibleFraction(6), 1e-9);
-		@NotNull SpatialInventoryLayout gone = SpatialInventoryLayout.of(view.withMapping(new Mapping(10.5, 0, 0, false, null)),
-			0, 0, 140, 26, 22, 26);
-		assertEquals(0, gone.visibleFraction(6));
-		assertTrue(Double.isNaN(gone.rowCenterY(6)));
 	}
 
 	@ParameterizedTest
-	@ValueSource(ints = {2, 4, 6, 8, 12})
+	@ValueSource(ints = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12})
+	void fullMappingUsesTheRestingCapacityNotTheResultCountOrFractionalWindow(int capacity) {
+		SpatialInventoryLayout.@NotNull Metrics metrics = new SpatialInventoryLayout.Metrics(capacity, 140, 26, 22, 26);
+		@NotNull SpatialInventoryView shortList = new SpatialInventoryView("short", true, rows(2), 0, 0, capacity,
+			true, Status.READY, 0, 0).withMapping(new Mapping(0.25, 0, 0, false, null));
+		@NotNull SpatialInventoryView longList = new SpatialInventoryView("long", true, rows(30), 10, 10.25 - (capacity - 1) / 2.0,
+			capacity, true, Status.READY, 0, 0).withMapping(new Mapping(10.25, 0, 0, false, null));
+		@NotNull SpatialInventoryLayout sparse = metrics.layout(shortList, 0, 0);
+		@NotNull SpatialInventoryLayout full = metrics.layout(longList, 0, 0);
+		assertTrue(sparse.visibleFraction(1) > 0 && full.visibleFraction(11) > 0);
+		assertEquals(full.rowScale(11), sparse.rowScale(1), 1e-9);
+		assertEquals(full.rowCenterY(11), sparse.rowCenterY(1), 1e-9);
+		// Use the widest ordinary strip as the reference for every smaller capacity, even a single slot.
+		int referenceCapacity = Math.max(9, capacity);
+		@NotNull SpatialInventoryView reference = longList.withWindow(10 - referenceCapacity / 2, referenceCapacity);
+		@NotNull SpatialInventoryLayout rest = SpatialInventoryLayout.of(reference.withMapping(new Mapping(10, 0, 0, false, null)),
+			0, 0, 140, 26, 22, 26);
+		assertEquals(9 * (1 - rest.rowScale(11)) / 16, 1 - full.rowScale(11), 1e-9,
+			"three quarters of a step loses 9/16 of the resting one-step loss");
+	}
+
+	@ParameterizedTest
+	@ValueSource(ints = {2, 3, 8, 9, 10, 11, 12, 13})
+	void fadingRowsContinueTheSameScaleCurveUntilClippingOrTheHalfStepRemovesThem(int capacity) {
+		int radius = capacity / 2, upper = 10 - radius, lower = 10 + radius;
+		@NotNull SpatialInventoryView view = new SpatialInventoryView("list", true, rows(30), 10, 10 - radius, capacity,
+			true, Status.READY, 0, 0);
+		SpatialInventoryLayout.@NotNull Metrics metrics = new SpatialInventoryLayout.Metrics(capacity, 140, 26, 22, 26);
+		@NotNull SpatialInventoryLayout rest = metrics.layout(view, 0, 0);
+		@NotNull SpatialInventoryLayout previous = metrics.layout(view.withMapping(new Mapping(9.625, 0, 0, false, null)), 0, 0);
+		assertTrue(previous.visibleFraction(lower) > 0);
+		for (double step : List.of(-0.25, -0.125, 0.0, 0.125, 0.25, 0.375)) {
+			@NotNull SpatialInventoryLayout moving = metrics.layout(view.withMapping(new Mapping(10 + step, 0, 0, false, null)), 0, 0);
+			assertTrue(moving.visibleFraction(upper) > 0 && moving.visibleFraction(upper) < previous.visibleFraction(upper));
+			assertTrue(moving.visibleFraction(lower) > previous.visibleFraction(lower));
+			assertTrue(moving.rowCenterY(upper) < previous.rowCenterY(upper));
+			assertTrue(moving.rowScale(upper) < previous.rowScale(upper), "a departing row keeps shrinking while fading out");
+			assertTrue(moving.rowScale(lower) > previous.rowScale(lower), "an arriving row grows throughout its fade-in");
+			// A quadratic has the same second difference at the edge as at the center.
+			assertEquals(2 * (1 - moving.rowScale(10)),
+				2 * rest.rowScale(upper) - moving.rowScale(upper) - moving.rowScale(lower), 1e-9);
+			if (step == 0.25 && capacity % 2 == 1)
+				assertTrue(moving.visibleFraction(upper) <= rest.visibleFraction(upper) / 2,
+					"halfway through the fade the smaller row is also dimmer");
+			previous = moving;
+		}
+		@NotNull SpatialInventoryLayout near = metrics.layout(view.withMapping(new Mapping(10.499, 0, 0, false, null)), 0, 0);
+		assertEquals(capacity % 2 == 1, near.visibleFraction(upper) > 0, "only the even strip clips away the last sliver early");
+		@NotNull SpatialInventoryLayout gone = metrics.layout(view.withMapping(new Mapping(10.5, 0, 0, false, null)), 0, 0);
+		assertEquals(0, gone.visibleFraction(upper));
+		assertTrue(Double.isNaN(gone.rowCenterY(upper)));
+		assertEquals(upper + 1, gone.first());
+		assertEquals(lower + 1, gone.endExclusive());
+	}
+
+	@Test
+	void oneMappedSlotShowsBothHalfRowsAtTheTieButNotANeighborBeyondTheClip() {
+		@NotNull SpatialInventoryView view = new SpatialInventoryView("list", true, rows(3), 1, 0.5, 1, true, Status.READY, 0, 0);
+		SpatialInventoryLayout.@NotNull Metrics metrics = new SpatialInventoryLayout.Metrics(1, 100, 10, 20, 10);
+		@NotNull SpatialInventoryLayout tie = metrics.layout(view.withMapping(new Mapping(0.5, 0, 0, false, null)), 0, 0);
+		assertEquals(0, tie.first());
+		assertEquals(2, tie.endExclusive());
+		assertEquals(tie.rowsTop(), tie.rowCenterY(0), 1e-9);
+		assertEquals(tie.rowsBottom(), tie.rowCenterY(1), 1e-9);
+		assertEquals(tie.rowScale(0), tie.rowScale(1), 1e-9);
+		assertEquals(tie.visibleFraction(0), tie.visibleFraction(1), 1e-9);
+		assertEquals(0, tie.hitRow(0, tie.rowsTop()));
+		assertEquals(1, tie.hitRow(0, Math.nextDown(tie.rowsBottom())));
+		@NotNull SpatialInventoryLayout sliver = metrics.layout(view.withMapping(new Mapping(0.96, 0, 0, false, null)), 0, 0);
+		assertTrue(sliver.visibleFraction(0) > 0 && sliver.visibleFraction(0) < tie.visibleFraction(0));
+		assertEquals(0, sliver.hitRow(0, sliver.rowsTop()), "the larger half-row still reaches the clip as its center leaves");
+		@NotNull SpatialInventoryLayout near = metrics.layout(view.withMapping(new Mapping(0.999, 0, 0, false, null)), 0, 0);
+		assertEquals(1, near.first(), "a sliver that already cleared the clip cannot keep a fading row alive");
+		assertEquals(2, near.endExclusive());
+		assertEquals(0, near.visibleFraction(0));
+	}
+
+	@ParameterizedTest
+	@ValueSource(ints = {2, 4, 6, 8, 10, 12})
 	void evenCapacityKeepsSymmetricVisibleEndsAroundTheFullSizeCenter(int capacity) {
 		@NotNull SpatialInventoryView view = new SpatialInventoryView("list", true, rows(61), 30, 27.25, capacity,
 			true, Status.READY, 0, 0);
@@ -314,8 +390,7 @@ class SpatialInventoryLayoutTest {
 		assertEquals(30 - upper, lower - 30);
 		assertEquals(panel.centerY(), panel.rowCenterY(30));
 		assertEquals(1, panel.rowScale(30));
-		assertEquals(0.7, panel.rowScale(upper), 1e-9);
-		assertEquals(0.7, panel.rowScale(lower), 1e-9);
+		assertEquals(panel.rowScale(upper), panel.rowScale(lower), 1e-9);
 		assertEquals(panel.rowsTop(), panel.rowCenterY(upper), 1e-9, "the header cuts the upper row in half");
 		assertEquals(panel.rowsBottom(), panel.rowCenterY(lower), 1e-9, "the footer cuts the lower row in half");
 		assertEquals(panel.visibleFraction(upper), panel.visibleFraction(lower), 1e-9);
@@ -325,7 +400,7 @@ class SpatialInventoryLayoutTest {
 		assertEquals(-1, panel.hitRow(100, panel.rowsBottom()));
 
 		@NotNull SpatialInventoryLayout leaving = metrics.layout(view.withMapping(new Mapping(30.0625, 0, 0, false, null)), 100, 100);
-		assertEquals(panel.rowScale(upper), leaving.rowScale(upper));
+		assertTrue(leaving.rowScale(upper) < panel.rowScale(upper));
 		assertTrue(leaving.rowCenterY(upper) < panel.rowCenterY(upper));
 		assertTrue(leaving.visibleFraction(upper) > 0 && leaving.visibleFraction(upper) < panel.visibleFraction(upper));
 		@NotNull SpatialInventoryLayout halfway = metrics.layout(view.withMapping(new Mapping(30.5, 0, 0, false, null)), 100, 100);
@@ -340,7 +415,7 @@ class SpatialInventoryLayoutTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(ints = {1, 2, 3, 4, 6, 7, 8, 12, 25})
+	@ValueSource(ints = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 25})
 	void movingStripPublishesOnlyRealIntersectingRowsWithDisjointScaledBounds(int capacity) {
 		@NotNull SpatialInventoryView view = new SpatialInventoryView("list", true, rows(61), 30, 0, capacity,
 			true, Status.READY, 0, 0);
@@ -356,9 +431,12 @@ class SpatialInventoryLayoutTest {
 			for (int i = panel.first(); i < panel.endExclusive(); i++) {
 				double center = panel.rowCenterY(i), half = panel.rowScale(i) * panel.rowHeight() / 2;
 				assertTrue(Double.isFinite(center));
-				assertTrue(panel.rowScale(i) >= 0.7 && panel.rowScale(i) <= 1);
+				assertTrue(panel.rowScale(i) > 0 && panel.rowScale(i) <= 1);
+				boolean beyondFallbackEdge = capacity >= 10 && Math.abs(i - sample.mapping().center()) > capacity / 2;
+				assertEquals(beyondFallbackEdge, panel.rowScale(i) < 0.7 - 1e-9,
+					"only a fading row beyond a large strip's resting edge can shrink below 0.7");
 				assertTrue(panel.visibleFraction(i) > 0 && panel.visibleFraction(i) <= 1);
-				assertTrue(center - half >= previousBottom, "neighboring rows do not intersect even at the scale floor");
+				assertTrue(center - half >= previousBottom, "neighboring rows do not intersect even while fading");
 				assertTrue(center + half > panel.rowsTop() && center - half < panel.rowsBottom());
 				if (center - half < panel.rowsTop() - 1e-9 || center + half > panel.rowsBottom() + 1e-9) {
 					assertTrue(i == panel.first() || i == panel.endExclusive() - 1);
