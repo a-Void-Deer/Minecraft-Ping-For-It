@@ -89,7 +89,7 @@ public class CommonClient {
 	public static @Nullable Minecraft Game = null;
 
 	private static @Nullable ClientPingRuntime pingRuntime;
-	public final @NotNull WheelClickInput wheelClicks = new WheelClickInput(
+	public final @NotNull WheelClickInput wheelClicks = new WheelClickInput(WheelClickInput.Claims.CLIENT,
 		key -> pingRuntime != null && InputUtils.KEY_BINDING_WHEEL_LEFT_CLICK.matchesWheelClick(key),
 		window -> pingRuntime != null && pingRuntime.onWheelClick(window));
 	private static ClientRateLimitPolicy storedRateLimitPolicy = ClientRateLimitPolicy.DEFAULT;

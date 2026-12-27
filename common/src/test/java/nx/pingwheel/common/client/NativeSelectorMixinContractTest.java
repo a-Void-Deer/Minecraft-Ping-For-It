@@ -2,6 +2,7 @@ package nx.pingwheel.common.client;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.mojang.blaze3d.platform.InputConstants;
 import java.lang.reflect.Modifier;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -10,6 +11,8 @@ import java.util.List;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.KeyboardHandler;
 import net.minecraft.client.MouseHandler;
+import net.minecraft.client.gui.screens.Screen;
+import nx.pingwheel.common.mixin.InputConstantsMixin;
 import nx.pingwheel.common.mixin.KeyMappingMixin;
 import nx.pingwheel.common.mixin.KeyboardHandlerMixin;
 import nx.pingwheel.common.mixin.MouseHandlerMixin;
@@ -136,20 +139,29 @@ class NativeSelectorMixinContractTest {
 		assertEquals(List.of("grabMouse", "set"), pressCalls, "a vanilla auto-grab precedes raw key delivery");
 	}
 
-	@Test void regrabbingPollsOnlyUnclaimedKeysAndUnclaimedPressAndReleaseStillReachPing() throws Exception {
-		@NotNull ClassNode vanilla = readClass(KeyMapping.class, "KeyMapping.class");
-		@NotNull ClassNode bridge = readClass(KeyMappingMixin.class, "KeyMappingMixin.class");
-		@NotNull String poll = "Lcom/mojang/blaze3d/platform/InputConstants;isKeyDown(JI)Z";
-		assertEquals(1, calls(method(vanilla, "setAll")).stream()
-			.filter(call -> poll.equals("L" + call.owner + ";" + call.name + call.desc)).count());
-		@NotNull MethodNode guard = method(bridge, "pingforit$pollUnclaimedKey");
-		@NotNull AnnotationNode redirect = annotations(guard.visibleAnnotations, guard.invisibleAnnotations).stream()
-			.filter(annotation -> annotation.desc.equals("Lorg/spongepowered/asm/mixin/injection/Redirect;"))
-			.findFirst().orElseThrow();
-		assertEquals(List.of("setAll()V"), value(redirect, "method"));
-		assertEquals(poll, value((AnnotationNode) value(redirect, "at"), "target"));
-		assertEquals("(JI)Z", guard.desc);
+	@Test void regrabModifierAndDebugChecksShareTheGuardedNativeKeyPoll() throws Exception {
+		@NotNull MethodNode poll = method(readClass(InputConstants.class, "InputConstants.class"), "isKeyDown");
+		assertEquals("(JI)Z", poll.desc);
+		assertTrue(Modifier.isStatic(poll.access));
+		@NotNull ClassNode screen = readClass(Screen.class, "Screen.class");
+		for (@NotNull MethodNode caller : List.of(method(readClass(KeyMapping.class, "KeyMapping.class"), "setAll"),
+			method(readClass(KeyboardHandler.class, "KeyboardHandler.class"), "keyPress"),
+			method(screen, "hasShiftDown"), method(screen, "hasControlDown"), method(screen, "hasAltDown"))) {
+			assertTrue(calls(caller).stream().anyMatch(call -> call.owner.equals("com/mojang/blaze3d/platform/InputConstants")
+				&& call.name.equals(poll.name) && call.desc.equals(poll.desc)), caller.name);
+		}
+		@NotNull MethodNode guard = method(readClass(InputConstantsMixin.class, "InputConstantsMixin.class"), "pingforit$maskWheelKey");
+		assertEquals(List.of("isKeyDown(JI)Z"), value(inject(guard), "method"));
+		assertEquals("HEAD", atValue(guard));
+		assertEquals(Boolean.TRUE, value(inject(guard), "cancellable"));
+		assertEquals("(JILorg/spongepowered/asm/mixin/injection/callback/CallbackInfoReturnable;)V", guard.desc);
 		assertTrue(Modifier.isStatic(guard.access));
+		assertTrue(calls(guard).stream().anyMatch(call -> call.owner.equals("nx/pingwheel/common/util/WheelClickInput$Claims")
+			&& call.name.equals("suppressKeyPoll") && call.desc.equals("(JI)Z")));
+	}
+
+	@Test void unclaimedPressAndReleaseStillReachPing() throws Exception {
+		@NotNull ClassNode bridge = readClass(KeyMappingMixin.class, "KeyMappingMixin.class");
 		for (@NotNull String hook : List.of("pingforit$onClick", "pingforit$onSet")) {
 			@NotNull MethodNode delivery = method(bridge, hook);
 			assertEquals(List.of(hook.endsWith("Click") ? "click" : "set"), value(inject(delivery), "method"));
@@ -314,7 +326,8 @@ class NativeSelectorMixinContractTest {
 			var client = json.getAsJsonArray("client").asList().stream().map(value -> value.getAsString()).toList();
 			assertEquals(1, common.stream().filter("BaseContainerLockAccessor"::equals).count());
 			assertFalse(client.contains("BaseContainerLockAccessor"));
-			for (@NotNull String entry : List.of("MouseHandlerMixin", "KeyboardHandlerMixin", "KeyMappingMixin", "ClientLevelPreviewAccessor", "BlockStatePredictionPreviewAccessor")) {
+			for (@NotNull String entry : List.of("MouseHandlerMixin", "KeyboardHandlerMixin", "KeyMappingMixin", "InputConstantsMixin",
+				"ClientLevelPreviewAccessor", "BlockStatePredictionPreviewAccessor")) {
 				assertEquals(1, client.stream().filter(entry::equals).count(), module + " " + entry);
 				assertFalse(common.contains(entry));
 			}

@@ -1,8 +1,8 @@
 package nx.pingwheel.common.util;
 
 import com.mojang.blaze3d.platform.InputConstants;
-import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongPredicate;
 import java.util.function.Predicate;
 import org.jetbrains.annotations.NotNull;
@@ -14,20 +14,38 @@ import org.lwjgl.glfw.GLFW;
 @NotNullByDefault
 public final class WheelClickInput {
 	@NotNullByDefault
-	private record Press(long window, InputConstants.@NotNull Key physical) {}
+	private record Press(long window, InputConstants.@NotNull Type type, int value) {}
+
+	/** Polled before client bootstrap and potentially from other threads. Only native callbacks write. */
+	@NotNullByDefault
+	public static final class Claims {
+		public static final @NotNull Claims CLIENT = new Claims();
+		private final @NotNull Map<@NotNull Press, @NotNull Boolean> consumed = new ConcurrentHashMap<>();
+
+		public boolean suppressKeyPoll(long window, int key) {
+			// Never resolve or intern a Minecraft key on a polling thread.
+			return !consumed.isEmpty() && consumed.containsKey(new Press(window, InputConstants.Type.KEYSYM, key));
+		}
+	}
 
 	private final @NotNull Predicate<InputConstants.@NotNull Key> matches;
 	private final @NotNull LongPredicate click;
-	private final @NotNull Map<@NotNull Press, @NotNull Boolean> consumed = new HashMap<>();
+	private final @NotNull Claims claims;
 
 	public WheelClickInput(@NotNull Predicate<InputConstants.@NotNull Key> matches, @NotNull LongPredicate click) {
+		this(new Claims(), matches, click);
+	}
+
+	public WheelClickInput(@NotNull Claims claims, @NotNull Predicate<InputConstants.@NotNull Key> matches,
+		@NotNull LongPredicate click) {
+		this.claims = claims;
 		this.matches = matches;
 		this.click = click;
 	}
 
 	public boolean keyboard(long window, int key, int scanCode, int action) {
 		InputConstants.@NotNull Key physical = InputConstants.getKey(key, scanCode);
-		return handle(new Press(window, physical), physical, action);
+		return handle(new Press(window, physical.getType(), physical.getValue()), physical, action);
 	}
 
 	public boolean mouse(long window, int button, int action, int modifiers, boolean macOS) {
@@ -35,11 +53,12 @@ public final class WheelClickInput {
 		// Consuming both edges before vanilla also leaves its fake-right and touch depth balanced.
 		boolean right = macOS && button == GLFW.GLFW_MOUSE_BUTTON_LEFT && (modifiers & GLFW.GLFW_MOD_CONTROL) != 0;
 		InputConstants.@NotNull Key physical = InputConstants.Type.MOUSE.getOrCreate(button);
-		return handle(new Press(window, physical),
+		return handle(new Press(window, InputConstants.Type.MOUSE, button),
 			right ? InputConstants.Type.MOUSE.getOrCreate(GLFW.GLFW_MOUSE_BUTTON_RIGHT) : physical, action);
 	}
 
 	private boolean handle(@NotNull Press press, InputConstants.@NotNull Key mapped, int action) {
+		@NotNull Map<@NotNull Press, @NotNull Boolean> consumed = claims.consumed;
 		if (action == GLFW.GLFW_RELEASE) return consumed.remove(press) != null;
 		@Nullable Boolean down = consumed.get(press);
 		if (action != GLFW.GLFW_PRESS) return down != null;
@@ -59,11 +78,11 @@ public final class WheelClickInput {
 	}
 
 	public boolean suppressKeyPoll(long window, int key) {
-		return !consumed.isEmpty() && consumed.containsKey(new Press(window, InputConstants.Type.KEYSYM.getOrCreate(key)));
+		return claims.suppressKeyPoll(window, key);
 	}
 
 	/** Still swallow a late repeat/release, but a missed release across focus loss cannot eat the next press. */
 	public void reset() {
-		consumed.replaceAll((press, down) -> false);
+		claims.consumed.replaceAll((press, down) -> false);
 	}
 }

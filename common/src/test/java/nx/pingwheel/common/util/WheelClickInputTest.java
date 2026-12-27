@@ -1,6 +1,7 @@
 package nx.pingwheel.common.util;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import java.util.concurrent.CompletableFuture;
 import net.minecraft.client.KeyMapping;
 import nx.pingwheel.common.platform.IPlatformClientEventService;
 import org.jetbrains.annotations.NotNull;
@@ -84,6 +85,35 @@ public class WheelClickInputTest {
 		assertFalse(input.keyboard(WINDOW, GLFW_KEY_UNKNOWN, GLFW_KEY_W, GLFW_PRESS));
 		assertFalse(input.keyboard(WINDOW, GLFW_KEY_UNKNOWN, GLFW_KEY_W, GLFW_RELEASE));
 		assertEquals(3, attempts);
+	}
+
+	@Test void nativePollCannotSeeConsumedShiftOrF3UntilEachPhysicalRelease() {
+		WheelClickInput.@NotNull Claims nativeKeys = WheelClickInput.Claims.CLIENT;
+		@NotNull WheelClickInput bridge = new WheelClickInput(nativeKeys, mapping::matchesWheelClick, this::press);
+		mapping.setKey(InputConstants.getKey(GLFW_KEY_LEFT_SHIFT, 42));
+		assertFalse(bridge.keyboard(WINDOW, GLFW_KEY_LEFT_SHIFT, 42, GLFW_PRESS));
+		assertFalse(nativeKeys.suppressKeyPoll(WINDOW, GLFW_KEY_LEFT_SHIFT));
+		assertFalse(bridge.keyboard(WINDOW, GLFW_KEY_LEFT_SHIFT, 42, GLFW_RELEASE));
+		ownsWheel = true;
+		try {
+			assertTrue(bridge.keyboard(WINDOW, GLFW_KEY_LEFT_SHIFT, 42, GLFW_PRESS));
+			mapping.setKey(InputConstants.getKey(GLFW_KEY_F3, 61));
+			assertTrue(bridge.keyboard(WINDOW, GLFW_KEY_F3, 61, GLFW_PRESS));
+			ownsWheel = false;
+			assertTrue(CompletableFuture.supplyAsync(() -> nativeKeys.suppressKeyPoll(WINDOW, GLFW_KEY_LEFT_SHIFT)
+				&& nativeKeys.suppressKeyPoll(WINDOW, GLFW_KEY_F3)).join());
+			assertFalse(nativeKeys.suppressKeyPoll(WINDOW, GLFW_KEY_RIGHT_SHIFT));
+			assertFalse(nativeKeys.suppressKeyPoll(WINDOW + 1, GLFW_KEY_F3));
+			assertFalse(bridge.keyboard(WINDOW, GLFW_KEY_A, 30, GLFW_PRESS));
+			assertTrue(bridge.keyboard(WINDOW, GLFW_KEY_F3, 61, GLFW_RELEASE));
+			assertFalse(nativeKeys.suppressKeyPoll(WINDOW, GLFW_KEY_F3));
+			assertTrue(nativeKeys.suppressKeyPoll(WINDOW, GLFW_KEY_LEFT_SHIFT));
+			assertTrue(bridge.keyboard(WINDOW, GLFW_KEY_LEFT_SHIFT, 42, GLFW_RELEASE));
+			assertFalse(nativeKeys.suppressKeyPoll(WINDOW, GLFW_KEY_LEFT_SHIFT));
+		} finally {
+			bridge.keyboard(WINDOW, GLFW_KEY_LEFT_SHIFT, 42, GLFW_RELEASE);
+			bridge.keyboard(WINDOW, GLFW_KEY_F3, 61, GLFW_RELEASE);
+		}
 	}
 
 	@Test void macControlClickMatchesRightButOwnsOnlyThePhysicalLeftButton() {
