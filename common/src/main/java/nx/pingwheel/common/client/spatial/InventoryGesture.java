@@ -422,22 +422,23 @@ public final class InventoryGesture {
 			return 0;
 		}
 		if (!wheelLocked) return dy;
-		return unlockAt(wheelUnlockTravel + dy);
+		double net = Math.clamp(wheelUnlockTravel + dy, -Double.MAX_VALUE, Double.MAX_VALUE);
+		double spent = consumeWheelUnlock(net);
+		return wheelLocked ? 0 : net - spent;
 	}
 
 	boolean wheelLocked() { return wheelLocked; }
 	double wheelUnlockTravel() { return wheelUnlockTravel; }
 
-	/** A continuous native span can supply the signed net without summing rounded event deltas. */
-	double unlockAt(double net) {
-		net = Math.clamp(net, -Double.MAX_VALUE, Double.MAX_VALUE);
+	/** Return the signed GUI distance spent on unlocking, or zero while still locked. */
+	double consumeWheelUnlock(double net) {
 		if (Math.abs(net) < WHEEL_UNLOCK) {
 			wheelUnlockTravel = net;
 			return 0;
 		}
 		wheelLocked = false;
 		wheelUnlockTravel = 0;
-		return net - Math.copySign(WHEEL_UNLOCK, net);
+		return Math.copySign(WHEEL_UNLOCK, net);
 	}
 
 	/** Full mapping: physical Y selection never snaps the pointer back to its row representative. */

@@ -189,23 +189,42 @@ class NativeSelectorInputTest {
 			() -> assertEquals("opaque:" + key, assertInstanceOf(SelectorIntent.SelectInventory.class, session.releaseIntent(releaseAt)).reference()));
 	}
 
-	@ParameterizedTest @ValueSource(ints = {0, 28, 36})
-	void nativeWheelUnlockKeepsTheHalfStepFromTheSecondRowAcrossCallbackSplits(int splitAt) {
-		@NotNull SpatialSelectorSession<@NotNull String> session = SpatialSelectorSessionTest.projectedMappedList(4, 360, 24, -240);
-		NativeSelectorInput.@NotNull Frame frame = new NativeSelectorInput.Frame(7, 1280, 720, 640, 360, true, false);
+	private static @NotNull SpatialSelectorSession<@NotNull String> moveAfterOneWheelStep(int rows, int scale, int splitAt, double endY) {
+		@NotNull SpatialSelectorSession<@NotNull String> session = SpatialSelectorSessionTest.projectedMappedList(rows, 360, 24, -240);
+		NativeSelectorInput.@NotNull Frame frame = new NativeSelectorInput.Frame(7, 640 * scale, 360 * scale, 640, 360, true, false);
 		@NotNull NativeSelectorInput input = new NativeSelectorInput(session);
 		input.open();
 		input.prime(0, 0, frame);
 		assertTrue(input.onScroll(7, 0, -1, frame, 1001));
 		assertEquals("r1", session.snapshot().inventory().selectedKey());
-		// At 2×, 28 native pixels unlock Y. The remaining 44 are one full row height, taking 1 to 2.5.
 		if (splitAt != 0) assertTrue(input.onMove(7, 0, splitAt, frame, 1011));
-		assertTrue(input.onMove(7, 0, 72, frame, 1031));
+		assertTrue(input.onMove(7, 0, endY, frame, 1031));
+		return session;
+	}
+
+	@ParameterizedTest @ValueSource(ints = {0, 28, 36})
+	void nativeWheelUnlockKeepsTheHalfStepFromTheSecondRowAcrossCallbackSplits(int splitAt) {
+		// At 2×, 28 native pixels unlock Y. The remaining 44 are one full row height, taking 1 to 2.5.
+		@NotNull SpatialSelectorSession<@NotNull String> session = moveAfterOneWheelStep(4, 2, splitAt, 72);
 		SpatialSelectorSession.@NotNull Snapshot hit = session.snapshot();
 		// The tie is at screen Y 299 1/6, not the bottom endpoint (which would also select r3).
 		assertAll(() -> assertEquals(299 + 1.0 / 6, hit.radial().pointer().y() + 180 + 96, 1e-9),
 			() -> assertEquals("r3", hit.inventory().selectedKey()),
 			() -> assertEquals("opaque:r3", assertInstanceOf(SelectorIntent.SelectInventory.class, session.releaseIntent(1032)).reference()));
+	}
+
+	@ParameterizedTest @CsvSource({"0, false, r2", "42, false, r2", "0, true, r1", "42, true, r1"})
+	void nativeThirdsKeepTheTieAndItsNeighborAcrossWheelUnlock(int splitAt, boolean justShort, @NotNull String key) {
+		// At 3×, the first 42 native pixels unlock Y. Another 22 cover a third of a row height, from 1 to 1.5.
+		@NotNull SpatialSelectorSession<@NotNull String> session = moveAfterOneWheelStep(3, 3, splitAt,
+			justShort ? Math.nextDown(64.0) : 64.0);
+		SpatialSelectorSession.@NotNull Snapshot hit = session.snapshot();
+		// The r1/r2 midpoint is at screen Y 269.25, or -6.75 before the viewport translation.
+		double y = hit.radial().pointer().y();
+		assertAll(() -> assertEquals(-6.75, y, 1e-9),
+			() -> assertEquals(justShort ? -1 : 0, Double.compare(y, -6.75)),
+			() -> assertEquals(key, hit.inventory().selectedKey()),
+			() -> assertEquals("opaque:" + key, assertInstanceOf(SelectorIntent.SelectInventory.class, session.releaseIntent(1032)).reference()));
 	}
 
 	@ParameterizedTest @ValueSource(booleans = {false, true})

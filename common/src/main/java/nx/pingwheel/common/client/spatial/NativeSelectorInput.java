@@ -22,7 +22,11 @@ public final class NativeSelectorInput {
 	}
 
 	public record VerticalMotion(double previous, double current, @NotNull Frame frame) {
-		double guiFrom(double start) { return (current - start) * frame.guiHeight() / frame.windowHeight(); }
+		double guiFrom(double start) { return guiFrom(start, 0); }
+		double guiFrom(double start, double nativeAdjustment) {
+			return (current - start + nativeAdjustment) * frame.guiHeight() / frame.windowHeight();
+		}
+		double nativeDistance(double guiDistance) { return guiDistance * frame.windowHeight() / frame.guiHeight(); }
 	}
 
 	/** A changed window, scale, focus or capture state invalidates the previous sample. */

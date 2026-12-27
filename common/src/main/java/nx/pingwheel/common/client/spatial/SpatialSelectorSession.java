@@ -350,8 +350,8 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 	@NotNullByDefault
 	private record ListYOrigin(double nativeY, double position, boolean nativeInput) {}
 	private @Nullable ListYOrigin listYOrigin;
-	/** Accumulated direct GUI input, or the signed wheel-unlock adjustment to a native span. */
-	private double guiTravel;
+	/** Accumulated direct GUI input, or the signed wheel-unlock adjustment in native window units. */
+	private double travelOffset;
 	private double listYRoundoff;
 	private boolean pendingInitialX;
 	/** A placement goal, not another pointer. Never chase an unreachable row along the screen edge. */
@@ -517,7 +517,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 
 	private void resetListYInput() {
 		listYOrigin = null;
-		guiTravel = 0;
+		travelOffset = 0;
 		listYRoundoff = 0;
 	}
 
@@ -648,12 +648,13 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 	private double unlockNativeY(NativeSelectorInput.@NotNull VerticalMotion vertical) {
 		if (listYOrigin == null || !listYOrigin.nativeInput()) {
 			listYOrigin = new ListYOrigin(vertical.previous(), list.mappedPosition(), true);
-			guiTravel = gesture.wheelUnlockTravel();
+			travelOffset = vertical.nativeDistance(gesture.wheelUnlockTravel());
 		}
-		double span = vertical.guiFrom(listYOrigin.nativeY());
-		double admitted = gesture.unlockAt(guiTravel + span);
-		if (!gesture.wheelLocked()) guiTravel = admitted - span;
-		return admitted;
+		double spent = gesture.consumeWheelUnlock(vertical.guiFrom(listYOrigin.nativeY(), travelOffset));
+		if (gesture.wheelLocked()) return 0;
+		// Subtract the lock from the relative native span before converting a possibly fractional GUI remainder.
+		travelOffset -= vertical.nativeDistance(spent);
+		return vertical.guiFrom(listYOrigin.nativeY(), travelOffset);
 	}
 
 	private @NotNull Point moveListY(@NotNull Point pointer, @NotNull Viewport viewport, double rawDy, double admitted,
@@ -673,13 +674,13 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 			double travel;
 			if (vertical != null) {
 				// Measure the whole native span once, less only the part spent unlocking the wheel.
-				travel = vertical.guiFrom(listYOrigin.nativeY()) + guiTravel;
+				travel = vertical.guiFrom(listYOrigin.nativeY(), travelOffset);
 			} else {
 				// Replay has no native endpoints. Sum raw GUI travel before converting to rows.
 				double corrected = admitted + listYRoundoff;
-				travel = guiTravel + corrected;
-				listYRoundoff = corrected - (travel - guiTravel);
-				guiTravel = travel;
+				travel = travelOffset + corrected;
+				listYRoundoff = corrected - (travel - travelOffset);
+				travelOffset = travel;
 			}
 			if (!freeList) gesture.selectByTravel(listYOrigin.position(), travel, floorTravelPerRow);
 			double y = freeList ? listYOrigin.position() + scalePointerDelta(travel) : gesture.selectedY(viewport);
