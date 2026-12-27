@@ -889,7 +889,7 @@ public final class ClientPingRuntime {
 		if (preciseRefresh != null) preciseRefresh.leave();
 		long now = timeSource.nowMillis();
 		boolean releasePrepared = false;
-		boolean releasedOnItemMenu = isFreeInventoryMode() && selector != null && selector.isItemActive();
+		SpatialSelectorSession.@Nullable FreeItemRelease itemRelease = selector == null ? null : selector.previewFreeItemRelease();
 		NativeSelectorInput.@Nullable Frame releaseFrame = null;
 		Optional<PingInteractionAction> action;
 		ClientPingActionDispatcher.DispatchOutcome sent = ClientPingActionDispatcher.DispatchOutcome.OTHER;
@@ -935,9 +935,8 @@ public final class ClientPingRuntime {
 				opened.presentedPrecise().ifPresent(painted -> releaseContexts.putAll(painted.contexts()));
 				@Unmodifiable Map<String, CapturedPingContext> candidates = Map.copyOf(releaseContexts);
 				@Nullable NativeSelectorContent content = selectorContent;
-				// A Preview refresh can close the row menu. The list cannot inherit its release.
-				var result = machine.releaseSelectorAt(releasing, now, () -> proposal(releasedOnItemMenu && !opened.isItemActive()
-					? new SelectorIntent.None<>() : opened.releaseIntent(now)), id -> Optional.ofNullable(candidates.get(id)));
+				@NotNull var result = machine.releaseSelectorAt(releasing, now, () -> proposal(opened.releaseIntent(now, itemRelease)),
+					id -> Optional.ofNullable(candidates.get(id)));
 				action = result.action();
 				if (baselineToken != releasing || !activeInteraction.isCurrent(releasing)) {
 					if (action.isPresent()) rejectSelectorRelease(SelectorReleaseRejection.WRONG_TOKEN, releasing, content);

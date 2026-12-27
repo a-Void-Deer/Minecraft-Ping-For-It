@@ -1005,13 +1005,31 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		return snapshot.active() && !snapshot.menus().isEmpty() && (sessionKey + ":precise").equals(snapshot.menus().getLast().menuId());
 	}
 
+	/** Identity only. A null action is a release on this menu, not a release on the list beneath it. */
+	@NotNullByDefault
+	public record FreeItemRelease(@NotNull String key, @Nullable String action) {}
+
+	public @Nullable FreeItemRelease previewFreeItemRelease() {
+		if (!freeList || itemKey == null || !isItemActive()) return null;
+		return new FreeItemRelease(itemKey, radial.previewRelease() instanceof SpatialController.Release.Committed committed
+			? committed.action() : null);
+	}
+
 	public @NotNull SelectorIntent<@NotNull R> releaseIntent(long nowMillis) {
+		return releaseIntent(nowMillis, null);
+	}
+
+	public @NotNull SelectorIntent<@NotNull R> releaseIntent(long nowMillis, @Nullable FreeItemRelease itemRelease) {
 		if (!active) return new SelectorIntent.None<>();
 		gesture.cancelEdge();
 		@NotNull SelectorIntent<@NotNull R> result = new SelectorIntent.None<>();
 		boolean livePrecise = liveToken != null && isPreciseBranchActive();
 		@Nullable String preciseFocus = livePrecise ? radial.snapshot().focusId() : null;
-		if (isListActive()) {
+		if (itemRelease != null) {
+			// The release refresh can move the origin or prune the menu. Never hit-test a second choice.
+			if (itemRelease.key().equals(itemKey) && isItemActive()) result = itemMenuIntent(itemRelease.action());
+			radial.cancel();
+		} else if (isListActive()) {
 			if (freeList) {
 				@NotNull Point pointer = Objects.requireNonNull(radial.snapshot().pointer());
 				list.pointAt(listLayout().hitRow(pointer.x(), pointer.y(), exactWindowStart()), false);
@@ -1019,17 +1037,8 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 			if (selectedRowCommittable()) result = inventoryIntent(list.selectedKey(), directItemType());
 			radial.cancel();
 		} else if (radial.release(nowMillis) instanceof SpatialController.Release.Committed committed) {
-			// Item actions never cache the reference from when Forward opened the menu.
-			if (itemKey == null) result = actions.getOrDefault(committed.action(), new SelectorIntent.None<>());
-			else if (itemAvailable(itemKey)) {
-				@NotNull String menu = itemMenu(itemKey);
-				for (@NotNull PingType type : allowedFor(itemKey)) {
-					if (committed.action().equals(menu + ":" + type.id())) {
-						result = inventoryIntent(itemKey, type);
-						break;
-					}
-				}
-			}
+			result = itemKey == null ? actions.getOrDefault(committed.action(), new SelectorIntent.None<>())
+				: itemMenuIntent(committed.action());
 		}
 		if (livePrecise) {
 			@Nullable CapturedTarget painted = presentedPreciseFrame == null || preciseFocus == null ? null : presentedPreciseFrame.choices().get(preciseFocus);
@@ -1229,6 +1238,17 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 			|| type == null || !allowedFor(key).contains(type)) return new SelectorIntent.None<>();
 		return new SelectorIntent.SelectInventory<>(ordinary, fence, row.reference(),
 			ordinary.resolvedTarget().targetType().defaultPingType(), type);
+	}
+
+	/** Resolve the same action against the latest lane permissions and row reference, never the default. */
+	private @NotNull SelectorIntent<@NotNull R> itemMenuIntent(@Nullable String action) {
+		if (action != null && itemKey != null && itemAvailable(itemKey)) {
+			@NotNull String menu = itemMenu(itemKey);
+			for (@NotNull PingType type : allowedFor(itemKey)) {
+				if (action.equals(menu + ":" + type.id())) return inventoryIntent(itemKey, type);
+			}
+		}
+		return new SelectorIntent.None<>();
 	}
 
 	private @NotNull SpatialMenu buildItemMenu(@NotNull String key) {

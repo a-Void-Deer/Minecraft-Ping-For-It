@@ -1,7 +1,9 @@
 package nx.pingwheel.common.client;
 
+import java.lang.reflect.Method;
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -12,11 +14,19 @@ import java.util.function.Predicate;
 
 import net.minecraft.SharedConstants;
 import net.minecraft.client.gui.Font;
+import net.minecraft.core.Holder;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.Bootstrap;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.level.block.Block;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -64,6 +74,7 @@ import nx.pingwheel.common.marker.TargetKey;
 import nx.pingwheel.common.network.*;
 import nx.pingwheel.common.presentation.*;
 import nx.pingwheel.common.presentation.client.ClientPresentation;
+import nx.pingwheel.common.presentation.inventory.InventoryResourceKind;
 import nx.pingwheel.common.presentation.inventory.client.ClientInventory;
 import nx.pingwheel.common.presentation.preview.ClientPresentationPreview;
 import nx.pingwheel.common.presentation.preview.PreviewFieldAccess;
@@ -206,6 +217,7 @@ class ClientPingRuntimeInteractionTest {
 		NativeSelectorInput.Frame frame = new NativeSelectorInput.Frame(1, 2000, 1400, 1000, 700, true, true);
 		double mouseX = 1000, mouseY = 700;
 		int visibleRows = 5;
+		int panelWidth = 220;
 		public Optional<GestureSkipHold.Position> mousePosition() { return Optional.of(new GestureSkipHold.Position(mouseX, mouseY)); }
 		public Lifecycle lifecycle() { return new Lifecycle(world, dimension, screen, player, focus, overlay); }
 		public Optional<CapturedRay> capturePressRay() { return Optional.of(ray); }
@@ -258,7 +270,7 @@ class ClientPingRuntimeInteractionTest {
 		public SpatialSelectorSession.ListGeometry listGeometry(SpatialOverlayRenderer.Style style) {
 			measuring.run();
 			selectorStyle = style;
-			return new SpatialSelectorSession.ListGeometry(visibleRows, 220, 18, 24, 20, 40);
+			return new SpatialSelectorSession.ListGeometry(visibleRows, panelWidth, 18, 24, 20, 40);
 		}
 		@Override public @Nullable Font selectorFont() { return font.get(); }
 		@Override public SpatialSelectorSession.ListGeometry listGeometry(SpatialOverlayRenderer.Style style,
@@ -519,9 +531,12 @@ class ClientPingRuntimeInteractionTest {
 		return rows;
 	}
 
-	/** Opens the centered k2 row menu from its Forward side. */
 	private static @NotNull Fixture openFreeK2ItemMenu(long time) {
-		@NotNull Fixture f = freeEdgeFixture();
+		return openFreeK2ItemMenu(freeEdgeFixture(), time);
+	}
+
+	/** Opens the centered k2 row menu from its Forward side. */
+	private static @NotNull Fixture openFreeK2ItemMenu(@NotNull Fixture f, long time) {
 		f.openListRows(itemMenuRowsWithK2());
 		assertEquals("ITEM:k2", f.snapshot().inventory().selectedKey());
 		@NotNull SpatialInventoryLayout panel = f.listPanel();
@@ -2168,6 +2183,108 @@ class ClientPingRuntimeInteractionTest {
 		leaf.release(800);
 		leaf.assertInventoryExit(leafRequest, "k2");
 		assertTrue(leaf.creates().isEmpty());
+	}
+
+	private enum BeforeItemRelease { NO_FRAME, INTERACTION_FRAME, REVOKE_REQUEST }
+
+	private static void assertItemFocus(@NotNull Fixture f, @NotNull String type) {
+		SpatialController.@NotNull ChoiceView focused = f.menu().choices().stream()
+			.filter(SpatialController.ChoiceView::selected).findFirst().orElseThrow();
+		assertFalse(focused.disabled());
+		assertEquals("pingforit.ping_type." + type, focused.label());
+	}
+
+	/** Bootstrap loads no data-pack tags. Bind only the chest holder, not the entire block registry. */
+	private static @NotNull Fixture releaseFreeChestMenu(int initialWidth, int refreshedWidth, int dx, int dy,
+		@NotNull BeforeItemRelease before)
+		throws ReflectiveOperationException {
+		Holder.@NotNull Reference<@NotNull Block> chest = BuiltInRegistries.BLOCK.getHolder(ResourceLocation.parse("minecraft:chest")).orElseThrow();
+		@NotNull @Unmodifiable List<@NotNull TagKey<@NotNull Block>> original = chest.tags().toList();
+		@NotNull List<@NotNull TagKey<@NotNull Block>> tagged = new ArrayList<>(original);
+		tagged.add(TagKey.create(Registries.BLOCK, ResourceLocation.parse("c:chests")));
+		@NotNull Method bind = Holder.Reference.class.getDeclaredMethod("bindTags", Collection.class);
+		bind.setAccessible(true);
+		try {
+			bind.invoke(chest, tagged);
+			@NotNull SpatialSelectorSettings settings = ClientConfig.HANDLER.getConfig().getSpatialSelector();
+			settings.setContentIntentEnabled(true);
+			settings.setStroke(64);
+			settings.setDeadzone(20);
+			@NotNull Fixture f = freeEdgeFixture();
+			f.access.panelWidth = initialWidth;
+			openFreeK2ItemMenu(f, 690);
+			long request = f.request();
+			assertEquals(f.menu().origin(), f.snapshot().radial().pointer());
+			assertNull(f.menu().focusId());
+			if (dx != 0 || dy != 0) {
+				f.move(dx, dy, 710);
+				assertItemFocus(f, "request");
+			}
+
+			// Only measuring the new Preview changes the width. The entered item and viewport stay put.
+			@NotNull List<InventoryS2CPacket.@NotNull Entry> refreshed = itemMenuRowsWithK2();
+			refreshed.set(0, row("replacement", 1000));
+			f.access.measuringView = (@NotNull SpatialInventoryView view) -> {
+				if (view.rows().stream().anyMatch((SpatialInventoryView.@NotNull Row row) -> "ITEM:replacement".equals(row.key())))
+					f.access.panelWidth = refreshedWidth;
+			};
+			f.inventoryUpdate(800, 10, 2, 2, refreshed);
+			assertTrue(f.inventory.selectable(request).contains(new ClientInventory.PreviewEntryReference(request, 10, 2, "k2")),
+				"the same item remains selectable under its new reference");
+			if (before == BeforeItemRelease.INTERACTION_FRAME) {
+				f.frame(800, true);
+				assertItemFocus(f, "attention");
+			} else if (before == BeforeItemRelease.REVOKE_REQUEST) {
+				bind.invoke(chest, original); // Keep the row and Attention, but remove the chest-only annotations.
+			}
+			f.release(801);
+			assertEquals(request, f.request());
+			return f;
+		} finally {
+			bind.invoke(chest, original);
+		}
+	}
+
+	private static void assertRefreshedItem(@NotNull Fixture f, @NotNull String annotation) {
+		f.assertInventoryExit(f.request(), "k2");
+		@NotNull InventoryC2SPacket selected = f.selects().getFirst();
+		assertEquals(InventoryResourceKind.ITEM, selected.resourceKind());
+		assertEquals(10, selected.baselineId());
+		assertEquals(2, selected.stateRevision());
+		assertEquals(annotation, selected.pingType(), () -> "Release must honor the original focus: " + selected);
+		assertTrue(f.creates().isEmpty());
+	}
+
+	@ParameterizedTest @ResourceLock(Resources.GLOBAL) @ValueSource(ints = {240, 160})
+	void freeItemMenuReleaseAtCenterCannotAcquireAnActionOnPreviewRefresh(int refreshedWidth) throws ReflectiveOperationException {
+		@NotNull Fixture f = releaseFreeChestMenu(240, refreshedWidth, 0, 0, BeforeItemRelease.NO_FRAME);
+		assertTrue(f.selects().isEmpty(), () -> "Releasing at the menu center must abandon, not send " + f.selects());
+		f.assertInventoryExit(f.request(), null);
+		assertTrue(f.creates().isEmpty());
+	}
+
+	@Test @ResourceLock(Resources.GLOBAL)
+	void freeItemMenuReleaseOnRequestCannotChangeAnnotationWhenPreviewWidens() throws ReflectiveOperationException {
+		assertRefreshedItem(releaseFreeChestMenu(160, 220, 50, -20, BeforeItemRelease.NO_FRAME), "request");
+	}
+
+	@Test @ResourceLock(Resources.GLOBAL)
+	void freeItemMenuReleaseUsesTheNewFocusAfterAnEarlierFrameWidensPreview() throws ReflectiveOperationException {
+		assertRefreshedItem(releaseFreeChestMenu(160, 220, 50, -20, BeforeItemRelease.INTERACTION_FRAME), "attention");
+	}
+
+	@Test @ResourceLock(Resources.GLOBAL)
+	void freeItemMenuReleaseCannotSubstituteAnotherAnnotationWhenRequestIsRevoked() throws ReflectiveOperationException {
+		@NotNull Fixture f = releaseFreeChestMenu(160, 220, 50, -20, BeforeItemRelease.REVOKE_REQUEST);
+		f.assertInventoryExit(f.request(), null);
+		assertTrue(f.creates().isEmpty());
+	}
+
+	@ParameterizedTest @ResourceLock(Resources.GLOBAL)
+	@CsvSource({"160, 50, -20", "220, 80, 0"})
+	void freeItemMenuUnchangedRequestUsesTheNewPreviewReference(int refreshedWidth, int dx, int dy)
+		throws ReflectiveOperationException {
+		assertRefreshedItem(releaseFreeChestMenu(160, refreshedWidth, dx, dy, BeforeItemRelease.NO_FRAME), "request");
 	}
 
 	@ParameterizedTest @ValueSource(strings = {"frame-handoff", "callback-handoff", "resize-reprime", "frame-resize"})

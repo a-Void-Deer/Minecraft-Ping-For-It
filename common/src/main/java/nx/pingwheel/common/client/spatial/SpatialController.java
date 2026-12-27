@@ -513,14 +513,21 @@ public final class SpatialController {
 	 * Ends the session with the outcome of the currently focused entry. The
 	 * session can only be released once; a later call is {@link Release.Idle}.
 	 */
-	public Release release(long nowMillis) {
+	public @NotNull Release release(long nowMillis) {
+		@NotNull Release result = previewRelease();
+		if (active) endSession();
+		return result;
+	}
+
+	/** Resolve the pointer against the current geometry without ending the session or advancing navigation. */
+	@NotNull Release previewRelease() {
 		if (!active) {
 			return new Release.Idle();
 		}
 
-		MenuState menu = activeMenu();
+		@NotNull MenuState menu = activeMenu();
 		@Nullable Resolved choice = focusAt(menu);
-		Release result;
+		@NotNull Release result;
 
 		if (choice == null) {
 			result = distance(menu.origin, pointer) <= tuning.deadzone()
@@ -538,7 +545,6 @@ public final class SpatialController {
 			result = new Release.Committed(choice.id(), choice.action());
 		}
 
-		endSession();
 		return result;
 	}
 
