@@ -29,7 +29,7 @@ class InventoryGestureTest {
 	private static final double SCREEN_RIGHT = 229.5;
 	@NotNullByDefault
 	private static final class Fixture {
-		final @NotNull InventoryListModel list = new InventoryListModel(5, InventoryInteractionMode.FULL_MAPPING);
+		final @NotNull InventoryListModel list;
 		final @NotNull InventoryGesture gesture;
 		final @NotNull SpatialController controller;
 		@NotNull Viewport viewport = new Viewport(401, 101, -30, 17);
@@ -38,6 +38,11 @@ class InventoryGestureTest {
 			this(count, backGestures, mirrored, 24, 50);
 		}
 		Fixture(int count, boolean backGestures, boolean mirrored, int deadzone, int stroke) {
+			this(count, backGestures, mirrored, deadzone, stroke, InventoryInteractionMode.FULL_MAPPING);
+		}
+		Fixture(int count, boolean backGestures, boolean mirrored, int deadzone, int stroke,
+			@NotNull InventoryInteractionMode mode) {
+			list = new InventoryListModel(5, mode);
 			list.open(IntStream.range(0, count).mapToObj(i -> new InventoryListModel.Entry("k" + i, "Item", count - i, "ready")).toList(),
 				0, 0, mirrored ? 90 : 180);
 			gesture = new InventoryGesture(list, deadzone, stroke, backGestures, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ZERO);
@@ -431,6 +436,74 @@ class InventoryGestureTest {
 					"the first reverse sample withdraws dwell");
 			}
 		}
+	}
+
+	@Test void aFreeForwardStrokeMatchesTheExactPanelEndpointAcrossSplitNativeThirdsOnEitherSide() {
+		for (boolean mirrored : List.of(false, true)) {
+			double sign = mirrored ? -1 : 1;
+			@NotNull Fixture batch = freeForwardFixture(mirrored);
+			@NotNull Fixture split = freeForwardFixture(mirrored);
+			assertEquals(InventoryGesture.Action.FORWARD, batch.move(sign * 420 / 3.0, 0));
+			assertEquals(InventoryGesture.Action.NONE, split.move(sign * 38 / 3.0, 0));
+			assertEquals(InventoryGesture.Action.FORWARD, split.move(sign * 382 / 3.0, 0));
+			assertEquals(batch.pointer(), split.pointer());
+			assertTrue(split.gesture.forwardStrokeReached());
+		}
+	}
+
+	@Test void freeForwardReachesTheExactStrokeWhenItIsTheScreenEndpoint() {
+		for (boolean mirrored : List.of(false, true)) {
+			double sign = mirrored ? -1 : 1;
+			@NotNull Fixture batch = freeForwardFixture(mirrored);
+			@NotNull Fixture split = freeForwardFixture(mirrored);
+			for (@NotNull Fixture f : List.of(batch, split)) {
+				f.viewport = new Viewport(401, 101, mirrored ? -110.5 : 9.5, 17);
+				f.controller.constrainPointer(f.viewport, 0);
+				f.controller.alignExternalPointer(50, 0, 0);
+			}
+			assertEquals(InventoryGesture.Action.FORWARD, batch.move(sign * 420 / 3.0, 0));
+			assertEquals(InventoryGesture.Action.NONE, split.move(sign * 38 / 3.0, 0));
+			assertEquals(InventoryGesture.Action.FORWARD, split.move(sign * 382 / 3.0, 0));
+			assertEquals(batch.pointer(), split.pointer());
+			assertEquals(sign > 0 ? 190 : -90, split.pointer().x(), EPS);
+			assertTrue(split.gesture.forwardStrokeReached());
+		}
+	}
+
+	@Test void freeForwardDoesNotBorrowAPositionJustShortOfTheStroke() {
+		for (boolean mirrored : List.of(false, true)) {
+			double sign = mirrored ? -1 : 1;
+			@NotNull Fixture single = freeForwardFixture(mirrored);
+			@NotNull Fixture split = freeForwardFixture(mirrored);
+			assertEquals(InventoryGesture.Action.NONE, single.move(sign * Math.nextDown(420.0) / 3.0, 0));
+			assertTrue(single.gesture.isForwardSideFocused());
+			assertFalse(single.gesture.forwardStrokeReached());
+			assertEquals(InventoryGesture.Action.NONE, split.move(sign * 38 / 3.0, 0));
+			assertEquals(InventoryGesture.Action.NONE, split.move(sign * (Math.nextDown(420.0) - 38) / 3.0, 0));
+			assertTrue(split.gesture.isForwardSideFocused());
+			assertFalse(split.gesture.forwardStrokeReached());
+		}
+	}
+
+	@Test void freeForwardStillIgnoresConeFilteredInput() {
+		for (boolean mirrored : List.of(false, true)) {
+			double sign = mirrored ? -1 : 1;
+			@NotNull Fixture f = freeForwardFixture(mirrored);
+			assertEquals(InventoryGesture.Action.NONE, f.move(sign * 420 / 3.0, 400));
+			assertEquals(50, f.pointer().x(), EPS);
+			assertEquals(0, f.gesture.horizontalTravel(), EPS);
+			assertFalse(f.gesture.isForwardSideFocused());
+			assertFalse(f.gesture.forwardStrokeReached());
+		}
+	}
+
+	private static @NotNull Fixture freeForwardFixture(boolean mirrored) {
+		// Start off the origin so translated panel-edge arithmetic is exercised too.
+		@NotNull Fixture f = new Fixture(5, false, mirrored, 20, 60, InventoryInteractionMode.FREE);
+		f.left = -30;
+		f.right = 130;
+		f.controller.alignExternalPointer(50, 0, 0);
+		return f;
 	}
 
 	@Test void aVisibleBackEndpointCannotCreditAlignmentRelayoutOrDiscardedOvershoot() {

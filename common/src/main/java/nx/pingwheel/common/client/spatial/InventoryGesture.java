@@ -237,10 +237,10 @@ public final class InventoryGesture {
 					progressRoundoff = 0;
 				}
 			} else if (!sharedThreshold && earned < stroke && after > Math.max(before, far)
-				&& (direction == backSign ? viewport == null || after < screenFar : !list.freeMode())
+				&& (direction != backSign || viewport == null || after < screenFar)
 				&& (before <= far || previousApproachEdge == far)) {
 				// Split fractional requests can sum just short at the exact physical stroke.
-				// Full Mapping Forward can land exactly on the last pixel. Only trust a
+				// Forward can land exactly on the panel stroke in either mode. Only trust a
 				// continuous visible approach from this edge, never alignment or a raw tail.
 				if (after - far >= stroke) earned = stroke;
 				else visibleApproachEdge = far;

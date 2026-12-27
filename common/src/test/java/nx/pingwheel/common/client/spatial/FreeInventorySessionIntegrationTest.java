@@ -883,6 +883,40 @@ class FreeInventorySessionIntegrationTest {
 		assertRow(session, 7, 3, "k7");
 	}
 
+	@Test void freeForwardNativeScaleThreeSplitsOpenTheSameRowMenu() {
+		NativeSelectorInput.@NotNull Frame frame = new NativeSelectorInput.Frame(7, 3600, 1800, 1200, 600, true, false);
+		// Absolute native x positions: 420, or 38 then 420 (deltas 38 and 382).
+		for (@NotNull @Unmodifiable List<@NotNull Double> samples : List.of(
+			List.of(420.0), List.of(38.0, 420.0))) {
+			@NotNull SpatialSelectorSession<@NotNull String> session = open(20);
+			assertEquals("k2", session.snapshot().inventory().selectedKey());
+			@NotNull NativeSelectorInput input = new NativeSelectorInput(session);
+			input.open();
+			input.prime(0, 0, frame);
+			long now = 280;
+			for (double x : samples) assertTrue(input.onMove(7, x, 0, frame, now++));
+			assertEquals("k2", session.snapshot().inventoryView().retainedRowKey());
+			assertTrue(menu(session).menuId().contains(":item:"), "Forward opens k2's row menu: " + samples);
+		}
+	}
+
+	@Test void freeForwardNativeNearMissStaysOnTheList() {
+		NativeSelectorInput.@NotNull Frame frame = new NativeSelectorInput.Frame(7, 3600, 1800, 1200, 600, true, false);
+		// Absolute native x positions: 419.999, or 38 then 419.999 (deltas 38 and 381.999).
+		for (@NotNull @Unmodifiable List<@NotNull Double> samples : List.of(
+			List.of(419.999), List.of(38.0, 419.999))) {
+			@NotNull SpatialSelectorSession<@NotNull String> session = open(20);
+			@NotNull NativeSelectorInput input = new NativeSelectorInput(session);
+			input.open();
+			input.prime(0, 0, frame);
+			long now = 280;
+			for (double x : samples) assertTrue(input.onMove(7, x, 0, frame, now++));
+			assertTrue(menu(session).menuId().endsWith(":inventory"));
+			assertNull(session.snapshot().inventoryView().retainedRowKey());
+			assertInstanceOf(SelectorIntent.None.class, session.releaseIntent(now));
+		}
+	}
+
 	@Test void wheelWindowBeforeProjectionSurvivesFirstLayoutAndASinglePixelViewport() {
 		@NotNull SpatialSelectorSession<@NotNull String> session = open(9, preferences(), PANEL, null);
 		session.scrollRows(20, 280);
