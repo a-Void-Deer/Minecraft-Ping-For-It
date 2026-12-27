@@ -1,7 +1,8 @@
 package nx.pingwheel.common.client.spatial;
 
 import java.math.BigDecimal;
-import java.math.MathContext;
+import java.math.BigInteger;
+import java.math.RoundingMode;
 import java.util.ArrayDeque;
 
 import org.jetbrains.annotations.NotNull;
@@ -16,62 +17,55 @@ final class InventoryWheelMotion {
 	private static final @NotNull BigDecimal TICKS_PER_STEP = BigDecimal.valueOf(WHEEL_DELTA);
 	// Keep every integer exact and adjacent tick positions distinguishable after division.
 	private static final long MAX_TICKS = 1L << 52;
-	private static final @NotNull BigDecimal SATURATION = BigDecimal.valueOf(5);
+	private static final @NotNull BigDecimal SATURATION = BigDecimal.valueOf(5L * WHEEL_DELTA);
+	private static final @NotNull BigDecimal TAIL_OFFSET = BigDecimal.valueOf(3L * WHEEL_DELTA);
+	// Use 8 * WHEEL_DELTA² units per row so even the quadratic integral needs no division.
+	private static final @NotNull BigDecimal UNITS_PER_TICK = BigDecimal.valueOf(8L * WHEEL_DELTA);
+	private static final @NotNull BigDecimal UNITS_PER_ROW = UNITS_PER_TICK.multiply(TICKS_PER_STEP);
+	private static final @NotNull BigInteger RECURRING_FACTOR = BigInteger.valueOf(9);
+	private static final int MAX_INPUT_SCALE = BigDecimal.valueOf(Double.MIN_VALUE).scale();
 
 	@NotNullByDefault
-	private record Sample(long millis, @NotNull Travel amount) {}
-
-	/** Expiry must subtract the original ticks, not a rounded difference between two positions. */
-	@NotNullByDefault
-	private record Travel(long ticks, @NotNull BigDecimal otherRows) {
-		private static final @NotNull Travel ZERO = new Travel(0, BigDecimal.ZERO);
-		private static final @NotNull Travel FULL = new Travel(0, SATURATION);
-
-		@NotNull Travel add(@NotNull Travel amount) {
-			return new Travel(ticks + amount.ticks, otherRows.add(amount.otherRows));
-		}
-
-		@NotNull Travel subtract(@NotNull Travel amount) {
-			return new Travel(ticks - amount.ticks, otherRows.subtract(amount.otherRows));
-		}
-
-		@NotNull BigDecimal rows() {
-			return ticks == 0 ? otherRows : otherRows.add(nativeRows(ticks));
-		}
-	}
+	private record Sample(long millis, @NotNull BigDecimal ticks) {}
 
 	/**
-	 * Totals for one millisecond of same-direction input. Keep both representations of the
-	 * original samples so a later non-native fraction can change which sum is exact.
+	 * Non-tick samples in the same millisecond can sum exactly in binary or in decimal.
+	 * Keep both representations until the next input determines which sum is exact.
 	 */
 	@NotNullByDefault
-	private record RawSum(long millis, long ticks, @NotNull BigDecimal decimal, @NotNull BigDecimal binary,
+	private record RawSum(@NotNull BigDecimal decimal, @NotNull BigDecimal binary,
 		@NotNull BigDecimal delivered) {}
 
 	private final @NotNull BigDecimal sensitivity;
 	private final @NotNull BigDecimal acceleration;
 	private final @NotNull ArrayDeque<@NotNull Sample> history = new ArrayDeque<>();
-	private @NotNull Travel recent = Travel.ZERO;
-	private long runTicks;
+	private final int rowScale;
+	private @NotNull BigDecimal recent = BigDecimal.ZERO;
+	private @NotNull BigDecimal remainder = BigDecimal.ZERO;
 	private @Nullable RawSum raw;
+	private long lastMillis = Long.MIN_VALUE;
 	private boolean positive;
 
 	InventoryWheelMotion(@NotNull BigDecimal sensitivity, @NotNull BigDecimal percentage) {
 		this.sensitivity = sensitivity;
 		// An arbitrarily small hand-edited percentage can have an extreme decimal scale.
 		acceleration = percentage.doubleValue() == 0 ? BigDecimal.ZERO : percentage.movePointLeft(2);
+		// 8 * 120² = 2^9 * 5² * 3². Allow for a squared input, every digit of both
+		// settings, and the nine decimal places needed to divide out the factors of 2 and 5.
+		rowScale = 2 * MAX_INPUT_SCALE + acceleration.scale() + sensitivity.scale() + 9;
 	}
 
 	void reset() {
 		endSample();
 		history.clear();
-		recent = Travel.ZERO;
+		recent = BigDecimal.ZERO;
+		lastMillis = Long.MIN_VALUE;
 	}
 
 	/** End the current group of callbacks while preserving recent travel for acceleration. */
 	void endSample() {
 		raw = null;
-		runTicks = 0;
+		remainder = BigDecimal.ZERO;
 	}
 
 	/** Zero means the native fraction cannot round-trip through whole Windows wheel units. */
@@ -80,47 +74,41 @@ final class InventoryWheelMotion {
 		return ticks > 0 && ticks <= MAX_TICKS && ticks / (double) WHEEL_DELTA == magnitude ? ticks : 0;
 	}
 
-	private static @NotNull BigDecimal nativeRows(long ticks) {
-		// The decimal spellings of double 40/120 and nextUp(20/120) sum to less than 0.5.
-		// Keep more than double precision for recurring native ratios only. Every terminating
-		// ratio in the accepted tick range fits exactly, and settings never use this context.
-		return BigDecimal.valueOf(ticks).divide(TICKS_PER_STEP, MathContext.DECIMAL128);
-	}
-
-	private @NotNull Travel rawAmount(double magnitude, long nowMillis) {
+	private @NotNull BigDecimal rawTicks(double magnitude, long nowMillis) {
 		long ticks = nativeTicks(magnitude);
+		if (ticks != 0) {
+			raw = null;
+			return BigDecimal.valueOf(ticks);
+		}
 		@NotNull BigDecimal amount = BigDecimal.valueOf(magnitude);
 		// The constructor preserves the exact value received from the native input adapter.
 		@NotNull BigDecimal bits = new BigDecimal(magnitude);
-		if (raw != null && raw.millis() == nowMillis) {
+		if (raw != null && lastMillis == nowMillis) {
 			@NotNull BigDecimal decimal = raw.decimal().add(amount);
 			@NotNull BigDecimal binary = raw.binary().add(bits);
-			// GLFW on Windows divides whole wheel ticks by WHEEL_DELTA. Recover those ticks
-			// only when every sample round-trips, so three sixths add up to exactly half a step.
-			long combined = raw.ticks() != 0 && ticks != 0 && ticks <= MAX_TICKS - raw.ticks() ? raw.ticks() + ticks : 0;
-			@NotNull BigDecimal total;
-			if (combined != 0) total = nativeRows(combined);
-			else {
-				double sum = binary.doubleValue();
-				total = Double.isFinite(sum) && new BigDecimal(sum).compareTo(binary) == 0 ? BigDecimal.valueOf(sum) : decimal;
-			}
+			double sum = binary.doubleValue();
+			@NotNull BigDecimal total = Double.isFinite(sum) && new BigDecimal(sum).compareTo(binary) == 0
+				? BigDecimal.valueOf(sum) : decimal;
 			@NotNull BigDecimal delta = total.subtract(raw.delivered());
 			// A change of representation must not swallow, reverse or inflate a sub-ulp nudge.
 			if (delta.signum() > 0 && (delta.compareTo(amount) == 0 || total.doubleValue() != raw.delivered().doubleValue())) {
-				raw = new RawSum(nowMillis, combined, decimal, binary, total);
-				return combined == 0 ? new Travel(0, delta) : new Travel(ticks, BigDecimal.ZERO);
+				raw = new RawSum(decimal, binary, total);
+				return delta.multiply(TICKS_PER_STEP);
 			}
 		}
-		raw = new RawSum(nowMillis, ticks, amount, bits, ticks == 0 ? amount : nativeRows(ticks));
-		return ticks == 0 ? new Travel(0, amount) : new Travel(ticks, BigDecimal.ZERO);
+		raw = new RawSum(amount, bits, amount);
+		return amount.multiply(TICKS_PER_STEP);
 	}
 
-	/** A native run belongs to the list position, not to a millisecond or the acceleration window. */
-	private @NotNull BigDecimal advance(@NotNull Travel amount) {
-		if (amount.ticks() == 0 || amount.ticks() > MAX_TICKS - runTicks) runTicks = 0;
-		long before = runTicks;
-		runTicks += amount.ticks();
-		return before == 0 ? amount.rows() : nativeRows(runTicks).subtract(nativeRows(before));
+	/** Deliver the difference between successive cumulative projections without storing the whole run. */
+	private @NotNull BigDecimal project(@NotNull BigDecimal units) {
+		// Only a factor of 9 can prevent exact division. A terminating increment leaves the
+		// remainder unchanged, so ordinary deltas need no high-scale projection.
+		if (units.unscaledValue().mod(RECURRING_FACTOR).signum() == 0) return units.divide(UNITS_PER_ROW);
+		@NotNull BigDecimal pending = units.add(remainder);
+		@NotNull BigDecimal rows = pending.divide(UNITS_PER_ROW, rowScale, RoundingMode.HALF_EVEN);
+		remainder = pending.subtract(rows.multiply(UNITS_PER_ROW));
+		return rows;
 	}
 
 	/** Return the finite double value of a single sample. */
@@ -128,47 +116,46 @@ final class InventoryWheelMotion {
 		return Math.clamp(exactDisplacement(rows, nowMillis).doubleValue(), -Double.MAX_VALUE, Double.MAX_VALUE);
 	}
 
-	/** Keep each piece of the integral exact until the list has added it to its position. */
+	/** Scale the exact integral before converting the accumulated motion to rows. */
 	@NotNull BigDecimal exactDisplacement(double rows, long nowMillis) {
 		if (!Double.isFinite(rows) || rows == 0) return BigDecimal.ZERO;
-		if (positive != (rows > 0) || raw != null && nowMillis < raw.millis()
-			|| !history.isEmpty() && nowMillis < history.getLast().millis()) reset();
+		if (positive != (rows > 0) || nowMillis < lastMillis) reset();
 		positive = rows > 0;
-		@NotNull Travel amount = rawAmount(Math.abs(rows), nowMillis);
-		@NotNull BigDecimal travel = advance(amount);
+		@NotNull BigDecimal ticks = rawTicks(Math.abs(rows), nowMillis);
+		lastMillis = nowMillis;
+		@NotNull BigDecimal travel = ticks.multiply(UNITS_PER_TICK);
 		if (acceleration.signum() != 0) {
 			// The rewind check leaves nowMillis at or after every stored timestamp, but
 			// a very large elapsed time can still wrap signed subtraction. Comparing
 			// the difference as unsigned treats that wrapped age as expired.
 			while (!history.isEmpty() && Long.compareUnsigned(nowMillis - history.getFirst().millis(), WINDOW_MILLIS) >= 0)
-				recent = recent.subtract(history.removeFirst().amount());
+				recent = recent.subtract(history.removeFirst().ticks());
 
-			@NotNull BigDecimal start = recent.rows();
-			@NotNull BigDecimal extra = start.compareTo(SATURATION) >= 0 ? travel
-				: integral(recent.add(amount).rows()).subtract(integral(start));
+			@NotNull BigDecimal extra = recent.compareTo(SATURATION) >= 0 ? travel
+				: integral(recent.add(ticks)).subtract(integral(recent));
 			travel = travel.add(extra.multiply(acceleration));
-			remember(nowMillis, amount);
+			remember(nowMillis, ticks);
 		}
-		@NotNull BigDecimal scaled = travel.multiply(sensitivity);
+		@NotNull BigDecimal scaled = project(travel.multiply(sensitivity));
 		return rows < 0 ? scaled.negate() : scaled;
 	}
 
-	private void remember(long nowMillis, @NotNull Travel amount) {
+	private void remember(long nowMillis, @NotNull BigDecimal ticks) {
 		// At most one bucket per millisecond. Its excess beyond the linear tail can
 		// never affect a later slope, and the whole bucket expires together.
 		if (!history.isEmpty() && history.getLast().millis() == nowMillis) {
-			@NotNull Travel previous = history.removeLast().amount();
+			@NotNull BigDecimal previous = history.removeLast().ticks();
 			recent = recent.subtract(previous);
-			amount = amount.add(previous);
+			ticks = ticks.add(previous);
 		}
-		if (amount.rows().compareTo(SATURATION) >= 0) amount = Travel.FULL;
-		history.addLast(new Sample(nowMillis, amount));
-		recent = recent.add(amount);
+		ticks = ticks.min(SATURATION);
+		history.addLast(new Sample(nowMillis, ticks));
+		recent = recent.add(ticks);
 	}
 
-	private static @NotNull BigDecimal integral(@NotNull BigDecimal rows) {
-		if (rows.compareTo(BigDecimal.ONE) <= 0) return BigDecimal.ZERO;
-		if (rows.compareTo(SATURATION) >= 0) return rows.subtract(BigDecimal.valueOf(3));
-		return rows.subtract(BigDecimal.ONE).pow(2).divide(BigDecimal.valueOf(8));
+	private static @NotNull BigDecimal integral(@NotNull BigDecimal ticks) {
+		if (ticks.compareTo(TICKS_PER_STEP) <= 0) return BigDecimal.ZERO;
+		if (ticks.compareTo(SATURATION) >= 0) return ticks.subtract(TAIL_OFFSET).multiply(UNITS_PER_TICK);
+		return ticks.subtract(TICKS_PER_STEP).pow(2);
 	}
 }

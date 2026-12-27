@@ -8,7 +8,6 @@ import org.jetbrains.annotations.NotNullByDefault;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -64,22 +63,53 @@ class InventoryWheelMotionTest {
 		assertEquals(0, new BigDecimal("2.03125").compareTo(total), total.toString());
 	}
 
-	@ParameterizedTest @ValueSource(ints = {0, 1, 2})
-	void aSingleNeighborAcrossMillisecondsIsNotANativeTick(int changed) {
+	@ParameterizedTest @CsvSource({"160,40,9,12.125", "640,80,0.75,5.75"})
+	void sensitivityCanCancelRepeatingFractionsOnBothPartsOfTheAccelerationCurve(int ticks, int piece,
+		@NotNull BigDecimal sensitivity, @NotNull BigDecimal expected) {
+		// At 100%, 4/3 steps earn 1/72 extra on the curve. 16/3 steps earn 7/3 on the linear tail.
+		for (int step : List.of(ticks, piece)) {
+			@NotNull InventoryWheelMotion wheel = new InventoryWheelMotion(sensitivity, BigDecimal.valueOf(100));
+			@NotNull BigDecimal actual = BigDecimal.ZERO;
+			for (int i = 0; i < ticks / step; i++) actual = actual.add(wheel.exactDisplacement(step / 120.0, i * 8));
+			assertEquals(0, expected.compareTo(actual), actual.toString());
+		}
+	}
+
+	@Test void anOrdinaryNudgeBetweenNativeThirdsPreservesEveryDigitOfTheSensitivity() {
+		@NotNull BigDecimal sensitivity = BigDecimal.ONE.add(BigDecimal.ONE.movePointLeft(45));
+		@NotNull InventoryWheelMotion wheel = new InventoryWheelMotion(sensitivity, BigDecimal.ZERO);
+		@NotNull BigDecimal first = wheel.exactDisplacement(40 / 120.0, 0);
+		@NotNull BigDecimal nudge = wheel.exactDisplacement(1e-100, 0);
+		assertEquals(0, sensitivity.movePointLeft(100).compareTo(nudge));
+		@NotNull BigDecimal rest = wheel.exactDisplacement(80 / 120.0, 8);
+		assertEquals(0, sensitivity.compareTo(first.add(rest)));
+	}
+
+	@Test void anOrdinaryNudgeAfterAnAcceleratedThirdIsNotRoundedToThePreviousProjection() {
+		@NotNull InventoryWheelMotion wheel = new InventoryWheelMotion(BigDecimal.valueOf(3), BigDecimal.valueOf(100));
+		wheel.exactDisplacement(160 / 120.0, 0);
+		// At 4/3 steps the scaled slope is 3.25. The quadratic term is 3/8 of the squared nudge.
+		@NotNull BigDecimal expected = new BigDecimal("3.25e-100").add(new BigDecimal("0.375e-200"));
+		assertEquals(0, expected.compareTo(wheel.exactDisplacement(1e-100, 8)));
+	}
+
+	@ParameterizedTest @CsvSource({"0,0", "1,0", "2,0", "0,8", "1,8", "2,8"})
+	void aSingleNeighborAmongNativeTicksStaysOnItsOwnSideOfTheTie(int changed, int interval) {
 		for (double fraction : List.of(Math.nextDown(20 / 120.0), Math.nextUp(20 / 120.0))) {
 			@NotNull InventoryWheelMotion wheel = new InventoryWheelMotion(BigDecimal.ONE, BigDecimal.ZERO);
 			@NotNull BigDecimal total = BigDecimal.ZERO;
-			for (int i = 0; i < 3; i++) total = total.add(wheel.exactDisplacement(i == changed ? fraction : 20 / 120.0, i * 8));
+			for (int i = 0; i < 3; i++) total = total.add(wheel.exactDisplacement(i == changed ? fraction : 20 / 120.0, i * interval));
 			assertEquals(Double.compare(fraction, 20 / 120.0), total.compareTo(BigDecimal.valueOf(0.5)), total.toString());
 		}
 	}
 
-	@Test void reachingAnEndpointOrReversingDiscardsThePreviousNativeFraction() {
+	@Test void anEndpointReversalOrRewindDiscardsThePreviousNativeFraction() {
 		@NotNull InventoryWheelMotion wheel = new InventoryWheelMotion(BigDecimal.ONE, BigDecimal.ZERO);
 		@NotNull BigDecimal first = wheel.exactDisplacement(20 / 120.0, 0);
 		wheel.endSample();
 		assertEquals(0, first.compareTo(wheel.exactDisplacement(20 / 120.0, 8)));
 		assertEquals(0, first.negate().compareTo(wheel.exactDisplacement(-20 / 120.0, 16)));
+		assertEquals(0, first.negate().compareTo(wheel.exactDisplacement(-20 / 120.0, 0)));
 	}
 
 	@Test void reversalRewindAndAnOverflowingAgeEachStartAFreshBurst() {

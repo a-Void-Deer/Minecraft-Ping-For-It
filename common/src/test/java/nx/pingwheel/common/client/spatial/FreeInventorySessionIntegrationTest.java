@@ -530,6 +530,30 @@ class FreeInventorySessionIntegrationTest {
 			() -> assertRelease(session, 317, free ? "ref:k3" : "ref:k1", REQUEST));
 	}
 
+	@ParameterizedTest @CsvSource({"80,0", "40,8", "20,120"})
+	void nativeTicksScaledToHalfARowReleaseTheLowerRowAfterReversingAtTheBottom(int ticks, int interval) {
+		@NotNull SpatialSelectorSettings settings = preferences();
+		settings.setInventoryWheelSensitivity(new BigDecimal("0.75"));
+		settings.setInventoryWheelAcceleration(BigDecimal.valueOf(100));
+		settings.setReduceMotion(true);
+		@NotNull SpatialSelectorSession<@NotNull String> session = open(11, settings,
+			new ListGeometry(5, 160, 35, 22, 15, 60), new Viewport(640, 360, -240, 0));
+		NativeSelectorInput.@NotNull Frame frame = new NativeSelectorInput.Frame(7, 1920, 1080, 640, 360, true, false);
+		@NotNull NativeSelectorInput input = new NativeSelectorInput(session);
+		input.open();
+		input.prime(960, 540, frame);
+		assertTrue(input.onMove(7, 960, 570, frame, 280));
+		assertTrue(input.onScroll(7, 0, -6, frame, 290));
+		assertEquals(6, session.snapshot().inventory().windowStart());
+		// Y=10 is 2.5 rows from the top at -45. Scrolling up exactly half a row puts k8's top there.
+		for (int i = 0; i < 80 / ticks; i++) assertTrue(input.onScroll(7, 0, ticks / 120.0, frame, 420L + i * interval));
+		SpatialSelectorSession.@NotNull Snapshot snapshot = session.snapshot();
+		assertAll(() -> assertEquals(10, snapshot.radial().pointer().y()),
+			() -> assertEquals(5.5, snapshot.inventory().windowStart()),
+			() -> assertEquals("k8", snapshot.inventory().selectedKey()),
+			() -> assertRelease(session, 800, "ref:k8", REQUEST));
+	}
+
 	@ParameterizedTest @CsvSource({"0.74999999999999999,2", "0.75,3"})
 	void aSingleNotchMustReachTheActualBoundaryUnderThePanelCenter(@NotNull BigDecimal sensitivity, int expected) {
 		@NotNull SpatialSelectorSettings settings = preferences();
