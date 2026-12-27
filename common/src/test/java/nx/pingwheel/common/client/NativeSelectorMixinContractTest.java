@@ -1,15 +1,19 @@
 package nx.pingwheel.common.client;
 
+import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.lang.reflect.Modifier;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.KeyboardHandler;
 import net.minecraft.client.MouseHandler;
+import nx.pingwheel.common.mixin.KeyMappingMixin;
 import nx.pingwheel.common.mixin.KeyboardHandlerMixin;
 import nx.pingwheel.common.mixin.MouseHandlerMixin;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 import org.junit.jupiter.api.Test;
@@ -130,12 +134,28 @@ class NativeSelectorMixinContractTest {
 			&& (call.owner.equals("net/minecraft/client/MouseHandler") && call.name.equals("grabMouse")
 				|| call.owner.equals("net/minecraft/client/KeyMapping") && call.name.equals("set"))) pressCalls.add(call.name);
 		assertEquals(List.of("grabMouse", "set"), pressCalls, "a vanilla auto-grab precedes raw key delivery");
-		assertFalse(bridge.methods.stream().flatMap(method -> annotations(method.visibleAnnotations, method.invisibleAnnotations).stream())
-			.filter(annotation -> annotation.desc.equals("Lorg/spongepowered/asm/mixin/injection/Inject;")
-				&& Boolean.TRUE.equals(value(annotation, "cancellable")))
-			.anyMatch(annotation -> ((List<?>) value(annotation, "method")).stream()
-				.anyMatch(method -> method.toString().startsWith("onPress"))),
-			"raw presses/releases must still reach KeyMapping, including a mouse-bound ping release");
+	}
+
+	@Test void regrabbingPollsOnlyUnclaimedKeysAndUnclaimedPressAndReleaseStillReachPing() throws Exception {
+		@NotNull ClassNode vanilla = readClass(KeyMapping.class, "KeyMapping.class");
+		@NotNull ClassNode bridge = readClass(KeyMappingMixin.class, "KeyMappingMixin.class");
+		@NotNull String poll = "Lcom/mojang/blaze3d/platform/InputConstants;isKeyDown(JI)Z";
+		assertEquals(1, calls(method(vanilla, "setAll")).stream()
+			.filter(call -> poll.equals("L" + call.owner + ";" + call.name + call.desc)).count());
+		@NotNull MethodNode guard = method(bridge, "pingforit$pollUnclaimedKey");
+		@NotNull AnnotationNode redirect = annotations(guard.visibleAnnotations, guard.invisibleAnnotations).stream()
+			.filter(annotation -> annotation.desc.equals("Lorg/spongepowered/asm/mixin/injection/Redirect;"))
+			.findFirst().orElseThrow();
+		assertEquals(List.of("setAll()V"), value(redirect, "method"));
+		assertEquals(poll, value((AnnotationNode) value(redirect, "at"), "target"));
+		assertEquals("(JI)Z", guard.desc);
+		assertTrue(Modifier.isStatic(guard.access));
+		for (@NotNull String hook : List.of("pingforit$onClick", "pingforit$onSet")) {
+			@NotNull MethodNode delivery = method(bridge, hook);
+			assertEquals(List.of(hook.endsWith("Click") ? "click" : "set"), value(inject(delivery), "method"));
+			assertEquals("TAIL", atValue(delivery));
+			assertNull(value(inject(delivery), "cancellable"));
+		}
 	}
 
 	@Test void selectionTogglesObserveThePhysicalActionAndPreserveTheNativeClickArgument() throws Exception {
@@ -155,12 +175,18 @@ class NativeSelectorMixinContractTest {
 			&& call.name.equals("click") && call.desc.equals(clickSignature)).count());
 
 		var bridge = readClass(mixin, mixin.getSimpleName() + ".class");
-		var begin = method(bridge, "pingforit$beginToggleInput");
+		@NotNull MethodNode begin = method(bridge, "pingforit$beginInput");
 		assertEquals(List.of(callbackName + callbackSignature), value(inject(begin), "method"));
 		assertEquals("HEAD", atValue(begin), "the origin must be observed before any UI or loader consumes the event");
-		assertNull(value(inject(begin), "cancellable"));
+		assertEquals(Boolean.TRUE, value(inject(begin), "cancellable"));
+		boolean mouse = handler == MouseHandler.class;
+		assertTrue(calls(begin).stream().anyMatch(call -> call.owner.equals("nx/pingwheel/common/util/WheelClickInput")
+			&& call.name.equals(mouse ? "mouse" : "keyboard") && call.desc.equals(mouse ? "(JIIIZ)Z" : "(JIII)Z")),
+			"only the wheel can claim a native sequence before the mapping sees it");
+		assertTrue(calls(begin).stream().anyMatch(call -> call.owner.equals("org/spongepowered/asm/mixin/injection/callback/CallbackInfo")
+			&& call.name.equals("cancel") && call.desc.equals("()V")));
 		assertEquals(callbackSignature.replace(")V", "Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfo;)V"), begin.desc);
-	assertTrue(java.util.stream.StreamSupport.stream(begin.instructions.spliterator(), false)
+		assertTrue(java.util.stream.StreamSupport.stream(begin.instructions.spliterator(), false)
 			.anyMatch(insn -> insn instanceof VarInsnNode load && load.getOpcode() == Opcodes.ILOAD && load.var == physicalActionSlot),
 			"observation must read GLFW's action parameter, not the button, key code, or modifiers");
 		assertTrue(calls(begin).stream().anyMatch(call -> call.owner.equals("nx/pingwheel/common/util/ToggleInputState")
@@ -266,15 +292,29 @@ class NativeSelectorMixinContractTest {
 		return node;
 	}
 	@Test void allEffectiveManifestsRegisterEachHookExactlyOnceOnItsCorrectSide() throws Exception {
-		Path root = Path.of("").toAbsolutePath();
-		while (!Files.isRegularFile(root.resolve("settings.gradle")) && !Files.isRegularFile(root.resolve("settings.gradle.kts"))) root = root.getParent();
+		@NotNull Path root = Path.of("").toAbsolutePath();
+		while (!Files.isRegularFile(root.resolve("settings.gradle")) && !Files.isRegularFile(root.resolve("settings.gradle.kts"))) {
+			root = java.util.Objects.requireNonNull(root.getParent(), "project root not found");
+		}
+		@NotNull Path fabric = root.resolve("fabric/src/main/resources");
+		@NotNull JsonObject metadata = JsonParser.parseString(Files.readString(fabric.resolve("fabric.mod.json"))
+			.replace("${mod_id}", "pingforit")).getAsJsonObject();
+		@NotNull String inputManifest = "pingforit.fabric-input.mixins.json";
+		assertEquals(1, metadata.getAsJsonArray("mixins").asList().stream()
+			.filter(entry -> inputManifest.equals(entry.getAsString())).count());
+		@NotNull JsonObject input = JsonParser.parseString(Files.readString(fabric.resolve(inputManifest))).getAsJsonObject();
+		assertEquals("Ping-For-It-refmap.json", input.get("refmap").getAsString());
+		assertEquals(1, input.getAsJsonArray("client").asList().stream()
+			.filter(entry -> "PassiveWheelClickMixin".equals(entry.getAsString())).count());
+		assertFalse(input.has("mixins") && input.getAsJsonArray("mixins").asList().stream()
+			.anyMatch(entry -> "PassiveWheelClickMixin".equals(entry.getAsString())));
 		for (String module : List.of("common", "forge", "neoforge")) {
 			var json = JsonParser.parseString(Files.readString(root.resolve(module + "/src/main/resources/pingforit.mixins.json"))).getAsJsonObject();
 			var common = json.getAsJsonArray("mixins").asList().stream().map(value -> value.getAsString()).toList();
 			var client = json.getAsJsonArray("client").asList().stream().map(value -> value.getAsString()).toList();
 			assertEquals(1, common.stream().filter("BaseContainerLockAccessor"::equals).count());
 			assertFalse(client.contains("BaseContainerLockAccessor"));
-			for (String entry : List.of("MouseHandlerMixin", "KeyboardHandlerMixin", "ClientLevelPreviewAccessor", "BlockStatePredictionPreviewAccessor")) {
+			for (@NotNull String entry : List.of("MouseHandlerMixin", "KeyboardHandlerMixin", "KeyMappingMixin", "ClientLevelPreviewAccessor", "BlockStatePredictionPreviewAccessor")) {
 				assertEquals(1, client.stream().filter(entry::equals).count(), module + " " + entry);
 				assertFalse(common.contains(entry));
 			}

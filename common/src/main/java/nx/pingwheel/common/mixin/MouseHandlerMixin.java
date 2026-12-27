@@ -8,6 +8,7 @@ import nx.pingwheel.common.client.WheelMouseCapture;
 import nx.pingwheel.common.client.input.LookInputTracker;
 import nx.pingwheel.common.util.InputUtils;
 import nx.pingwheel.common.util.ToggleInputState;
+import org.jetbrains.annotations.NotNull;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -31,11 +32,12 @@ public abstract class MouseHandlerMixin implements WheelMouseCapture.MouseState 
 	@Unique private boolean pingforit$pendingLookInput;
 	@Unique private final ToggleInputState pingforit$toggleInput = new ToggleInputState();
 
-	@Inject(method = "onPress(JIII)V", at = @At("HEAD"))
-	private void pingforit$beginToggleInput(long window, int button, int action, int modifiers,
-		CallbackInfo callback) {
+	@Inject(method = "onPress(JIII)V", at = @At("HEAD"), cancellable = true)
+	private void pingforit$beginInput(long window, int button, int action, int modifiers,
+		@NotNull CallbackInfo callback) {
 		pingforit$toggleInput.beginCallback(action,
 			window == minecraft.getWindow().getWindow() && minecraft.isWindowActive(), minecraft.screen != null);
+		if (CommonClient.INSTANCE.wheelClicks.mouse(window, button, action, modifiers, Minecraft.ON_OSX)) callback.cancel();
 	}
 
 	/** Observes the normalized button after vanilla's mouse/GUI dispatch gates. */
