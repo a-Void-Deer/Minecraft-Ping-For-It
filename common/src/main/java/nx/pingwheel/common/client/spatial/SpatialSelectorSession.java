@@ -1265,15 +1265,11 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		pendingListY = Double.NaN;
 		itemKey = key;
 		itemAnchorY = y;
-		if (freeList) {
-			radial.enterExternal(buildItemMenu(key), origin, anchor, nowMillis);
-			return;
-		}
-		resetMapping();
+		if (!freeList) resetMapping();
 		@NotNull Point landing = turn == null ? origin : new Point(origin.x() + turn.x(), origin.y() + turn.y());
 		if (viewport != null && !viewport.confine(landing).equals(landing)) {
-			// Only the part reachable with the child centered may demand a pan. The list's
-			// outgoing projection must not truncate a turn or place a dwell on child Back.
+			// The outgoing list viewport must not turn a centered entry into a selection.
+			// A Full Mapping turn can demand only the pan reachable with the child centered.
 			pendingItemLanding = new Viewport(viewport.width(), viewport.height(), -origin.x(), -origin.y()).confine(landing);
 			viewport = keepItemLandingVisible(viewport);
 		}

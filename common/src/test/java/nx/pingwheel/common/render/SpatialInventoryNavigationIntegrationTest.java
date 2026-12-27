@@ -938,6 +938,77 @@ class SpatialInventoryNavigationIntegrationTest {
 			.findFirst().orElseThrow().y();
 	}
 
+	private static @NotNull Fixture bottomFreeRowMenu(boolean reduced) {
+		@NotNull Fixture f = new Fixture(640, 240, reduced, 0, 20, false, true, 0.3, 0.95, (@NotNull SpatialSelectorSettings settings) -> {
+			settings.setInventoryInteractionMode(InventoryInteractionMode.FREE);
+			settings.setStroke(50);
+			settings.setSubmenuRadiusScale(new BigDecimal("1.5"));
+			settings.setGestureAwarenessEnabled(false);
+		});
+		f.painter.itemBackLabel = Component.literal("Go back");
+		@NotNull PingType request = PingTypeCatalog.builtIn().findById("request").orElseThrow();
+		@NotNull PingType attention = PingTypeCatalog.builtIn().findById("attention").orElseThrow();
+		f.pending = new SpatialSelectorSession.ContentProjection<>(f.fence, f.revision++, true, Status.READY, f.properties,
+			new SpatialSelectorSession.InventoryPreview<>("inventory", Status.READY,
+				IntStream.range(0, 8).mapToObj(i -> f.row("k" + i, 100L - i)).toList(), List.of(request, attention), attention));
+		f.enterAt("content", 80, -80);
+		f.settle();
+		@NotNull String inventory = f.menu().choices().stream().filter(choice -> choice.id().endsWith(":inventory")).findFirst().orElseThrow().id();
+		f.enterAt(inventory, 160, 80);
+		f.settle();
+		f.move(0, paintedRowY(f.painter, "k7") - f.painter.pointerY(), f.now + 1);
+		f.assertSnapshotSelection(7);
+		SpatialController.@NotNull Viewport list = f.snapshot().viewport();
+		f.side(1, f.settings.stroke() + 1);
+		SpatialSelectorSession.@NotNull Snapshot entered = f.session.snapshot();
+		assertEquals("k7", entered.inventoryView().retainedRowKey());
+		SpatialController.@NotNull Point origin = entered.radial().menus().getLast().origin();
+		assertTrue(origin.y() - list.confine(origin).y() > f.settings.deadzone(), "the old viewport would select the upward leaf");
+		return f;
+	}
+
+	@ParameterizedTest
+	@CsvSource({"false, false", "false, true", "true, false", "true, true"})
+	void freeBottomRowMenuReleaseWithoutMovementSelectsNothingBeforeOrAfterFirstPaint(boolean reduced, boolean paint) {
+		@NotNull Fixture f = bottomFreeRowMenu(reduced);
+		SpatialController.@NotNull Viewport list = f.paint.lastViewport(f.nativeFrame.guiWidth(), f.nativeFrame.guiHeight());
+		SpatialController.@NotNull Snapshot entered = f.session.radialSnapshot();
+		SpatialController.@NotNull Point origin = entered.menus().getLast().origin();
+		if (paint) f.frame(f.now + 1);
+		SpatialSelectorSession.@NotNull Snapshot state = f.snapshot(); // Release also reapplies the last sampled pan.
+		assertAll(
+			() -> assertEquals(origin, entered.pointer()),
+			() -> assertEquals(origin, state.viewport().confine(origin)),
+			() -> assertEquals(origin, state.radial().pointer()),
+			() -> assertNull(state.radial().focusId()),
+			() -> assertInstanceOf(SelectorIntent.None.class, f.session.releaseIntent(f.now)));
+		if (paint) assertEquals(origin.y() + state.viewport().centerY() + state.viewport().viewY(), f.painter.pointerY(), 1e-8);
+		assertEquals(paint ? state.viewport() : list, f.paint.exitViewport(list.width(), list.height()),
+			"only a painted row menu replaces the list's exit offset");
+	}
+
+	@Test
+	void freeBottomRowMenuAllowsBackDuringThePanAndDeliberateSelectionAfterReentry() {
+		@NotNull Fixture f = bottomFreeRowMenu(false);
+		f.frame(f.now + 1);
+		SpatialController.@NotNull Point row = f.menu().parentOrigin();
+		f.moveTo(row.x(), row.y(), f.now + 1);
+		f.frame(f.now + f.settings.effectiveBackDwellMillis());
+		f.settle();
+		f.assertDirectRow(7);
+		assertEquals(paintedRowY(f.painter, "k7"), f.painter.pointerY(), 1e-8);
+		assertEquals(f.snapshot().viewport(), f.paint.exitViewport(f.nativeFrame.guiWidth(), f.nativeFrame.guiHeight()),
+			"the restored list must not inherit the row menu's exit offset");
+		f.side(1, f.settings.stroke() + 1);
+		f.settle();
+		assertEquals(f.menu().origin(), f.snapshot().radial().pointer());
+		f.move(0, -f.settings.deadzone() - 1, f.now + 1);
+		SelectorIntent.@NotNull SelectInventory<@NotNull ?> selected = assertInstanceOf(SelectorIntent.SelectInventory.class,
+			f.session.releaseIntent(f.now));
+		assertEquals("opaque:k7", selected.reference());
+		assertEquals("request", selected.itemType().id());
+	}
+
 	private static @NotNull Fixture settledFreeChest(int backDwell) throws IOException {
 		@NotNull Fixture f = new Fixture(640, 480, false, 0, 18, true, true, 0.3, 0.7, (@NotNull SpatialSelectorSettings settings) -> {
 			settings.setInventoryInteractionMode(InventoryInteractionMode.FREE);

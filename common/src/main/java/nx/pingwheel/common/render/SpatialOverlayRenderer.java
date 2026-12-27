@@ -872,7 +872,7 @@ public final class SpatialOverlayRenderer {
 		private double geometryShiftX, geometryShiftY;
 		private GuideStrokeRaster.@Nullable Cache centerGuideStrokes;
 		private SpatialController.Viewport publishedViewport;
-		/** A Full Mapping child landing can temporarily constrain the pan used for paint, not its input sample. */
+		/** A row menu can temporarily constrain the pan used for paint, not its input sample. */
 		private SpatialController.@Nullable Viewport paintedItemViewport;
 		/** One prior geometry sample, not a second animation/history or an input baseline. */
 		private @Nullable FrameGeometry frameGeometry;
@@ -1297,7 +1297,7 @@ public final class SpatialOverlayRenderer {
 			branchProgress.end();
 			paintedChoiceIds = Set.copyOf(painted);
 			if (!listActive) trail.commit(radial, desiredOwner, followerPoint, nowNanos, style.reduceMotion());
-			if (origin != null && paintedFrame) paintedItemViewport = retaining && !inventory.free() ? viewport : null;
+			if (origin != null && paintedFrame) paintedItemViewport = retaining ? viewport : null;
 			return selected;
 		}
 
