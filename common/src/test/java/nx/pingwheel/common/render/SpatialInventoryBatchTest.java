@@ -199,8 +199,13 @@ class SpatialInventoryBatchTest {
 			@NotNull SpatialInventoryView view = list(mode, 3, 0, 9, 3.25, "");
 			@NotNull SpatialInventoryLayout plan = frame.layout(view);
 			// Aim the Free crosshair inside the numeric slot. In Full Mapping the
-			// next row moves through the fixed frame and under the horizontal rail.
+			// horizontal pointer puts the mirrored markers over that same slot while
+			// both adjacent rows move their text through the top and bottom rails.
 			@NotNull Point pointer = new Point(plan.rowRight() - 12 - WIDTH / 2, plan.rowCenterY(3) - 5 - HEIGHT / 2);
+			if (mode == FULL_MAPPING) {
+				view = view.withMapping(new SpatialInventoryView.Mapping(3.25,
+					pointer.x() / (plan.width() / 2.0), 0, false, null));
+			}
 			frame.draw(view, pointer);
 			@NotNull Quad selected = only(frame.row(plan, 3), 'D');
 			@NotNull Quad fill = frame.quads.stream().filter(q -> q.solid(SpatialOverlayRenderer.ROW_SELECTED_BACKGROUND)
@@ -211,11 +216,21 @@ class SpatialInventoryBatchTest {
 			assertTrue(frame.quads.stream().anyMatch(q -> q.solid(OUTLINE) && q.overlaps(fill)
 				&& frame.quads.indexOf(q) > frame.quads.indexOf(fill)
 				&& (mode == FREE || q.overlaps(selected) && q.mesh() < selected.mesh())));
-			@NotNull Quad digit = only(frame.row(plan, mode == FREE ? 3 : 4), '1');
+			@NotNull Quad digit = only(frame.row(plan, 3), '1');
+			if (mode == FREE) {
+				assertTrue(frame.quads.stream().anyMatch(q -> q.overlaps(digit) && q.mesh() > digit.mesh()
+					&& q.solid(SpatialOverlayRenderer.POINTER_COLOR)),
+					"a deferred row must not cover the overlapping pointer");
+				return;
+			}
+			@NotNull Quad nextDigit = only(frame.row(plan, 4), '1');
+			double top = plan.centerY() - plan.rowHeight() / 2.0, bottom = plan.centerY() + plan.rowHeight() / 2.0;
 			assertTrue(frame.quads.stream().anyMatch(q -> q.overlaps(digit) && q.mesh() > digit.mesh()
-				&& (mode == FREE ? q.solid(SpatialOverlayRenderer.POINTER_COLOR)
-					: q.solid(SpatialOverlayRenderer.TEXT_DIMMED_COLOR) && q.right() - q.left() >= plan.width())),
-				"a deferred row must not cover the overlapping pointer or rail");
+				&& q.type() == RenderType.gui() && q.top() >= top - 1e-4 && q.bottom() <= top + 1 + 1e-4),
+				"the deferred row must not cover the upper rail over its text");
+			assertTrue(frame.quads.stream().anyMatch(q -> q.overlaps(nextDigit) && q.mesh() > nextDigit.mesh()
+				&& q.type() == RenderType.gui() && q.top() >= bottom - 1 - 1e-4 && q.bottom() <= bottom + 1e-4),
+				"the deferred row must not cover the lower rail over its text");
 		}
 	}
 

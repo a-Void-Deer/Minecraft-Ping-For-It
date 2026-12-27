@@ -4,8 +4,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.TreeSet;
 
+import net.minecraft.client.StringSplitter;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.FormattedText;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
@@ -237,8 +239,7 @@ class SpatialOverlayRendererBranchCueTest {
 		@Unmodifiable List<Rect> solids = frame.withoutGuideInk().quads();
 		Rect face = backFace(frame);
 		double unit = frontPixel(frame, face);
-		// The list shrinks with its ruler. Inspect the same four local border widths throughout
-		// its exit, so independent ticks below the title don't become spurious Back shadows.
+		// Check the same four local border widths as the panel shrinks on exit.
 		@NotNull Rect surround = face.expand(mappedExit ? 4 * unit : 4);
 		@NotNull @Unmodifiable List<@NotNull Rect> ink = solids.stream().filter(q -> !q.equals(face) && q.overlaps(surround)).toList();
 		@Unmodifiable List<Rect> marks = ink.stream()
@@ -586,8 +587,8 @@ class SpatialOverlayRendererBranchCueTest {
 		throws ReflectiveOperationException {
 		var graphics = new RecordingWheelGraphics();
 		var style = new Style(0, 100, 1, 1, 150, 1, false, reduced);
-		Runnable render = () -> session.drawFrame(snapshot, inventory, c -> Component.literal(c.label()), null, style,
-			nowMs * 1_000_000L, viewport, viewport.width(), viewport.height(), SpatialOverlayRenderer.nativePainter(graphics, new MarkerFont()));
+		@NotNull Runnable render = () -> session.drawFrame(snapshot, inventory, c -> Component.literal(c.label()), null, style,
+			nowMs * 1_000_000L, viewport, viewport.width(), viewport.height(), cueOnlyPainter(graphics));
 		if (managed) graphics.drawManaged(render);
 		else render.run();
 		var quads = new ArrayList<Rect>();
@@ -766,6 +767,29 @@ class SpatialOverlayRendererBranchCueTest {
 
 	private static boolean near(double a, double b) { return Math.abs(a - b) <= EPS; }
 	private static int light(int rgb) { return (rgb >> 16 & 255) + (rgb >> 8 & 255) + (rgb & 255); }
+
+	/** Isolate the button outline and progress line from the ticks that run along its edges. */
+	private static SpatialOverlayRenderer.@NotNull FramePainter cueOnlyPainter(@NotNull RecordingWheelGraphics graphics) {
+		SpatialOverlayRenderer.@NotNull FramePainter nativePainter =
+			SpatialOverlayRenderer.nativePainter(graphics, new MarkerFont());
+		return new SpatialOverlayRenderer.FramePainter() {
+			@Override public @NotNull WheelRenderAttempt attempt() { return nativePainter.attempt(); }
+			@Override public int lineHeight() { return nativePainter.lineHeight(); }
+			@Override public int width(@NotNull FormattedText text) { return nativePainter.width(text); }
+			@Override public @NotNull StringSplitter splitter() { return nativePainter.splitter(); }
+			@Override public void flush() { nativePainter.flush(); }
+			@Override public void finish() { nativePainter.finish(); }
+			@Override public boolean paint(
+				SpatialOverlayTransitions.@NotNull State<SpatialOverlayRenderer.@NotNull VisualKey, SpatialOverlayRenderer.@NotNull Paint> state,
+				@Nullable SpatialOverlayRenderer.NodeLayout layout, @NotNull Style style) {
+				if (state.data() instanceof SpatialOverlayRenderer.InventoryRailPaint) return true;
+				return nativePainter.paint(state, layout, style);
+			}
+			@Override public void connector(SpatialOverlayRenderer.@NotNull GuideLine line, double alpha) {
+				nativePainter.connector(line, alpha);
+			}
+		};
+	}
 
 	@NotNullByDefault
 	private record Scene(@Unmodifiable List<Rect> quads, int flushes, int batches, @Unmodifiable List<Vertex> textMarkers) {

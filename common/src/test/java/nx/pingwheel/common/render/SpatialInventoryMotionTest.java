@@ -36,6 +36,7 @@ import nx.pingwheel.common.render.SpatialOverlayRenderer.FooterPaint;
 import nx.pingwheel.common.render.SpatialOverlayRenderer.HeaderPaint;
 import nx.pingwheel.common.render.SpatialOverlayRenderer.InventoryRailPaint;
 import nx.pingwheel.common.render.SpatialOverlayRenderer.InventorySelectionPaint;
+import nx.pingwheel.common.render.SpatialOverlayRenderer.InventorySidePaint;
 import nx.pingwheel.common.render.SpatialOverlayRenderer.Paint;
 import nx.pingwheel.common.render.SpatialOverlayRenderer.PanelPaint;
 import nx.pingwheel.common.render.SpatialOverlayRenderer.RowPaint;
@@ -324,9 +325,7 @@ class SpatialInventoryMotionTest {
 			painter.draw(list, style, 0, SMALL);
 			assertEquals(List.of("r1"), paintedKeys(painter));
 			@NotNull @Unmodifiable List<@NotNull Ink> rail = submittedInk(painter, InventoryRailPaint.class, style);
-			double frameBottom = submittedInk(painter, InventorySelectionPaint.class, style).stream().mapToDouble(Ink::bottom).max().orElseThrow();
-			assertTrue(rail.stream().anyMatch(q -> q.left() < SMALL.centerX() && q.right() > SMALL.centerX()
-				&& q.top() >= frameBottom && q.bottom() <= SMALL.height()), "the ruler must remain visible below the frame");
+			assertEquals(SMALL.centerX(), recordedMarkX(painter, rail), 1e-4);
 			@NotNull RecordingWheelGraphics graphics = new RecordingWheelGraphics();
 			@NotNull TextHost host = new TextHost();
 			@NotNull TextFont font = new TextFont(graphics, host);
@@ -373,33 +372,59 @@ class SpatialInventoryMotionTest {
 		}
 	}
 
-	@Test
-	void multiRowRulerStaysBesideTheFixedFrameWhenTheFooterMovesAway() throws ReflectiveOperationException {
+	@ParameterizedTest @CsvSource({"70,18", "100,22", "105,23"})
+	void bothRulersStayOnTheOriginalFrameEdgesAsTheStripGrowsAndScrolls(int fontPercent, int rowHeight)
+		throws ReflectiveOperationException {
 		@NotNull Painter painter = new Painter();
-		double firstFooter = Double.NaN, firstBaseline = Double.NaN;
-		for (int capacity : List.of(2, 4, 5, 9)) {
-			@NotNull SpatialInventoryView view = mapped(view(31, 15, 15 - capacity / 2, capacity), 15);
-			painter.draw(view, REDUCED, capacity);
+		@NotNull Style style = Style.fromLegacyFontSizes(100, 100, 100, fontPercent, 60, 1, false, true, 8, 100, 0.8, 0.95);
+		double previousFooter = Double.NEGATIVE_INFINITY, frameY = Double.NaN;
+		long time = 0;
+		for (int capacity : List.of(1, 2, 4, 5, 9)) {
+			double start = 15 - (capacity - 1) / 2.0;
+			@NotNull SpatialInventoryView view = mapped(view(31, 15, start, capacity), 15);
+			painter.draw(view, style, time++);
 			assertEquals(capacity % 2 == 0 ? capacity + 1 : capacity, painter.rows().size());
 			@NotNull var frame = painter.state(InventorySelectionPaint.class);
-			assertEquals(frame.x(), recordedMarkX(painter), 1e-4, "the ticked ruler stays centered even with two clipped ends");
-			double edge = submittedInk(painter, InventorySelectionPaint.class, REDUCED).stream().mapToDouble(Ink::bottom).max().orElseThrow();
-			double nextCenter = rowState(painter, "r16").y();
-			double footer = painter.state(FooterPaint.class).y();
-			@NotNull @Unmodifiable List<@NotNull Ink> ink = submittedInk(painter, InventoryRailPaint.class, REDUCED);
-			@NotNull Ink baseline = ink.stream().max(java.util.Comparator.comparingDouble(q -> q.right() - q.left())).orElseThrow();
-			assertTrue(baseline.left() < frame.x() && frame.x() < baseline.right());
-			assertTrue(baseline.top() - edge < nextCenter - baseline.top(), "anchor the track near the selection, not the next row");
-			for (@NotNull Ink q : ink) assertTrue(q.top() >= edge && q.bottom() < nextCenter,
-				() -> "ruler ink " + q + " should lie below the frame at " + edge + " and before the next row center at "
-					+ nextCenter + ", not by the footer at " + footer);
-			if (Double.isNaN(firstFooter)) {
-				firstFooter = footer;
-				firstBaseline = baseline.top();
-			} else {
-				assertTrue(footer > firstFooter, "the taller strip actually moved the footer");
-				assertEquals(firstBaseline, baseline.top(), 1e-4, "adding rows cannot move the horizontal ruler");
-			}
+			assertEquals(rowHeight, ((InventorySelectionPaint) frame.data()).height(), "exercise the requested frame height");
+			if (Double.isNaN(frameY)) frameY = frame.y();
+			assertEquals(frameY, frame.y(), 1e-4, "adding slots cannot move the rulers toward the footer");
+			assertTrue(painter.state(FooterPaint.class).y() > previousFooter, "the taller strip actually moved the footer");
+			previousFooter = painter.state(FooterPaint.class).y();
+			@NotNull @Unmodifiable List<@NotNull Ink> rail = submittedInk(painter, InventoryRailPaint.class, style);
+			assertEquals(frame.x(), recordedMarkX(painter, rail), 1e-4);
+			int annotation = assertInstanceOf(Integer.class, view.rows().get(15).outlineColor());
+			@NotNull @Unmodifiable List<@NotNull Ink> border = submittedInk(painter, InventorySelectionPaint.class, style).stream()
+				.filter(q -> q.rgb() == annotation && q.left() < frame.x() && q.right() > frame.x()).toList();
+			assertEquals(2, border.size(), "direct release still has both horizontal annotation edges");
+			for (@NotNull Ink edge : border) assertTrue(rail.stream().anyMatch(q -> q.gold() && q.top() == edge.top() && q.bottom() == edge.bottom()),
+				() -> "the gold bar belongs on the actual submitted edge " + edge);
+
+			painter.draw(mapped(view.withWindow(start + 0.375, capacity), 15.375), style, time++);
+			assertTrue(rowState(painter, "r15").y() < frame.y() && rowState(painter, "r15").scale() < frame.scale());
+			assertEquals(Set.copyOf(rail), Set.copyOf(submittedInk(painter, InventoryRailPaint.class, style)),
+				"vertical scrolling must not translate or shrink either ruler with the moving row");
+		}
+	}
+
+	@ParameterizedTest @CsvSource({"2,70,0.35", "3,70,0.40", "3,100,0.50"})
+	void restingNeighborIconAndTextStayClearOfTheRuler(int slots, int fontPercent, double heightCap)
+		throws ReflectiveOperationException {
+		@NotNull Style style = Style.fromLegacyFontSizes(100, 100, 100, fontPercent, 60, 1, false, true, 8, 100, 0.30, heightCap);
+		@NotNull Painter painter = new Painter();
+		// At 18 high the old baseline crossed the icon; at 22 it still reached the text clip.
+		@NotNull SpatialInventoryView list = new SpatialInventoryView("icons", true, iconRows(InventoryResourceKind.ITEM, 2),
+			1, slots == 2 ? 0.5 : 0, slots, true, Status.READY, 0, 0);
+		painter.draw(mapped(list, 1), style, 0, SMALL);
+		@NotNull @Unmodifiable List<@NotNull Ink> rail = submittedInk(painter, InventoryRailPaint.class, style);
+		@NotNull RecordingWheelGraphics graphics = drawIconBatches(rowState(painter, "icon"), 0, 0, 0, style);
+		@NotNull IconQuad icon = submittedIcon(graphics);
+		assertFalse(rail.isEmpty());
+		assertTrue(graphics.batches().stream().anyMatch(b -> b.type() == RecordingWheelGraphics.foreignType()), "the name line must draw");
+		assertTrue(icon.clip().bottom() > icon.top(), "the neighbor's icon is visible");
+		for (@NotNull var batch : graphics.batches()) {
+			@NotNull var clip = assertInstanceOf(RecordingWheelGraphics.Clip.class, batch.clip());
+			@NotNull Ink slot = new Ink(clip.left(), clip.top(), clip.right(), clip.bottom(), 0);
+			assertTrue(rail.stream().noneMatch(q -> q.overlaps(slot)), () -> "ruler intrudes on the next icon or text: " + clip);
 		}
 	}
 
@@ -425,39 +450,107 @@ class SpatialInventoryMotionTest {
 		return Set.copyOf(pixels);
 	}
 
-	@Test
-	void recordedRulerHasVisibleTicksAndItsMarkTraversesThePanelAndBothSideSegments() throws ReflectiveOperationException {
+	@ParameterizedTest @CsvSource({"true,1", "false,1", "true,7", "false,7"})
+	void recordedMarksTraverseThePanelAndBothMirroredSideSegments(boolean backLeft, int capacity) throws ReflectiveOperationException {
 		@NotNull Painter painter = new Painter();
-		@NotNull SpatialInventoryView list = mapped(view(2, 0, 0, 7), 0);
-		painter.draw(list, REDUCED, 0);
+		@NotNull Style style = Style.fromLegacyFontSizes(100, 100, 400, 70, 60, 1, false, true, 8, 100, 0.30, 0.80);
+		@NotNull SpatialInventoryView list = new SpatialInventoryView("sides", true, view(2, 0, 0, capacity).rows(),
+			0, 0, capacity, backLeft, Status.READY, 0, 0).withNavigation(null, true, true);
+		long time = 0;
+		painter.draw(list, style, time++);
 		@NotNull var panel = painter.state(PanelPaint.class);
 		double half = ((PanelPaint) panel.data()).width() / 2;
-		double back = painter.state(SpatialOverlayRenderer.InventoryBackPaint.class).x();
-		double intent = painter.state(SpatialOverlayRenderer.InventoryIntentPaint.class).x();
-		assertTrue(back < panel.x() - half && panel.x() + half < intent);
-		assertEquals(panel.y(), painter.state(SpatialOverlayRenderer.InventoryIntentPaint.class).y(), 1e-8);
-		assertEquals(panel.x(), recordedMarkX(painter), 1e-4);
+		int forward = backLeft ? 1 : -1;
+		assertEquals(panel.x(), recordedMarkX(painter, submittedInk(painter, InventoryRailPaint.class, style)), 1e-4);
 		for (int sign : List.of(-1, 1)) {
-			painter.draw(list.withMapping(new SpatialInventoryView.Mapping(0, sign * 0.375, 0, false, null)), REDUCED, 1);
-			assertEquals(panel.x() + sign * half * 0.375, recordedMarkX(painter), 1e-4, "even subpixel movement reaches the mark");
-			painter.draw(list.withMapping(new SpatialInventoryView.Mapping(0, sign, sign * 0.5, false, null)), REDUCED, 2);
-			double halfWay = recordedMarkX(painter);
-			assertTrue(sign * (halfWay - panel.x()) > half);
-			painter.draw(list.withMapping(new SpatialInventoryView.Mapping(0, sign, sign, sign > 0, null))
-				.withBackAffordance(sign < 0), REDUCED, 3);
-			double end = recordedMarkX(painter);
-			assertTrue(sign * (end - halfWay) > 0);
-			assertEquals(sign < 0 ? back : intent, end, 1e-4, "the completed stroke reaches its navigation title");
+			boolean intent = sign == forward;
+			@NotNull var side = painter.state(intent ? SpatialOverlayRenderer.InventoryIntentPaint.class : SpatialOverlayRenderer.InventoryBackPaint.class);
+			assertEquals(panel.y(), side.y(), 1e-8);
+			assertTrue(sign * (side.x() - panel.x()) > half);
+			painter.draw(list.withMapping(new SpatialInventoryView.Mapping(0, sign * 0.375 / half, 0, false, null)), style, time++);
+			assertEquals(panel.x() + sign * 0.375, recordedMarkX(painter, submittedInk(painter, InventoryRailPaint.class, style)),
+				1e-4, "even subpixel movement reaches both marks");
+			for (double progress : List.of(0.0, 0.5, 1.0)) {
+				painter.draw(list.withMapping(new SpatialInventoryView.Mapping(0, sign, sign * progress, intent && progress > 0, null))
+					.withBackAffordance(!intent && progress > 0), style, time++);
+				@NotNull @Unmodifiable List<@NotNull Ink> rail = submittedInk(painter, InventoryRailPaint.class, style);
+				double edge = panel.x() + sign * half;
+				assertEquals(edge + progress * (side.x() - edge), recordedMarkX(painter, rail), 1e-4,
+					"horizontal travel runs from the panel edge to the title center");
+				if (progress > 0) assertSideRails(painter, style, side.data().getClass(), rail);
+			}
 		}
-		painter.draw(list.withNavigation(null, false, true).withMapping(new SpatialInventoryView.Mapping(0, 1, 0, false, null)), REDUCED, 4);
-		assertEquals(panel.x() + half, recordedMarkX(painter), 1e-4);
+		@NotNull SpatialInventoryView locked = list.withNavigation(null, false, false);
+		painter.draw(locked, style, time++);
+		for (@NotNull Ink q : submittedInk(painter, InventoryRailPaint.class, style))
+			assertTrue(forward > 0 ? q.right() <= panel.x() + half : q.left() >= panel.x() - half, "no track extends toward a missing Intent");
+		painter.draw(locked.withMapping(new SpatialInventoryView.Mapping(0, forward, 0, false, null)), style, time++);
+		@NotNull @Unmodifiable List<@NotNull Ink> disabled = submittedInk(painter, InventoryRailPaint.class, style);
+		assertEquals(panel.x() + forward * half, recordedMarkX(painter, disabled), 1e-4);
 		assertTrue(painter.states.stream().noneMatch(s -> s.data() instanceof SpatialOverlayRenderer.InventoryIntentPaint));
-		painter.draw(list.withInteraction(InventoryInteractionMode.FREE), REDUCED, 5);
+		assertNull(((InventorySelectionPaint) painter.state(InventorySelectionPaint.class).data()).outlineColor());
+		int annotation = assertInstanceOf(Integer.class, list.rows().getFirst().outlineColor());
+		assertTrue(disabled.stream().noneMatch(q -> q.rgb() == annotation || q.left() < panel.x() - half / 2 && q.right() > panel.x() + half / 2),
+			"without permission the ticks must not close into a solid selection border");
+		assertTrue(submittedInk(painter, InventorySelectionPaint.class, style).stream().noneMatch(q -> q.rgb() == annotation),
+			"navigation ticks cannot advertise an unavailable direct release");
+		painter.draw(list.withInteraction(InventoryInteractionMode.FREE), style, time);
 		assertTrue(painter.states.stream().noneMatch(s -> s.data() instanceof InventoryRailPaint));
+	}
+
+	@Test
+	void emptyMappedListKeepsOneRulerClearOfThePanelWithoutASelectionFrame() throws ReflectiveOperationException {
+		@NotNull Painter painter = new Painter();
+		painter.draw(mapped(view(0, -1, 0, 3), 0), REDUCED, 0);
+		assertTrue(painter.states.stream().noneMatch(s -> s.data() instanceof InventorySelectionPaint));
+		@NotNull var panel = painter.state(PanelPaint.class);
+		double bottom = panel.y() + ((PanelPaint) panel.data()).height() / 2;
+		@NotNull @Unmodifiable List<@NotNull Ink> rail = submittedInk(painter, InventoryRailPaint.class, REDUCED);
+		@NotNull @Unmodifiable List<@NotNull Ink> marks = rail.stream().filter(Ink::gold).toList();
+		assertEquals(1, marks.size());
+		assertEquals(panel.x(), marks.getFirst().centerX(), 1e-4);
+		double middle = (marks.getFirst().top() + marks.getFirst().bottom()) / 2;
+		assertTrue(rail.stream().allMatch(q -> q.top() >= bottom && q.top() < middle && middle < q.bottom()),
+			"without a row band all ticks share a single baseline below the footer");
+	}
+
+	private static void assertSideRails(@NotNull Painter painter, @NotNull Style style, @NotNull Class<? extends Paint> type,
+		@NotNull @Unmodifiable List<@NotNull Ink> rail) throws ReflectiveOperationException {
+		@NotNull var side = painter.state(type);
+		@NotNull InventorySidePaint title = (InventorySidePaint) side.data();
+		assertTrue(title.height() > ((InventorySelectionPaint) painter.state(InventorySelectionPaint.class).data()).height(),
+			"large side buttons force a height change outside the panel");
+		@NotNull RecordingWheelGraphics graphics = new RecordingWheelGraphics();
+		@NotNull TextHost host = new TextHost();
+		@NotNull TextFont font = new TextFont(graphics, host);
+		SpatialOverlayRenderer.@NotNull FramePainter nativePainter = SpatialOverlayRenderer.nativePainter(new WheelQuadBatch(graphics), font, null, host);
+		nativePainter.paint(side, null, style);
+		nativePainter.finish();
+		@NotNull @Unmodifiable List<@NotNull Ink> button = solidInk(graphics);
+		double top = button.stream().mapToDouble(Ink::top).min().orElseThrow();
+		double bottom = button.stream().mapToDouble(Ink::bottom).max().orElseThrow();
+		@NotNull var origin = graphics.batches().stream().filter(b -> b.type() == RecordingWheelGraphics.foreignType())
+			.findFirst().orElseThrow().vertices().getFirst();
+		double scale = font.glyphScales.getFirst();
+		@NotNull Ink label = new Ink(origin.x(), origin.y(), origin.x() + scale * font.width(title.label()), origin.y() + scale * font.lineHeight, 0);
+		assertTrue(rail.stream().noneMatch(q -> q.overlaps(label)), () -> "external track crosses the painted title " + label);
+		// Intent's rear frame can make one side taller. The symmetric pair must still meet the painted silhouette.
+		assertTrue(rail.stream().anyMatch(q -> q.gold() && (q.top() <= top && q.bottom() >= top || q.top() <= bottom && q.bottom() >= bottom)),
+			"the exterior bars must reach the button edges, not float above or below them");
+		for (@NotNull Ink bar : rail) if (bar.gold()) {
+			assertTrue(rail.stream().anyMatch(q -> !q.gold() && q.top() == bar.top() && q.bottom() == bar.bottom()
+				&& q.left() <= side.x() + 0.5 && q.right() >= side.x() - 0.5), "both exterior tracks reach the title center");
+		}
 	}
 
 	@NotNullByDefault
 	private record Ink(double left, double top, double right, double bottom, int rgb) {
+		double centerX() { return (left + right) / 2; }
+		boolean gold() {
+			// Saturated gold body, not its pale highlight, dark surround or a neutral tick.
+			int r = rgb >> 16, g = (rgb >> 8) & 255, b = rgb & 255;
+			return r > g && g > 127 && b < g * 0.75;
+		}
 		boolean overlaps(@NotNull Ink other) {
 			return left < other.right && other.left < right && top < other.bottom && other.top < bottom;
 		}
@@ -485,34 +578,45 @@ class SpatialInventoryMotionTest {
 		@NotNull Class<? extends Paint> type, @NotNull Style style) throws ReflectiveOperationException {
 		@NotNull RecordingWheelGraphics graphics = new RecordingWheelGraphics();
 		SpatialOverlayRenderer.@NotNull FramePainter nativePainter = SpatialOverlayRenderer.nativePainter(graphics, RecordingWheelGraphics.markerFont());
-		nativePainter.paint(painter.state(type), null, style);
+		for (@NotNull var state : painter.states) if (type.isInstance(state.data())) nativePainter.paint(state, null, style);
 		nativePainter.finish();
 		assertTrue(graphics.pose().clear());
 		return solidInk(graphics);
 	}
 
-	/** Read the visible light core from submitted quads, not the planned mark coordinate. */
-	private static double recordedMarkX(@NotNull Painter painter) throws ReflectiveOperationException {
-		@NotNull var rail = painter.state(InventoryRailPaint.class);
-		@NotNull InventoryRailPaint track = (InventoryRailPaint) rail.data();
+	/** Measure the two gold bodies and the ticks independently of the planned marker and row transforms. */
+	private static double recordedMarkX(@NotNull Painter painter, @NotNull @Unmodifiable List<@NotNull Ink> rail) {
 		@NotNull var selection = painter.state(InventorySelectionPaint.class);
-		assertTrue(rail.y() > selection.y() + ((InventorySelectionPaint) selection.data()).height() / 2);
-		assertTrue(track.left() <= track.markX() && track.markX() <= track.right());
-		double mark = Double.NaN;
-		int ticks = 0;
-		boolean baseline = false;
-		for (@NotNull Ink q : submittedInk(painter, InventoryRailPaint.class, REDUCED)) {
-			if (q.rgb() == 0xFFF4C7) mark = (q.left() + q.right()) / 2;
-			else if (q.top() < rail.y() && q.bottom() > rail.y() && q.right() - q.left() < q.bottom() - q.top()) ticks++;
-			else if (q.right() - q.left() >= ((PanelPaint) painter.state(PanelPaint.class).data()).width()) {
-				baseline = true;
-				assertEquals(rail.x() + track.left() * rail.scale(), q.left(), 0.5, "the baseline reaches the left stop");
-				assertEquals(rail.x() + track.right() * rail.scale(), q.right(), 0.5, "the baseline reaches the right stop");
-			}
+		@NotNull InventorySelectionPaint frame = (InventorySelectionPaint) selection.data();
+		assertTrue(painter.states.indexOf(selection) < painter.states.indexOf(painter.state(InventoryRailPaint.class)),
+			"the annotation border must not cover the rulers");
+		double unit = selection.scale(), half = (frame.width() / 2 - 1) * unit;
+		double top = selection.y() - frame.height() * unit / 2, bottom = selection.y() + frame.height() * unit / 2;
+		@NotNull Set<@NotNull Double> above = new HashSet<>(), below = new HashSet<>();
+		for (@NotNull Ink q : rail) {
+			if (q.right() <= selection.x() - half || q.left() >= selection.x() + half) continue;
+			boolean upper = q.top() >= top - 1e-4 && q.bottom() <= top + unit + 1e-4;
+			boolean lower = q.top() >= bottom - unit - 1e-4 && q.bottom() <= bottom + 1e-4;
+			assertTrue(upper || lower, () -> "ruler must stay on the original frame edges at " + top + " and " + bottom + ": " + q);
+			if (q.right() - q.left() < half && Math.abs(q.centerX() - selection.x()) < half && !q.gold())
+				(upper ? above : below).add(q.centerX());
 		}
-		assertTrue(baseline && ticks > 3, "a horizontal baseline and intermediate ticks must actually paint");
-		assertEquals(rail.x() + track.markX() * rail.scale(), mark, 1e-4, "the visible core follows the local mark through projection");
-		return mark;
+		assertTrue(above.size() > 3, "intermediate ticks must actually paint");
+		assertEquals(above, below, "corresponding ticks share their horizontal position");
+		@NotNull @Unmodifiable List<@NotNull Ink> gold = rail.stream().filter(Ink::gold).toList();
+		assertEquals(2, gold.size(), "both gold marks must draw");
+		@NotNull Ink upper = gold.stream().filter(q -> q.bottom() < selection.y()).findFirst().orElseThrow();
+		@NotNull Ink lower = gold.stream().filter(q -> q.top() > selection.y()).findFirst().orElseThrow();
+		assertEquals(upper.left(), lower.left(), 1e-4);
+		assertEquals(upper.right(), lower.right(), 1e-4);
+		assertEquals(2 * selection.y(), upper.top() + lower.bottom(), 1e-4);
+		assertEquals(2 * selection.y(), upper.bottom() + lower.top(), 1e-4);
+		for (@NotNull Ink bar : gold) {
+			assertTrue(rail.stream().skip(rail.indexOf(bar) + 1L).anyMatch(q -> q.top() == bar.top() && q.bottom() == bar.bottom()
+				&& q.left() > bar.left() && q.right() < bar.right() && Math.abs(q.centerX() - bar.centerX()) < 1e-4
+				&& (q.rgb() & 255) > (bar.rgb() & 255)), "a lighter core must paint over the center of each gold bar");
+		}
+		return upper.centerX();
 	}
 
 	@Test void aFractionalWindowAndThumbReverseTogetherAndRemainStillWithoutAnotherInput() {
@@ -538,6 +642,9 @@ class SpatialInventoryMotionTest {
 		@NotNull SpatialInventoryView list = mapped(view(9, 4, 2, 5), 4);
 		@NotNull SpatialInventoryView child = list.withNavigation("r4", false, false);
 		painter.draw(list, ANIMATED, 0);
+		painter.draw(list, ANIMATED, 60_000_000L);
+		assertTrue(painter.state(PanelPaint.class).scale() < 1, "probe the projected frame before the panel settles");
+		assertEquals(painter.state(PanelPaint.class).x(), recordedMarkX(painter, submittedInk(painter, InventoryRailPaint.class, ANIMATED)), 1e-4);
 		painter.draw(list, ANIMATED, 400_000_000L);
 		int settled = submittedAlpha(painter, InventoryRailPaint.class);
 		assertTrue(settled > 0);
@@ -551,6 +658,7 @@ class SpatialInventoryMotionTest {
 		painter.draw(list, ANIMATED, returned + 60_000_000L);
 		int during = submittedAlpha(painter, InventoryRailPaint.class);
 		assertTrue(during > 0 && during < settled);
+		assertEquals(painter.state(PanelPaint.class).x(), recordedMarkX(painter, submittedInk(painter, InventoryRailPaint.class, ANIMATED)), 1e-4);
 		assertEquals(submittedAlpha(painter, SpatialOverlayRenderer.InventoryBackPaint.class), during, 1);
 		assertEquals(submittedAlpha(painter, SpatialOverlayRenderer.InventoryIntentPaint.class), during, 1);
 		painter.draw(list, ANIMATED, returned + 400_000_000L);
@@ -801,16 +909,19 @@ class SpatialInventoryMotionTest {
 		assertEquals(0.5, rowState(painter, "r1").alpha(), 1e-9);
 	}
 
-	/** Compare a cut edge with an uncut row at the same scale, independent of the distance-dimming curve. */
-	private static double uncutMappedEdgeAlpha() {
+	// At one eighth of the four-step distance the quadratic loss is one sixty-fourth of 20%.
+	private static final double HALF_STEP_SCALE = 0.996875;
+
+	/** Isolate clipping and fading by placing the same distance well inside a wider, non-fallback strip. */
+	private static @NotNull State<@NotNull VisualKey, @NotNull Paint> uncutMappedRow(double distance) {
+		assertTrue(distance > 0 && distance < 4);
 		@NotNull Painter reference = new Painter();
-		reference.draw(mapped(view(9, 4, 0, 9), 4), REDUCED, 0);
-		@NotNull var edge = rowState(reference, "r0");
+		reference.draw(mapped(view(9, (int) Math.round(distance), 0, 9), distance), REDUCED, 0);
+		@NotNull var row = rowState(reference, "r0");
 		@NotNull var header = reference.state(HeaderPaint.class);
-		assertEquals(0.7, edge.scale(), 1e-9);
-		assertTrue(edge.y() - ((RowPaint) edge.data()).height() * edge.scale() / 2 >= header.y() + ((HeaderPaint) header.data()).height() / 2);
-		assertTrue(edge.alpha() > 0 && edge.alpha() < 1);
-		return edge.alpha();
+		assertTrue(row.y() - ((RowPaint) row.data()).height() * row.scale() / 2 >= header.y() + ((HeaderPaint) header.data()).height() / 2);
+		assertTrue(row.alpha() > 0 && row.alpha() < 1);
+		return row;
 	}
 
 	@ParameterizedTest
@@ -824,7 +935,7 @@ class SpatialInventoryMotionTest {
 		@NotNull Style style = new Style(100, percent, 1, 1, false, true);
 		boolean full = mode == InventoryInteractionMode.FULL_MAPPING;
 		painter.draw(full ? mapped(view(9, 1, start, 1), start) : view(9, 1, start, 3), style, 0);
-		double coverage = exposed * (full ? uncutMappedEdgeAlpha() : 1);
+		double coverage = exposed * (full ? uncutMappedRow(0.5).alpha() : 1);
 		assertEquals(coverage, painter.rows().get(index).alpha(), 1e-9);
 		long output = Math.round(255 * coverage * percent / 100);
 		@NotNull RecordingWheelGraphics graphics = new RecordingWheelGraphics();
@@ -846,7 +957,7 @@ class SpatialInventoryMotionTest {
 		assertTrue(font.glyphs.size() >= 2);
 		if (full) {
 			assertFalse(font.glyphScales.isEmpty());
-			for (@NotNull Float scale : font.glyphScales) assertEquals(0.7, scale, 1e-6, "both lines use the outer row's icon scale");
+			for (@NotNull Float scale : font.glyphScales) assertEquals(HALF_STEP_SCALE, scale, 1e-6, "text shares the half-step icon scale");
 		}
 		for (@NotNull Glyph glyph : font.glyphs) {
 			assertEquals(Font.DisplayMode.SEE_THROUGH, glyph.mode());
@@ -868,13 +979,38 @@ class SpatialInventoryMotionTest {
 		assertEquals(1, host.captures, "a full row and both chrome labels stay on the ordinary path");
 	}
 
+	@Test
+	void mappedGlyphsKeepShrinkingBeyondTheSettledMinimumAndGrowBackOnEntry() throws ReflectiveOperationException {
+		@NotNull Painter painter = new Painter();
+		@NotNull SpatialInventoryView list = view(11, 5, 0, 11);
+		@NotNull List<@NotNull Float> scales = new ArrayList<>();
+		// The last row is five steps away at rest. Sample twice beyond that edge, then reverse.
+		for (double center : List.of(5.0, 4.875, 4.75, 4.875, 5.0)) {
+			painter.draw(mapped(list, center), TALL_REDUCED, scales.size());
+			@NotNull var row = rowState(painter, "r10");
+			@NotNull RecordingWheelGraphics graphics = new RecordingWheelGraphics();
+			@NotNull TextHost host = new TextHost();
+			@NotNull TextFont font = new TextFont(graphics, host);
+			SpatialOverlayRenderer.@NotNull FramePainter nativePainter = SpatialOverlayRenderer.nativePainter(new WheelQuadBatch(graphics), font, null, host);
+			nativePainter.paint(row, null, TALL_REDUCED);
+			nativePainter.finish();
+			assertFalse(font.glyphScales.isEmpty());
+			for (float scale : font.glyphScales) assertEquals(row.scale(), scale, 1e-6, "all visible labels follow the row");
+			scales.add(font.glyphScales.getFirst());
+		}
+		assertEquals(0.7, scales.getFirst(), 1e-6, "only the settled edge has the fallback minimum");
+		assertTrue(scales.get(2) < scales.get(1) && scales.get(1) < scales.getFirst(), "no scale plateau during the fade");
+		assertEquals(scales, scales.reversed(), "retracing the same distances restores the same glyph transforms");
+	}
+
 	@ParameterizedTest @EnumSource(InventoryInteractionMode.class)
 	void quantizedZeroEdgeTextSkipsTheFontEvenWhenTheUnclippedLabelWouldBeVisible(@NotNull InventoryInteractionMode mode)
 		throws ReflectiveOperationException {
 		@NotNull Painter painter = new Painter();
 		@NotNull Style style = new Style(100, 1, 1, 1, false, true);
 		boolean full = mode == InventoryInteractionMode.FULL_MAPPING;
-		painter.draw(full ? mapped(view(3, 1, 0.875, 2), 1.375) : view(9, -1, 0.18, 3), style, 0);
+		double distance = 1.40625;
+		painter.draw(full ? mapped(view(3, 1, distance - 0.5, 2), distance) : view(9, -1, 0.18, 3), style, 0);
 		@NotNull var edge = full ? rowState(painter, "r0") : painter.rows().getLast();
 		@NotNull RecordingWheelGraphics graphics = new RecordingWheelGraphics();
 		@NotNull TextHost host = new TextHost();
@@ -886,7 +1022,7 @@ class SpatialInventoryMotionTest {
 		nativePainter.paint(edge, null, REDUCED);
 		assertFalse(font.glyphs.isEmpty(), "the fragment intersects the text line");
 		if (full) {
-			assertEquals(0.7, edge.scale(), 1e-9);
+			assertEquals(uncutMappedRow(distance).scale(), edge.scale(), 1e-9);
 			assertTrue(edge.alpha() > 0 && edge.alpha() < 0.1, "below the native glyph cutoff");
 			for (@NotNull Glyph glyph : font.glyphs) {
 				assertEquals(Font.DisplayMode.SEE_THROUGH, glyph.mode());
@@ -894,7 +1030,7 @@ class SpatialInventoryMotionTest {
 				assertEquals(host.initial.alpha() * Math.round(255 * edge.alpha()), glyph.host().alpha() * 255, 1e-5);
 			}
 			// The row's padding is still exposed, but the last text line has left the strip.
-			painter.draw(mapped(view(3, 1, 0.9375, 2), 1.4375), REDUCED, 1);
+			painter.draw(mapped(view(3, 1, 0.96875, 2), 1.46875), REDUCED, 1);
 			@NotNull var sliver = rowState(painter, "r0");
 			assertTrue(sliver.alpha() > 1.0 / 255 && sliver.alpha() < edge.alpha());
 			font.glyphs.clear();
@@ -1014,17 +1150,26 @@ class SpatialInventoryMotionTest {
 				previousLoss = loss;
 				previous = row;
 			}
-			assertEquals(0.7, previous.scale(), 1e-9);
+			assertEquals(0.8, previous.scale(), 1e-9, "four steps from the fixed frame");
 		}
 		double edgeAlpha = rowState(painter, "r11").alpha();
+		long time = 0;
 		for (@NotNull Style style : List.of(ANIMATED, REDUCED)) {
-			SpatialOverlayRenderer.@NotNull RowLayout selected = painter.draw(mapped(list.withWindow(11.25, 9), 15.25), style, 1);
-			assertEquals(edgeAlpha / 2, rowState(painter, "r11").alpha(), 1e-9);
+			SpatialOverlayRenderer.@NotNull RowLayout selected = painter.draw(mapped(list.withWindow(11.25, 9), 15.25), style, ++time);
+			@NotNull var leaving = rowState(painter, "r11");
+			assertTrue(leaving.scale() < 0.8 && leaving.alpha() > 0 && leaving.alpha() < edgeAlpha / 2,
+				"the half fade compounds the additional distance dimming beyond four steps");
 			assertEquals(frame.y(), painter.state(InventorySelectionPaint.class).y());
 			assertTrue(selected.centerY() < frame.y());
 			assertEquals(rowState(painter, "r15").y(), selected.centerY());
 			assertEquals(rowState(painter, "r15").scale(), selected.scale());
 			assertFalse(paintedKeys(painter).contains("r20"), "the next row has not yet entered the strip");
+
+			// At 3.25 steps, narrowing the strip from nine to seven slots adds exactly a half fade.
+			@NotNull var uncut = rowState(painter, "r12");
+			painter.draw(mapped(list.withWindow(12.25, 7), 15.25), style, ++time);
+			assertEquals(uncut.scale(), rowState(painter, "r12").scale(), 1e-9);
+			assertEquals(uncut.alpha() / 2, rowState(painter, "r12").alpha(), 1e-9);
 		}
 	}
 
@@ -1042,10 +1187,10 @@ class SpatialInventoryMotionTest {
 			@NotNull var row = rowState(painter, "r1");
 			assertEquals(panel.scale(), frame.scale(), 1e-9, "the fixed frame only inherits the panel transition");
 			assertEquals(panel.y(), frame.y(), 1e-8);
-			assertEquals(panel.scale() * 0.7, row.scale(), 1e-9, "the half-clipped row also inherits the end scale");
+			assertEquals(panel.scale() * HALF_STEP_SCALE, row.scale(), 1e-9, "the half-clipped row also inherits the panel scale");
 			assertEquals(row.y(), selected.centerY(), 1e-8, "the returned pose follows the moving row, not the fixed frame");
 			assertEquals(row.scale(), selected.scale(), 1e-9);
-			assertEquals(((PanelPaint) panel.data()).width() * panel.scale() * 0.7, selected.width(), 1e-8,
+			assertEquals(((PanelPaint) panel.data()).width() * panel.scale() * HALF_STEP_SCALE, selected.width(), 1e-8,
 				"the returned width includes each scale exactly once");
 		}
 		painter.draw(full ? mapped(view(9, 3, 2.5, 1), 2.5) : list.withWindow(2.5, 3), ANIMATED, 70_000_000L);
@@ -1063,7 +1208,7 @@ class SpatialInventoryMotionTest {
 		if (mode == InventoryInteractionMode.FULL_MAPPING) assertTrue(panel.scale() < 1, "the panel still animates");
 		assertEquals(header.y() + ((HeaderPaint) header.data()).height() * header.scale() / 2, painter.rows().getFirst().y(), 1e-8);
 		assertEquals(footer.y() - ((FooterPaint) footer.data()).height() * footer.scale() / 2, painter.rows().getLast().y(), 1e-8);
-		double opacity = mode == InventoryInteractionMode.FULL_MAPPING ? uncutMappedEdgeAlpha() / 2 : 0.5;
+		double opacity = mode == InventoryInteractionMode.FULL_MAPPING ? uncutMappedRow(0.5).alpha() / 2 : 0.5;
 		assertEquals(panel.alpha() * opacity, painter.rows().getFirst().alpha(), 1e-9);
 		assertEquals(panel.alpha() * opacity, painter.rows().getLast().alpha(), 1e-9);
 	}
@@ -1082,11 +1227,13 @@ class SpatialInventoryMotionTest {
 		assertTrue(center.scale() < 1 && center.alpha() > 0 && center.alpha() < 1);
 		double top = header.y() + ((HeaderPaint) header.data()).height() * header.scale() / 2;
 		double bottom = footer.y() - ((FooterPaint) footer.data()).height() * footer.scale() / 2;
-		double uncut = center.alpha() * uncutMappedEdgeAlpha();
+		@NotNull var neighbor = uncutMappedRow(1);
+		assertEquals(0.9875, neighbor.scale(), 1e-9, "a single step loses one sixteenth as much scale as four");
+		double uncut = center.alpha() * neighbor.alpha();
 		for (@NotNull var edge : List.of(rowState(painter, "r0"), rowState(painter, "r2"))) {
 			double limit = edge.y() < center.y() ? top : bottom;
 			assertTrue(Math.abs(edge.y() - limit) < ((RowPaint) edge.data()).height() * edge.scale() / 2);
-			assertEquals(0.7 * center.scale(), edge.scale(), 1e-9);
+			assertEquals(neighbor.scale() * center.scale(), edge.scale(), 1e-9);
 			assertEquals(uncut / 2, edge.alpha(), 1e-9, "both half rows fade with the panel");
 			@NotNull RecordingWheelGraphics graphics = new RecordingWheelGraphics();
 			SpatialOverlayRenderer.@NotNull FramePainter nativePainter = SpatialOverlayRenderer.nativePainter(
@@ -1181,7 +1328,7 @@ class SpatialInventoryMotionTest {
 		graphics.pose().popPose();
 		assertTrue(graphics.pose().clear());
 		double middle = selection.y() * 2 + 1.25;
-		long halfEdge = Math.round(255 * uncutMappedEdgeAlpha() / 2);
+		long halfEdge = Math.round(255 * uncutMappedRow(0.5).alpha() / 2);
 		int fills = 0, borders = 0, above = 0, below = 0;
 		for (RecordingWheelGraphics.@NotNull Batch batch : graphics.batches()) {
 			if (batch.type() == RecordingWheelGraphics.foreignType()) {
@@ -1334,6 +1481,27 @@ class SpatialInventoryMotionTest {
 	}
 
 	@ParameterizedTest @EnumSource(InventoryResourceKind.class)
+	void mappedIconsKeepTheSameDistanceScaleWhileFadingOutAndBackIn(@NotNull InventoryResourceKind kind)
+		throws ReflectiveOperationException {
+		@NotNull Painter painter = new Painter();
+		@NotNull SpatialInventoryView list = new SpatialInventoryView("icons", true, iconRows(kind, 3), 2, 1, 3, true, Status.READY, 0, 0);
+		@NotNull var near = uncutMappedRow(1.125);
+		@NotNull var far = uncutMappedRow(1.25);
+		assertTrue(far.scale() < near.scale(), "the two interior control rows have different scales");
+		long time = 0;
+		for (double distance : List.of(1.125, 1.25, 1.125)) {
+			double center = 3 - distance;
+			painter.draw(mapped(list.withWindow(center - 1, 3), center), REDUCED, time++);
+			@NotNull var row = rowState(painter, "icon");
+			@NotNull var control = distance == 1.25 ? far : near;
+			@NotNull IconQuad icon = drawIcon(row, 0, 0, 0, REDUCED);
+			assertEquals(16 * control.scale(), icon.right() - icon.left(), 1e-4);
+			assertEquals(16 * control.scale(), icon.bottom() - icon.top(), 1e-4);
+			assertEquals(control.alpha() * (distance == 1.25 ? 0.5 : 0.75), row.alpha(), 1e-9);
+		}
+	}
+
+	@ParameterizedTest @EnumSource(InventoryResourceKind.class)
 	void smallOneSlotStripPreservesTheExposedEndOfBothHalfIcons(@NotNull InventoryResourceKind kind)
 		throws ReflectiveOperationException {
 		@NotNull Style style = Style.fromLegacyFontSizes(100, 100, 100, 70, 60, 1, false, true, 8, 100, 0.30, 0.30);
@@ -1352,9 +1520,9 @@ class SpatialInventoryMotionTest {
 		assertEquals(18, bottom - top, 1e-8, "exercise the minimal icon-height strip");
 		assertEquals(List.of("top", "bottom"), paintedKeys(painter));
 		for (@NotNull var row : painter.rows()) {
-			assertEquals(0.7, row.scale(), 1e-8);
+			assertEquals(HALF_STEP_SCALE, row.scale(), 1e-8);
 			@NotNull IconQuad icon = drawIcon(row, 0, 0, 0, style);
-			assertEquals(16 * 0.7, icon.bottom() - icon.top(), 1e-4);
+			assertEquals(16 * HALF_STEP_SCALE, icon.bottom() - icon.top(), 1e-4);
 			double visibleTop = Math.max(top, icon.top()), visibleBottom = Math.min(bottom, icon.bottom());
 			assertEquals((icon.bottom() - icon.top()) / 2, visibleBottom - visibleTop, 1e-4);
 			assertTightCover(icon.clip().top(), icon.clip().bottom(), visibleTop, visibleBottom);
@@ -1369,12 +1537,13 @@ class SpatialInventoryMotionTest {
 		boolean top = kind == InventoryResourceKind.ITEM;
 		@NotNull Style style = new Style(100, 100, 1, 0.7, false, true);
 		@NotNull Painter painter = new Painter();
-		double center = top ? 0.875 : 2.125;
+		double distance = 0.90625;
+		double center = top ? distance : 3 - distance;
 		@NotNull SpatialInventoryView list = new SpatialInventoryView("icons", true, iconRows(kind, top ? 0 : 3), top ? 1 : 2,
 			center, 1, true, Status.READY, 0, 0);
 		painter.draw(mapped(list, center), style, 1);
 		@NotNull var edge = rowState(painter, "icon");
-		assertEquals(0.7, edge.scale(), 1e-9);
+		assertEquals(uncutMappedRow(distance).scale(), edge.scale(), 1e-9);
 		assertTrue(edge.alpha() > 0 && edge.alpha() < 0.1);
 		@NotNull IconQuad icon = drawIcon(edge, 0, 0, 0, style);
 		assertEquals(1, icon.clip().bottom() - icon.clip().top());
@@ -1466,8 +1635,8 @@ class SpatialInventoryMotionTest {
 		int index = atTop ? 0 : 3;
 		@NotNull Painter painter = iconPanel(mode, kind, index, 0.5);
 		@NotNull State<@NotNull VisualKey, @NotNull Paint> row = rowState(painter, "icon");
-		double endScale = mode == InventoryInteractionMode.FULL_MAPPING ? 0.7 : 1;
-		float endAlpha = mode == InventoryInteractionMode.FULL_MAPPING ? (float) (uncutMappedEdgeAlpha() / 2) : 0.5f;
+		double endScale = mode == InventoryInteractionMode.FULL_MAPPING ? HALF_STEP_SCALE : 1;
+		float endAlpha = mode == InventoryInteractionMode.FULL_MAPPING ? (float) (uncutMappedRow(0.5).alpha() / 2) : 0.5f;
 		assertEquals(endScale, row.scale(), 1e-9);
 		@NotNull State<@NotNull VisualKey, @NotNull Paint> header = painter.state(HeaderPaint.class);
 		@NotNull State<@NotNull VisualKey, @NotNull Paint> footer = painter.state(FooterPaint.class);
@@ -1530,7 +1699,7 @@ class SpatialInventoryMotionTest {
 	void failingClippedItemNeverFlushesPartialWorkAndRestoresOnlyAtKnownHudEntry(boolean hud) throws ReflectiveOperationException {
 		@NotNull State<@NotNull VisualKey, @NotNull Paint> row = iconPanel(InventoryInteractionMode.FULL_MAPPING,
 			InventoryResourceKind.ITEM, 0, 0.5).rows().getFirst();
-		double expectedAlpha = uncutMappedEdgeAlpha() / 2;
+		double expectedAlpha = uncutMappedRow(0.5).alpha() / 2;
 		@NotNull RecordingWheelGraphics graphics = new RecordingWheelGraphics();
 		@NotNull WheelQuadBatch batch = new WheelQuadBatch(graphics, hud ? SpatialOverlayRenderer.FrameEntry.UNMANAGED_HUD_HEAD
 			: SpatialOverlayRenderer.FrameEntry.UNKNOWN);

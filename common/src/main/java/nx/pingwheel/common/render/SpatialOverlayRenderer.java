@@ -457,9 +457,10 @@ public final class SpatialOverlayRenderer {
 		double height() { return row.height(); }
 		@Nullable Integer outlineColor() { return row.outlineColor(); }
 	}
-	/** Local offsets from the panel center. The rail state supplies its projected baseline and scale. */
+	/** Local stops and distances to the centers of the mirrored one-pixel strips. An empty panel has one strip below it. */
 	@NotNullByDefault
-	record InventoryRailPaint(double left, double right, double markX, int bendX, int sideDrop, int tickBottom) implements Paint {}
+	record InventoryRailPaint(double left, double right, double markX, double halfWidth,
+		double frameY, double leftY, double rightY) implements Paint {}
 	record HeaderPaint(double width, double height, @NotNull Component position, SpatialInventoryView.@NotNull Status status,
 		@Nullable InventoryGeometry geometry) implements Paint {
 		HeaderPaint(double width, double height, String position, SpatialInventoryView.Status status) {
@@ -2091,10 +2092,6 @@ public final class SpatialOverlayRenderer {
 			panel.alpha(), panel.present(), new FooterPaint(layout.width(), layout.footerHeight(), view.backLeft(), forward, source), 0.0));
 	}
 
-	// A one-slot strip has no room below the selection. Reserve this much of
-	// the footer so even the largest side titles leave the hints unobstructed.
-	private static final int MAPPING_RAIL_SPACE = 6;
-
 	/** Anchor both side controls and the ruler to the same sampled panel, including its entry and exit scale. */
 	private static void addMappingRail(@NotNull List<SpatialOverlayTransitions.@NotNull State<@NotNull VisualKey, @NotNull Paint>> states,
 		@NotNull InventoryGeometry source, SpatialOverlayTransitions.@NotNull State<@NotNull VisualKey, @NotNull Paint> panel) {
@@ -2102,9 +2099,7 @@ public final class SpatialOverlayRenderer {
 		@NotNull SpatialInventoryView view = source.view();
 		double half = layout.width() / 2.0;
 		double left = -half, right = half;
-		double frameBottom = layout.rowHeight() / 2.0;
-		double stripEnd = layout.rowsBottom() - layout.centerY();
-		double controlBottom = 0.0;
+		double leftY = 0, rightY = 0;
 		double railAlpha = panel.alpha();
 		for (int i = 0; i < states.size(); i++) {
 			SpatialOverlayTransitions.@NotNull State<@NotNull VisualKey, @NotNull Paint> state = states.get(i);
@@ -2113,9 +2108,17 @@ public final class SpatialOverlayRenderer {
 			if (state.data() instanceof InventorySidePaint side) {
 				boolean onLeft = side instanceof InventoryBackPaint ? view.backLeft() : !view.backLeft();
 				offset = sideOffset(layout, side.frame(), onLeft);
-				if (onLeft) left = offset;
-				else right = offset;
-				controlBottom = Math.max(controlBottom, side.frame().bottom() * (state.scale() / panel.scale()));
+				// Use the farther painted edge on both sides of the center, including
+				// Intent's upward rear frame and the rounding of odd title heights.
+				int rearY = side instanceof InventoryIntentPaint intent ? intent.branchTitle().rearY() : 0;
+				double extent = Math.max(side.frame().bottom(), -side.frame().top() - rearY) * state.scale() / panel.scale();
+				if (onLeft) {
+					left = offset;
+					leftY = extent + 0.5;
+				} else {
+					right = offset;
+					rightY = extent + 0.5;
+				}
 				// Back always returns with the list. Reuse its fade, not the retained
 				// panel's full alpha or a timer that restarts when Intent becomes available.
 				if (side instanceof InventoryBackPaint) railAlpha = state.alpha();
@@ -2130,20 +2133,13 @@ public final class SpatialOverlayRenderer {
 		double progress = mapping.sideProgress();
 		double mark = progress < 0 ? -half + (-progress) * (left + half)
 			: progress > 0 ? half + progress * (right - half) : mapping.panelPosition() * half;
-		// Never follow the bottom of a growing list. At rest even the closest
-		// compressed neighbor leaves three units below the frame for thin ticks.
-		boolean tight = stripEnd - frameBottom < MAPPING_RAIL_SPACE;
-		double baseline = frameBottom + 2.0;
-		if (view.rows().isEmpty()) baseline = Math.max(layout.height() / 2.0 + 2.0, controlBottom + 1.0);
-		else if (tight) baseline = Math.min(Math.max(baseline, controlBottom + 1.0), stripEnd + MAPPING_RAIL_SPACE - 2);
-		int tickBottom = tight || layout.rowHeight() >= 24.0 ? 2 : 1;
-		// Large option text can descend below a small inventory row. Only bend
-		// the exterior extensions in the gap before the side frames, not the track.
-		int bendX = (int) Math.round(half) + 2;
-		int sideDrop = Math.max(0, (int) Math.ceil(controlBottom + 1.0 - baseline));
+		// Empty lists have no row band between the header and footer. Keep their
+		// single ruler below both the panel and the exterior controls.
+		double frameY = view.rows().isEmpty() ? 0 : (layout.rowHeight() - 1) / 2;
+		double baseline = view.rows().isEmpty() ? Math.max(layout.height() / 2 + 2, Math.max(leftY, rightY) + 0.5) : 0;
 		states.add(new SpatialOverlayTransitions.State<>(new VisualKey("inventory-rail", view.listKey(), ""),
 			panel.x(), panel.y() + baseline * panel.scale(), panel.scale(), railAlpha, panel.present(),
-			new InventoryRailPaint(left, right, mark, bendX, sideDrop, tickBottom), 0.0));
+			new InventoryRailPaint(left, right, mark, half, frameY, leftY, rightY), 0.0));
 	}
 
 	private static double sideOffset(@NotNull SpatialInventoryLayout panel, @NotNull NodeLayout frame, boolean left) {
@@ -2464,38 +2460,89 @@ public final class SpatialOverlayRenderer {
 	}
 
 	private static void paintMappingRail(@NotNull WheelQuadBatch batch, @NotNull InventoryRailPaint rail, double alpha) {
-		int left = (int) Math.round(rail.left()), right = (int) Math.round(rail.right());
+		if (rail.frameY() == 0) {
+			paintEmptyMappingRail(batch, rail, alpha);
+			return;
+		}
+		int half = (int) Math.round(rail.halfWidth());
+		int bend = half + (int) NODE_TEXT_INSET;
+		// Cross the one-pixel elbow only while the entire six-pixel mark fits
+		// in the panel-to-title gap. Never sweep a neighboring row or a label.
+		double crossing = Math.clamp(Math.abs(rail.markX()) - bend + 1, 0.0, 1.0);
+		double sideY = rail.markX() < 0 ? rail.leftY() : rail.rightY();
+		@NotNull PoseStack pose = batch.graphics().pose();
+		for (int sign = -1; sign <= 1; sign += 2) {
+			pose.pushPose();
+			try (@NotNull Cleanup pop = pose::popPose) {
+				pose.translate(0, sign * rail.frameY() - 0.5, 0);
+				// The original selection border (if authorized) remains the baseline.
+				batch.fill(-1, 0, 1, 1, withAlpha(TEXT_COLOR, alpha));
+				paintMappingHalf(batch, -half, -bend, -(int) Math.round(-rail.left()), sign * (rail.leftY() - rail.frameY()), alpha);
+				paintMappingHalf(batch, half, bend, (int) Math.round(rail.right()), sign * (rail.rightY() - rail.frameY()), alpha);
+				pose.translate(rail.markX(), sign * crossing * (sideY - rail.frameY()), 0);
+				paintMappingMark(batch, 3, 0, 1, alpha);
+			}
+		}
+	}
+
+	/** From the middle of one frame edge to a panel stop or the corresponding navigation title. */
+	private static void paintMappingHalf(@NotNull WheelQuadBatch batch, int edge, int bend, int stop, double dy, double alpha) {
+		int sign = Integer.signum(edge);
+		int light = withAlpha(TEXT_COLOR, alpha), dark = withAlpha(0xFF271C11, alpha);
+		paintMappingTicks(batch, 0, edge, dark, light);
+		if (Math.abs(stop) <= Math.abs(edge)) return;
 		int line = withAlpha(TEXT_DIMMED_COLOR, alpha * 0.45);
-		int bend = rail.bendX(), drop = rail.sideDrop(), bottom = rail.tickBottom();
-		int leftDrop = left < -bend ? drop : 0, rightDrop = right > bend ? drop : 0;
-		if (leftDrop > 0) {
-			batch.fill(left, leftDrop, -bend, leftDrop + 1, line);
-			batch.fill(-bend, 1, -bend + 1, leftDrop + 1, line);
-		}
-		if (rightDrop > 0) {
-			batch.fill(bend, rightDrop, right, rightDrop + 1, line);
-			batch.fill(bend - 1, 1, bend, rightDrop + 1, line);
-		}
-		batch.fill(leftDrop > 0 ? -bend : left, 0, rightDrop > 0 ? bend : right, 1, line);
-		int divisions = Math.clamp((right - left) / 8, 4, 20);
-		for (int i = 1; i < divisions; i++) {
-			int x = left + (int) Math.round((right - left) * (double) i / divisions);
-			int y = x < -bend || x >= bend ? drop : 0;
-			if (Math.abs(x) > 2) batch.fill(x, y - 1, x + 1, y + bottom, withAlpha(TEXT_DIMMED_COLOR, alpha * 0.5));
-		}
-		int end = withAlpha(TEXT_DIMMED_COLOR, alpha);
-		batch.fill(left, leftDrop - 1, left + 1, leftDrop + bottom, end);
-		batch.fill(right - 1, rightDrop - 1, right, rightDrop + bottom, end);
-		batch.fill(-1, -1, 1, bottom, withAlpha(TEXT_COLOR, alpha));
-		// Keep fractional horizontal movement until the vertex transform, just like the Free thumb.
+		batch.fill(edge, 0, bend - sign, 1, line);
 		@NotNull PoseStack pose = batch.graphics().pose();
 		pose.pushPose();
 		try (@NotNull Cleanup pop = pose::popPose) {
-			double crossing = Math.clamp((Math.abs(rail.markX()) - bend + 1) / 2.0, 0.0, 1.0);
-			pose.translate(rail.markX(), crossing * drop, 0);
-			batch.fill(-4, -1, 4, bottom, withAlpha(0xFF271C11, alpha));
-			batch.fill(-3, -1, 3, bottom, withAlpha(0xFFFFC247, alpha));
-			batch.fill(-1, -1, 1, bottom, withAlpha(0xFFFFF4C7, alpha));
+			pose.translate(0, Math.min(0, dy), 0);
+			pose.scale(1, (float) (1 + Math.abs(dy)), 1);
+			batch.fill(bend - sign, 0, bend, 1, line);
+		}
+		pose.pushPose();
+		try (@NotNull Cleanup pop = pose::popPose) {
+			pose.translate(0, dy, 0);
+			batch.fill(bend, 0, stop, 1, line);
+			paintMappingTicks(batch, bend, stop, dark, light);
+			batch.fill(stop - sign, 0, stop, 1, light);
+		}
+	}
+
+	private static void paintMappingTicks(@NotNull WheelQuadBatch batch, int from, int to, int dark, int light) {
+		int sign = Integer.signum(to - from);
+		int length = Math.abs(to - from);
+		int divisions = Math.clamp(length / 8, 2, 10);
+		for (int i = 1; i < divisions; i++) {
+			int x = from + sign * (int) Math.round(length * (double) i / divisions);
+			batch.fill(x - sign, 0, x, 1, dark);
+			batch.fill(x, 0, x + sign, 1, light);
+		}
+	}
+
+	private static void paintMappingMark(@NotNull WheelQuadBatch batch, int halfWidth, int top, int bottom, double alpha) {
+		batch.fill(-halfWidth, top, halfWidth, bottom, withAlpha(0xFF271C11, alpha));
+		batch.fill(1 - halfWidth, top, halfWidth - 1, bottom, withAlpha(0xFFFFC247, alpha));
+		batch.fill(-1, top, 1, bottom, withAlpha(0xFFFFF4C7, alpha));
+	}
+
+	private static void paintEmptyMappingRail(@NotNull WheelQuadBatch batch, @NotNull InventoryRailPaint rail, double alpha) {
+		int left = (int) Math.round(rail.left()), right = (int) Math.round(rail.right());
+		batch.fill(left, 0, right, 1, withAlpha(TEXT_DIMMED_COLOR, alpha * 0.45));
+		int divisions = Math.clamp((right - left) / 8, 4, 20);
+		for (int i = 1; i < divisions; i++) {
+			int x = left + (int) Math.round((right - left) * (double) i / divisions);
+			if (Math.abs(x) > 2) batch.fill(x, -1, x + 1, 2, withAlpha(TEXT_DIMMED_COLOR, alpha * 0.5));
+		}
+		int end = withAlpha(TEXT_DIMMED_COLOR, alpha);
+		batch.fill(left, -1, left + 1, 2, end);
+		batch.fill(right - 1, -1, right, 2, end);
+		batch.fill(-1, -1, 1, 2, withAlpha(TEXT_COLOR, alpha));
+		@NotNull PoseStack pose = batch.graphics().pose();
+		pose.pushPose();
+		try (@NotNull Cleanup pop = pose::popPose) {
+			pose.translate(rail.markX(), 0, 0);
+			paintMappingMark(batch, 4, -1, 2, alpha);
 		}
 	}
 
@@ -2538,8 +2585,7 @@ public final class SpatialOverlayRenderer {
 			double room = right - left;
 			double wheelWidth = widths.applyAsInt(wheel) * scale, mouseWidth = widths.applyAsInt(mouse) * scale;
 			boolean stacked = wheelWidth + 4.0 + mouseWidth > room;
-			double hintsTop = -footer.height() / 2.0 + MAPPING_RAIL_SPACE;
-			double firstY = stacked ? hintsTop : Math.max(hintsTop, 2.0 - footer.height() / 4.0);
+			double firstY = stacked ? top : 2.0 - footer.height() / 4.0;
 			double secondY = stacked ? 2.5 : firstY;
 			int color = source.view().backAffordance().focused() ? TEXT_DISABLED_COLOR : TEXT_DIMMED_COLOR;
 			if (wheelWidth > room && mouseWidth > room) {
