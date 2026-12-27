@@ -346,11 +346,12 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		}
 	}
 
-	/** The start of uninterrupted list Y travel, not another pointer. */
+	/** Start of uninterrupted travel: logical Y in Free, continuous row position at the Full Mapping speed floor. */
 	@NotNullByDefault
-	private record ListYOrigin(double nativeY, double logicalY, boolean nativeInput) {}
+	private record ListYOrigin(double nativeY, double position, boolean nativeInput) {}
 	private @Nullable ListYOrigin listYOrigin;
-	private double directGuiTravel;
+	/** Accumulated direct GUI input, or the signed wheel-unlock adjustment to a native span. */
+	private double guiTravel;
 	private double listYRoundoff;
 	private boolean pendingInitialX;
 	/** A placement goal, not another pointer. Never chase an unreachable row along the screen edge. */
@@ -416,7 +417,6 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		boolean corrected = radial.constrainPointer(viewport, nowMillis, freeList);
 		if (!isListActive()) return;
 		if (corrected) resetSideEvidence();
-		if (!freeList && !viewport.equals(previous)) resetListYInput();
 		if (freeList) {
 			if (corrected || resized) {
 				resetListYInput();
@@ -497,12 +497,13 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 	}
 
 	private void alignListY(double y, @NotNull Viewport currentViewport, long nowMillis) {
+		resetListYInput();
 		@NotNull Point pointer = Objects.requireNonNull(radial.snapshot().pointer());
 		alignListPoint(pointer, currentViewport.confine(new Point(pointer.x(), y)), nowMillis);
 	}
 
 	private void alignListPoint(@NotNull Point pointer, @NotNull Point aligned, long nowMillis) {
-		resetListYInput();
+		if (freeList) resetListYInput();
 		if (aligned.equals(pointer)) return;
 		settleWheelReveal();
 		radial.alignExternalPointer(aligned.x(), aligned.y(), nowMillis);
@@ -516,7 +517,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 
 	private void resetListYInput() {
 		listYOrigin = null;
-		directGuiTravel = 0;
+		guiTravel = 0;
 		listYRoundoff = 0;
 	}
 
@@ -568,7 +569,19 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 			@Nullable Viewport currentViewport = viewport;
 			InventoryGesture.@NotNull Action navigation = gesture.moveHorizontal(rawDx, pointerDx, before.x(), after.x(), left, right,
 				currentViewport, pointerSensitivity);
-			if (currentViewport != null) after = moveListY(after, currentViewport, deltaY, vertical, nowMillis);
+			double maxTravelPerRow = geometry.rowHeight() / 1.5;
+			boolean useSpeedFloor = !freeList && currentViewport != null && list.size() > 1
+				&& (currentViewport.height() - 1.0) / (list.size() - 1.0) > maxTravelPerRow;
+			double requestedDy = scalePointerDelta(deltaY);
+			double backDy = requestedDy;
+			if (currentViewport != null) {
+				double admitted = useSpeedFloor && vertical != null && gesture.wheelLocked() && !gesture.sideIntent()
+					? unlockNativeY(vertical) : gesture.verticalDelta(deltaY);
+				after = moveListY(after, currentViewport, deltaY, admitted, vertical,
+					useSpeedFloor ? maxTravelPerRow / pointerSensitivity : 0, nowMillis);
+				// Selection gain is not physical travel, including before Back gains focus and as it loses focus.
+				if (!gesture.sideIntent()) backDy = useSpeedFloor ? scalePointerDelta(admitted) : after.y() - before.y();
+			}
 			boolean moved = effective.x() != 0 || before.y() != after.y();
 			if (freeList) {
 				if (moved) {
@@ -586,8 +599,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 			}
 			SpatialController.@NotNull MenuView menu = state.menus().getLast();
 			double parentDistance = Math.hypot(menu.parentOrigin().x() - menu.origin().x(), menu.parentOrigin().y() - menu.origin().y());
-			double requestedDy = scalePointerDelta(deltaY);
-			boolean backHit = gesture.sampleBack(before, after, requestedDx, requestedDy, wasBackFocused, navigation,
+			boolean backHit = gesture.sampleBack(before, after, requestedDx, backDy, wasBackFocused, navigation,
 				left, right, panel.centerY(), parentDistance, currentViewport, nowMillis);
 			boolean backFocused = gesture.isBackSideFocused();
 			list.setBackHoverFocused(backFocused);
@@ -632,61 +644,59 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		return SpatialInventoryLayout.fullMappingCapacity(geometry.visibleRows(), list.size());
 	}
 
-	private @NotNull Point moveListY(@NotNull Point pointer, @NotNull Viewport viewport, double rawDy,
-		NativeSelectorInput.@Nullable VerticalMotion vertical, long nowMillis) {
-		double admitted = gesture.verticalDelta(rawDy);
-		if (!freeList && gesture.sideIntent()) resetListYInput();
-		if (admitted != rawDy) listYOrigin = null; // Never recover input held back by the wheel or side intent.
-		if (admitted == 0) return pointer;
-		double mappedPixelsPerRow = !freeList && list.size() > 1 && viewport.height() > 1
-			? (viewport.height() - 1.0) / (list.size() - 1.0) : 0;
-		double maxTravelPerRow = geometry.rowHeight() / 1.5;
-		boolean useSpeedFloor = mappedPixelsPerRow > maxTravelPerRow;
-		boolean compensate = freeList || useSpeedFloor;
-		if (compensate && vertical != null && admitted == rawDy) {
-			// Convert the whole admitted span once. Even a compensated sum of rounded thirds
-			// can leave a residual at zero, or lose a small correction against a large final step.
-			if (listYOrigin == null || !listYOrigin.nativeInput())
-				listYOrigin = new ListYOrigin(vertical.previous(), pointer.y(), true);
-			admitted = vertical.guiFrom(listYOrigin.nativeY());
-			listYRoundoff = 0;
-		} else if (useSpeedFloor && vertical == null) {
-			// Replay has no native endpoints. Sum raw GUI travel before projecting it onto the screen.
-			if (listYOrigin == null || listYOrigin.nativeInput()) {
-				resetListYInput();
-				listYOrigin = new ListYOrigin(0, pointer.y(), false);
-			}
-			double corrected = admitted + listYRoundoff;
-			admitted = directGuiTravel + corrected;
-			listYRoundoff = corrected - (admitted - directGuiTravel);
-			directGuiTravel = admitted;
-		} else listYOrigin = null;
+	/** Keep the same native endpoints on both sides of the unlock threshold. */
+	private double unlockNativeY(NativeSelectorInput.@NotNull VerticalMotion vertical) {
+		if (listYOrigin == null || !listYOrigin.nativeInput()) {
+			listYOrigin = new ListYOrigin(vertical.previous(), list.mappedPosition(), true);
+			guiTravel = gesture.wheelUnlockTravel();
+		}
+		double span = vertical.guiFrom(listYOrigin.nativeY());
+		double admitted = gesture.unlockAt(guiTravel + span);
+		if (!gesture.wheelLocked()) guiTravel = admitted - span;
+		return admitted;
+	}
 
-		double dy;
-		if (useSpeedFloor) {
-			// Divide by the held travel per row first so a half-step stays half a step before projection.
-			double rows = admitted / (maxTravelPerRow / pointerSensitivity);
-			dy = Math.clamp(rows * mappedPixelsPerRow, -Double.MAX_VALUE, Double.MAX_VALUE);
-		} else dy = scalePointerDelta(admitted);
+	private @NotNull Point moveListY(@NotNull Point pointer, @NotNull Viewport viewport, double rawDy, double admitted,
+		NativeSelectorInput.@Nullable VerticalMotion vertical, double floorTravelPerRow, long nowMillis) {
+		if (!freeList && gesture.sideIntent()) resetListYInput();
+		// Only a continuous native Full Mapping span accounts for withheld input in its own baseline.
+		if (admitted != rawDy && (freeList || vertical == null)) listYOrigin = null;
+		if (admitted == 0) return pointer;
+		double position = freeList ? 0 : list.mappedPosition();
 		@NotNull Point after;
-		if (listYOrigin != null) {
-			after = radial.moveExternalPointerToYWithoutTrail(listYOrigin.logicalY() + dy, nowMillis);
+		if (floorTravelPerRow > 0 || freeList && vertical != null) {
+			if (listYOrigin == null || listYOrigin.nativeInput() != (vertical != null)) {
+				resetListYInput();
+				listYOrigin = new ListYOrigin(vertical == null ? 0 : vertical.previous(), freeList ? pointer.y() : position,
+					vertical != null);
+			}
+			double travel;
+			if (vertical != null) {
+				// Measure the whole native span once, less only the part spent unlocking the wheel.
+				travel = vertical.guiFrom(listYOrigin.nativeY()) + guiTravel;
+			} else {
+				// Replay has no native endpoints. Sum raw GUI travel before converting to rows.
+				double corrected = admitted + listYRoundoff;
+				travel = guiTravel + corrected;
+				listYRoundoff = corrected - (travel - guiTravel);
+				guiTravel = travel;
+			}
+			if (!freeList) gesture.selectByTravel(listYOrigin.position(), travel, floorTravelPerRow);
+			double y = freeList ? listYOrigin.position() + scalePointerDelta(travel) : gesture.selectedY(viewport);
+			after = radial.moveExternalPointerToYWithoutTrail(y, nowMillis);
 		} else {
+			listYOrigin = null;
+			double dy = scalePointerDelta(admitted);
 			if (dy == 0) return pointer;
-			// Carry pointer addition roundoff across split samples, not overshoot at either edge.
-			double correction = compensate ? listYRoundoff : 0;
-			if (freeList) correction += Math.fma(admitted, pointerSensitivity, -dy);
+			double correction = freeList ? listYRoundoff + Math.fma(admitted, pointerSensitivity, -dy) : 0;
 			double requested = Math.clamp(dy + correction, -Double.MAX_VALUE, Double.MAX_VALUE);
 			double moved = radial.moveExternalPointerWithoutTrail(0, requested, nowMillis).y();
 			after = moved == 0 ? pointer : Objects.requireNonNull(radial.snapshot().pointer());
-			listYRoundoff = compensate ? (dy - moved) + correction : 0;
+			if (freeList) listYRoundoff = (dy - moved) + correction;
+			else if (moved != 0) gesture.selectAt(after.y(), viewport);
 		}
-		if (!freeList && after.y() != pointer.y()) {
-			double position = list.mappedPosition();
-			gesture.selectAt(after.y(), viewport);
-			if (position != list.mappedPosition())
-				mappingMotion.move(position, list.mappedPosition(), nowMillis, false, settings.reduceMotion(), mappingCapacity());
-		}
+		if (!freeList && position != list.mappedPosition())
+			mappingMotion.move(position, list.mappedPosition(), nowMillis, false, settings.reduceMotion(), mappingCapacity());
 		if (after.y() <= -viewport.centerY() - viewport.viewY()
 			|| after.y() >= viewport.height() - 1.0 - viewport.centerY() - viewport.viewY()) resetListYInput();
 		return after;

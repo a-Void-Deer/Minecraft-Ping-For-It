@@ -898,6 +898,81 @@ class SpatialSelectorSessionTest {
 		session.constrainPointer(new SpatialController.Viewport(401, 201, viewX, -menu.origin().y() - 0.5), 403);
 	}
 
+	/** Direct and native samples share the same Details (96, -96) and list (240, -96) origins. */
+	static @NotNull SpatialSelectorSession<@NotNull String> projectedMappedList(int rows, int height, int deadzone, int viewX) {
+		@NotNull SpatialSelectorSettings settings = fullMappingPreferences();
+		settings.setStroke(42);
+		settings.setDeadzone(deadzone);
+		settings.setDwellMillis(120);
+		settings.setHoverMillis(250);
+		settings.setGestureAwarenessEnabled(true);
+		settings.setBackGestureAwarenessDisabled(false);
+		settings.setContentIntentEnabled(true);
+		SpatialSelectorSession.@NotNull CapturedTarget target = target("ordinary", "entity_block", true);
+		@NotNull Content port = new Content();
+		port.next = inventory(target, 1, false, IntStream.range(0, rows).mapToObj(i -> row("r" + i, (long) rows - i)).toList());
+		@NotNull SpatialSelectorSession<@NotNull String> session = new SpatialSelectorSession<>(target, Map.of(), settings.snapshot(),
+			fence(target), port, new SpatialSelectorSession.ListGeometry(4, 180, 26, 22, 26, 85));
+		session.open(0);
+		session.constrainPointer(new SpatialController.Viewport(640, height, 0, 0), 0);
+		session.moveGui(96, -96, 1);
+		session.tick(121);
+		session.constrainPointer(new SpatialController.Viewport(640, height, -96, 96), 180);
+		session.moveGui(144, 0, 250);
+		session.tick(370);
+		session.constrainPointer(new SpatialController.Viewport(640, height, viewX, 96), 370);
+		assertEquals(new SpatialController.Point(240, -96), current(session).origin());
+		assertEquals(InventoryListModel.Side.LEFT, session.snapshot().inventory().direction().back());
+		assertEquals("r0", session.snapshot().inventory().selectedKey());
+		return session;
+	}
+
+	@Test void fasterRowSelectionCannotBendAStraightDiagonalIntoABackTurn() {
+		@NotNull SpatialSelectorSession<@NotNull String> session = projectedMappedList(2, 360, 24, -240);
+		@NotNull String list = current(session).menuId();
+		session.moveGui(-90, 0, 1010); // Left panel edge.
+		session.moveGui(-16, 4, 1011); // Inside the deadzone, Y still browses.
+		assertFalse(session.snapshot().inventoryView().backAffordance().focused());
+		double browsedY = session.snapshot().radial().pointer().y();
+		session.moveGui(-28, 7, 1012); // 44 pixels outside, past the 42-pixel stroke.
+		assertTrue(session.snapshot().inventoryView().backAffordance().focused());
+		session.moveGui(-8, 2, 1052); // Same 4:1 approach, away from the retrace corridor and before dwell.
+		assertEquals(list, current(session).menuId(), "the list's Y speed must not bend the physical stroke");
+		assertEquals("r0", session.snapshot().inventory().selectedKey());
+		assertPointer(session, 98, browsedY);
+		assertEquals(new SpatialController.DwellWindow(list + ":back", 1012, 250), session.snapshot().radial().dwellWindow());
+		assertInstanceOf(SelectorIntent.None.class, session.releaseIntent(1053));
+	}
+
+	@Test void tinyWithdrawalFromBackRestoresRowReleaseInsteadOfTurning() {
+		@NotNull SpatialSelectorSession<@NotNull String> session = projectedMappedList(3, 360, 40, -240);
+		@NotNull String list = current(session).menuId();
+		session.moveGui(-132, 0, 1010); // 90 to the panel edge and 42 to the Back stroke.
+		assertTrue(session.snapshot().inventoryView().backAffordance().focused());
+		session.moveGui(2, 1, 1050); // Back at the inclusive deadzone. The physical diagonal is only just over two pixels.
+		assertEquals(list, current(session).menuId());
+		assertFalse(session.snapshot().inventoryView().backAffordance().focused());
+		assertNull(session.snapshot().radial().dwellWindow());
+		assertEquals("opaque:r0", assertInstanceOf(SelectorIntent.SelectInventory.class, session.releaseIntent(1051)).reference());
+	}
+
+	@ParameterizedTest @ValueSource(booleans = {false, true})
+	void aFullRowHeightFromTheTranslatedTopReleasesTheLowerRowAtTheTie(boolean nativeInput) {
+		@NotNull SpatialSelectorSession<@NotNull String> session = projectedMappedList(12, 360, 24, -240);
+		if (nativeInput) {
+			NativeSelectorInput.@NotNull Frame frame = new NativeSelectorInput.Frame(7, 1280, 720, 640, 360, true, false);
+			@NotNull NativeSelectorInput input = new NativeSelectorInput(session);
+			input.open();
+			input.prime(0, 0, frame);
+			assertTrue(input.onMove(7, 0, 44, frame, 380));
+		} else session.moveGui(0, 22, 380);
+		SpatialSelectorSession.@NotNull Snapshot hit = session.snapshot();
+		assertAll("one row height lands at 1.5 even with eleven intervals across 359 pixels",
+			() -> assertEquals(1.5, hit.inventoryView().mapping().center()),
+			() -> assertEquals("r2", hit.inventory().selectedKey()),
+			() -> assertEquals("opaque:r2", assertInstanceOf(SelectorIntent.SelectInventory.class, session.releaseIntent(381)).reference()));
+	}
+
 	@ParameterizedTest
 	@CsvSource({"LEFT, false", "LEFT, true", "RIGHT, false", "RIGHT, true"})
 	void clippedMixedNativeStrokeDoesNotEnterTheRetraceCorridorByFinishingItsUnreachableY(

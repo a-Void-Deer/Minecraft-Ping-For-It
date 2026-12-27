@@ -276,8 +276,8 @@ public final class InventoryGesture {
 	/**
 	 * Evaluate one timed two-dimensional sample after pointer settlement. Back's
 	 * physical net X is separate from side progress, which may include raw
-	 * screen-edge extrapolation. Frozen Y can contribute direction evidence but
-	 * is never written to the pointer or passed to the wheel unlock.
+	 * screen-edge extrapolation. The caller supplies admitted Y before any row
+	 * speed gain, or requested Y while side intent freezes the pointer.
 	 */
 	boolean sampleBack(@NotNull Point before, @NotNull Point after, double requestedDx, double requestedDy,
 		boolean wasBackFocused, @NotNull Action navigation, double panelLeft, double panelRight, double panelCenterY,
@@ -297,13 +297,13 @@ public final class InventoryGesture {
 		double beforeTravel = physicalBackTravel;
 		physicalBackTravel = Math.max(0, beforeTravel + (afterExterior - beforeExterior));
 
-		double beforeY = wasBackFocused && !Double.isNaN(backDirectionY) ? backDirectionY : before.y();
+		double beforeY = Double.isNaN(backDirectionY) ? before.y() : backDirectionY;
 		double afterY = after.y();
 		if (viewport != null) {
 			beforeY = confinedY(beforeY, viewport);
-			afterY = confinedY(beforeY + directionDy(before, after, requestedDx, requestedDy), viewport);
+			double dy = sideIntent() ? projectedDy(after.x() - before.x(), requestedDx, requestedDy) : requestedDy;
+			afterY = confinedY(beforeY + dy, viewport);
 		}
-		backDirectionY = focused ? afterY : Double.NaN;
 
 		@NotNull Point previous = new Point(beforeTravel, beforeY);
 		@NotNull Point current = new Point(physicalBackTravel, afterY);
@@ -333,6 +333,8 @@ public final class InventoryGesture {
 			if (wasBackFocused) backApproach = null;
 		}
 		if (physicalBackTravel == 0) backApproach = null;
+		// The approach begins at the panel edge, before focus. Never resume it from an accelerated row position.
+		backDirectionY = focused || backApproach != null ? afterY : Double.NaN;
 
 		// Project the real parent/child distance outward from the fixed mid-edge.
 		return turn || focused && SpatialController.retraces(new Point(0, panelCenterY),
@@ -402,11 +404,6 @@ public final class InventoryGesture {
 	}
 
 	/** Frozen Y follows only the visible prefix of mixed motion. A fresh vertical sample uses all Y. */
-	private double directionDy(@NotNull Point before, @NotNull Point after, double requestedDx, double requestedDy) {
-		if (!sideIntent()) return after.y() - before.y();
-		return projectedDy(after.x() - before.x(), requestedDx, requestedDy);
-	}
-
 	private static double projectedDy(double visibleDx, double requestedDx, double requestedDy) {
 		double portion = requestedDx == 0 ? 1 : Math.min(1, Math.abs(visibleDx / requestedDx));
 		return requestedDy * portion;
@@ -425,7 +422,15 @@ public final class InventoryGesture {
 			return 0;
 		}
 		if (!wheelLocked) return dy;
-		double net = Math.clamp(wheelUnlockTravel + dy, -Double.MAX_VALUE, Double.MAX_VALUE);
+		return unlockAt(wheelUnlockTravel + dy);
+	}
+
+	boolean wheelLocked() { return wheelLocked; }
+	double wheelUnlockTravel() { return wheelUnlockTravel; }
+
+	/** A continuous native span can supply the signed net without summing rounded event deltas. */
+	double unlockAt(double net) {
+		net = Math.clamp(net, -Double.MAX_VALUE, Double.MAX_VALUE);
 		if (Math.abs(net) < WHEEL_UNLOCK) {
 			wheelUnlockTravel = net;
 			return 0;
@@ -448,6 +453,15 @@ public final class InventoryGesture {
 		double position = screenY * last / pixels;
 		double halfStep = Math.rint(position * 2) * 0.5;
 		list.selectMapped(preserveSide(pointerY, pointerAt(halfStep, last, viewport), position, halfStep));
+	}
+
+	/** Short lists use the admitted GUI span, not a round trip through the projected pointer. */
+	void selectByTravel(double startRow, double travel, double travelPerRow) {
+		double position = startRow + travel / travelPerRow;
+		double halfStep = Math.rint(position * 2) * 0.5;
+		double mark = (halfStep - startRow) * travelPerRow;
+		double next = Math.clamp(preserveSide(travel, mark, position, halfStep), 0, list.size() - 1.0);
+		if (next != list.mappedPosition()) list.selectMapped(next);
 	}
 
 	/** Full mapping: first/last representatives are the inclusive screen endpoints. */

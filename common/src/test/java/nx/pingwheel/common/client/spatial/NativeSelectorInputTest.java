@@ -16,6 +16,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import nx.pingwheel.common.config.InventoryInteractionMode;
 import nx.pingwheel.common.config.SpatialSelectorSettings;
@@ -186,6 +187,45 @@ class NativeSelectorInputTest {
 			},
 			() -> assertEquals(key, hit.inventory().selectedKey()),
 			() -> assertEquals("opaque:" + key, assertInstanceOf(SelectorIntent.SelectInventory.class, session.releaseIntent(releaseAt)).reference()));
+	}
+
+	@ParameterizedTest @ValueSource(ints = {0, 28, 36})
+	void nativeWheelUnlockKeepsTheHalfStepFromTheSecondRowAcrossCallbackSplits(int splitAt) {
+		@NotNull SpatialSelectorSession<@NotNull String> session = SpatialSelectorSessionTest.projectedMappedList(4, 360, 24, -240);
+		NativeSelectorInput.@NotNull Frame frame = new NativeSelectorInput.Frame(7, 1280, 720, 640, 360, true, false);
+		@NotNull NativeSelectorInput input = new NativeSelectorInput(session);
+		input.open();
+		input.prime(0, 0, frame);
+		assertTrue(input.onScroll(7, 0, -1, frame, 1001));
+		assertEquals("r1", session.snapshot().inventory().selectedKey());
+		// At 2×, 28 native pixels unlock Y. The remaining 44 are one full row height, taking 1 to 2.5.
+		if (splitAt != 0) assertTrue(input.onMove(7, 0, splitAt, frame, 1011));
+		assertTrue(input.onMove(7, 0, 72, frame, 1031));
+		SpatialSelectorSession.@NotNull Snapshot hit = session.snapshot();
+		// The tie is at screen Y 299 1/6, not the bottom endpoint (which would also select r3).
+		assertAll(() -> assertEquals(299 + 1.0 / 6, hit.radial().pointer().y() + 180 + 96, 1e-9),
+			() -> assertEquals("r3", hit.inventory().selectedKey()),
+			() -> assertEquals("opaque:r3", assertInstanceOf(SelectorIntent.SelectInventory.class, session.releaseIntent(1032)).reference()));
+	}
+
+	@ParameterizedTest @ValueSource(booleans = {false, true})
+	void horizontalPanBetweenNativeSamplesCannotChangeTheHalfStepOnRelease(boolean pan) {
+		@NotNull SpatialSelectorSession<@NotNull String> session = SpatialSelectorSessionTest.projectedMappedList(4, 270, 24, -96);
+		NativeSelectorInput.@NotNull Frame frame = new NativeSelectorInput.Frame(7, 2560, 1080, 640, 270, true, false);
+		@NotNull NativeSelectorInput input = new NativeSelectorInput(session);
+		input.open();
+		input.prime(0, 0, frame);
+		assertTrue(input.onMove(7, 0, 18, frame, 375));
+		SpatialController.@NotNull Point beforePan = session.snapshot().radial().pointer();
+		session.constrainPointer(new SpatialController.Viewport(640, 270, pan ? -168 : -96, 96), 450);
+		session.tickAfterContent(450, true);
+		assertEquals(beforePan, session.snapshot().radial().pointer());
+		// 18 + 70 native pixels at 4× cover exactly one 22-pixel row height: the r1/r2 tie.
+		assertTrue(input.onMove(7, 0, 88, frame, 455));
+		SpatialSelectorSession.@NotNull Snapshot hit = session.snapshot();
+		assertAll(() -> assertEquals(1.5, hit.inventoryView().mapping().center()),
+			() -> assertEquals("r2", hit.inventory().selectedKey()),
+			() -> assertEquals("opaque:r2", assertInstanceOf(SelectorIntent.SelectInventory.class, session.releaseIntent(456)).reference()));
 	}
 
 	@Test
