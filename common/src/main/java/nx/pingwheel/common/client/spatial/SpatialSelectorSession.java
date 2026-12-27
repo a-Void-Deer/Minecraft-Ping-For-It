@@ -346,7 +346,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		}
 	}
 
-	/** Start of uninterrupted travel: logical Y in Free, continuous row position at the Full Mapping speed floor. */
+	/** Start of uninterrupted travel: logical Y, or continuous row position at the Full Mapping speed floor. */
 	@NotNullByDefault
 	private record ListYOrigin(double nativeY, double position, boolean nativeInput) {}
 	private @Nullable ListYOrigin listYOrigin;
@@ -575,8 +575,8 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 			double requestedDy = scalePointerDelta(deltaY);
 			double backDy = requestedDy;
 			if (currentViewport != null) {
-				double admitted = useSpeedFloor && vertical != null && gesture.wheelLocked() && !gesture.sideIntent()
-					? unlockNativeY(vertical) : gesture.verticalDelta(deltaY);
+				double admitted = vertical != null && gesture.wheelLocked() && !gesture.sideIntent()
+					? unlockNativeY(vertical, useSpeedFloor ? list.mappedPosition() : after.y()) : gesture.verticalDelta(deltaY);
 				after = moveListY(after, currentViewport, deltaY, admitted, vertical,
 					useSpeedFloor ? maxTravelPerRow / pointerSensitivity : 0, nowMillis);
 				// Selection gain is not physical travel, including before Back gains focus and as it loses focus.
@@ -645,9 +645,9 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 	}
 
 	/** Keep the same native endpoints on both sides of the unlock threshold. */
-	private double unlockNativeY(NativeSelectorInput.@NotNull VerticalMotion vertical) {
+	private double unlockNativeY(NativeSelectorInput.@NotNull VerticalMotion vertical, double start) {
 		if (listYOrigin == null || !listYOrigin.nativeInput()) {
-			listYOrigin = new ListYOrigin(vertical.previous(), list.mappedPosition(), true);
+			listYOrigin = new ListYOrigin(vertical.previous(), start, true);
 			travelOffset = vertical.nativeDistance(gesture.wheelUnlockTravel());
 		}
 		double spent = gesture.consumeWheelUnlock(vertical.guiFrom(listYOrigin.nativeY(), travelOffset));
@@ -665,16 +665,18 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		if (admitted == 0) return pointer;
 		double position = freeList ? 0 : list.mappedPosition();
 		@NotNull Point after;
-		if (floorTravelPerRow > 0 || freeList && vertical != null) {
+		boolean byRow = floorTravelPerRow > 0;
+		if (byRow || vertical != null) {
 			if (listYOrigin == null || listYOrigin.nativeInput() != (vertical != null)) {
 				resetListYInput();
-				listYOrigin = new ListYOrigin(vertical == null ? 0 : vertical.previous(), freeList ? pointer.y() : position,
+				listYOrigin = new ListYOrigin(vertical == null ? 0 : vertical.previous(), byRow ? position : pointer.y(),
 					vertical != null);
 			}
 			double travel;
 			if (vertical != null) {
 				// Measure the whole native span once, less only the part spent unlocking the wheel.
-				travel = vertical.guiFrom(listYOrigin.nativeY(), travelOffset);
+				travel = byRow ? vertical.guiFrom(listYOrigin.nativeY(), travelOffset)
+					: vertical.scaledGuiFrom(listYOrigin.nativeY(), travelOffset, settings.virtualPointerSensitivity());
 			} else {
 				// Replay has no native endpoints. Sum raw GUI travel before converting to rows.
 				double corrected = admitted + listYRoundoff;
@@ -682,8 +684,8 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 				listYRoundoff = corrected - (travel - travelOffset);
 				travelOffset = travel;
 			}
-			if (!freeList) gesture.selectByTravel(listYOrigin.position(), travel, floorTravelPerRow);
-			double y = freeList ? listYOrigin.position() + scalePointerDelta(travel) : gesture.selectedY(viewport);
+			if (byRow) gesture.selectByTravel(listYOrigin.position(), travel, floorTravelPerRow);
+			double y = byRow ? gesture.selectedY(viewport) : listYOrigin.position() + travel;
 			after = radial.moveExternalPointerToYWithoutTrail(y, nowMillis);
 		} else {
 			listYOrigin = null;
@@ -694,8 +696,8 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 			double moved = radial.moveExternalPointerWithoutTrail(0, requested, nowMillis).y();
 			after = moved == 0 ? pointer : Objects.requireNonNull(radial.snapshot().pointer());
 			if (freeList) listYRoundoff = (dy - moved) + correction;
-			else if (moved != 0) gesture.selectAt(after.y(), viewport);
 		}
+		if (!freeList && !byRow && after.y() != pointer.y()) gesture.selectAt(after.y(), viewport);
 		if (!freeList && position != list.mappedPosition())
 			mappingMotion.move(position, list.mappedPosition(), nowMillis, false, settings.reduceMotion(), mappingCapacity());
 		if (after.y() <= -viewport.centerY() - viewport.viewY()

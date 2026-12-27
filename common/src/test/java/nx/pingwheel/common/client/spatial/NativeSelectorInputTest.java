@@ -289,6 +289,14 @@ class NativeSelectorInputTest {
 
 	private static @NotNull SpatialSelectorSession<@NotNull String> openFreeListAtScaleThree(@NotNull BigDecimal sensitivity,
 		int rows, double originY) {
+		@NotNull SpatialSelectorSession<@NotNull String> session = openListAtScaleThree(InventoryInteractionMode.FREE,
+			sensitivity, rows, originY, new SpatialSelectorSession.ListGeometry(9, 160, 35, 22, 15, 60));
+		assertEquals(new SpatialController.Point(240, originY), session.snapshot().radial().pointer());
+		return session;
+	}
+
+	private static @NotNull SpatialSelectorSession<@NotNull String> openListAtScaleThree(@NotNull InventoryInteractionMode mode,
+		@NotNull BigDecimal sensitivity, int rows, double originY, SpatialSelectorSession.@NotNull ListGeometry geometry) {
 		SpatialSelectorSession.@NotNull CapturedTarget target = new SpatialSelectorSession.CapturedTarget("ordinary", new ResolvedTarget(
 			new Target.BlockTarget("minecraft:overworld", 1, 2, 3, "minecraft:chest"),
 			TargetTypeCatalog.builtIn().findById("entity_block").orElseThrow()), Optional.of(BlockFace.NORTH), Optional.empty());
@@ -298,12 +306,12 @@ class NativeSelectorInputTest {
 			IntStream.range(0, rows).mapToObj(i -> new SpatialSelectorSession.InventoryRow<>("k" + i, "k" + i, 100L - i,
 				"minecraft:stone", Status.READY, "ref:k" + i)).toList(), List.of(attention), attention);
 		@NotNull SpatialSelectorSettings preferences = navigationPreferences();
-		preferences.setInventoryInteractionMode(InventoryInteractionMode.FREE);
+		preferences.setInventoryInteractionMode(mode);
 		preferences.setVirtualPointerSensitivity(sensitivity);
 		preferences.setGestureAwarenessEnabled(false);
+		if (mode == InventoryInteractionMode.FULL_MAPPING) preferences.setReduceMotion(true); // No wheel glide over the logical center.
 		@NotNull SpatialSelectorSession<@NotNull String> session = new SpatialSelectorSession<>(target, Map.of(), preferences.snapshot(), fence,
-			(ignored, requestedFence) -> new SpatialSelectorSession.ContentProjection<>(fence, 1, false, Status.READY, List.of(), preview),
-			new SpatialSelectorSession.ListGeometry(9, 160, 35, 22, 15, 60));
+			(ignored, requestedFence) -> new SpatialSelectorSession.ContentProjection<>(fence, 1, false, Status.READY, List.of(), preview), geometry);
 		session.open(0);
 		session.constrainPointer(new SpatialController.Viewport(640, 360, -240, -originY), 1);
 		double scale = sensitivity.doubleValue();
@@ -312,8 +320,57 @@ class NativeSelectorInputTest {
 		session.moveGui(160 / scale, (originY + 80) / scale, 150);
 		session.tick(270);
 		assertTrue(session.snapshot().inventory().open());
-		assertEquals(new SpatialController.Point(240, originY), session.snapshot().radial().pointer());
 		return session;
+	}
+
+	private static @NotNull Stream<@NotNull Arguments> fullScreenNativeThirds() {
+		return Stream.of(
+			Arguments.of(false, List.of(450.0), "k1"),
+			Arguments.of(false, List.of(98.0, 450.0), "k1"),
+			Arguments.of(false, List.of(98.0, Math.nextDown(450.0)), "k0"),
+			// From the bottom, reverse while locked, spend 42 native pixels unlocking and return to the tie.
+			Arguments.of(true, List.of(20.0, -140.0, -493.0, -492.0), "k1"));
+	}
+
+	@ParameterizedTest @MethodSource("fullScreenNativeThirds")
+	void nativeThirdsPreserveTheFullScreenMidpointWithoutTheSpeedFloor(boolean fromWheel,
+		@NotNull @Unmodifiable List<@NotNull Double> positions, @NotNull String key) {
+		// Tall rows keep the ordinary screen rate: the two entries span 300 GUI pixels, or 900 native pixels.
+		@NotNull SpatialSelectorSession<@NotNull String> session = openListAtScaleThree(InventoryInteractionMode.FULL_MAPPING,
+			BigDecimal.ONE, 2, 0, new SpatialSelectorSession.ListGeometry(1, 160, 26, 480, 15, 60));
+		session.constrainPointer(new SpatialController.Viewport(640, 301, -240, -0.5), 271);
+		assertEquals(-150.0, session.snapshot().radial().pointer().y());
+		NativeSelectorInput.@NotNull Frame frame = new NativeSelectorInput.Frame(7, 1920, 903, 640, 301, true, false);
+		@NotNull NativeSelectorInput input = new NativeSelectorInput(session);
+		input.open();
+		input.prime(960, 0, frame);
+		if (fromWheel) assertTrue(input.onScroll(7, 0, -1, frame, 275));
+		for (int i = 0; i < positions.size(); i++) assertTrue(input.onMove(7, 960, positions.get(i), frame, 280 + i));
+		SpatialSelectorSession.@NotNull Snapshot hit = session.snapshot();
+		int expectedSide = key.equals("k0") ? -1 : 0;
+		assertAll(() -> assertEquals(expectedSide, Double.compare(hit.radial().pointer().y(), 0.0)),
+			() -> assertEquals(expectedSide, Double.compare(hit.inventoryView().mapping().center(), 0.5)),
+			() -> assertEquals(key, hit.inventory().selectedKey()),
+			() -> assertEquals("ref:" + key, assertInstanceOf(SelectorIntent.SelectInventory.class, session.releaseIntent(290)).reference()));
+	}
+
+	@ParameterizedTest @CsvSource({"0, false", "17, false", "17, true"})
+	void nativeThirdsApplyDecimalSensitivityBeforeRoundingAtTheFreeRowEdge(int split, boolean justShort) {
+		// The 26/15 header and footer put k1 exactly 5.5 GUI pixels below the panel center.
+		@NotNull SpatialSelectorSession<@NotNull String> session = openListAtScaleThree(InventoryInteractionMode.FREE,
+			new BigDecimal("0.3"), 2, 0, new SpatialSelectorSession.ListGeometry(2, 160, 26, 22, 15, 60));
+		assertEquals(0.0, session.snapshot().radial().pointer().y());
+		NativeSelectorInput.@NotNull Frame frame = new NativeSelectorInput.Frame(7, 1920, 1080, 640, 360, true, false);
+		@NotNull NativeSelectorInput input = new NativeSelectorInput(session);
+		input.open();
+		input.prime(960, 0, frame);
+		if (split != 0) assertTrue(input.onMove(7, 960, split, frame, 280));
+		assertTrue(input.onMove(7, 960, justShort ? Math.nextDown(55.0) : 55.0, frame, 281));
+		SpatialSelectorSession.@NotNull Snapshot hit = session.snapshot();
+		@NotNull String key = justShort ? "k0" : "k1";
+		assertAll(() -> assertEquals(justShort ? Math.nextDown(5.5) : 5.5, hit.radial().pointer().y()),
+			() -> assertEquals(key, hit.inventory().selectedKey()),
+			() -> assertEquals("ref:" + key, assertInstanceOf(SelectorIntent.SelectInventory.class, session.releaseIntent(282)).reference()));
 	}
 
 	@ParameterizedTest @CsvSource({"1, 195, 735", "1, 1, 735", "0.75, 1, 800", "1.95, 1, 640"})

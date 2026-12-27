@@ -1,5 +1,7 @@
 package nx.pingwheel.common.client.spatial;
 
+import java.math.BigDecimal;
+import java.math.MathContext;
 import java.util.Objects;
 
 import org.jetbrains.annotations.NotNull;
@@ -25,6 +27,15 @@ public final class NativeSelectorInput {
 		double guiFrom(double start) { return guiFrom(start, 0); }
 		double guiFrom(double start, double nativeAdjustment) {
 			return (current - start + nativeAdjustment) * frame.guiHeight() / frame.windowHeight();
+		}
+		double scaledGuiFrom(double start, double nativeAdjustment, @NotNull BigDecimal sensitivity) {
+			if (sensitivity.equals(BigDecimal.ONE)) return guiFrom(start, nativeAdjustment);
+			// Preserve the native double and the held decimal. Rounding to GUI thirds before applying
+			// sensitivity can put an exact row edge one representable position too high.
+			double travel = new BigDecimal(current - start + nativeAdjustment).multiply(sensitivity)
+				.multiply(BigDecimal.valueOf(frame.guiHeight()))
+				.divide(BigDecimal.valueOf(frame.windowHeight()), MathContext.DECIMAL128).doubleValue();
+			return Math.clamp(travel, -Double.MAX_VALUE, Double.MAX_VALUE);
 		}
 		double nativeDistance(double guiDistance) { return guiDistance * frame.windowHeight() / frame.guiHeight(); }
 	}
