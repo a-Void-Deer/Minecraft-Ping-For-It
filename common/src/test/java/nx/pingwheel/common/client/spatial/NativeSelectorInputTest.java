@@ -354,6 +354,71 @@ class NativeSelectorInputTest {
 			() -> assertEquals("ref:" + key, assertInstanceOf(SelectorIntent.SelectInventory.class, session.releaseIntent(290)).reference()));
 	}
 
+	private static @NotNull Stream<@NotNull Arguments> mappedWheelMidpoints() {
+		// At 3× the first 42 pixels unlock Y. Another 239 at 0.3× cover 23.9 GUI pixels:
+		// exactly 2.5 of the 25 intervals across the 239-pixel screen span.
+		return Stream.of(
+			Arguments.of(26, "0.3", 4, List.of(281.0), false, 0),
+			Arguments.of(26, "0.3", 4, List.of(42.0, 281.0), false, 0),
+			Arguments.of(26, "0.3", 4, List.of(72.0, 281.0), false, 0),
+			Arguments.of(26, "0.3", 4, List.of(Math.nextDown(281.0)), false, -1),
+			Arguments.of(26, "0.3", 4, List.of(Math.nextUp(281.0)), false, 1),
+			Arguments.of(26, "0.3", 9, List.of(12.0, -72.0, -281.0), true, 0),
+			Arguments.of(26, "0.276", 4.2, List.of(72.0, 281.0), true, 0),
+			// A hand-edited value below 0.3 can round to 0.3 as a double without reaching the midpoint.
+			Arguments.of(26, "0.29999999999999999999999999999999999", 4, List.of(281.0), false, -1),
+			// With only ten intervals, the speed floor applies: 400 native pixels at 0.253×
+			// cover 2.3 rows of height 22. Panning partway must not round the starting fraction.
+			Arguments.of(11, "0.253", 4.2, List.of(83.0, 442.0), true, 0),
+			Arguments.of(11, "0.253", 4.2, List.of(83.0, Math.nextDown(442.0)), true, -1),
+			Arguments.of(11, "0.253", 4.2, List.of(83.0, Math.nextUp(442.0)), true, 1));
+	}
+
+	@ParameterizedTest @MethodSource("mappedWheelMidpoints")
+	void nativeTravelFromTheWheelKeepsBothSidesOfTheMappedMidpoint(int rows, @NotNull BigDecimal sensitivity,
+		double wheel, @NotNull @Unmodifiable List<@NotNull Double> positions, boolean pan, int side) {
+		@NotNull SpatialSelectorSession<@NotNull String> session = openListAtScaleThree(InventoryInteractionMode.FULL_MAPPING,
+			sensitivity, rows, 0, new SpatialSelectorSession.ListGeometry(5, 160, 35, 22, 15, 60));
+		session.constrainPointer(new SpatialController.Viewport(427, 240, -240, 0), 275);
+		NativeSelectorInput.@NotNull Frame frame = new NativeSelectorInput.Frame(7, 1280, 720, 427, 240, true, false);
+		@NotNull NativeSelectorInput input = new NativeSelectorInput(session);
+		input.open();
+		input.prime(640, 0, frame);
+		assertTrue(input.onScroll(7, 0, -wheel, frame, 280));
+		assertEquals(wheel, session.snapshot().inventoryView().mapping().center());
+		for (int i = 0; i < positions.size(); i++) {
+			if (pan && i == positions.size() - 1) session.constrainPointer(new SpatialController.Viewport(427, 240, -210, 31.5), 310);
+			assertTrue(input.onMove(7, 640, positions.get(i), frame, 300 + 10L * i));
+		}
+		SpatialSelectorSession.@NotNull Snapshot hit = session.snapshot();
+		double tieY = (rows == 26 ? -57.86 : 35.35) - (pan ? 31.5 : 0);
+		@NotNull String key = side < 0 ? "k6" : "k7";
+		assertAll(() -> assertEquals(side, Double.compare(hit.inventoryView().mapping().center(), 6.5)),
+			() -> assertEquals(side, Double.compare(hit.radial().pointer().y(), tieY)),
+			() -> assertEquals(key, hit.inventory().selectedKey()),
+			() -> assertEquals("ref:" + key, assertInstanceOf(SelectorIntent.SelectInventory.class, session.releaseIntent(330)).reference()));
+	}
+
+	@Test void newRowMetricsRebaseMappedTravelButKeepPartialRawWheelUnlock() {
+		SpatialSelectorSession.@NotNull ListGeometry shortRows = new SpatialSelectorSession.ListGeometry(7, 160, 35, 12, 15, 60);
+		@NotNull SpatialSelectorSession<@NotNull String> session = openListAtScaleThree(InventoryInteractionMode.FULL_MAPPING,
+			new BigDecimal("0.3"), 26, 0, shortRows);
+		session.constrainPointer(new SpatialController.Viewport(427, 240, -240, 0), 275);
+		NativeSelectorInput.@NotNull Frame frame = new NativeSelectorInput.Frame(7, 1280, 720, 427, 240, true, false);
+		@NotNull NativeSelectorInput input = new NativeSelectorInput(session);
+		input.open();
+		input.prime(640, 0, frame);
+		assertTrue(input.onScroll(7, 0, -4, frame, 280));
+		assertTrue(input.onMove(7, 640, 2, frame, 290)); // Two thirds of a raw GUI pixel paid.
+		session.updateListGeometry(new SpatialSelectorSession.ListGeometry(5, 160, 35, 22, 15, 60), 300);
+		assertTrue(input.onMove(7, 640, 281, frame, 310));
+		assertEquals(6.5, session.snapshot().inventoryView().mapping().center());
+		session.updateListGeometry(shortRows, 320);
+		assertTrue(input.onMove(7, 640, 361, frame, 330)); // Only the next 80 native pixels use the 8 GUI pixels/row floor.
+		assertEquals(7.5, session.snapshot().inventoryView().mapping().center());
+		assertEquals("ref:k8", assertInstanceOf(SelectorIntent.SelectInventory.class, session.releaseIntent(340)).reference());
+	}
+
 	@ParameterizedTest @CsvSource({"0, false", "17, false", "17, true"})
 	void nativeThirdsApplyDecimalSensitivityBeforeRoundingAtTheFreeRowEdge(int split, boolean justShort) {
 		// The 26/15 header and footer put k1 exactly 5.5 GUI pixels below the panel center.

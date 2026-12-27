@@ -346,12 +346,16 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		}
 	}
 
-	/** Start of uninterrupted travel: logical Y, or continuous row position at the Full Mapping speed floor. */
+	/** Start of uninterrupted travel: logical Y or continuous row position, including a fractional wheel origin. */
 	@NotNullByDefault
-	private record ListYOrigin(double nativeY, double position, boolean nativeInput) {}
+	private record ListYOrigin(double nativeY, double position, boolean nativeInput, @Nullable BigDecimal wheelRow) {
+		@NotNull BigDecimal startRow() { return wheelRow == null ? BigDecimal.valueOf(position) : wheelRow; }
+	}
+	private static final double MIN_ROWS_PER_HEIGHT = 1.5;
 	private @Nullable ListYOrigin listYOrigin;
-	/** Accumulated direct GUI input, or the signed wheel-unlock adjustment in native window units. */
-	private double travelOffset;
+	/** Wheel credit less the signed unlock distance, in the same units as the native travel numerator. */
+	private @NotNull BigDecimal nativeAdjustment = BigDecimal.ZERO;
+	private double replayTravel;
 	private double listYRoundoff;
 	private boolean pendingInitialX;
 	/** A placement goal, not another pointer. Never chase an unreachable row along the screen edge. */
@@ -429,9 +433,12 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 				&& listLayout().hitRow(pointer.x(), pointer.y(), exactWindowStart()) >= 0) pendingListY = pointer.y();
 		} else if (previous == null || previous.height() != viewport.height()) listAlignmentPending = true;
 		else if (!listAlignmentPending && previous.viewY() != viewport.viewY()) {
-			// A projection translation changes coordinates, not the actual screen Y
-			// or the physical displacement already earned inside the selected bin.
-			alignListY(pointer.y() + previous.viewY() - viewport.viewY(), viewport, nowMillis);
+			// A pan only reprojects the same row. Keep the original native span, even across a tie.
+			if (list.size() > 1) alignListY(gesture.selectedY(viewport), viewport, nowMillis);
+			else {
+				resetListYInput();
+				alignListY(pointer.y() + previous.viewY() - viewport.viewY(), viewport, nowMillis);
+			}
 		}
 		alignListPointer(nowMillis);
 	}
@@ -442,6 +449,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 			alignFreePointer(nowMillis);
 			syncFreeHit(Objects.requireNonNull(radial.snapshot().pointer()), false, nowMillis);
 		} else if (listAlignmentPending && viewport != null) {
+			resetListYInput();
 			alignListY(gesture.selectedY(viewport), viewport, nowMillis);
 			listAlignmentPending = false;
 		}
@@ -497,7 +505,6 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 	}
 
 	private void alignListY(double y, @NotNull Viewport currentViewport, long nowMillis) {
-		resetListYInput();
 		@NotNull Point pointer = Objects.requireNonNull(radial.snapshot().pointer());
 		alignListPoint(pointer, currentViewport.confine(new Point(pointer.x(), y)), nowMillis);
 	}
@@ -517,7 +524,8 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 
 	private void resetListYInput() {
 		listYOrigin = null;
-		travelOffset = 0;
+		nativeAdjustment = BigDecimal.ZERO;
+		replayTravel = 0;
 		listYRoundoff = 0;
 	}
 
@@ -569,16 +577,15 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 			@Nullable Viewport currentViewport = viewport;
 			InventoryGesture.@NotNull Action navigation = gesture.moveHorizontal(rawDx, pointerDx, before.x(), after.x(), left, right,
 				currentViewport, pointerSensitivity);
-			double maxTravelPerRow = geometry.rowHeight() / 1.5;
-			boolean useSpeedFloor = !freeList && currentViewport != null && list.size() > 1
-				&& (currentViewport.height() - 1.0) / (list.size() - 1.0) > maxTravelPerRow;
 			double requestedDy = scalePointerDelta(deltaY);
 			double backDy = requestedDy;
 			if (currentViewport != null) {
+				boolean mapped = !freeList && list.size() > 1 && currentViewport.height() > 1;
+				double maxTravelPerRow = geometry.rowHeight() / MIN_ROWS_PER_HEIGHT;
+				boolean useSpeedFloor = mapped && (currentViewport.height() - 1.0) / (list.size() - 1.0) > maxTravelPerRow;
 				double admitted = vertical != null && gesture.wheelLocked() && !gesture.sideIntent()
-					? unlockNativeY(vertical, useSpeedFloor ? list.mappedPosition() : after.y()) : gesture.verticalDelta(deltaY);
-				after = moveListY(after, currentViewport, deltaY, admitted, vertical,
-					useSpeedFloor ? maxTravelPerRow / pointerSensitivity : 0, nowMillis);
+					? unlockNativeY(vertical, mapped ? list.mappedPosition() : after.y()) : gesture.verticalDelta(deltaY);
+				after = moveListY(after, currentViewport, deltaY, admitted, vertical, mapped, useSpeedFloor, nowMillis);
 				// Selection gain is not physical travel, including before Back gains focus and as it loses focus.
 				if (!gesture.sideIntent()) backDy = useSpeedFloor ? scalePointerDelta(admitted) : after.y() - before.y();
 			}
@@ -644,48 +651,57 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		return SpatialInventoryLayout.fullMappingCapacity(geometry.visibleRows(), list.size());
 	}
 
+	private @NotNull ListYOrigin travelOrigin(NativeSelectorInput.@Nullable VerticalMotion vertical, double start) {
+		if (listYOrigin == null || listYOrigin.nativeInput() != (vertical != null)) {
+			resetListYInput();
+			listYOrigin = new ListYOrigin(vertical == null ? 0 : vertical.previous(), start, vertical != null,
+				freeList ? null : list.scrollPosition());
+			if (vertical != null) nativeAdjustment = gesture.wheelUnlockTravel(vertical.frame().windowHeight());
+		}
+		return listYOrigin;
+	}
+
 	/** Keep the same native endpoints on both sides of the unlock threshold. */
 	private double unlockNativeY(NativeSelectorInput.@NotNull VerticalMotion vertical, double start) {
-		if (listYOrigin == null || !listYOrigin.nativeInput()) {
-			listYOrigin = new ListYOrigin(vertical.previous(), start, true);
-			travelOffset = vertical.nativeDistance(gesture.wheelUnlockTravel());
-		}
-		double spent = gesture.consumeWheelUnlock(vertical.guiFrom(listYOrigin.nativeY(), travelOffset));
+		double nativeY = travelOrigin(vertical, start).nativeY();
+		@NotNull BigDecimal spent = gesture.consumeWheelUnlock(vertical.guiNumerator(nativeY, nativeAdjustment),
+			vertical.frame().windowHeight());
 		if (gesture.wheelLocked()) return 0;
-		// Subtract the lock from the relative native span before converting a possibly fractional GUI remainder.
-		travelOffset -= vertical.nativeDistance(spent);
-		return vertical.guiFrom(listYOrigin.nativeY(), travelOffset);
+		nativeAdjustment = nativeAdjustment.subtract(spent);
+		return vertical.scaledGuiFrom(nativeY, nativeAdjustment, BigDecimal.ONE);
 	}
 
 	private @NotNull Point moveListY(@NotNull Point pointer, @NotNull Viewport viewport, double rawDy, double admitted,
-		NativeSelectorInput.@Nullable VerticalMotion vertical, double floorTravelPerRow, long nowMillis) {
+		NativeSelectorInput.@Nullable VerticalMotion vertical, boolean mapped, boolean useSpeedFloor, long nowMillis) {
 		if (!freeList && gesture.sideIntent()) resetListYInput();
 		// Only a continuous native Full Mapping span accounts for withheld input in its own baseline.
 		if (admitted != rawDy && (freeList || vertical == null)) listYOrigin = null;
 		if (admitted == 0) return pointer;
 		double position = freeList ? 0 : list.mappedPosition();
 		@NotNull Point after;
-		boolean byRow = floorTravelPerRow > 0;
-		if (byRow || vertical != null) {
-			if (listYOrigin == null || listYOrigin.nativeInput() != (vertical != null)) {
-				resetListYInput();
-				listYOrigin = new ListYOrigin(vertical == null ? 0 : vertical.previous(), byRow ? position : pointer.y(),
-					vertical != null);
-			}
-			double travel;
-			if (vertical != null) {
-				// Measure the whole native span once, less only the part spent unlocking the wheel.
-				travel = byRow ? vertical.guiFrom(listYOrigin.nativeY(), travelOffset)
-					: vertical.scaledGuiFrom(listYOrigin.nativeY(), travelOffset, settings.virtualPointerSensitivity());
-			} else {
+		boolean byRow = mapped && (vertical != null || useSpeedFloor);
+		if (byRow) {
+			@NotNull ListYOrigin origin = travelOrigin(vertical, position);
+			if (vertical == null) {
 				// Replay has no native endpoints. Sum raw GUI travel before converting to rows.
 				double corrected = admitted + listYRoundoff;
-				travel = travelOffset + corrected;
-				listYRoundoff = corrected - (travel - travelOffset);
-				travelOffset = travel;
+				double travel = replayTravel + corrected;
+				listYRoundoff = corrected - (travel - replayTravel);
+				replayTravel = travel;
+				gesture.selectByTravel(origin.position(), travel, geometry.rowHeight() / MIN_ROWS_PER_HEIGHT / pointerSensitivity);
+			} else {
+				// Keep the native span and the chosen rows/pixels ratio intact until the final row projection.
+				double rows = useSpeedFloor ? MIN_ROWS_PER_HEIGHT : list.size() - 1.0;
+				double pixels = useSpeedFloor ? geometry.rowHeight() : viewport.height() - 1.0;
+				@NotNull BigDecimal travel = vertical.guiNumerator(origin.nativeY(), nativeAdjustment)
+					.multiply(settings.virtualPointerSensitivity()).multiply(BigDecimal.valueOf(rows));
+				gesture.selectByTravel(origin.startRow(), travel,
+					BigDecimal.valueOf(vertical.frame().windowHeight()).multiply(BigDecimal.valueOf(pixels)));
 			}
-			if (byRow) gesture.selectByTravel(listYOrigin.position(), travel, floorTravelPerRow);
-			double y = byRow ? gesture.selectedY(viewport) : listYOrigin.position() + travel;
+			after = radial.moveExternalPointerToYWithoutTrail(gesture.selectedY(viewport), nowMillis);
+		} else if (vertical != null) {
+			@NotNull ListYOrigin origin = travelOrigin(vertical, pointer.y());
+			double y = origin.position() + vertical.scaledGuiFrom(origin.nativeY(), nativeAdjustment, settings.virtualPointerSensitivity());
 			after = radial.moveExternalPointerToYWithoutTrail(y, nowMillis);
 		} else {
 			listYOrigin = null;

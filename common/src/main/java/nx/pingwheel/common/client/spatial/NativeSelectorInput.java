@@ -24,20 +24,22 @@ public final class NativeSelectorInput {
 	}
 
 	public record VerticalMotion(double previous, double current, @NotNull Frame frame) {
-		double guiFrom(double start) { return guiFrom(start, 0); }
-		double guiFrom(double start, double nativeAdjustment) {
-			return (current - start + nativeAdjustment) * frame.guiHeight() / frame.windowHeight();
+		double guiFrom(double start) { return (current - start) * frame.guiHeight() / frame.windowHeight(); }
+
+		/** Signed GUI travel with window height as the denominator, including any raw wheel-lock adjustment. */
+		@NotNull BigDecimal guiNumerator(double start, @NotNull BigDecimal adjustment) {
+			return new BigDecimal(current).subtract(new BigDecimal(start)).multiply(BigDecimal.valueOf(frame.guiHeight()))
+				.add(adjustment);
 		}
-		double scaledGuiFrom(double start, double nativeAdjustment, @NotNull BigDecimal sensitivity) {
-			if (sensitivity.equals(BigDecimal.ONE)) return guiFrom(start, nativeAdjustment);
+
+		double scaledGuiFrom(double start, @NotNull BigDecimal adjustment, @NotNull BigDecimal sensitivity) {
+			if (adjustment.signum() == 0 && sensitivity.equals(BigDecimal.ONE)) return guiFrom(start);
 			// Preserve the native double and the held decimal. Rounding to GUI thirds before applying
 			// sensitivity can put an exact row edge one representable position too high.
-			double travel = new BigDecimal(current - start + nativeAdjustment).multiply(sensitivity)
-				.multiply(BigDecimal.valueOf(frame.guiHeight()))
+			double travel = guiNumerator(start, adjustment).multiply(sensitivity)
 				.divide(BigDecimal.valueOf(frame.windowHeight()), MathContext.DECIMAL128).doubleValue();
 			return Math.clamp(travel, -Double.MAX_VALUE, Double.MAX_VALUE);
 		}
-		double nativeDistance(double guiDistance) { return guiDistance * frame.windowHeight() / frame.guiHeight(); }
 	}
 
 	/** A changed window, scale, focus or capture state invalidates the previous sample. */

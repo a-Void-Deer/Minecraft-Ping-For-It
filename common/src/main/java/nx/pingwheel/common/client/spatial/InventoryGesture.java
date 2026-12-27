@@ -1,6 +1,7 @@
 package nx.pingwheel.common.client.spatial;
 
 import java.math.BigDecimal;
+import java.math.MathContext;
 import java.util.Objects;
 
 import org.jetbrains.annotations.NotNull;
@@ -42,7 +43,9 @@ public final class InventoryGesture {
 	private double visibleApproachEdge = Double.NaN;
 	private double coordinateRoundoff;
 	private double progressRoundoff;
-	private double wheelUnlockTravel;
+	/** Raw signed credit, kept in its original units across a pan, relayout or paused Forward gesture. */
+	private @NotNull BigDecimal wheelUnlockTravel = BigDecimal.ZERO;
+	private int unlockUnits = 1;
 	private boolean wheelLocked;
 	private double physicalBackTravel;
 	private double backDirectionY = Double.NaN;
@@ -103,7 +106,7 @@ public final class InventoryGesture {
 	public void rebase() {
 		resetSideProgress();
 		wheel.reset();
-		wheelUnlockTravel = 0;
+		wheelUnlockTravel = BigDecimal.ZERO;
 		wheelLocked = false;
 		cancelEdge();
 	}
@@ -418,27 +421,33 @@ public final class InventoryGesture {
 	public double verticalDelta(double dy) {
 		if (!Double.isFinite(dy)) return 0;
 		if (sideIntent()) {
-			if (isBackSideFocused()) wheelUnlockTravel = 0;
+			if (isBackSideFocused()) wheelUnlockTravel = BigDecimal.ZERO;
 			return 0;
 		}
-		if (!wheelLocked) return dy;
-		double net = Math.clamp(wheelUnlockTravel + dy, -Double.MAX_VALUE, Double.MAX_VALUE);
-		double spent = consumeWheelUnlock(net);
-		return wheelLocked ? 0 : net - spent;
+		if (!wheelLocked || dy == 0) return dy;
+		@NotNull BigDecimal net = wheelUnlockTravel(1).add(BigDecimal.valueOf(dy));
+		@NotNull BigDecimal spent = consumeWheelUnlock(net, 1);
+		return wheelLocked ? 0 : net.subtract(spent).doubleValue();
 	}
 
 	boolean wheelLocked() { return wheelLocked; }
-	double wheelUnlockTravel() { return wheelUnlockTravel; }
 
-	/** Return the signed GUI distance spent on unlocking, or zero while still locked. */
-	double consumeWheelUnlock(double net) {
-		if (Math.abs(net) < WHEEL_UNLOCK) {
+	@NotNull BigDecimal wheelUnlockTravel(int units) {
+		if (units == unlockUnits || wheelUnlockTravel.signum() == 0) return wheelUnlockTravel;
+		return wheelUnlockTravel.multiply(BigDecimal.valueOf(units)).divide(BigDecimal.valueOf(unlockUnits), MathContext.DECIMAL128);
+	}
+
+	/** One unit per GUI pixel for replay, window height units per GUI pixel for native spans. */
+	@NotNull BigDecimal consumeWheelUnlock(@NotNull BigDecimal net, int units) {
+		@NotNull BigDecimal threshold = BigDecimal.valueOf(WHEEL_UNLOCK * units);
+		if (net.abs().compareTo(threshold) < 0) {
 			wheelUnlockTravel = net;
-			return 0;
+			unlockUnits = units;
+			return BigDecimal.ZERO;
 		}
 		wheelLocked = false;
-		wheelUnlockTravel = 0;
-		return Math.copySign(WHEEL_UNLOCK, net);
+		wheelUnlockTravel = BigDecimal.ZERO;
+		return net.signum() < 0 ? threshold.negate() : threshold;
 	}
 
 	/** Full mapping: physical Y selection never snaps the pointer back to its row representative. */
@@ -456,12 +465,30 @@ public final class InventoryGesture {
 		list.selectMapped(preserveSide(pointerY, pointerAt(halfStep, last, viewport), position, halfStep));
 	}
 
-	/** Short lists use the admitted GUI span, not a round trip through the projected pointer. */
+	/** Round once, preserving which side of a whole or half unit the exact span reached. */
+	private static double projectTravel(@NotNull BigDecimal numerator, @NotNull BigDecimal denominator) {
+		double value = numerator.divide(denominator, MathContext.DECIMAL128).doubleValue();
+		if (!Double.isFinite(value) || value * 2 != Math.rint(value * 2)) return value;
+		int side = numerator.compareTo(BigDecimal.valueOf(value).multiply(denominator));
+		return side < 0 ? Math.nextDown(value) : side > 0 ? Math.nextUp(value) : value;
+	}
+
+	/** Both native rates add the starting row before dividing. Projecting the two terms separately can lose a tie. */
+	void selectByTravel(@NotNull BigDecimal startRow, @NotNull BigDecimal travel, @NotNull BigDecimal travelPerRow) {
+		double position = projectTravel(startRow.multiply(travelPerRow).add(travel), travelPerRow);
+		selectPosition(position);
+	}
+
+	/** GUI replay has already rounded the input and its corresponding half-step marks to doubles. */
 	void selectByTravel(double startRow, double travel, double travelPerRow) {
 		double position = startRow + travel / travelPerRow;
 		double halfStep = Math.rint(position * 2) * 0.5;
 		double mark = (halfStep - startRow) * travelPerRow;
-		double next = Math.clamp(preserveSide(travel, mark, position, halfStep), 0, list.size() - 1.0);
+		selectPosition(preserveSide(travel, mark, position, halfStep));
+	}
+
+	private void selectPosition(double position) {
+		double next = Math.clamp(position, 0, list.size() - 1.0);
 		if (next != list.mappedPosition()) list.selectMapped(next);
 	}
 
@@ -520,7 +547,7 @@ public final class InventoryGesture {
 		if (list.scrollPosition() == null) wheel.endSample();
 		if (!list.freeMode()) {
 			wheelLocked = true;
-			wheelUnlockTravel = 0;
+			wheelUnlockTravel = BigDecimal.ZERO;
 			resetBackEvidence();
 			resetForwardEvidence();
 		}
