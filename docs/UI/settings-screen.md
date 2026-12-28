@@ -299,7 +299,7 @@ The page hides controls that do not apply:
 | Control | When it appears |
 | --- | --- |
 | Use System Cursor | Left Click Only. |
-| Virtual Pointer Sensitivity | Unless Use System Cursor is active. |
+| Virtual Pointer Sensitivity | Ping Key Only, Ping Key + Left Click, or Left Click Only with Use System Cursor off. |
 | Allow Hover to Open Submenus | Ping Key + Left Click only. |
 | Entry Dwell and Back-Hover Dwell | Ping Key Only, or Ping Key + Left Click with hover on. |
 | Gesture Awareness and Inventory Page Interaction | Ping Key Only. |
@@ -310,9 +310,9 @@ Both click modes show the Free scrolling controls. See
 for which values are retained when switching modes. Gesture Skips Long Press
 and Minimum Gesture Hold are independent of Wheel Controls.
 
-Virtual Pointer Sensitivity applies to the wheel and list. Its stored value is
-kept when the row is hidden. In Ping Key Only, inventory side gestures also
-use Center Deadzone and Entry Stroke Length.
+Virtual Pointer Sensitivity controls how fast the virtual pointer moves in
+menus and lists. Hiding the slider preserves its value. In Ping Key Only,
+inventory side gestures also use Center Deadzone and Entry Stroke Length.
 There is no separate inventory-only pointer or vertical mouse-sensitivity
 control. The sensitivity row uses the shared
 [client slider display and editing](#client-slider-display-and-editing) rule.

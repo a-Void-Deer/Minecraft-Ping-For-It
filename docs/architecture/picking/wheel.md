@@ -51,30 +51,23 @@ Without hover, navigating radial menus and inventory buttons requires a click.
 The [shortcut to open the wheel](#pre-open-trajectory-and-resource-fallback)
 is independent of Wheel Controls.
 
-In **Left Click Only**,
-[Use System Cursor](../../config/client.md#spatial-selector-interaction) can
-replace the selector's virtual pointer with the system pointer. See
-[system cursor](#system-cursor) for pointer ownership and
-[native selector presentation](#native-selector-presentation) for how it is
-drawn.
+In **Left Click Only**, turn on **Use System Cursor** to navigate with your
+desktop pointer. See [how pointing starts](#system-cursor) and
+[what the wheel draws](#native-selector-presentation).
 
 ### Pre-open trajectory and resource fallback
 
-With Use System Cursor off, if the optional
-[physical-hold gesture](../input/long-press.md#optional-physical-hold-gesture)
-is still active when the wheel opens, the selector receives all admitted
-movement since the press. It replays each sample once, in order, at its
-original timestamp. The stroke, trail and any enabled dwell or turn gestures
-continue from the press. The wheel does not take ownership of native input
-retroactively.
+The optional [physical-hold gesture](../input/long-press.md#optional-physical-hold-gesture)
+tests raw net displacement in GUI units. If the shortcut is still active when
+the wheel opens, the two pointers handle the movement differently:
 
-With Use System Cursor active, the optional gesture shortcut only decides
-whether the wheel opens early. The selector does not replay movement from
-before opening.
-
-The shortcut tests raw net displacement in GUI units. The client stores the
-original deltas unchanged. On replay, it applies the hold's virtual pointer
-sensitivity once, just as it does for live movement.
+- **Virtual pointer.** The client stores the original movement deltas. The
+  selector replays each accepted sample since the press once, in order, at
+  its original timestamp. It applies the sensitivity for this hold once per
+  sample. The stroke, trail and any enabled dwell or turn gestures continue
+  from the press. Input ownership still begins when the wheel opens.
+- **System cursor.** The gesture only determines whether the wheel opens
+  early. The selector does not replay movement from before opening.
 
 The client discards pending movement on release, on abort or when it observes
 compatibility mode turning on. The movement never transfers to another hold.
@@ -87,10 +80,10 @@ exceeds that bound:
 2. Keep the original press time, token, capture, frozen target and held state.
    Nothing is sent early and no additional notice appears.
 3. Continue the [ordinary long press](capture.md#baseline-release-and-actual-wheel-opening).
-   With the virtual pointer, if the wheel opens, start at the center and use
-   only input received under selector ownership. With Use System Cursor, only
-   the [system cursor](#system-cursor) opening rules apply. If the player
-   releases first, request the default ping, waiting for capture if necessary.
+   If the wheel opens, use only input received since it took control. The
+   virtual pointer starts at the center. For the system cursor, see
+   [how pointing starts](#system-cursor). If the player releases first,
+   request the default ping, waiting for capture if necessary.
 
 The next physical press can use the shortcut again. Its saved preference
 does not change.
@@ -310,12 +303,12 @@ first appears already following the pointer stays on that ray throughout the
 transition. If there is a gap, a straight connector runs from the deadzone
 circle to the near edge of the actually painted, scaled title frame.
 
-The following node hides the virtual crosshair, when one is drawn, once the
-renderer successfully paints at least part of its scaled title frame inside
-the viewport. Only a node painted this way in the active menu can acknowledge
-a focused choice, including a Precise candidate. Only the pointer center must
-stay on screen, so a following frame or label can extend off screen. Hiding
-the virtual crosshair does not hide or reconfigure the trail when it is drawn.
+The virtual crosshair disappears once the renderer draws part of the
+following title's scaled frame inside the viewport. Hiding the crosshair
+leaves the trail alone. To count a focused choice as drawn, including a
+Precise candidate, the renderer must draw its title this way in the active
+menu. The pointer center must stay on screen, but the title frame and label
+can extend past the edge.
 
 While the node follows the pointer, the renderer scales it up and its siblings
 down. This changes only the painted scale. Back, disabled or reserved focus,
@@ -326,11 +319,11 @@ these changes happen immediately.
 
 ### Trail ownership
 
-With Use System Cursor, the selector draws no virtual crosshair and no trail,
-including a departing trail on exit. The native arrow remains visible. The
-following title, scale emphasis and connector still render.
+With the system cursor, the wheel draws no virtual crosshair or trail, even
+during the exit animation. Titles still [follow the pointer](#following-the-pointer),
+grow and connect to the deadzone under the conditions above.
 
-The logical pointer and the option that follows it share one bounded trail.
+The virtual pointer and the option that follows it share one bounded trail.
 Overlapping histories cannot amplify opacity. Ownership changes smoothly over
 the finite selector transition and respects reduced motion:
 
@@ -357,27 +350,28 @@ snapping to the root. A hard abort or a new hold discards the prior history.
 The active menu's origin maps to the GUI center. This also applies to an
 inventory item's radial menu, which is anchored to its selected row. The
 selector's overlay moves by the same offset: menus, ancestors, guides and
-inventory list. With the virtual pointer, the pointer and trail move with it,
-keeping their relative positions. With Use System Cursor, the native arrow is
-separate from the overlay.
+inventory list.
 
 Every hold starts with the root at its zero origin. After a user return the
 root can move with the rest of the pattern. The view still centers whichever
 menu is active. The offset changes smoothly, or snaps with reduced motion. It
-does not change gesture thresholds or selection rules. The view offset never
-moves the native pointer. Pointer placement is owned by
-[mouse ownership](#mouse-ownership).
+does not change gesture thresholds or selection rules.
 
-With Use System Cursor, opening a submenu, returning with Back, entering or
-leaving the inventory list, opening or returning from a row menu, relayout,
-resize, reordering and automatic returns or fallbacks do not move the native
-arrow. When the arrow is still, hit tests use its current visual position
-against the geometry currently displayed.
+The system cursor stays at its screen position as menus and lists move
+beneath it. During a pan, the selector uses the last displayed offset to
+find the target under the cursor.
 
-With the virtual pointer, a Free row menu opens with the pointer at its center,
-even if the view must shift to bring that point on screen. You can use Back
-while the view pans. If you finish the selection before the first frame shows
-the menu, the exit animation uses the list's last displayed position.
+With the system cursor, each visit to a page requires a new draw. Until the
+page appears at the current window and GUI dimensions, the selector consumes
+clicks and scrolls it owns without acting on them. A change in how window
+coordinates map to the HUD also requires a new draw, even if the rounded GUI
+dimensions stay the same.
+
+The virtual pointer and its trail move with the overlay. In Free, a row menu
+opens with the virtual pointer at its center, even if the view must shift
+to bring that point on screen. You can use Back while the view pans. If you
+finish the selection before the first frame shows the menu, the exit
+animation uses the list's last displayed position.
 
 ### Returning one level
 
@@ -415,10 +409,8 @@ virtual positions remain unbounded and the client tracks each change
 continuously. It discards movement beyond the edge rather than saving it, so
 reversing direction moves the pointer immediately.
 
-With Use System Cursor, the selector uses the native arrow's reliable
-on-screen position directly. The [system cursor](#system-cursor) rules and
-[submenu centering and view translation](#submenu-centering-and-view-translation)
-own its position and placement.
+For the [system cursor](#system-cursor), the selector uses the position
+reported by the window, even as [the view pans](#submenu-centering-and-view-translation).
 
 | Source of virtual pointer movement | Effect |
 | --- | --- |
@@ -465,9 +457,12 @@ An action can commit before the pointer reaches the entry stroke.
 
 ## Radial clicks
 
-Use the focused sector, not the position of its painted label. The deadzone
-includes its boundary. Outside it, only a branch with a default action needs
-the outer circle to distinguish between two click outcomes.
+Use the focused sector to resolve a click, even if its label is still moving.
+The deadzone includes its boundary. Outside it, only a branch with a default
+action needs the outer circle to distinguish between two click outcomes.
+System cursor clicks require a [drawn page](#submenu-centering-and-view-translation).
+After an [automatic return to Details](#returning-from-inventory), the wheel
+ignores clicks until you move the cursor.
 
 | Pointer at press | Ping Key + Left Click | Left Click Only |
 | --- | --- | --- |
@@ -485,14 +480,12 @@ Precise leaf](#precise).
 ## Headless spatial menu model
 
 The model has no clock, renderer, configuration or Minecraft input of its own.
-The caller supplies monotonic timestamps, movement deltas and the frozen
-settings. The radial menus and [inventory list](#inventory-list) share one
-logical pointer. Apply the hold's virtual pointer sensitivity once to input
-that actually moves it, subject to confinement. With Use System Cursor, the
-native pointer supplies movement at system speed and virtual pointer
-sensitivity does not apply. List rules distinguish raw travel from pointer
-movement. The renderer draws the shared trail as described in
-[native selector presentation](#native-selector-presentation).
+Radial menus and the [inventory list](#inventory-list) share one logical
+pointer. The selector uses monotonic timestamps and the settings captured
+for this hold. It applies virtual pointer sensitivity once to movement deltas
+that move the virtual pointer, subject to confinement. List gestures can also
+use raw movement. The system cursor moves at system speed. See
+[how the virtual pointer's trail is drawn](#trail-ownership).
 
 The center deadzone includes its boundary. If it coincides with the stroke,
 the pointer must move **past** that shared boundary for emphasis or branch
@@ -692,6 +685,11 @@ Move straight from a row across the scrollbar to its Intent button. The button
 keeps that row's identity across the gap. Crossing a panel edge does not lock
 the pointer's height or trigger a turn or other side gesture.
 
+The selector can read a new system cursor position before it receives the
+mouse movement event. Intent stays inactive until that event shows that the
+cursor moved right across the row's edge. Panning the list under the cursor
+cannot complete the crossing.
+
 - Click Back to return one level or Intent to enter that row's Ping Type menu.
   If Preview refreshes during the click, Intent opens only the original
   row's menu, and only if the row is still in view and has an allowed choice.
@@ -724,7 +722,8 @@ the held deadzone or stroke distances.
 
 The selected row anchors the child menu and its return. Place the child center
 one measured clearance forward from the panel edge and the same distance below
-the row. Back points to that row. Rebasing the pointer starts a fresh trail.
+the row. Back points to that row. Repositioning the virtual pointer starts a
+fresh trail.
 Opening a menu stops list scrolling. The menu stays attached to the same row
 even if its index changes. If the panel shrinks in Free, the list shifts just
 enough to keep that row fully visible. With the virtual pointer, Back returns
@@ -735,19 +734,17 @@ The menu updates its choices as permissions change. If a refresh forces an
 [automatic return](#returning-from-inventory) as you confirm, the same input
 cannot select another row in the list or act on a parent menu.
 
-When you confirm in a Free row menu, the selector checks which Ping Type
-has focus before refreshing Preview. If the row and that Ping Type are still
-available, it sends your choice with the latest row reference. Otherwise it
-sends nothing. If the pointer was in the center deadzone or over Back, a
-refresh cannot select a Ping Type by moving it under the pointer.
+With the system cursor, a Free row menu needs a new draw if its center,
+sector boundaries or choice order change. The selector discards clicks and
+scrolls received before that draw. A [pan](#submenu-centering-and-view-translation)
+alone leaves the menu layout intact.
 
-With Use System Cursor, if a row menu's hit geometry has changed since the
-last displayed layout, a click is consumed without action until the latest
-layout is displayed. A click that starts on the displayed row menu keeps its
-original action if that click triggers a Preview refresh, and revalidates that
-action against the latest row and permissions. This guard does not extend to
-direct row clicks on the same list page, which still use the latest authorized
-row under the pointer.
+When you confirm in a Free row menu, the selector determines the action
+**before refreshing Preview**. If the same row still allows the chosen Ping
+Type, it sends that choice with the latest row reference. Otherwise it sends
+nothing. A refresh cannot turn a press on Back or in the deadzone into a
+Ping Type selection. The [radial click rules](#radial-clicks) apply to the
+original press.
 
 The horizontal clearance must cover both the child menu's outer sector radius
 and the full extent of its localized Back frame toward the panel. Neither the
@@ -914,23 +911,18 @@ If the point is off screen, placement waits until it comes into view. Moving
 the pointer yourself cancels any pending placement. Automatic placement adds
 no trail or gesture travel and cannot rearm held Back.
 
-With Use System Cursor, when the whole inventory path becomes unavailable and
-the wheel returns to Details, focus waits for new pointer movement, so
-confirming without moving cannot select a choice there. A click aimed at the
-page that left after any automatic page change is consumed without action. It
-cannot pass through to a returned list or menu layer before that layer has
-been drawn.
+After an automatic return to Details, pointing resumes when you move the
+system cursor. Until then, the selector consumes clicks without acting on
+them, even in the deadzone. A pan or re-entry at the same position does not
+count as movement. The [redraw requirement](#submenu-centering-and-view-translation)
+applies independently.
 
 #### Selecting rows with the mouse and scroll wheel
 
-Both modes use the same logical pointer. Without Use System Cursor, Free draws
-it as a moving crosshair, and neither mode exposes a native cursor or hands
-camera look back to vanilla. With Use System Cursor, the
-[system cursor](#system-cursor) owns the native arrow.
-[Mouse ownership](#mouse-ownership) remains in force. A row's Ping Type menu
-and a return to Details use the
-[ordinary radial pointer rules](#native-selector-presentation), so a
-qualifying painted follower can hide the virtual crosshair where it is drawn.
+Both inventory modes keep [mouse control](#mouse-ownership) while the list
+is active. Free shows a crosshair for the virtual pointer or uses the
+[system cursor](#system-cursor). Full Mapping hides the virtual pointer.
+Row menus and Details use the [radial pointer rules](#native-selector-presentation).
 List input does not count as radial gesture travel.
 
 In both modes, splitting one continuous vertical mouse movement across input
@@ -946,10 +938,15 @@ through a longer list.
 
 For [Preview's row ordering](../presentation/inventory.md#rows-ordering-and-completion),
 moving vertically to select a row counts as scrolling through that row's
-group. Automatically positioning the pointer or bringing a partial row fully
-into view does not count. Returning from a row menu preserves the row order
-and the block on repeated Back gestures. It resets progress toward Back or
-Forward and clears the history of Back gestures and wheel input.
+group. If the system cursor's movement event arrives late, the selector uses
+the group under the cursor when it moved. For example, a different item can
+occupy that spot by the time the event arrives. The movement still counts
+for the item group. Automatic placement and scrolling to reveal a partial
+row do not count.
+
+Returning from a row menu preserves the row order and the block on repeated
+Back gestures. It resets progress toward Back or Forward and clears the
+history of Back gestures and wheel input.
 
 **Full Mapping.** The hidden pointer starts at the top of the screen with
 the first available row selected. On a screen of height `H`, pixel centers from `0`
@@ -996,8 +993,12 @@ the pointer **before** Preview refreshes. Ping Key Only skips this check.
 For an eligible confirmation, use the latest reference for the row under
 the pointer **after** the refresh, even if a different row has taken that
 spot. If there is no row or its permissions exclude the annotation, the
-selector sends no Ping. With Use System Cursor, a click first samples the
-arrow's current position for this rule.
+selector sends no Ping.
+
+For example, a click reads the system cursor over selectable row A. If
+Preview replaces A with B at the same spot on the same page, the click can
+confirm B before the next draw, provided B allows the annotation. The
+[Intent button](#inventory-buttons) keeps its original row instead.
 
 Turning the wheel slides the list under the pointer. The pointer stays free
 to move in either direction. For example, if you point at the third row and
@@ -1025,13 +1026,14 @@ direction, the next step starts from the position you see.
 **Changes to the list.** When rows arrive or the panel changes size, Free
 keeps the selected entry at the same height in the panel where possible,
 even between whole rows. If the panel shrinks, the list moves that entry
-only as far as needed to fit. With the virtual pointer, a pan moves the panel
-and pointer together.
+only as far as needed to fit.
 
-With the virtual pointer, if the screen edge forces the pointer off a row,
-Free can restore its old height when there is room again. The same entry must
-still occupy that height. If the row changes size while the pointer stays on
-it, Free keeps the pointer at the same fraction of the way down the row.
+With the virtual pointer, a pan moves the panel and pointer together. If the
+screen edge forces the pointer off a row, Free can restore its old height
+when there is room again. The same entry must still occupy that height. If
+the row changes size while the pointer stays on it, Free keeps the pointer at
+the same fraction of the way down the row.
+
 Automatic placement follows the [viewport limits](#confinement-and-relayout)
 and gives way to player input. Moving a side boundary or correcting the pointer
 clears the old Back gesture history. A count update alone leaves it intact.
@@ -1177,25 +1179,24 @@ frozen raycast policy.
 ## Mouse ownership
 
 **Before opening**, the optional gesture shortcut only observes movement.
-Camera look and mouse ownership continue normally. With the virtual pointer,
-the [movement handoff](#pre-open-trajectory-and-resource-fallback) at opening
-consumes no sample twice and the change of cursor mode adds no jump. With Use
-System Cursor, the [system pointer](#system-cursor) starts as described below.
+Camera look and mouse ownership continue normally. If the virtual pointer
+[replays movement](#pre-open-trajectory-and-resource-fallback) at opening,
+the switch adds no jump or duplicate samples. The [system cursor](#system-cursor)
+needs a reliable position before pointing can begin.
 
-**Vanilla mouse grab.** The selector releases the grab only while the wheel
-is open and no client screen is open. A normal exit restores the grab only if
-this session released it and no screen is open. Losing focus or a screen
-taking over does not reclaim the grab. An initially free pointer is restored
-without grabbing it. The selector defers synchronization while a screen is
-open. On disposal it can give up pending ownership rather than take the cursor
-from a screen or another owner. Controlling native cursor mode neither grants
-nor preserves the right to restore the vanilla grab.
+**Vanilla mouse grab.** The selector can release Minecraft's mouse grab only
+while the wheel is open and no client screen is open. On a normal close it
+restores the grab only if it released it and still controls the mouse in the
+focused game window. A mouse that was free stays free. If the game loses
+focus, a screen opens or another owner takes control, the selector gives up
+the right to restore the grab. It defers mouse synchronization while a screen
+is open. Changing the native cursor mode alone never grants that right.
 
-**Virtual pointer.** With Use System Cursor off, when the selector owns input
-for the current window, it sets the native cursor mode to disabled only if the
-window has focus and vanilla has not grabbed the mouse. This hides and confines
-the physical pointer while providing continuous, unbounded virtual positions.
-The vanilla grab flag stays false, so pointer movement cannot turn the camera.
+**Virtual pointer.** The selector disables the native cursor only when it
+owns input for the current window, the window has focus and vanilla does
+not hold the grab. This hides and confines the physical pointer while
+providing continuous, unbounded virtual positions. Vanilla's grab stays off,
+so moving the pointer cannot turn the camera.
 
 In that mode, the selector draws its own pointer. It reads virtual positions
 only to calculate raw GUI deltas between successive positions at the GUI
@@ -1211,11 +1212,12 @@ travel. There is no reset or recentering on each frame.
 claim this binding, and only while the wheel is open and owns input for the
 event's window. The press acts immediately. Even a click on blank space
 cannot attack or activate another action on that key. A press on this binding
-while a Use System Cursor session is retained without a reliable pointer or
-outside the window is still consumed, but performs no action. Repeats and
-releases never trigger a wheel click. Until its matching release, a claimed
-keyboard key reads as up in that window for mouse re-grab, modifier and debug
-checks, even if the wheel has closed. Unclaimed presses work normally. See the
+during a system-cursor session is still consumed without action when the
+pointer position is unreliable or the pointer is outside the window. Repeats
+and releases never trigger a wheel click. Until its matching release, a
+claimed keyboard key reads as up in that window for mouse re-grab, modifier
+and debug checks, even if the wheel has closed. Unclaimed presses work
+normally. See the
 [binding conflict warning](../../UI/ping-feedback.md#wheel-binding-conflict).
 
 **Mouse buttons and scrolling.** While the wheel is open it suppresses
@@ -1233,28 +1235,29 @@ drawn pointer or alter gestures.
 
 ### System cursor
 
-With [Use System Cursor](../../config/client.md#spatial-selector-interaction)
-active in **Left Click Only**, the system arrow is the selector pointer from
-the actual [opening](capture.md#baseline-release-and-actual-wheel-opening)
-through every page, including the Free inventory list, inventory buttons and
-row Ping Type menus, and after Ping is released. Movement uses the system
-pointer speed. The selector does not hide or confine the arrow or apply
-virtual pointer sensitivity. The marker HUD is unaffected. The existing wheel
-controls, Intent, Precise, permission, Escape, key-binding and confirmation
-rules remain unchanged.
+System cursor mode requires **Left Click Only** with
+[Use System Cursor](../../config/client.md#spatial-selector-interaction)
+enabled when capture starts.
+The selector checks whether it can take control when the
+[wheel opens](capture.md#baseline-release-and-actual-wheel-opening).
 
-At the actual opening, the selector tries once to center the system pointer.
-If that placement is unavailable or fails, it accepts the pointer's actual
-position and does not retry. Later view changes still use the
-[submenu centering and view translation](#submenu-centering-and-view-translation)
-rules.
+| Situation at opening | What the selector does |
+| --- | --- |
+| It takes control and the platform supports centering | Tries once to center the cursor. If the request fails, it uses the cursor's actual position without retrying. |
+| It takes control on Wayland | Skips centering. Pointing starts when you move the cursor inside the window. Move it again after re-entry. |
+| Another component holds the cursor in an incompatible mode | Leaves the mode and any mouse grab untouched. It will not take control before the wheel closes, even if the mode changes. |
 
-If the pointer leaves the window or its position is unreliable, the open
-session stays open. Pointing stops, no choice or row is focused, and list
-scrolling and edge-scroll timing stop. When a reliable position is available
-again, pointing resumes. On a platform that cannot provide a reliable pointer
-position, such as a Wayland session, the selector waits for new movement before
-pointing. The mouse grab rules above still apply.
+While the selector controls it, the cursor stays visible and moves freely at
+system speed. It works across [menus and lists](#submenu-centering-and-view-translation),
+including inventory buttons and row menus, even after you release Ping.
+Use the same [wheel controls](#opening-and-selection) with either pointer.
+
+While the game window has focus, the wheel stays open if the cursor leaves
+the window or its position becomes unreliable. The selector clears focus
+from choices and rows and stops scrolling. Time away does not count toward
+edge scrolling. A reliable position restores pointing unless
+[Details is waiting for new movement](#returning-from-inventory). Losing
+window focus ends the interaction.
 
 ## Cancel Marker selection
 

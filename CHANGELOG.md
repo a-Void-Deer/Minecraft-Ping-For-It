@@ -90,11 +90,21 @@ time you open the wheel in a click mode.
 
 ### Using the system cursor
 
-In **Left Click Only**, **Use System Cursor** (off by default) uses your normal
-arrow at system speed and hides **Virtual Pointer Sensitivity** while keeping
-its saved value. The wheel tries to center the arrow once when it opens.
-Submenus and lists do not move it. The virtual crosshair and trail are not
-drawn.
+**Left Click Only** has a new option: **Use System Cursor** (off by default).
+Turn it on to replace the virtual crosshair and trail with your usual mouse
+pointer. It moves at system speed and stays put as menus and lists move
+beneath it. The **Virtual Pointer Sensitivity** slider is hidden, but the
+game remembers your setting.
+
+When the wheel takes control of the pointer:
+
+- On systems that allow centering, the wheel tries once as it opens. If that
+  fails, the wheel uses the pointer's actual position.
+- On Wayland, the wheel skips centering. Move the pointer inside the game
+  window to start pointing at options.
+
+If the cursor is in an incompatible mode when the wheel opens, the wheel
+won't take control of it, even if the mode changes before you close the wheel.
 
 ### Hover and gestures
 
