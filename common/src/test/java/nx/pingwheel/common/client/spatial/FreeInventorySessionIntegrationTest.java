@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.IntStream;
 
 import net.minecraft.network.chat.Component;
@@ -19,6 +20,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import nx.pingwheel.common.client.spatial.NativeSelectorInput.CursorSample;
 import nx.pingwheel.common.client.spatial.SpatialController.MenuView;
 import nx.pingwheel.common.client.spatial.SpatialController.Point;
 import nx.pingwheel.common.client.spatial.SpatialController.PrimaryPress;
@@ -212,6 +214,198 @@ class FreeInventorySessionIntegrationTest {
 	private static void point(@NotNull SpatialSelectorSession<@NotNull String> session, @NotNull Button button, long now) {
 		@NotNull Point pointer = Objects.requireNonNull(session.radialSnapshot().pointer());
 		session.moveGui(button.centerX() - pointer.x(), button.centerY() - pointer.y(), now);
+	}
+
+	private static @NotNull SpatialSelectorSession<@NotNull String> systemList(int count) {
+		@NotNull SpatialSelectorSettings settings = preferences();
+		settings.setWheelControlMode(WheelControlMode.LEFT_CLICK_ONLY);
+		settings.setUseSystemCursor(true);
+		settings.setVirtualPointerSensitivity(BigDecimal.TWO);
+		@NotNull SpatialSelectorSession<@NotNull String> session = new SpatialSelectorSession<>(TARGET, Map.of(),
+			settings.snapshot(), FENCE, (target, fence) -> null, PANEL);
+		assertTrue(session.open(0));
+		assertTrue(session.updateContent(new ContentProjection<>(FENCE, 1, false, Status.READY, List.of(LEVEL),
+			batch(1, false, items(count)).inventory()), 1));
+		session.applySystemCursor(VIEW, new CursorSample(440, 220, false, false), 10);
+		session.markPresented(session.snapshot(), Set.of("content"));
+		assertEquals(PrimaryPress.NAVIGATED, session.pressPrimary(11));
+		session.applySystemCursor(VIEW, new CursorSample(600, 300, true, true), 20);
+		session.markPresented(session.snapshot(), Set.of());
+		assertEquals(PrimaryPress.NAVIGATED, session.pressPrimary(21));
+		assertEquals(new Point(240, 0), menu(session).origin());
+		assertFalse(session.onPaintedPage());
+		session.markPresented(session.snapshot(), Set.of());
+		assertTrue(session.onPaintedPage());
+		return session;
+	}
+
+	@Test void onlyRealVerticalInputFreezesDiscoveryOrderAndTheWheelSlidesRowsUnderTheSystemCursor() {
+		@NotNull SpatialSelectorSession<@NotNull String> session = systemList(12);
+		assertRow(session, 2, 0, "k2");
+		@NotNull Viewport pan = new Viewport(1200, 600, -240, 20);
+		session.constrainPointer(pan, 30);
+		assertRow(session, 1, 0, "k1");
+		assertTrue(session.updateContent(batch(2, false, List.of(item("hot", 5000))), 31));
+		assertEquals("hot", session.snapshot().inventoryView().rows().getFirst().key(), "a pan must not replay the entry movement");
+		assertRow(session, 2, 1, "k1");
+		session.applySystemCursor(pan, new CursorSample(600, 320, false, true), 32);
+		assertRow(session, 3, 1, "k2");
+		assertTrue(session.updateContent(batch(3, false, List.of(item("new", 6000))), 33));
+		assertEquals("new", session.snapshot().inventoryView().rows().getLast().key());
+		session.scrollRows(0.75, 34);
+		assertRow(session, 4, 1.75, "k3");
+		assertEquals(new Point(240, 0), session.radialSnapshot().pointer());
+		assertEquals(PrimaryPress.CONFIRM, session.pressPrimary(35));
+		assertRelease(session, 35, "ref:k3", REQUEST);
+	}
+
+	@Test void rowDepartureNeedsRealXMotionAndRowMenuAndBackKeepTheActualCursorAndProjection() {
+		@NotNull SpatialSelectorSession<@NotNull String> session = systemList(12);
+		@NotNull Button intent = intent(session, 2);
+		session.constrainPointer(new Viewport(1200, 600, -intent.centerX(), -intent.centerY()), 30);
+		assertNoHit(session);
+		assertFalse(buttons(session).intentFocused(), "the pan did not move the cursor right from a row");
+		@NotNull Viewport narrow = new Viewport(250, 600, -240, 0);
+		session.applySystemCursor(narrow, new CursorSample(125, 300, false, false), 31);
+		assertRow(session, 2, 0, "k2");
+		double gutter = PANEL.layout(session.snapshot().inventoryView()).rowRight();
+		session.applySystemCursor(narrow, new CursorSample(gutter - 115, 300, true, false), 32);
+		assertNoHit(session);
+		assertEquals(2, buttons(session).intentIndex());
+		@NotNull CursorSample click = new CursorSample(intent.centerX() - 115, 300 + intent.centerY(), true, true);
+		session.applySystemCursor(narrow, click, 33);
+		assertTrue(buttons(session).intentFocused());
+		SpatialSelectorSession.@NotNull Snapshot listPaint = session.snapshot();
+		session.markPresented(listPaint, Set.of());
+		assertEquals(PrimaryPress.NAVIGATED, session.pressPrimary(34));
+		assertFalse(session.onPaintedPage());
+		assertEquals("k2", session.snapshot().inventoryView().retainedRowKey());
+		assertEquals(new Point(240, 5), menu(session).parentOrigin());
+		assertEquals(new Point(380, 65), menu(session).origin());
+		assertEquals(narrow, session.snapshot().viewport(), "the offscreen child must not force an initial pan");
+		assertEquals(new Point(intent.centerX(), intent.centerY()), session.radialSnapshot().pointer());
+		session.pauseSystemCursor();
+		assertNull(menu(session).focusId());
+		assertEquals("k2", session.snapshot().inventoryView().retainedRowKey());
+		@NotNull Viewport centered = new Viewport(250, 600, -380, -65);
+		session.applySystemCursor(centered, new CursorSample(95, 285, false, false), 35);
+		session.markPresented(session.snapshot(), Set.of());
+		assertEquals(PrimaryPress.NAVIGATED, session.pressPrimary(36));
+		assertEquals(new Point(350, 50), session.radialSnapshot().pointer(), "do not align Y to the row center on Back");
+		assertEquals(new Point(350, 50), menu(session).origin());
+		assertRow(session, 2, 0, "k2");
+		session.markPresented(listPaint, Set.of());
+		assertFalse(session.onPaintedPage(), "a prior visit to this list is not a paint of the returned page");
+		session.markPresented(session.snapshot(), Set.of());
+		assertTrue(session.onPaintedPage());
+	}
+
+	@Test void pausingTheSystemCursorClearsPointingAndKeepsEdgeTimeStoppedUntilAFreshSample() {
+		@NotNull SpatialSelectorSession<@NotNull String> session = systemList(12);
+		session.applySystemCursor(VIEW, null, 22);
+		assertNoHit(session);
+		assertEquals(-1, buttons(session).intentIndex());
+		assertEquals(PrimaryPress.IGNORED, session.pressPrimary(23));
+		assertInstanceOf(SelectorIntent.None.class, session.releaseIntent(23), "the old row is not a release hit while pointing is paused");
+		@NotNull CursorSample below = new CursorSample(600, 360, false, false);
+		session.applySystemCursor(VIEW, below, 30);
+		session.tickAfterContent(80);
+		assertWindow(session, 0.15);
+		session.pauseSystemCursor();
+		session.constrainPointer(VIEW, 100);
+		session.tickAfterContent(150);
+		session.scrollRows(1, 151);
+		assertTrue(session.updateContent(batch(2, false, List.of(item("k0", 999))), 200));
+		session.tickAfterContent(300);
+		assertWindow(session, 0.15);
+		session.applySystemCursor(VIEW, below, 1000);
+		session.tickAfterContent(1000);
+		assertWindow(session, 0.15);
+		session.tickAfterContent(1050);
+		assertWindow(session, 0.30);
+		assertTrue(session.onPaintedPage());
+	}
+
+	@Test void firstBatchAndRelayoutNeverPlaceTheSystemCursorOverARowOrRestorePausedBackFocus() {
+		@NotNull SpatialSelectorSession<@NotNull String> session = systemList(0);
+		@NotNull Button back = PANEL.layout(session.snapshot().inventoryView()).backButton(PANEL.buttons());
+		session.applySystemCursor(VIEW, new CursorSample(360 + back.centerX(), 300, true, false), 30);
+		assertTrue(session.snapshot().inventoryView().backAffordance().focused());
+		session.pauseSystemCursor();
+		assertFalse(session.snapshot().inventoryView().backAffordance().focused());
+		assertNull(session.radialSnapshot().focusId());
+		assertTrue(session.updateContent(batch(2, false, items(1)), 31));
+		assertNoHit(session);
+		session.applySystemCursor(VIEW, new CursorSample(600, 270, false, false), 32);
+		session.updateListGeometry(new ListGeometry(5, 200, 24, 24, 12, 70), 33);
+		assertEquals(new Point(240, -30), session.radialSnapshot().pointer());
+		assertNoHit(session);
+		assertTrue(session.updateContent(batch(3, false, items(5)), 34));
+		assertRow(session, 1, 0, "k1");
+		assertEquals(new Point(240, -30), session.radialSnapshot().pointer());
+	}
+
+	@ParameterizedTest @ValueSource(booleans = {false, true})
+	void samePageReplacementUsesTheLatestDirectRowButCannotTransferAnIntentPress(boolean viaIntent) {
+		@NotNull SpatialSelectorSession<@NotNull String> session = systemList(12);
+		if (viaIntent) {
+			@NotNull Button button = intent(session, 2);
+			session.applySystemCursor(VIEW, new CursorSample(360 + button.centerX(), 300 + button.centerY(), true, true), 30);
+			assertTrue(buttons(session).intentFocused());
+		}
+		SpatialSelectorSession.@NotNull InventoryInput click = Objects.requireNonNull(session.previewInventoryInput());
+		@NotNull @Unmodifiable List<@NotNull InventoryRow<@NotNull String>> replacement = items(12).stream()
+			.map(row -> row.key().equals("k2") ? item("other", 998) : row).toList();
+		assertTrue(session.updateContent(batch(2, true, replacement), 31));
+		assertTrue(session.onPaintedPage());
+		if (viaIntent) {
+			assertEquals(PrimaryPress.IGNORED, session.pressPrimary(31, click));
+			assertFalse(session.isItemActive());
+		} else {
+			assertEquals(PrimaryPress.CONFIRM, session.pressPrimary(31, click));
+			assertEquals(new SelectorIntent.SelectInventory<>(TARGET, FENCE, "ref:other",
+				TARGET.resolvedTarget().targetType().defaultPingType(), REQUEST), session.releaseIntent(31, click));
+		}
+	}
+
+	@Test void revokingARowMenuReturnsToAnUnpaintedListEvenThoughTheInventoryPathSurvives() {
+		@NotNull SpatialSelectorSession<@NotNull String> session = systemList(12);
+		@NotNull Button button = intent(session, 2);
+		session.applySystemCursor(VIEW, new CursorSample(360 + button.centerX(), 300 + button.centerY(), true, true), 30);
+		assertEquals(PrimaryPress.NAVIGATED, session.pressPrimary(31));
+		session.applySystemCursor(VIEW, new CursorSample(600, 300, true, true), 32);
+		session.markPresented(session.snapshot(), Set.of());
+		assertTrue(session.onPaintedPage());
+		assertTrue(session.updateContent(batch(2, true, List.of(item("replacement", 100))), 33));
+		assertTrue(session.inventoryPathActive());
+		assertFalse(session.isItemActive());
+		assertFalse(session.onPaintedPage());
+		assertRow(session, 0, 0, "replacement");
+		assertEquals(new Point(240, 0), session.radialSnapshot().pointer());
+		session.markPresented(session.snapshot(), Set.of());
+		assertTrue(session.onPaintedPage());
+		assertEquals(PrimaryPress.CONFIRM, session.pressPrimary(34));
+	}
+
+	@Test void anAutomaticReturnCannotMoveTheSystemCursorOrUnlockTheParentOnAPanOrWindowReentry() {
+		@NotNull SpatialSelectorSession<@NotNull String> session = systemList(12);
+		session.applySystemCursor(VIEW, new CursorSample(440, 180, true, true), 291);
+		revokeLastInventoryGroup(session);
+		assertFalse(session.onPaintedPage());
+		assertEquals(new Point(80, -120), session.radialSnapshot().pointer());
+		@NotNull Viewport panned = new Viewport(1200, 600, -240, 5);
+		session.constrainPointer(panned, 293);
+		assertEquals(new Point(80, -125), session.radialSnapshot().pointer());
+		assertNull(menu(session).focusId());
+		session.pauseSystemCursor();
+		session.applySystemCursor(panned, new CursorSample(440, 180, false, false), 294);
+		session.markPresented(session.snapshot(), Set.of());
+		assertTrue(session.onPaintedPage());
+		assertNull(menu(session).focusId());
+		assertEquals(PrimaryPress.IGNORED, session.pressPrimary(295));
+		session.applySystemCursor(panned, new CursorSample(440, 179, false, true), 296);
+		assertEquals(PrimaryPress.CONFIRM, session.pressPrimary(297));
+		assertEquals(LEVEL.ref(), assertInstanceOf(SelectorIntent.CreateProperty.class, session.releaseIntent(297)).property().ref());
 	}
 
 	@ParameterizedTest @CsvSource({"PING_KEY_AND_LEFT_CLICK, IGNORED", "LEFT_CLICK_ONLY, CONFIRM"})

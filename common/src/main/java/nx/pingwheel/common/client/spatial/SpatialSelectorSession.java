@@ -50,8 +50,8 @@ import nx.pingwheel.common.render.SpatialInventoryView.Status;
  * Headless native selector facade over the radial controller and streamed list.
  * Capture allocation, observations, authorization, networking and actual-open
  * lifecycle guards are external. This instance can open and release only once.
-	 * All pointer/layout positions are GUI-centre-relative; an opaque level identity
-	 * fences live updates but grants no world access to this model.
+ * Layout and logical pointer positions are GUI-centre-relative. An opaque level
+ * identity fences live updates but grants no world access to this model.
  *
  * @param <R> detached opaque inventory-selection reference owned by the backend
  */
@@ -255,12 +255,18 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 	/** Frozen radial/list frame; session/list keys fence transition identities across opens. */
 	public record Snapshot(boolean active, String sessionKey, SpatialSelectorSettings.Snapshot settings,
 		ContentFence contentFence, Status contentStatus, SpatialController.Snapshot radial,
-		InventoryListModel.Snapshot inventory, SpatialInventoryView inventoryView, PreciseFrame preciseFrame,
-		SpatialController.Viewport viewport) {
+		InventoryListModel.Snapshot inventory, SpatialInventoryView inventoryView, @Nullable PreciseFrame preciseFrame,
+		@Nullable Viewport viewport, long pageGeneration) {
+		public Snapshot(boolean active, @NotNull String sessionKey, SpatialSelectorSettings.@NotNull Snapshot settings,
+			@NotNull ContentFence contentFence, @NotNull Status contentStatus, SpatialController.@NotNull Snapshot radial,
+			InventoryListModel.@NotNull Snapshot inventory, @NotNull SpatialInventoryView inventoryView, @Nullable PreciseFrame preciseFrame,
+			@Nullable Viewport viewport) {
+			this(active, sessionKey, settings, contentFence, contentStatus, radial, inventory, inventoryView, preciseFrame, viewport, 0);
+		}
 		public Snapshot(boolean active, String sessionKey, SpatialSelectorSettings.Snapshot settings,
 			ContentFence contentFence, Status contentStatus, SpatialController.Snapshot radial,
 			InventoryListModel.Snapshot inventory, SpatialInventoryView inventoryView, PreciseFrame preciseFrame) {
-			this(active, sessionKey, settings, contentFence, contentStatus, radial, inventory, inventoryView, preciseFrame, null);
+			this(active, sessionKey, settings, contentFence, contentStatus, radial, inventory, inventoryView, preciseFrame, null, 0);
 		}
 	}
 
@@ -282,6 +288,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 	private final @NotNull InventoryListModel list;
 	private final boolean freeList;
 	private final boolean wheelClick;
+	private final boolean systemCursor;
 	private final @NotNull InventoryGesture gesture;
 	private final @NotNull SpatialController radial;
 	private final String sessionKey;
@@ -313,6 +320,10 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 	private double returnTranslationX;
 	private double returnTranslationY;
 	private @Nullable Viewport viewport;
+	private @Nullable Viewport paintedViewport;
+	private long paintedPageGeneration;
+	/** Only the GUI position survives a sample. Movement flags are never replayed by a later pan. */
+	private @Nullable Point cursorGui;
 	/** Temporary pan constraint, not input: keep the child landing visible until the sampled view catches up. */
 	private @Nullable Point pendingItemLanding;
 	private boolean listAlignmentPending;
@@ -396,6 +407,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		contentMenu = sessionKey + ":content";
 		inventoryMenu = contentMenu + ":inventory";
 		wheelClick = settings.wheelControlMode().usesWheelClick();
+		systemCursor = settings.systemCursorActive();
 		freeList = settings.inventoryInteractionMode() == InventoryInteractionMode.FREE;
 		list = new InventoryListModel(geometry.visibleRows(), settings.inventoryInteractionMode());
 		itemClearance = geometry.childClearance();
@@ -405,7 +417,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		gesture = new InventoryGesture(list, tuning.deadzone(), tuning.stroke(), tuning.backGesturesEnabled(),
 			settings.inventoryEdgeScrollRate(), settings.inventoryWheelSensitivity(), settings.inventoryWheelAcceleration());
 		gesture.setForwardEnabled(freeList || settings.contentIntentEnabled());
-		radial = new SpatialController(buildRoot(), tuning, inventoryMenu);
+		radial = new SpatialController(buildRoot(), tuning, inventoryMenu, systemCursor);
 	}
 
 	public boolean open(long nowMillis) {
@@ -419,8 +431,53 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		return true;
 	}
 
+	/** Publish the sampled projection and consume physical movement exactly once, even if the view is then retargeted. */
+	public void applySystemCursor(@NotNull Viewport viewport, NativeSelectorInput.@Nullable CursorSample sample, long nowMillis) {
+		if (!active || !systemCursor) return;
+		this.viewport = viewport;
+		if (sample == null || !Double.isFinite(sample.guiX()) || !Double.isFinite(sample.guiY())) {
+			pauseSystemCursor();
+			return;
+		}
+		projectSystemCursor(viewport, new Point(sample.guiX(), sample.guiY()), sample.movedX(), sample.movedY(), nowMillis);
+	}
+
+	private void projectSystemCursor(@NotNull Viewport viewport, @NotNull Point gui, boolean movedX, boolean movedY, long nowMillis) {
+		boolean moved = movedX || movedY;
+		boolean rightward = movedX && cursorGui != null && gui.x() > cursorGui.x();
+		cursorGui = gui;
+		@NotNull Point pointer = radial.projectSystemCursor(viewport, gui, moved, nowMillis);
+		if (!isListActive()) return;
+		if (moved) settleWheelReveal();
+		// The original row still owns departure. Hit testing below clears its direct selection in the gutter.
+		if (rightward && !listLayout().containsRowX(pointer.x()) && itemAvailable(list.selectedKey()))
+			forwardKey = list.selectedKey();
+		syncFreeHit(pointer, movedY, nowMillis);
+		radial.alignExternalBack(list.isBackHoverFocused(), false);
+	}
+
+	/** Loss of the window sample suspends pointing, not the visit or its retained item-menu anchor. */
+	public void pauseSystemCursor() {
+		if (!active || !systemCursor || cursorGui == null) return;
+		cursorGui = null;
+		radial.pauseSystemCursor();
+		gesture.cancelEdge();
+		if (!isListActive()) return;
+		settleWheelReveal();
+		reveal = null;
+		forwardKey = null;
+		resetForward();
+		list.setBackHoverFocused(false);
+		list.pointAt(-1, false);
+	}
+
 	/** Publish the same projection for confinement and paint, including any item-entry pan constraint. */
 	public void constrainPointer(@NotNull Viewport viewport, long nowMillis) {
+		if (systemCursor) {
+			this.viewport = viewport;
+			if (active && cursorGui != null) projectSystemCursor(viewport, cursorGui, false, false, nowMillis);
+			return;
+		}
 		@Nullable Viewport previous = this.viewport;
 		@NotNull Point pointer = Objects.requireNonNull(radial.snapshot().pointer());
 		boolean resized = previous == null || previous.width() != viewport.width() || previous.height() != viewport.height();
@@ -455,7 +512,12 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 	private void alignListPointer(long nowMillis) {
 		if (!isListActive()) return;
 		if (freeList) {
-			alignFreePointer(nowMillis);
+			if (systemCursor && cursorGui == null) {
+				// A first batch may have supplied a provisional selection while outside the window.
+				list.pointAt(-1, false);
+				return;
+			}
+			if (!systemCursor) alignFreePointer(nowMillis);
 			syncFreeHit(Objects.requireNonNull(radial.snapshot().pointer()), false, nowMillis);
 		} else if (listAlignmentPending && viewport != null) {
 			resetListYInput();
@@ -560,6 +622,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 
 	@Override
 	public void moveGui(double deltaX, double deltaY, NativeSelectorInput.@Nullable VerticalMotion vertical, long nowMillis) {
+		if (systemCursor) return;
 		if (!active || !Double.isFinite(deltaX) || !Double.isFinite(deltaY)) {
 			listYOrigin = null;
 			return;
@@ -758,6 +821,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 
 	@Override
 	public void scrollRows(double rowDelta, long nowMillis) {
+		if (systemCursor && cursorGui == null) return;
 		if (!isListActive() || !Double.isFinite(rowDelta) || rowDelta == 0 || gesture.isBackSideFocused()) return;
 		if (!freeList) resetListYInput();
 		double displayed = visibleWindowStart();
@@ -912,6 +976,10 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 	/** Native input can be unavailable while a still-open selector continues to receive frames. */
 	public void tickAfterContent(long nowMillis, boolean pointerOwned) {
 		if (!active) return;
+		if (systemCursor && (!pointerOwned || cursorGui == null)) {
+			pauseSystemCursor();
+			return;
+		}
 		if (isListActive()) {
 			boolean navigated = wheelClick ? updateButtonHover(false, nowMillis)
 				: radial.updateExternalBack(gesture.isBackSideFocused(), gesture.backStrokeReached(), nowMillis, false, false);
@@ -1014,7 +1082,8 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 			inventory.selectedIndex(), inventory.selectedKey(), wheelReveal.windowStart(), inventory.direction(),
 			inventory.status(), inventory.axisX(), inventory.glideBaseY());
 		return new Snapshot(active, sessionKey, settings, fence,
-			projection == null ? Status.UNKNOWN : projection.status(), radial.snapshot(), inventory, inventoryView(inventory), preciseFrame, viewport);
+			projection == null ? Status.UNKNOWN : projection.status(), radial.snapshot(), inventory, inventoryView(inventory), preciseFrame,
+			viewport, radial.pageGeneration());
 	}
 
 	/** Production live mode starts empty; press-time precise attachments are not installed. */
@@ -1045,10 +1114,19 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		return true;
 	}
 
-	/** Only actually painted active node IDs advance the release payload; disabled paints clear their old action. */
-	public Optional<PreciseFrame> markPresented(Snapshot painted, Set<String> paintedChoiceIds) {
-		if (!active || liveToken == null || painted == null || !sessionKey.equals(painted.sessionKey())
-			|| painted.preciseFrame() == null || painted.preciseFrame() != issuedPreciseFrame
+	public @Nullable Viewport paintedViewport() { return paintedViewport; }
+
+	public boolean onPaintedPage() {
+		return active && paintedViewport != null && paintedPageGeneration == radial.pageGeneration();
+	}
+
+	/** A list can paint without radial IDs. Precise still acknowledges only the individual leaves actually drawn. */
+	public @NotNull Optional<@NotNull PreciseFrame> markPresented(@Nullable Snapshot painted,
+		@NotNull @Unmodifiable Set<@NotNull String> paintedChoiceIds) {
+		if (!active || painted == null || !painted.active() || !sessionKey.equals(painted.sessionKey())) return Optional.empty();
+		paintedViewport = painted.viewport();
+		paintedPageGeneration = painted.pageGeneration();
+		if (liveToken == null || painted.preciseFrame() == null || painted.preciseFrame() != issuedPreciseFrame
 			|| paintedChoiceIds.stream().noneMatch(id -> id.startsWith("precise:")) || !isPreciseSnapshot(painted.radial())
 			|| presentedPreciseFrame != null && painted.preciseFrame().revision() < presentedPreciseFrame.revision()) return Optional.empty();
 		Map<String, CapturedTarget> choices = new LinkedHashMap<>(presentedPreciseFrame == null ? Map.of() : presentedPreciseFrame.choices());
@@ -1097,7 +1175,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 
 	/** Resolve exactly one press on the original surface. Only the runtime may end the hold. */
 	public @NotNull PrimaryPress pressPrimary(long nowMillis, @Nullable InventoryInput input) {
-		if (!active || !wheelClick) return PrimaryPress.IGNORED;
+		if (!active || !wheelClick || systemCursor && cursorGui == null) return PrimaryPress.IGNORED;
 		boolean allowSelection = settings.wheelControlMode() == WheelControlMode.LEFT_CLICK_ONLY;
 		@NotNull PrimaryPress result;
 		if (input instanceof ListHit || input instanceof IntentPress) {
@@ -1136,7 +1214,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 	}
 
 	public @NotNull SelectorIntent<@NotNull R> releaseIntent(long nowMillis, @Nullable InventoryInput input) {
-		if (!active) return new SelectorIntent.None<>();
+		if (!active || systemCursor && cursorGui == null) return new SelectorIntent.None<>();
 		gesture.cancelEdge();
 		@NotNull SelectorIntent<@NotNull R> result = new SelectorIntent.None<>();
 		boolean livePrecise = liveToken != null && isPreciseBranchActive();
@@ -1172,6 +1250,8 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 	public void abort() { opened = true; radial.cancel(); finish(); }
 
 	private void finish() {
+		cursorGui = null;
+		paintedViewport = null;
 		gesture.rebase();
 		resetMapping();
 		pendingItemLanding = null;
@@ -1416,7 +1496,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		itemAnchorY = y;
 		if (!freeList) resetMapping();
 		@NotNull Point landing = turn == null ? origin : new Point(origin.x() + turn.x(), origin.y() + turn.y());
-		if (viewport != null && !viewport.confine(landing).equals(landing)) {
+		if (!systemCursor && viewport != null && !viewport.confine(landing).equals(landing)) {
 			// The outgoing list viewport must not turn a centered entry into a selection.
 			// A Full Mapping turn can demand only the pan reachable with the child centered.
 			pendingItemLanding = new Viewport(viewport.width(), viewport.height(), -origin.x(), -origin.y()).confine(landing);
@@ -1536,7 +1616,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 			list.setWindowStart(exposedWindow(listLayout(), list.selectedIndex()));
 			return;
 		}
-		if (!isListActive() || Double.isFinite(pendingListY)
+		if (systemCursor || !isListActive() || Double.isFinite(pendingListY)
 			|| !Double.isFinite(previous.y())) return;
 		int index = list.selectedIndex();
 		@NotNull SpatialInventoryLayout panel = listLayout();
@@ -1657,9 +1737,9 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 				gesture.begin(list.direction());
 				resetMapping();
 				radial.useExternalSurface();
-				radial.rebase(menu.origin().x(), menu.origin().y(), nowMillis);
+				if (!systemCursor) radial.rebase(menu.origin().x(), menu.origin().y(), nowMillis);
 				listAlignmentPending = !freeList;
-				freeSelectionInitialized = false;
+				freeSelectionInitialized = systemCursor;
 				pendingListY = Double.NaN;
 				inventoryProjectionDirty = true;
 			} else if (userReturn || !listWasActive) {
@@ -1674,7 +1754,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 					@NotNull Point pointer = Objects.requireNonNull(radial.snapshot().pointer());
 					radial.rebase(pointer.x(), pointer.y(), nowMillis);
 				}
-				listAlignmentPending = !freeList || userReturn;
+				listAlignmentPending = !freeList || userReturn && !systemCursor;
 			}
 			itemKey = null;
 			itemAnchorY = Double.NaN;
@@ -1704,6 +1784,10 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 	private void returnToContent(long nowMillis) {
 		SpatialController.@Nullable MenuView parent = activeMenu();
 		if (parent == null || !contentMenu.equals(parent.menuId())) return;
+		if (systemCursor) {
+			radial.waitForSystemCursorMovement();
+			return;
+		}
 		double degrees = freeList ? inventoryEntryBearing : inventoryBearing(parent);
 		if (!Double.isFinite(degrees)) return;
 		double radius = radial.snapshot().deadzone();
