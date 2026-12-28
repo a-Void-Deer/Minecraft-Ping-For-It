@@ -7,6 +7,8 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -234,38 +236,47 @@ class WheelControlModeConfigTest {
 		assertTrue(settings.snapshot().gestureAwarenessEnabled());
 	}
 
-	@Test
-	void sameVersionExplicitFullMappingConflictIsCleanedWithGuardedWriteback(@TempDir Path directory)
-		throws IOException {
-		for (@NotNull WheelControlMode mode : List.of(
-			WheelControlMode.PING_KEY_AND_LEFT_CLICK, WheelControlMode.LEFT_CLICK_ONLY)) {
-			Path path = directory.resolve(mode.name() + ".json");
-			String source = "{\"pingforit-version\":\"" + VERSION + "\",\"wheelOpacity\":88,"
-				+ "\"unknownTop\":{\"nested\":null},\"spatialSelector\":{\"wheelControlMode\":\""
-				+ mode.name() + "\",\"submenuHoverEnabled\":false,"
-				+ "\"inventoryInteractionMode\":\"FULL_MAPPING\",\"unknown\":\"retained\"}}";
-			Files.writeString(path, source, StandardCharsets.UTF_8);
-			@NotNull ConfigHandler<ClientConfig> handler = new ConfigHandler<>(ClientConfig.class, path, VERSION);
-			handler.load();
+	@ParameterizedTest
+	@CsvSource({
+		"LEFT_CLICK_ONLY, FULL_MAPPING, LEFT_CLICK_ONLY",
+		"LEFT_CLICK_ONLY, full_mapping, LEFT_CLICK_ONLY",
+		"left_click_only, FULL_MAPPING, LEFT_CLICK_ONLY",
+		"left_click_only, full_mapping, LEFT_CLICK_ONLY",
+		"PING_KEY_AND_LEFT_CLICK, FULL_MAPPING, PING_KEY_AND_LEFT_CLICK",
+		"PING_KEY_AND_LEFT_CLICK, full_mapping, PING_KEY_AND_LEFT_CLICK",
+		"ping_key_and_left_click, FULL_MAPPING, PING_KEY_AND_LEFT_CLICK",
+		"ping_key_and_left_click, full_mapping, PING_KEY_AND_LEFT_CLICK"
+	})
+	void sameVersionExplicitFullMappingConflictIsCleanedWithGuardedWriteback(
+		@NotNull String rawMode, @NotNull String rawInventory, @NotNull WheelControlMode mode,
+		@TempDir @NotNull Path directory) throws IOException {
+		@NotNull Path path = directory.resolve(rawMode + "-" + rawInventory + ".json");
+		@NotNull String source = "{\"pingforit-version\":\"" + VERSION + "\",\"wheelOpacity\":88,"
+			+ "\"unknownTop\":{\"nested\":null},\"spatialSelector\":{\"wheelControlMode\":\""
+			+ rawMode + "\",\"submenuHoverEnabled\":false,"
+			+ "\"inventoryInteractionMode\":\"" + rawInventory + "\",\"unknown\":\"retained\"}}";
+		Files.writeString(path, source, StandardCharsets.UTF_8);
+		@NotNull ConfigHandler<@NotNull ClientConfig> handler =
+			new ConfigHandler<>(ClientConfig.class, path, VERSION);
+		handler.load();
 
-			@NotNull SpatialSelectorSettings loaded =
-				Objects.requireNonNull(handler.getConfig().getSpatialSelector());
-			assertEquals(mode, loaded.getWheelControlMode());
-			assertEquals(InventoryInteractionMode.FREE, loaded.getInventoryInteractionMode());
-			@NotNull JsonObject saved = JsonParser.parseString(Files.readString(path)).getAsJsonObject();
-			@NotNull JsonObject selector = saved.getAsJsonObject("spatialSelector");
-			assertEquals(mode.name(), selector.get("wheelControlMode").getAsString());
-			assertEquals(InventoryInteractionMode.FREE.name(),
-				selector.get("inventoryInteractionMode").getAsString());
-			assertFalse(selector.get("submenuHoverEnabled").getAsBoolean());
-			assertEquals("retained", selector.get("unknown").getAsString());
-			assertTrue(saved.getAsJsonObject("unknownTop").get("nested").isJsonNull());
-			assertEquals(88, saved.get("wheelOpacity").getAsInt());
+		@NotNull SpatialSelectorSettings loaded =
+			Objects.requireNonNull(handler.getConfig().getSpatialSelector());
+		assertEquals(mode, loaded.getWheelControlMode());
+		assertEquals(InventoryInteractionMode.FREE, loaded.getInventoryInteractionMode());
+		@NotNull JsonObject saved = JsonParser.parseString(Files.readString(path)).getAsJsonObject();
+		@NotNull JsonObject selector = saved.getAsJsonObject("spatialSelector");
+		assertEquals(mode.name(), selector.get("wheelControlMode").getAsString());
+		assertEquals(InventoryInteractionMode.FREE.name(),
+			selector.get("inventoryInteractionMode").getAsString());
+		assertFalse(selector.get("submenuHoverEnabled").getAsBoolean());
+		assertEquals("retained", selector.get("unknown").getAsString());
+		assertTrue(saved.getAsJsonObject("unknownTop").get("nested").isJsonNull());
+		assertEquals(88, saved.get("wheelOpacity").getAsInt());
 
-			String normalized = Files.readString(path);
-			assertTrue(handler.saveSafely());
-			assertEquals(normalized, Files.readString(path), "a repeated save is a no-op");
-		}
+		@NotNull String normalized = Files.readString(path);
+		assertTrue(handler.saveSafely());
+		assertEquals(normalized, Files.readString(path), "a repeated save is a no-op");
 	}
 
 	@Test
@@ -275,6 +286,12 @@ class WheelControlModeConfigTest {
 			"{\"wheelControlMode\":\"PING_KEY_ONLY\",\"inventoryInteractionMode\":\"FULL_MAPPING\"}",
 			"{\"wheelControlMode\":\"LEFT_CLICK_ONLY\",\"inventoryInteractionMode\":\"FREE\"}",
 			"{\"wheelControlMode\":\"LEFT_CLICK_ONLY\"}",
+			"{\"wheelControlMode\":\"ping_key_only\",\"inventoryInteractionMode\":\"FULL_MAPPING\"}",
+			"{\"wheelControlMode\":\"left_click_only\",\"inventoryInteractionMode\":\"FREE\"}",
+			"{\"wheelControlMode\":\"left_click_only\"}",
+			"{\"wheelControlMode\":\"Left_Click_Only\",\"inventoryInteractionMode\":\"FULL_MAPPING\"}",
+			"{\"wheelControlMode\":\"LEFT_CLICK_ONLY\",\"inventoryInteractionMode\":\"free\"}",
+			"{\"wheelControlMode\":\"LEFT_CLICK_ONLY\",\"inventoryInteractionMode\":\"Full_Mapping\"}",
 			"{\"wheelControlMode\":\"unknown\",\"inventoryInteractionMode\":\"FULL_MAPPING\"}",
 			"{\"inventoryInteractionMode\":\"FULL_MAPPING\"}");
 		int index = 0;

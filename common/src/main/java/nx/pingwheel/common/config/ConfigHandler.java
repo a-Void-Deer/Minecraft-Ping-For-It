@@ -692,28 +692,20 @@ public class ConfigHandler <T extends IConfig> {
 	 * inventory interaction. Unknown, missing and future-version shapes keep their
 	 * existing handling and protection.
 	 */
-	private static @Nullable String normalizeWheelControlInventoryConflict(@NotNull JsonObject root) {
+	private @Nullable String normalizeWheelControlInventoryConflict(@NotNull JsonObject root) {
 		@Nullable JsonElement selectorElement = root.get("spatialSelector");
 		if (selectorElement == null || !selectorElement.isJsonObject()) return null;
 		@NotNull JsonObject selector = selectorElement.getAsJsonObject();
 		@Nullable JsonElement modeElement = selector.get("wheelControlMode");
-		if (modeElement == null || !modeElement.isJsonPrimitive()
-			|| !modeElement.getAsJsonPrimitive().isString()) {
-			return null;
-		}
-		@NotNull WheelControlMode mode;
-		try {
-			mode = WheelControlMode.valueOf(modeElement.getAsString());
-		} catch (IllegalArgumentException ignored) {
-			return null;
-		}
-		if (!mode.usesWheelClick()) return null;
+		if (!isString(modeElement)) return null;
+		// Use the same Gson enum decoder as typed loading so accepted spellings stay aligned.
+		@Nullable WheelControlMode mode = gson.fromJson(modeElement, WheelControlMode.class);
+		if (mode == null || !mode.usesWheelClick()) return null;
 		@Nullable JsonElement interactionElement = selector.get("inventoryInteractionMode");
-		if (interactionElement == null || !interactionElement.isJsonPrimitive()
-			|| !interactionElement.getAsJsonPrimitive().isString()
-			|| !InventoryInteractionMode.FULL_MAPPING.name().equals(interactionElement.getAsString())) {
-			return null;
-		}
+		if (!isString(interactionElement)) return null;
+		@Nullable InventoryInteractionMode interaction =
+			gson.fromJson(interactionElement, InventoryInteractionMode.class);
+		if (interaction != InventoryInteractionMode.FULL_MAPPING) return null;
 		selector.addProperty("inventoryInteractionMode", InventoryInteractionMode.FREE.name());
 		return "spatialSelector.inventoryInteractionMode forced to FREE under " + mode.name();
 	}
