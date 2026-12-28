@@ -28,6 +28,8 @@ public abstract class MouseHandlerMixin implements WheelMouseCapture.MouseState 
 	@Shadow @Final private Minecraft minecraft;
 	@Shadow private double accumulatedDX;
 	@Shadow private double accumulatedDY;
+	@Shadow private double xpos;
+	@Shadow private double ypos;
 	@Shadow private boolean ignoreFirstMove;
 	@Shadow private boolean mouseGrabbed;
 	@Unique private double pingforit$pendingYawDegrees;
@@ -196,4 +198,6 @@ public abstract class MouseHandlerMixin implements WheelMouseCapture.MouseState 
 	}
 	@Override
 	public void pingforit$clearAccumulatedMovement() { accumulatedDX = 0; accumulatedDY = 0; }
+	@Override
+	public void pingforit$syncAbsolutePosition(double x, double y) { xpos = x; ypos = y; }
 }

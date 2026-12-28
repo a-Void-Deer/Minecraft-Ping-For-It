@@ -58,12 +58,18 @@ class NativeSelectorMixinContractTest {
 		}
 		for (String method : List.of("grabMouse", "releaseMouse", "cursorEntered", "setIgnoreFirstMove"))
 			assertEquals(void.class, MouseHandler.class.getDeclaredMethod(method).getReturnType());
-		for (String field : List.of("accumulatedDX", "accumulatedDY")) {
+		for (@NotNull String field : List.of("accumulatedDX", "accumulatedDY", "xpos", "ypos")) {
 			assertEquals(double.class, MouseHandler.class.getDeclaredField(field).getType());
 			assertTrue(bridge.fields.stream().anyMatch(value -> value.name.equals(field) && value.desc.equals("D")));
 		}
-		assertFalse(bridge.fields.stream().anyMatch(field -> field.name.equals("xpos") || field.name.equals("ypos")),
-			"scoped disabled release leaves vanilla's centered position bookkeeping intact");
+		for (@NotNull String coordinate : List.of("xpos", "ypos")) {
+			@NotNull @Unmodifiable List<@NotNull String> writers = bridge.methods.stream()
+				.filter(hook -> fieldReads(hook).stream().anyMatch(field -> field.getOpcode() == Opcodes.PUTFIELD
+					&& field.owner.equals(bridge.name) && field.name.equals(coordinate)))
+				.map(hook -> hook.name).toList();
+			assertEquals(List.of("pingforit$syncAbsolutePosition"), writers,
+				"only explicit system cursor synchronization may write vanilla's " + coordinate);
+		}
 		assertTrue(WheelMouseCapture.MouseState.class.isAssignableFrom(MouseHandlerMixin.class));
 	}
 	@Test void cursorEntryHookUsesOwnershipAwareDelegateWithoutCancellingVanillaIgnoreFirstMove() throws Exception {

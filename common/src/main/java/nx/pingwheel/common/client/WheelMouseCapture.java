@@ -24,6 +24,7 @@ public final class WheelMouseCapture {
 	/** Implemented by the mouse mixin, including for native-only capture transitions. */
 	public interface MouseState {
 		void pingforit$clearAccumulatedMovement();
+		void pingforit$syncAbsolutePosition(double x, double y);
 	}
 
 	/** Reset before native changes and sample the settled position afterwards. */
@@ -49,11 +50,12 @@ public final class WheelMouseCapture {
 		default int windowHeight() { return 0; }
 		default boolean requiresMove() { return false; }
 		default void setCursorPosition(double x, double y) {}
+		void syncAbsolutePosition(double x, double y);
 		default NativeSelectorInput.@Nullable CursorRead readCursor() { return null; }
 		/** Same position-before-mode ordering as InputConstants. */
 		default void applyCursorMode(int mode, double x, double y) { setCursorMode(mode); }
 		default void beforeTransition() {}
-		default void afterTransition() {}
+		NativeSelectorInput.@Nullable CursorRead afterTransition(boolean systemAcquisition);
 	}
 
 	private record MinecraftMouseAccess(@NotNull Minecraft game, @NotNull InputTransition input) implements MouseAccess {
@@ -67,6 +69,7 @@ public final class WheelMouseCapture {
 		public int windowHeight() { return game.getWindow().getScreenHeight(); }
 		public boolean requiresMove() { return GLFW.glfwGetPlatform() == GLFW.GLFW_PLATFORM_WAYLAND; }
 		public void setCursorPosition(double x, double y) { GLFW.glfwSetCursorPos(window(), x, y); }
+		public void syncAbsolutePosition(double x, double y) { ((MouseState) game.mouseHandler).pingforit$syncAbsolutePosition(x, y); }
 		public int cursorMode() {
 			int mode = GLFW.glfwGetInputMode(window(), GLFW.GLFW_CURSOR);
 			return mode > 0 ? mode : CURSOR_MODE_UNKNOWN;
@@ -87,11 +90,12 @@ public final class WheelMouseCapture {
 				return new NativeSelectorInput.CursorRead(x.get(0), y.get(0), hovered, requiresMove);
 			}
 		}
-		public void afterTransition() {
+		public NativeSelectorInput.@Nullable CursorRead afterTransition(boolean systemAcquisition) {
 			clearLook();
-			if (window() == 0L) return;
-			NativeSelectorInput.@NotNull CursorRead settled = position(window(), false, false);
+			if (window() == 0L) return null;
+			NativeSelectorInput.@NotNull CursorRead settled = systemAcquisition ? readCursor() : position(window(), false, false);
 			input.after(settled.x(), settled.y());
+			return settled;
 		}
 	}
 
@@ -104,6 +108,7 @@ public final class WheelMouseCapture {
 	private long ownershipVersion;
 	/** Consumed by the HEAD hook of exactly the vanilla call we requested. */
 	private @NotNull Action expectedCapture = Action.NONE;
+	private @Nullable MouseAccess restoringGrab;
 	private static final @NotNull ThreadLocal<@Nullable SelectorRelease> SELECTOR_RELEASE = new ThreadLocal<>();
 	private static final @NotNull ThreadLocal<@NotNull Integer> RELEASE_DEPTH = ThreadLocal.withInitial(() -> 0);
 	private record SelectorRelease(@NotNull WheelMouseCapture owner, @NotNull MouseAccess mouse, long window,
@@ -193,13 +198,15 @@ public final class WheelMouseCapture {
 		if (depth <= 0) RELEASE_DEPTH.remove(); else RELEASE_DEPTH.set(depth);
 	}
 
-	private void transition(@NotNull MouseAccess mouse, @NotNull Runnable change) {
+	private NativeSelectorInput.@Nullable CursorRead transition(@NotNull MouseAccess mouse, @NotNull Runnable change) {
+		NativeSelectorInput.@Nullable CursorRead settled;
 		transitionDepth++;
 		try { mouse.beforeTransition(); change.run(); }
 		finally {
 			transitionDepth--;
-			mouse.afterTransition();
+			settled = mouse.afterTransition(ownedMode == CURSOR_MODE_NORMAL);
 		}
+		return settled;
 	}
 
 	private void vanillaCapture(@NotNull Action action, @NotNull Runnable change) {
@@ -255,7 +262,8 @@ public final class WheelMouseCapture {
 			@Nullable SelectorRelease previous = SELECTOR_RELEASE.get();
 			long window = mouse.window();
 			SELECTOR_RELEASE.set(new SelectorRelease(this, mouse, window, version, releaseDepth + 1, systemCursor));
-			try { transition(mouse, () -> {
+			NativeSelectorInput.@Nullable CursorRead settled;
+			try { settled = transition(mouse, () -> {
 				if (version == ownershipVersion && mouse.window() == window && mouse.grabbed() && !mouse.screenOpen() && mouse.focused()
 					&& (!systemCursor || canAcquireSystemCursor(mouse)))
 					vanillaCapture(Action.RELEASE, mouse::release);
@@ -265,32 +273,39 @@ public final class WheelMouseCapture {
 				if (releaseDepth == 0) RELEASE_DEPTH.remove(); else RELEASE_DEPTH.set(releaseDepth);
 				if (previous == null) SELECTOR_RELEASE.remove(); else SELECTOR_RELEASE.set(previous);
 			}
-			if (version == ownershipVersion) {
-				if (!holdsCursor(mouse) || mouse.screenOpen() || !mouse.focused()) {
-					endOwnership(mouse, true);
-				} else {
-					logger.debug("The wheel capture released the mouse grab so the selector can use the free cursor.");
-				}
-			}
+			finishAcquisition(mouse, version, settled);
 		} else if (ownedMode == CURSOR_MODE_UNKNOWN && !acquisitionSuppressed && (systemCursor || mouse.cursorMode() == CURSOR_MODE_NORMAL)) {
 			ownedWindow = mouse.window();
 			ownedMode = systemCursor ? CURSOR_MODE_NORMAL : CURSOR_MODE_DISABLED;
 			long version = ++ownershipVersion;
-			transition(mouse, () -> {
+			NativeSelectorInput.@Nullable CursorRead settled = transition(mouse, () -> {
 				if (systemCursor) centerSystemCursor(mouse, version);
 				else if (version == ownershipVersion && mouse.window() == ownedWindow && !mouse.grabbed()
 					&& !mouse.screenOpen() && mouse.focused() && mouse.cursorMode() == CURSOR_MODE_NORMAL)
 					mouse.setCursorMode(CURSOR_MODE_DISABLED);
 			});
-			if (version == ownershipVersion) {
-				if (!holdsCursor(mouse) || mouse.screenOpen() || !mouse.focused()) {
-					endOwnership(mouse, true);
-				} else if (systemCursor) {
-					logger.debug("The wheel capture took ownership of the free system cursor for the open selector.");
-				} else {
-					logger.debug("The wheel capture disabled the native cursor for the open selector.");
-				}
-			}
+			finishAcquisition(mouse, version, settled);
+		}
+	}
+
+	private void finishAcquisition(@NotNull MouseAccess mouse, long version, NativeSelectorInput.@Nullable CursorRead settled) {
+		if (version != ownershipVersion) return;
+		if (!holdsCursor(mouse) || mouse.screenOpen() || !mouse.focused()) {
+			endOwnership(mouse, true);
+			return;
+		}
+		// X11 may warp without onMove. A keyboard-opened screen needs the actual window position,
+		// not the requested center, even when placement was ignored. Never synthesize movement.
+		if (ownedMode == CURSOR_MODE_NORMAL && settled != null && settled.hovered() && !settled.requiresMove()
+			&& settled.x() >= 0 && settled.x() < mouse.windowWidth() && settled.y() >= 0 && settled.y() < mouse.windowHeight()) {
+			mouse.syncAbsolutePosition(settled.x(), settled.y());
+		}
+		if (releasedByWheel) {
+			logger.debug("The wheel capture released the mouse grab so the selector can use the free cursor.");
+		} else if (ownedMode == CURSOR_MODE_NORMAL) {
+			logger.debug("The wheel capture took ownership of the free system cursor for the open selector.");
+		} else {
+			logger.debug("The wheel capture disabled the native cursor for the open selector.");
 		}
 	}
 
@@ -323,6 +338,9 @@ public final class WheelMouseCapture {
 	public void vanillaCaptureChanged(boolean grabbing) {
 		@NotNull Action action = grabbing ? Action.GRAB : Action.RELEASE;
 		if (expectedCapture == action) { expectedCapture = Action.NONE; return; }
+		// grabMouse calls setScreen(null), which re-enters grabMouse after the flag is set.
+		// Only that already-grabbed no-op is harmless; a release or a fresh grab still fences us.
+		if (grabbing && restoringGrab != null && restoringGrab.grabbed()) return;
 		if (ownedMode == CURSOR_MODE_UNKNOWN && !releasedByWheel && !isTransitioning()) return;
 		clearClaims();
 	}
@@ -359,7 +377,10 @@ public final class WheelMouseCapture {
 			// Re-check after a potentially reentrant native mode write: never grab over a newer owner.
 			if (reclaim && version == ownershipVersion && mouse.window() == window && mouse.focused()
 				&& !mouse.screenOpen() && !mouse.grabbed() && mouse.cursorMode() == CURSOR_MODE_NORMAL) {
-				restoreGrab(mouse, window, version, systemCursor);
+				@Nullable MouseAccess previous = restoringGrab;
+				restoringGrab = mouse;
+				try { restoreGrab(mouse, window, version, systemCursor); }
+				finally { restoringGrab = previous; }
 				if (version == ownershipVersion && mouse.window() == window && mouse.grabbed())
 					logger.debug("The wheel capture restored the vanilla mouse grab after selector ownership ended.");
 			}
