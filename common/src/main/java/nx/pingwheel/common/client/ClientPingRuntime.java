@@ -1753,12 +1753,20 @@ public final class ClientPingRuntime {
 		if (selectorInput != null) selectorInput.rePrime();
 		gestureSkipHold.rePrime();
 	}
+	/** Vanilla resets relative mouse travel on resize, but a stationary system cursor can still be reliable. */
+	public void onMouseDisplayResized() {
+		@Nullable NativeSelectorInput input = selectorInput;
+		NativeSelectorInput.@Nullable Frame previous = lastSelectorFrame;
+		if (input != null && systemCursorWheelOpen() && previous != null && ownsPointer(previous)
+			&& interactionAccess.matchesMouseWindow(previous.window(), true)) {
+			input.discardSystemCursorMotion();
+		} else if (selectorInput == input) rePrimeSelectorInput();
+	}
 	/** Entry can precede a pending real position callback; validate ownership without replacing its baseline. */
 	public void onMouseCursorEntered() { synchronizeNativeInput(); }
 	public void onMouseCursorBoundary(long window, boolean entered) {
 		if (window == 0 || !systemCursorWheelOpen() || !interactionAccess.matchesMouseWindow(window, false)) return;
 		if (selectorInput != null) selectorInput.onCursorBoundary(window, entered);
-		if (!entered && selector != null) selector.pauseSystemCursor();
 	}
 	public void onMouseWindowFocusLost(long window) {
 		if (window != 0 && systemCursorWheelOpen() && interactionAccess.matchesMouseWindow(window, false)) abort();

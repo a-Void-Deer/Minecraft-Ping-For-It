@@ -4,11 +4,13 @@ import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.MouseHandler;
 import nx.pingwheel.common.CommonClient;
+import nx.pingwheel.common.client.ClientPingRuntime;
 import nx.pingwheel.common.client.WheelMouseCapture;
 import nx.pingwheel.common.client.input.LookInputTracker;
 import nx.pingwheel.common.util.InputUtils;
 import nx.pingwheel.common.util.ToggleInputState;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -181,9 +183,10 @@ public abstract class MouseHandlerMixin implements WheelMouseCapture.MouseState 
 		CommonClient.INSTANCE.onMouseCaptureChanged();
 	}
 	@Inject(method = "setIgnoreFirstMove", at = @At("HEAD"))
-	private void pingforit$reprime(CallbackInfo callback) {
+	private void pingforit$reprime(@NotNull CallbackInfo callback) {
 		CommonClient.INSTANCE.onLookInputReset();
-		CommonClient.INSTANCE.onMouseCaptureChanged();
+		@Nullable ClientPingRuntime runtime = CommonClient.INSTANCE.getPingRuntime();
+		if (runtime != null) runtime.onMouseDisplayResized();
 	}
 	@Inject(method = "cursorEntered", at = @At("HEAD"))
 	private void pingforit$cursorEntered(CallbackInfo callback) {

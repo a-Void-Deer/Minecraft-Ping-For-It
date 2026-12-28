@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.KeyboardHandler;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.MouseHandler;
 import net.minecraft.client.gui.screens.Screen;
 import nx.pingwheel.common.CommonClient;
@@ -83,13 +84,31 @@ class NativeSelectorMixinContractTest {
 			&& call.name.equals("onMouseCursorEntered") && call.desc.equals("()V")));
 		assertFalse(calls.stream().anyMatch(call -> call.name.equals("onMouseCaptureChanged")), "entry is not a capture reset");
 		assertEquals(void.class, ClientPingRuntime.class.getDeclaredMethod("onMouseCursorEntered").getReturnType());
-		var resets = bridge.methods.stream().filter(method -> annotations(method.visibleAnnotations, method.invisibleAnnotations).stream()
-			.anyMatch(annotation -> annotation.desc.equals("Lorg/spongepowered/asm/mixin/injection/Inject;")
-				&& ((List<?>) value(annotation, "method")).contains("setIgnoreFirstMove"))).toList();
+	}
+	@Test void displayResizeAndRealGrabTransitionsUseSeparateSelectorResets() throws Exception {
+		@NotNull ClassNode bridge = readClass(MouseHandlerMixin.class, "MouseHandlerMixin.class");
+		@NotNull MethodNode resize = method(readClass(Minecraft.class, "Minecraft.class"), "resizeDisplay");
+		assertTrue(calls(resize).stream().anyMatch(call -> call.owner.equals("net/minecraft/client/MouseHandler")
+			&& call.name.equals("setIgnoreFirstMove") && call.desc.equals("()V")));
+		@NotNull @Unmodifiable List<@NotNull MethodNode> resets = bridge.methods.stream()
+			.filter(method -> annotations(method.visibleAnnotations, method.invisibleAnnotations).stream()
+				.anyMatch(annotation -> annotation.desc.equals("Lorg/spongepowered/asm/mixin/injection/Inject;")
+					&& ((List<?>) value(annotation, "method")).contains("setIgnoreFirstMove"))).toList();
 		assertEquals(1, resets.size());
-		assertTrue(java.util.stream.StreamSupport.stream(resets.getFirst().instructions.spliterator(), false)
-			.anyMatch(instruction -> instruction instanceof MethodInsnNode call && call.name.equals("onMouseCaptureChanged")),
-			"explicit resets retain the old re-prime delegate");
+		@NotNull MethodNode display = resets.getFirst();
+		assertEquals("HEAD", atValue(display));
+		assertNull(value(inject(display), "cancellable"));
+		assertTrue(calls(display).stream().anyMatch(call -> call.owner.equals("nx/pingwheel/common/client/ClientPingRuntime")
+			&& call.name.equals("onMouseDisplayResized") && call.desc.equals("()V")));
+		assertFalse(calls(display).stream().anyMatch(call -> call.name.equals("onMouseCaptureChanged")
+			|| call.name.equals("rePrimeSelectorInput")), "display resize must not invalidate a stationary Wayland cursor");
+		for (@NotNull String hook : List.of("pingforit$afterWarp", "pingforit$afterRelease")) {
+			@NotNull MethodNode capture = method(bridge, hook);
+			assertEquals(List.of(hook.equals("pingforit$afterWarp") ? "grabMouse" : "releaseMouse"), value(inject(capture), "method"));
+			assertEquals("TAIL", atValue(capture));
+			assertTrue(calls(capture).stream().anyMatch(call -> call.owner.equals("nx/pingwheel/common/CommonClient")
+				&& call.name.equals("onMouseCaptureChanged") && call.desc.equals("()V")));
+		}
 	}
 	@Test void windowHooksObserveBothEntryEdgesAndPostVanillaFocusLossWithoutReplacingCallbacks() throws Exception {
 		@NotNull ClassNode window = readClass(Window.class, "Window.class");

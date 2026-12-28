@@ -730,6 +730,62 @@ class ClientPingRuntimeInteractionTest {
 		assertTrue(f.creates().isEmpty()); assertTrue(f.validations.isEmpty());
 	}
 
+	@Test void sameWindowDisplayResizeReprojectsAndConfirmsAStationaryWaylandCursor() {
+		@NotNull Fixture f = systemCursorFixture();
+		f.access.cursor = new NativeSelectorInput.CursorRead(1000, 500, true, true);
+		f.press(0); f.frame(250, true);
+		assertNull(f.menu().focusId());
+		f.runtime.onMouseMove(1, 1000, 500); f.frame(260, true); f.paint(); f.release(265);
+		assertEquals(new SpatialController.Point(0, -100), f.snapshot().radial().pointer());
+		assertEquals("danger", f.menu().focusId());
+		int reads = f.access.cursorReads;
+		f.access.frame = new NativeSelectorInput.Frame(1, 2000, 1400, 500, 350, true, false);
+		f.runtime.onMouseDisplayResized();
+		assertEquals(reads, f.access.cursorReads, "resize is neither a poll nor an input frame");
+		f.frame(270, false); f.paint();
+		assertEquals(new SpatialController.Point(0, -50), f.snapshot().radial().pointer());
+		assertEquals("danger", f.menu().focusId());
+		f.click(280);
+		assertEquals(1, f.creates().size()); assertEquals("danger", f.creates().getFirst().pingType());
+	}
+
+	@ParameterizedTest @ValueSource(strings = {"window", "handoff", "capture", "reentry"})
+	void displayNotificationCannotCarryWaylandFreshnessAcrossInputLoss(@NotNull String interruption) {
+		@NotNull Fixture f = systemCursorFixture();
+		f.access.cursor = new NativeSelectorInput.CursorRead(1000, 500, true, true);
+		f.press(0); f.frame(250, true); f.runtime.onMouseMove(1, 1000, 500); f.frame(260, true); f.paint();
+		assertEquals("danger", f.menu().focusId());
+		NativeSelectorInput.@NotNull Frame original = f.access.frame;
+		switch (interruption) {
+			case "window" -> f.access.frame = new NativeSelectorInput.Frame(2, 2000, 1400, 500, 350, true, false);
+			case "handoff" -> f.access.nativeOwned = false;
+			case "capture" -> f.runtime.onVanillaMouseCaptureChanged(true);
+			case "reentry" -> f.runtime.onMouseCursorBoundary(1, false);
+			default -> fail(interruption);
+		}
+		f.runtime.onMouseDisplayResized();
+		f.access.frame = original; f.access.nativeOwned = true;
+		if (interruption.equals("reentry")) f.runtime.onMouseCursorBoundary(1, true);
+		f.frame(270, true); f.paint(); f.click(280);
+		assertNull(f.menu().focusId()); assertTrue(f.creates().isEmpty());
+		f.runtime.onMouseMove(1, 1000, 500); f.click(290);
+		assertEquals("danger", f.creates().getFirst().pingType());
+	}
+
+	@Test void invalidSystemMotionPausesTheOwnedSessionButNotAForeignWindow() {
+		@NotNull Fixture f = systemCursorFixture();
+		f.access.cursor = new NativeSelectorInput.CursorRead(1000, 500, true, true);
+		f.press(0); f.frame(250, true); f.runtime.onMouseMove(1, 1000, 500); f.frame(260, true); f.paint();
+		f.runtime.onMouseMove(2, Double.NaN, 500);
+		assertEquals("danger", f.menu().focusId());
+		f.runtime.onMouseMove(1, Double.NaN, 500);
+		assertNull(f.menu().focusId(), "no frame or poll is needed to clear pointing");
+		f.click(270); f.scroll(-1, 275);
+		assertTrue(f.creates().isEmpty()); assertTrue(f.access.systemCursor);
+		f.runtime.onMouseMove(1, 1000, 500); f.click(280);
+		assertEquals("danger", f.creates().getFirst().pingType());
+	}
+
 	@Test void systemClickUsesThePaintedOffsetRatherThanAnUnpaintedPan() {
 		@NotNull Fixture f = systemCursorFixture();
 		f.press(0); f.frame(250, true); f.paint();
@@ -2156,14 +2212,21 @@ class ClientPingRuntimeInteractionTest {
 		assertTrue(f.creates().isEmpty());
 	}
 
-	@Test void systemCursorExitAndReentryBetweenFramesDiscardEdgeScrollTime() {
+	@ParameterizedTest @ValueSource(booleans = {false, true})
+	void systemCursorExitAndReentryBetweenFramesDiscardEdgeScrollTime(boolean dragWithoutLeave) {
 		@NotNull Fixture f = openSystemCursorList();
-		f.access.cursor = new NativeSelectorInput.CursorRead(1000, 1398, true, false);
+		f.access.cursor = new NativeSelectorInput.CursorRead(1000, 1398, true, dragWithoutLeave);
+		if (dragWithoutLeave) f.runtime.onMouseMove(1, 1000, 1398);
 		f.frame(300, false); f.frame(350, false);
 		double before = f.snapshot().inventory().windowStart();
 		assertTrue(before > 0);
-		f.runtime.onMouseCursorBoundary(1, false);
-		f.runtime.onMouseCursorBoundary(1, true);
+		if (dragWithoutLeave) {
+			f.runtime.onMouseMove(1, 1000, 1401);
+			f.runtime.onMouseMove(1, 1000, 1398);
+		} else {
+			f.runtime.onMouseCursorBoundary(1, false);
+			f.runtime.onMouseCursorBoundary(1, true);
+		}
 		f.frame(1000, false);
 		f.assertWindow(before);
 		f.frame(1050, false);
@@ -2217,6 +2280,9 @@ class ClientPingRuntimeInteractionTest {
 		assertNull(f.menu().focusId(), "the position is real but the movement predates the return");
 		f.paint(); f.click(320);
 		assertTrue(f.menu().menuId().endsWith(":content"));
+		f.access.cursor = new NativeSelectorInput.CursorRead(795, 905, true, false);
+		f.runtime.onMouseMove(1, 795, 905); f.runtime.onMouseDisplayResized(); f.click(325);
+		assertTrue(f.menu().menuId().endsWith(":content"), "resize discards prior movement even if GUI dimensions did not change");
 		f.access.cursor = new NativeSelectorInput.CursorRead(790, 910, true, false);
 		f.runtime.onMouseMove(1, 790, 910); f.click(330);
 		assertEquals(1, f.snapshot().radial().menus().size(), "fresh movement lets Back return to the root");
@@ -3134,6 +3200,9 @@ class ClientPingRuntimeInteractionTest {
 		f.runtime.rePrimeSelectorInput(); f.move(1000, 1000, 280);
 		assertEquals(new SpatialController.Point(13, -3), f.snapshot().radial().pointer());
 		f.move(3, 2, 290); assertEquals(new SpatialController.Point(16, -1), f.snapshot().radial().pointer());
+		f.runtime.onMouseDisplayResized(); f.move(1000, 1000, 300);
+		assertEquals(new SpatialController.Point(16, -1), f.snapshot().radial().pointer());
+		f.move(2, 1, 310); assertEquals(new SpatialController.Point(18, 0), f.snapshot().radial().pointer());
 	}
 	@Test void cursorEntryDuringNativeHandoffOrInvalidFrameClearsTheRuntimeBaselineWithoutMovementCallback() {
 		Fixture f = new Fixture(); f.press(0); f.frame(250, true); f.prime(); f.move(10, 5, 260);

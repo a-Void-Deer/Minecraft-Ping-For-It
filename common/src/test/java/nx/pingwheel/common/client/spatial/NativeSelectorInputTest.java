@@ -38,8 +38,10 @@ class NativeSelectorInputTest {
 	private static final class Sink implements NativeSelectorInput.Sink {
 		final List<SpatialController.Point> moves = new ArrayList<>();
 		final List<Double> rows = new ArrayList<>();
+		int pauses;
 		public void moveGui(double x, double y, long now) { moves.add(new SpatialController.Point(x, y)); }
 		public void scrollRows(double delta, long now) { rows.add(delta); }
+		@Override public void pauseSystemCursor() { pauses++; }
 	}
 	private static NativeSelectorInput.Frame frame(int width, int guiWidth, boolean focused, boolean grabbed) {
 		return new NativeSelectorInput.Frame(7, width, 800, guiWidth, 400, focused, grabbed);
@@ -166,6 +168,45 @@ class NativeSelectorInputTest {
 		assertNotNull(input.sampleSystemCursor(rescaled, fresh));
 		input.rePrime();
 		assertNull(input.sampleSystemCursor(rescaled, fresh));
+	}
+
+	@Test void displayNotificationDiscardsBothAxesWithoutGrantingOrRevokingWaylandFreshness() {
+		@NotNull NativeSelectorInput input = new NativeSelectorInput(new Sink());
+		@NotNull Frame current = frame(1200, 600, true, false);
+		@NotNull CursorRead read = new CursorRead(600, 400, true, true);
+		input.open(true);
+		input.discardSystemCursorMotion();
+		assertNull(input.sampleSystemCursor(current, read));
+		input.onMove(7, 600, 400, current, 1);
+		assertNotNull(input.sampleSystemCursor(current, read));
+		input.onMove(7, 602, 404, current, 2);
+		input.discardSystemCursorMotion();
+		assertEquals(new CursorSample(301, 202, false, false),
+			input.sampleSystemCursor(current, new CursorRead(602, 404, true, true)));
+		input.onMove(7, 600, 400, current, 3);
+		assertEquals(new CursorSample(300, 200, true, true), input.sampleSystemCursor(current, read));
+	}
+
+	@ParameterizedTest @CsvSource({"-1,400", "1200,400", "600,-1", "600,800", "NaN,400", "600,Infinity"})
+	void onlyOwnedInvalidSystemMotionPausesImmediatelyAndInBoundsMotionCanResume(double x, double y) {
+		@NotNull Sink sink = new Sink();
+		@NotNull NativeSelectorInput input = new NativeSelectorInput(sink);
+		@NotNull Frame current = frame(1200, 600, true, false);
+		@NotNull CursorRead read = new CursorRead(600, 400, true, true);
+		input.open(true);
+		assertFalse(input.onMove(7, x, y, new Frame(7, 1200, 800, 600, 400, true, false, false), 0));
+		input.onMove(7, 600, 400, current, 1);
+		assertNotNull(input.sampleSystemCursor(current, read));
+		assertFalse(input.onMove(8, x, y, current, 2));
+		assertEquals(0, sink.pauses);
+		assertNotNull(input.sampleSystemCursor(current, read));
+		assertTrue(input.onMove(7, x, y, current, 3));
+		assertEquals(1, sink.pauses, "pause at the callback, not the next poll");
+		assertTrue(input.ownsInput());
+		assertNull(input.sampleSystemCursor(current, read));
+		input.onMove(7, 600, 400, current, 4);
+		assertEquals(new CursorSample(300, 200, false, false), input.sampleSystemCursor(current, read));
+		assertTrue(sink.moves.isEmpty());
 	}
 
 	@Test void nativeOwnershipGatesMovementAndEveryScrollWithoutChangingVanillaCapture() {

@@ -21,6 +21,8 @@ public final class NativeSelectorInput {
 		default void resetPointerInput() {}
 		/** Initial capture can reset native coordinates several times before the first owned position. */
 		default void beginPointerInput() { resetPointerInput(); }
+		/** Motion can leave the window during a drag without a separate cursor-leave callback. */
+		default void pauseSystemCursor() {}
 	}
 
 	public record VerticalMotion(double previous, double current, @NotNull Frame frame) {
@@ -90,8 +92,11 @@ public final class NativeSelectorInput {
 		else sink.resetPointerInput();
 	}
 	private void resetPosition() {
-		primed = receivedMove = movedX = movedY = false;
+		primed = receivedMove = false;
+		discardSystemCursorMotion();
 	}
+	/** A display notification alone invalidates pending travel, not the last in-window Wayland move. */
+	public void discardSystemCursorMotion() { movedX = movedY = false; }
 	public boolean ownsInput() { return owned; }
 
 	/** Sample the settled native virtual coordinates so the first actual movement is not discarded. */
@@ -123,6 +128,7 @@ public final class NativeSelectorInput {
 		if (!owned || !systemCursor || window == 0 || frame != null && frame.window() != window) return;
 		outsideWindow = entered ? 0 : window;
 		resetPosition();
+		if (!entered) sink.pauseSystemCursor();
 	}
 
 	private boolean insideWindow(double x, double y, @NotNull Frame current) {
@@ -155,7 +161,12 @@ public final class NativeSelectorInput {
 		synchronize(current);
 		if (window != current.window() || !accepts(current)) return false;
 		if (systemCursor) {
-			if (!insideWindow(x, y, current)) { resetPosition(); return true; }
+			if (!insideWindow(x, y, current)) {
+				// Unlike an explicit leave, a drag outside can return without an enter callback.
+				resetPosition();
+				sink.pauseSystemCursor();
+				return true;
+			}
 			receivedMove = true;
 			movedX |= primed && x != lastX;
 			movedY |= primed && y != lastY;
