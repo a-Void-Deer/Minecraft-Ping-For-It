@@ -271,14 +271,42 @@ class FreeInventorySessionIntegrationTest {
 		return new CursorRead(view.centerX() + view.viewX() + x, view.centerY() + view.viewY() + y, true, false);
 	}
 
-	private static @NotNull NativeSelectorInput systemInputOnRow(@NotNull SpatialSelectorSession<@NotNull String> session,
-		@NotNull CursorRead row) {
+	private static @NotNull NativeSelectorInput systemInputAtCenter(@NotNull SpatialSelectorSession<@NotNull String> session,
+		@NotNull Viewport view) {
 		@NotNull NativeSelectorInput input = new NativeSelectorInput(session);
 		input.open(true);
-		@NotNull CursorRead center = new CursorRead(VIEW.centerX(), VIEW.centerY(), true, false);
-		session.applySystemCursor(VIEW, input.sampleSystemCursor(SYSTEM_FRAME, center), 22);
+		@NotNull CursorRead center = new CursorRead(view.centerX(), view.centerY(), true, false);
+		session.applySystemCursor(view, input.sampleSystemCursor(SYSTEM_FRAME, center), 22);
+		return input;
+	}
+
+	@ParameterizedTest @CsvSource({"0, 0, 2", "3, 1, 3", "5, 0, 2"})
+	void aDelayedVerticalMoveFreezesOnlyTheGroupPresentDuringMovement(int initialRows, int rowsBelowCenter,
+		int expectedAfterMerge) {
+		@NotNull SpatialSelectorSession<@NotNull String> session = systemList(initialRows);
+		@NotNull NativeSelectorInput input = systemInputAtCenter(session, VIEW);
+		// Growing from three rows to five puts k3 where k2 was, without changing the item group.
+		double y = VIEW.centerY() + (PANEL.headerHeight() - PANEL.footerHeight()) / 2 + rowsBelowCenter * PANEL.rowHeight();
+		@NotNull CursorRead moved = new CursorRead(VIEW.centerX(), y, true, false);
+		session.applySystemCursor(VIEW, input.sampleSystemCursor(SYSTEM_FRAME, moved), 30);
+		if (initialRows > 0) assertRow(session, 2, 0, "k2");
+		else assertNoHit(session);
+		assertTrue(input.onMove(SYSTEM_FRAME.window(), moved.x(), moved.y(), SYSTEM_FRAME, 31));
+
+		// The next frame merges Preview before sampling the now stationary cursor.
+		assertTrue(session.updateContent(batch(2, false, items(5)), 40));
+		session.applySystemCursor(VIEW, input.sampleSystemCursor(SYSTEM_FRAME, moved), 40);
+		assertRow(session, expectedAfterMerge, 0, "k" + expectedAfterMerge);
+		assertTrue(session.updateContent(batch(3, false, List.of(item("hot", 5000))), 50));
+		@NotNull @Unmodifiable List<SpatialInventoryView.@NotNull Row> rows = session.snapshot().inventoryView().rows();
+		assertEquals("hot", (initialRows > 0 ? rows.getLast() : rows.getFirst()).key());
+	}
+
+	private static @NotNull NativeSelectorInput systemInputOnRow(@NotNull SpatialSelectorSession<@NotNull String> session,
+		@NotNull Viewport view, @NotNull CursorRead row) {
+		@NotNull NativeSelectorInput input = systemInputAtCenter(session, view);
 		assertTrue(input.onMove(SYSTEM_FRAME.window(), row.x(), row.y(), SYSTEM_FRAME, 30));
-		session.applySystemCursor(VIEW, input.sampleSystemCursor(SYSTEM_FRAME, row), 31);
+		session.applySystemCursor(view, input.sampleSystemCursor(SYSTEM_FRAME, row), 31);
 		assertRow(session, 2, 0, "k2");
 		return input;
 	}
@@ -287,11 +315,10 @@ class FreeInventorySessionIntegrationTest {
 	void systemCursorKeepsIntentAcrossTheGutterInEitherCallbackOrderButNotOnPan(@NotNull GutterCrossing crossing) {
 		@NotNull SpatialSelectorSession<@NotNull String> session = systemList(12);
 		@NotNull SpatialInventoryLayout panel = PANEL.layout(session.snapshot().inventoryView());
-		@NotNull Button button = intent(session, 2);
 		NativeSelectorInput.@NotNull Frame frame = SYSTEM_FRAME;
 		double y = panel.rowCenterY(2);
 		@NotNull CursorRead row = cursorAt(VIEW, panel.rowRight() - 1, y);
-		@NotNull NativeSelectorInput input = systemInputOnRow(session, row);
+		@NotNull NativeSelectorInput input = systemInputOnRow(session, VIEW, row);
 		assertEquals(new Point(panel.rowRight() - 1, y), session.radialSnapshot().pointer());
 
 		// Move one pixel right, or move the panel one pixel left under the stationary arrow.
@@ -309,9 +336,37 @@ class FreeInventorySessionIntegrationTest {
 		if (crossing == GutterCrossing.POLL_FIRST)
 			assertTrue(input.onMove(frame.window(), gutter.x(), gutter.y(), frame, 41));
 		session.applySystemCursor(view, input.sampleSystemCursor(frame, gutter), 42);
+		assertIntentAfterGutter(session, input, view, pan ? PrimaryPress.IGNORED : PrimaryPress.NAVIGATED);
+	}
+
+	@ParameterizedTest @CsvSource({"true, 1, NAVIGATED", "false, 1, NAVIGATED", "true, 0.5, IGNORED"})
+	void aPanDuringOrAfterThePollCannotEraseOrSupplyTheNativeCrossing(boolean panAtPoll, double nativeStep,
+		@NotNull PrimaryPress expected) {
+		@NotNull SpatialSelectorSession<@NotNull String> session = systemList(12);
+		@NotNull SpatialInventoryLayout panel = PANEL.layout(session.snapshot().inventoryView());
+		@NotNull Viewport start = new Viewport(VIEW.width(), VIEW.height(), VIEW.viewX() + 1, VIEW.viewY());
+		@NotNull CursorRead row = cursorAt(start, panel.rowRight() - 1, panel.rowCenterY(2));
+		@NotNull NativeSelectorInput input = systemInputOnRow(session, start, row);
+		session.markPresented(session.snapshot(), Set.of());
+
+		// One native pixel reaches the displayed row edge. Half a pixel needs the pan to leave the row.
+		@NotNull CursorRead gutter = new CursorRead(row.x() + nativeStep, row.y(), true, false);
+		session.applySystemCursor(panAtPoll ? VIEW : start, input.sampleSystemCursor(SYSTEM_FRAME, gutter), 33);
+		assertNoHit(session);
+		if (!panAtPoll) session.constrainPointer(VIEW, 40);
+		session.markPresented(session.snapshot(), Set.of());
+		assertTrue(input.onMove(SYSTEM_FRAME.window(), gutter.x(), gutter.y(), SYSTEM_FRAME, 41));
+		session.applySystemCursor(VIEW, input.sampleSystemCursor(SYSTEM_FRAME, gutter), 42);
+		assertIntentAfterGutter(session, input, VIEW, expected);
+	}
+
+	private static void assertIntentAfterGutter(@NotNull SpatialSelectorSession<@NotNull String> session,
+		@NotNull NativeSelectorInput input, @NotNull Viewport view, @NotNull PrimaryPress expected) {
+		NativeSelectorInput.@NotNull Frame frame = SYSTEM_FRAME;
 		@NotNull Buttons inGutter = buttons(session);
 		assertFalse(inGutter.intentFocused());
 
+		@NotNull Button button = intent(session, 2);
 		@NotNull CursorRead target = cursorAt(view, button.centerX(), button.centerY());
 		assertTrue(input.onMove(frame.window(), target.x(), target.y(), frame, 43));
 		assertTrue(session.canStartSystemCursorEvent());
@@ -319,7 +374,7 @@ class FreeInventorySessionIntegrationTest {
 		assertNoHit(session);
 		@NotNull Buttons atButton = buttons(session);
 		@NotNull PrimaryPress press = session.pressPrimary(44);
-		if (pan) {
+		if (expected == PrimaryPress.IGNORED) {
 			assertEquals(-1, inGutter.intentIndex());
 			assertFalse(atButton.intentFocused());
 			assertEquals(PrimaryPress.IGNORED, press, "moving from the gutter alone did not depart a row");
@@ -340,7 +395,7 @@ class FreeInventorySessionIntegrationTest {
 		@NotNull SpatialSelectorSession<@NotNull String> session = systemList(12);
 		@NotNull SpatialInventoryLayout panel = PANEL.layout(session.snapshot().inventoryView());
 		@NotNull CursorRead row = cursorAt(VIEW, panel.rowRight() - 1, panel.rowCenterY(2));
-		@NotNull NativeSelectorInput input = systemInputOnRow(session, row);
+		@NotNull NativeSelectorInput input = systemInputOnRow(session, VIEW, row);
 		NativeSelectorInput.@NotNull Frame frame = SYSTEM_FRAME;
 		@NotNull Button button = intent(session, 2);
 		@NotNull CursorRead target = cursorAt(VIEW, button.centerX(), button.centerY());

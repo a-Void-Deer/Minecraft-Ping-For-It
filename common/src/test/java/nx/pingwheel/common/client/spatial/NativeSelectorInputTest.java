@@ -278,8 +278,28 @@ class NativeSelectorInputTest {
 		input.discardSystemCursorMotion();
 		assertEquals(new CursorSample(301, 202, false, false),
 			input.sampleSystemCursor(current, new CursorRead(602, 404, true, true)));
-		input.onMove(7, 600, 400, current, 3);
+		input.onMove(7, 603, 404, current, 3);
+		assertEquals(new CursorSample(301.5, 202, true, false),
+			input.sampleSystemCursor(current, new CursorRead(603, 404, true, true)), "horizontal motion cannot revive the discarded Y");
+		input.discardSystemCursorMotion();
+		input.onMove(7, 600, 400, current, 4);
 		assertEquals(new CursorSample(300, 200, true, true), input.sampleSystemCursor(current, read));
+	}
+
+	@Test void aPageChangeFencesTheDepartedStepButTheNextPollCanLeadItsCallback() {
+		@NotNull Sink sink = new Sink();
+		@NotNull NativeSelectorInput input = new NativeSelectorInput(sink);
+		@NotNull Frame current = frame(1200, 600, true, false);
+		input.open(true);
+		assertNotNull(input.sampleSystemCursor(current, new CursorRead(600, 400, true, false)));
+		input.onMove(7, 610, 400, current, 1);
+		sink.page++;
+		assertEquals(new CursorSample(305, 200, false, false),
+			input.sampleSystemCursor(current, new CursorRead(610, 400, true, false)));
+		@NotNull CursorRead next = new CursorRead(610, 408, true, false);
+		assertEquals(new CursorSample(305, 204, false, false), input.sampleSystemCursor(current, next));
+		input.onMove(7, 610, 408, current, 2);
+		assertEquals(new CursorSample(305, 204, false, true), input.sampleSystemCursor(current, next));
 	}
 
 	@ParameterizedTest @CsvSource({"-1,400", "1200,400", "600,-1", "600,800", "NaN,400", "600,Infinity"})

@@ -334,7 +334,10 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 	private @Nullable String forwardKey;
 	/** A poll ahead of its callback keeps the source row, but cannot show or activate Intent. */
 	private @Nullable String pendingForwardKey;
-	private boolean cursorMotionPrimed;
+	/** Discovery order belongs to the group, even if a new batch moves another of its rows under the cursor. */
+	private @Nullable InventoryResourceKind pendingBrowseKind;
+	/** Last native sample's layout. A pan changes the projection, not these row and button metrics. */
+	private @Nullable ListGeometry cursorGeometry;
 	private boolean intentButtonFocused;
 	private final @NotNull FullMappingMotion mappingMotion = new FullMappingMotion();
 	private long mappingMillis;
@@ -444,31 +447,44 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 			return;
 		}
 		projectSystemCursor(viewport, new Point(sample.guiX(), sample.guiY()), sample.movedX(), sample.movedY(), nowMillis);
-		cursorMotionPrimed = true;
+		cursorGeometry = geometry;
 	}
 
 	private void projectSystemCursor(@NotNull Viewport viewport, @NotNull Point gui, boolean movedX, boolean movedY, long nowMillis) {
 		boolean moved = movedX || movedY;
-		boolean sameView = viewport.equals(this.viewport);
+		@Nullable Viewport previous = this.viewport;
 		this.viewport = viewport;
+		boolean resized = previous == null || previous.width() != viewport.width() || previous.height() != viewport.height();
 		boolean rightward = cursorGui != null && gui.x() > cursorGui.x();
-		if (!sameView || cursorGui == null || gui.x() < cursorGui.x()) pendingForwardKey = null;
+		boolean changedY = cursorGui != null && gui.y() != cursorGui.y();
+		if (resized) discardSystemCursorMotion();
+		else if (cursorGui == null || gui.x() < cursorGui.x()) pendingForwardKey = null;
 		cursorGui = gui;
 		@NotNull Point pointer = radial.projectSystemCursor(viewport, gui, moved, nowMillis);
 		if (!isListActive()) return;
 		if (moved) settleWheelReveal();
-		// The original row still owns departure. Hit testing below clears its direct selection in the gutter.
-		if (rightward && pointer.x() >= listLayout().rowRight() && itemAvailable(list.selectedKey())) {
-			if (movedX) forwardKey = list.selectedKey();
-			else if (cursorMotionPrimed && sameView) pendingForwardKey = list.selectedKey();
+		// Test the physical departure against the pre-pan edge. The current layout still owns the corridor.
+		if (rightward && !resized && itemAvailable(list.selectedKey())) {
+			double edge = listLayout().rowRight();
+			if (gui.x() - previous.centerX() - previous.viewX() >= edge && pointer.x() >= edge) {
+				if (movedX) forwardKey = list.selectedKey();
+				else if (geometry.equals(cursorGeometry)) pendingForwardKey = list.selectedKey();
+			}
 		}
-		syncFreeHit(pointer, movedY, nowMillis, null, movedX);
+		syncFreeHit(pointer, movedY && changedY, nowMillis, null, movedX);
+		if (movedY) {
+			if (!changedY && pendingBrowseKind != null) list.markScrolled();
+			pendingBrowseKind = null;
+		} else if (changedY && cursorGeometry != null) {
+			pendingBrowseKind = selectedResourceKind();
+		}
 		radial.alignExternalBack(list.isBackHoverFocused(), false);
 	}
 
 	@Override public void discardSystemCursorMotion() {
-		cursorMotionPrimed = false;
+		cursorGeometry = null;
 		pendingForwardKey = null;
+		pendingBrowseKind = null;
 	}
 
 	/** Loss of the window sample suspends pointing, not the visit or its retained item-menu anchor. */
@@ -756,6 +772,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 
 	private void resetMapping() {
 		resetForward();
+		pendingBrowseKind = null;
 		mappingMotion.reset();
 	}
 
@@ -881,6 +898,11 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		wheelReveal = null;
 	}
 
+	private @Nullable InventoryResourceKind selectedResourceKind() {
+		@Nullable InventoryRow<@NotNull R> row = rows.get(list.selectedKey());
+		return row == null ? null : row.resourceKind();
+	}
+
 	/** One hit test for motion, page changes and non-input layout corrections. Never advances time. */
 	private void syncFreeHit(@NotNull Point pointer, boolean browse, long nowMillis) {
 		syncFreeHit(pointer, browse, nowMillis, null, false);
@@ -890,6 +912,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		@NotNull SpatialInventoryLayout panel = listLayout();
 		int hit = panel.hitRow(pointer.x(), pointer.y(), exactWindowStart());
 		list.pointAt(hit, browse);
+		if (pendingBrowseKind != null && pendingBrowseKind != selectedResourceKind()) pendingBrowseKind = null;
 		gesture.observeEdge(pointer, panel, viewport, nowMillis);
 		syncFreeNavigation(panel, pointer, hit, confirmX);
 		if (hit < 0) {
@@ -926,7 +949,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 			boolean onButton = button != null && button.contains(pointer.x(), pointer.y());
 			if (pendingForwardKey != null) {
 				// Recheck even on non-input refreshes. Restoring a row or permission cannot revive a lost crossing.
-				if (button == null || pointer.x() < panel.rowRight() || pointer.x() >= button.right()
+				if (button == null || !geometry.equals(cursorGeometry) || pointer.x() < panel.rowRight() || pointer.x() >= button.right()
 					|| !onButton && panel.hitRow(panel.centerX(), pointer.y(), exactWindowStart()) != index) {
 					pendingForwardKey = null;
 				} else if (confirmX) {
@@ -1045,6 +1068,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 			&& update.inventory().statusMessage() != null;
 		boolean invalid = unavailable || update.inventory() == null || unavailable(update.inventory().status()) || sourceUnavailable;
 		if (update.reset() || invalid) {
+			pendingBrowseKind = null;
 			rows.clear();
 			displays.clear();
 			if (statusOnly && !unavailable && !sourceUnavailable) list.applyProjection(List.of(), Set.of(), Set.of());
@@ -1092,6 +1116,8 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		if (!next.resourceGroups().isEmpty()) {
 			@NotNull @Unmodifiable Set<@NotNull InventoryResourceKind> present = next.resourceGroups().stream()
 				.filter(group -> !unavailable(group.status())).map(InventoryGroup::resourceKind).collect(Collectors.toUnmodifiableSet());
+			if (pendingBrowseKind != null && (!present.contains(pendingBrowseKind) || reset.contains(pendingBrowseKind)))
+				pendingBrowseKind = null;
 			rows.values().removeIf(row -> !present.contains(row.resourceKind()) || reset.contains(row.resourceKind()));
 			batch = batch.stream().filter(row -> present.contains(row.resourceKind())).toList();
 		}

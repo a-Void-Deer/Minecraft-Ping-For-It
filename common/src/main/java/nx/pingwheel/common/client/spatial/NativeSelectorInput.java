@@ -109,11 +109,11 @@ public final class NativeSelectorInput {
 			negative |= delta < 0;
 		}
 
-		boolean poll(double delta) {
+		boolean poll(double delta, boolean allowPending) {
 			// A moving poll can also be ahead of a coalesced callback in the same direction.
 			boolean confirmed = delta > 0 ? positive : delta < 0 ? negative : matched;
 			if (confirmed) pending = 0;
-			else if (delta != 0) pending = delta;
+			else if (allowPending && delta != 0) pending = delta;
 			positive = negative = matched = false;
 			return confirmed;
 		}
@@ -132,6 +132,7 @@ public final class NativeSelectorInput {
 	private final @NotNull CursorAxis cursorX = new CursorAxis();
 	private final @NotNull CursorAxis cursorY = new CursorAxis();
 	private long cursorPage;
+	private boolean allowPendingMotion;
 	private @Nullable Frame frame;
 	private boolean primed;
 	private double lastX;
@@ -163,6 +164,8 @@ public final class NativeSelectorInput {
 	public void discardSystemCursorMotion() {
 		cursorX.discard();
 		cursorY.discard();
+		// The next poll may include the discarded step. Accept new callbacks, but don't defer that poll's delta.
+		allowPendingMotion = false;
 		if (systemCursor) sink.discardSystemCursorMotion();
 	}
 	private void synchronizeCursorPage() {
@@ -225,8 +228,9 @@ public final class NativeSelectorInput {
 		synchronizeCursorPage();
 		@NotNull CursorSample sample = new CursorSample(read.x() * current.projectionWidth() / current.windowWidth(),
 			read.y() * current.projectionHeight() / current.windowHeight(),
-			primed && cursorX.poll(read.x() - lastX), primed && cursorY.poll(read.y() - lastY));
-		lastX = read.x(); lastY = read.y(); primed = true;
+			primed && cursorX.poll(read.x() - lastX, allowPendingMotion),
+			primed && cursorY.poll(read.y() - lastY, allowPendingMotion));
+		lastX = read.x(); lastY = read.y(); primed = allowPendingMotion = true;
 		return sample;
 	}
 
