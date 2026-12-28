@@ -170,7 +170,7 @@ made during the delay still apply to that hold. Enabling compatibility can still
 | `spatialSelector.inventoryWheelAcceleration` | number, percent | Sets how much farther a fast wheel step can scroll in Free. `0` turns acceleration off. At `100`, a fast step can scroll up to twice as far as a slow one. The client keeps fractional percentages between slider stops. |
 
 Both click modes force `spatialSelector.inventoryInteractionMode` to `FREE`
-on load or edit.
+on load or edit, including when either or both names are lowercase.
 Switching back to `PING_KEY_ONLY` does not restore `FULL_MAPPING`. Changing
 wheel controls preserves the independent gesture, hover, timing, scrolling
 and content-intent preferences, even when their [controls are hidden](../UI/settings-screen.md#input-interaction-controls).
@@ -500,5 +500,5 @@ decoded entry makes the file invalid. Only
 owns the resulting handler behavior. The lists are neither a datapack system nor
 a server-synchronized policy.
 
-Canonical enum spellings are the uppercase values shown in the catalogue. No
-claim is made here about accepting alternative JSON casing.
+Canonical enum spellings are the uppercase values shown in the catalogue.
+For accepted alternatives, see [spatial selector interaction](#spatial-selector-interaction).

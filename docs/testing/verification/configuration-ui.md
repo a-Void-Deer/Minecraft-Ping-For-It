@@ -76,13 +76,20 @@ memory, on disk and after reloading.
 `WheelControlModeConfigTest` covers **Wheel Controls** and **Allow Hover to
 Open Submenus**. It checks each mode's click use and effective hover
 permission, missing, `null` and unknown fallback, explicit persistence and
-reset, and frozen snapshots. It checks that **Ping Key + Left Click** and
-**Left Click Only** force **Inventory Page Interaction** to `FREE`, that
-returning to `PING_KEY_ONLY` does not restore `FULL_MAPPING`, and that raw
-files with **Ping Key + Left Click** or **Left Click Only** and
-`FULL_MAPPING` read and serialize as `FREE`. A same-version explicit conflict
-is cleaned with guarded writeback, while unrelated, missing and future-version
-files keep their protection. `SpatialSelectorSettingsTest`,
+reset, and frozen snapshots. Returning to `PING_KEY_ONLY` does not restore
+`FULL_MAPPING`.
+
+For each click mode paired with `FULL_MAPPING`, the file tests vary the case
+of each value independently. All eight uppercase and lowercase combinations
+give `FREE` in memory and on disk after a same-version load. The tests check
+that unknown members survive the writeback and a second save leaves the file
+unchanged. Non-conflicting lowercase values, unknown mixed-case names and
+missing mode settings do not trigger a rewrite. A file with only a version
+and a volume setting also keeps its original bytes. After a writeback fails,
+the test checks that retrying the save leaves a replacement file marked for
+a newer mod version untouched.
+
+`SpatialSelectorSettingsTest`,
 `GestureSelectionModeConfigTest` and `VirtualPointerSensitivityConfigTest`
 check that previous snapshot constructors supply `PING_KEY_ONLY`, enabled
 **Allow Hover to Open Submenus** and their other existing defaults.
