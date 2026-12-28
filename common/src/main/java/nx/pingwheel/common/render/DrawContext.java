@@ -18,6 +18,7 @@ import net.minecraft.world.phys.Vec2;
 import nx.pingwheel.common.config.ClientConfig;
 import nx.pingwheel.common.math.MathUtils;
 import nx.pingwheel.common.math.ScreenPos;
+import nx.pingwheel.common.render.CrosshairIndicatorBatch.TexturedType;
 import nx.pingwheel.common.render.RenderColorPolicy.LabelColor;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.NotNullByDefault;
@@ -36,6 +37,7 @@ public class DrawContext {
 	static final int MARKER_STROKE_WIDTH = 1;
 	static final int LABEL_TOP_PADDING = 2;
 	private static final int LABEL_LEFT_PADDING = 2, LABEL_RIGHT_PADDING = 1;
+	private static final int LABEL_ICON_GAP = 2;
 	static final int ARROW_BODY_HALF_SIDE = ARROW_ICON_SIZE / 2;
 	static final int ARROW_PAINT_HALF_SIDE = ARROW_BODY_HALF_SIDE + MARKER_STROKE_WIDTH;
 	static final double LOCAL_STROKE_ONLY = Double.POSITIVE_INFINITY;
@@ -93,9 +95,21 @@ public class DrawContext {
 	float renderLabelLeft(@NotNull Font font, @NotNull Component text, float y, float scale, @Nullable PlayerInfo player,
 		@NotNull LabelColor color, @Nullable Consumer<@NotNull Throwable> onMeasureFailure) {
 		final @Nullable LabelPart label = prepareLabel(font, text, y, color, onMeasureFailure);
-		if (label == null) return Float.NaN;
-		int extraWidth = player != null ? 10 : 0;
-		int width = label.width() + extraWidth;
+		return label == null ? Float.NaN : drawLabel(font, label, y, scale, player, null);
+	}
+
+	/** Measure once before queuing any part of the row, including its optional matching icons. */
+	void renderExtraLabel(@NotNull Font font, @NotNull Component text, float y, float scale, int color,
+		@Nullable TexturedType sideIcon) {
+		@Nullable LabelPart label = prepareLabel(font, text, y, RenderColorPolicy.originalText(color), null);
+		if (label != null) drawLabel(font, label, y, scale, null, sideIcon);
+	}
+
+	private float drawLabel(@NotNull Font font, @NotNull LabelPart label, float y, float scale,
+		@Nullable PlayerInfo player, @Nullable TexturedType sideIcon) {
+		int side = sideIcon == null ? 0 : font.lineHeight + LABEL_ICON_GAP;
+		int textLeft = player != null ? 10 : side;
+		int width = label.width() + textLeft + side;
 		float x = -0.5f * width * scale;
 
 		matrices.pushPose();
@@ -103,16 +117,28 @@ public class DrawContext {
 			matrices.translate(x, y, 0);
 			matrices.scale(scale, scale, 1f);
 			fill(hudBatch, -LABEL_LEFT_PADDING, -LABEL_TOP_PADDING, width + LABEL_RIGHT_PADDING, font.lineHeight, SHADOW_BLACK);
-			drawText(font, label, extraWidth);
+			drawText(font, label, textLeft);
 
 			if (player != null) {
 				matrices.translate(-0.5, -0.5, 0);
 				renderPlayerHead(player);
+			} else if (sideIcon != null) {
+				// The blit origin uses integer division even for an odd line height. Center in the padded backing.
+				int half = font.lineHeight / 2;
+				matrices.translate(half, half - LABEL_TOP_PADDING * 0.5f, 0);
+				renderLabelIcon(sideIcon, font.lineHeight);
+				matrices.translate(width - font.lineHeight, 0, 0);
+				renderLabelIcon(sideIcon, font.lineHeight);
 			}
 		} finally {
 			matrices.popPose();
 		}
 		return x - LABEL_LEFT_PADDING * scale;
+	}
+
+	private void renderLabelIcon(@NotNull TexturedType icon, int size) {
+		if (hudBatch == null) renderTexture(icon.texture, size, 0xFFFFFFFF);
+		else hudBatch.texture(matrices.last().pose(), icon, size, 0xFFFFFFFF);
 	}
 
 	/** Returns the shared backing's left edge. If either part fails, draw neither and return NaN. */

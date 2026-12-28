@@ -39,6 +39,8 @@ import nx.pingwheel.common.config.PlayerInfoMode;
 import nx.pingwheel.common.diagnostics.LoggingProfile;
 import nx.pingwheel.common.domain.MarkerId;
 import nx.pingwheel.common.domain.Target;
+import nx.pingwheel.common.easteregg.EasterEgg;
+import nx.pingwheel.common.easteregg.EasterEgg.Frame;
 import nx.pingwheel.common.marker.MarkerAnchor;
 import nx.pingwheel.common.marker.MarkerSnapshot;
 import nx.pingwheel.common.math.ScreenPos;
@@ -46,6 +48,7 @@ import nx.pingwheel.common.name.TargetNameComposer;
 import nx.pingwheel.common.presentation.PresentationPropertyRef;
 import nx.pingwheel.common.presentation.client.HudProperty;
 import nx.pingwheel.common.presentation.inventory.InventoryResourceKind;
+import nx.pingwheel.common.render.CrosshairIndicatorBatch.TexturedType;
 import nx.pingwheel.common.render.InventoryTrackingRenderer.Line;
 import nx.pingwheel.common.render.InventoryTrackingRenderer.MarkerLines;
 import nx.pingwheel.common.render.MarkerHudFrame.PropertyRow;
@@ -451,6 +454,195 @@ class CrosshairIndicatorBatchTest {
 			List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11"), tracking);
 		assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "Author"),
 			overflow.labels.subList(2, overflow.labels.size()));
+	}
+
+	@ParameterizedTest
+	@EnumSource(value = EasterEgg.class, mode = EnumSource.Mode.EXCLUDE, names = "NONE")
+	void newestHitAddsOneRowAboveBothPassesEvenAtZeroOrFullBudget(@NotNull EasterEgg script) throws Exception {
+		@NotNull ClientConfig config = coloredHud();
+		config.setShowEasterEggs(true);
+		config.setMaxTargetInfoLines(2);
+		@NotNull MarkerView primary = marker(1, DIMENSION, new ScreenPos(200, 120, 1));
+		@NotNull Frame hit = Objects.requireNonNull(script.frameAt(4_000));
+		@NotNull String cue = Component.translatable(hit.translationKey()).getString();
+		@NotNull HudSource<@NotNull HudProperty> latest = new HudSource<>(new MarkerId(3), 0xFF556677,
+			List.of(new HudProperty(null, "State", false, false)));
+		@NotNull HudSource<@NotNull HudProperty> selected = new HudSource<>(new MarkerId(2), 0xFF112233, List.of(), hit);
+		@NotNull HudSource<@NotNull HudProperty> older = new HudSource<>(primary.getId(), primary.getPingColor(), List.of(),
+			EasterEgg.NEW_YEAR.frameAt(0));
+		@NotNull @Unmodifiable List<@NotNull HudSource<@NotNull HudProperty>> group = List.of(latest, selected, older);
+		@NotNull @Unmodifiable List<@NotNull HudSource<@NotNull Line>> tracking = itemTracking(primary);
+		@NotNull Hud full = paintSources(config, primary, group, tracking);
+		assertEquals(List.of("Target", "State", cue, "Author", "Stone"), full.labels.subList(1, full.labels.size()));
+		assertEquals(List.of(0xFFFFFFFF, 0xFFFFFFFF, latest.markerArgb(), 0xFFFFFFFF, 0xFFFFFFFF, primary.getPingColor()), full.colors);
+		float stride = full.text.get(2).m31() - full.text.getLast().m31();
+		assertTrue(stride > 0);
+		assertEquals(stride, full.text.getLast().m31() - full.text.get(3).m31(), 0.001f);
+		assertTrue(full.background(3).bottom() <= full.background(5).top());
+		assertTrue(full.graphics.rockets().isEmpty());
+
+		config.setShowEasterEggs(false);
+		@NotNull Hud hidden = paintSources(config, primary, group, tracking);
+		assertEquals(List.of("Target", "State", "Author", "Stone"), hidden.labels.subList(1, hidden.labels.size()));
+		assertEquals(full.text.getLast(), hidden.text.getLast());
+		assertEquals(full.text.subList(0, 3), hidden.text.subList(0, 3));
+		config.setShowEasterEggs(true);
+		config.setMaxTargetInfoLines(0);
+		@NotNull Hud zero = paintSources(config, primary, group, tracking);
+		assertEquals(List.of("Target", cue, "Author"), zero.labels.subList(1, zero.labels.size()));
+		assertEquals(full.text.get(2), zero.text.get(2), "no gap for hidden properties or tracking");
+		assertEquals(0xFFFFFFFF, zero.colors.get(1), "hidden content still suppresses name coloring");
+		@NotNull Hud only = paintSources(config, primary, List.of(selected), List.of());
+		assertEquals(zero.labels, only.labels);
+		assertEquals(primary.getPingColor(), only.colors.get(1), "an egg alone is not active target content");
+	}
+
+	@Test
+	void replacementHidesOnlyOrdinaryRowsAndRevealsCurrentValuesWithoutMovingTheDrop() throws Exception {
+		@NotNull ClientConfig config = coloredHud();
+		config.setShowEasterEggs(true);
+		config.setMaxTargetInfoLines(2);
+		@NotNull MarkerView primary = droppedItem(Component.literal("Target"));
+		setViewField(primary, "itemStack", new ItemStack(Items.STICK));
+		@NotNull Frame replace = new Frame("item.minecraft.firework_rocket", false, true);
+		@NotNull String cue = Component.translatable(replace.translationKey()).getString();
+		@NotNull HudProperty count = HudProperty.itemCount("64", false);
+		@NotNull HudSource<@NotNull HudProperty> original = new HudSource<>(primary.getId(), primary.getPingColor(),
+			List.of(count, new HudProperty(null, "Busy", false, false)), replace);
+		@NotNull Hud first = paintItemLine(config, primary, List.of(original), itemTracking(primary), " x 64");
+		assertEquals(List.of("Target", " x 64", cue, "Author"), first.labels.subList(1, first.labels.size()));
+		assertEquals(0xFFFFFFFF, first.colors.get(1), "replacement does not reveal the marker tint");
+		assertEquals(1, first.graphics.flushCount(), "the empty tracking pass has no host work");
+
+		@NotNull HudSource<@NotNull HudProperty> changed = new HudSource<>(primary.getId(), primary.getPingColor(),
+			List.of(count, new HudProperty(null, "Ready", false, false)), replace);
+		@NotNull @Unmodifiable List<@NotNull HudSource<@NotNull Line>> tracking = List.of(new HudSource<>(primary.getId(),
+			primary.getPingColor(), List.of(new Line("Copper", null, null, null, null, false))));
+		@NotNull Hud second = paintItemLine(config, primary, List.of(changed), tracking, " x 64");
+		assertEquals(first.labels, second.labels);
+		@NotNull Hud restored = paintItemLine(config, primary,
+			List.of(new HudSource<>(primary.getId(), primary.getPingColor(), changed.rows())), tracking, " x 64");
+		assertEquals(List.of("Target", " x 64", "Ready", "Author", "Copper"), restored.labels.subList(1, restored.labels.size()));
+		assertEquals(restored.text.subList(0, 5), second.text, "replacement occupies only the first extra slot");
+		assertEquals(restored.colors.subList(0, 3), second.colors.subList(0, 3));
+		assertEquals(restored.graphics.painterCalls, second.graphics.painterCalls);
+		assertEquals(restored.plates, second.plates);
+	}
+
+	@ParameterizedTest
+	@CsvSource({"1, 1.25, false", "128, 0.75, true"})
+	void celebrationQueuesTwoUntintedFlatRocketsInsideTheScaledExtraBacking(int distance, double extra, boolean item)
+		throws Exception {
+		@NotNull ClientConfig config = scales(1.5, 1, 1, extra, 1);
+		config.setShowEasterEggs(true);
+		config.setDirectionIndicatorPosition(DirectionIndicatorPosition.OFF);
+		config.setItemIconVisible(item);
+		config.setMaxTargetInfoLines(0);
+		@NotNull MarkerView view = droppedItem(Component.literal("Target"));
+		setViewField(view, "itemStack", new ItemStack(Items.STICK));
+		@NotNull Frame celebration = Objects.requireNonNull(EasterEgg.NEW_YEAR.frameAt(5_000));
+		@NotNull String cue = Component.translatable(celebration.translationKey()).getString();
+		@NotNull LabelFont font = new LabelFont();
+		@NotNull Hud hud = drawSources(config, view, DROPPED_ITEM, distance,
+			List.of(new HudSource<>(view.getId(), view.getPingColor(), List.of(), celebration)), List.of(), font);
+		assertEquals(List.of("Target", cue, "Author"), hud.labels.subList(1, hud.labels.size()));
+		assertEquals(1, Collections.frequency(font.measured, cue));
+		assertEquals(item ? 1 : 0, hud.graphics.painterCalls.size(), "only the actual drop can reach the item painter");
+		hud.assertPing(view, false);
+		hud.graphics.assertOrdinaryState(false);
+		assertEquals(1, hud.graphics.flushCount());
+		assertEquals(1, hud.graphics.rockets().size());
+		@NotNull Submission rockets = hud.graphics.rockets().getFirst();
+		assertEquals(0xFFFFFFFF, rockets.tint());
+		assertSame(DefaultVertexFormat.POSITION_TEX, rockets.format());
+		assertEquals(8, rockets.vertexCount());
+		@NotNull Matrix4f text = hud.text.get(2);
+		@NotNull Quad backing = hud.background(2);
+		assertTrue(hud.graphics.submissions.subList(0, hud.graphics.submissions.indexOf(rockets)).stream()
+			.anyMatch((@NotNull Submission submission) -> submission.quads().contains(backing)), "the backing must paint before both rockets");
+		assertEquals(extra * (distance == 1 ? 1 : 0.5), text.m11(), 0.001);
+		assertEquals(hud.anchorX, text.m30() + LabelFont.WIDTH * text.m00() * 0.5f, 0.001f);
+		@NotNull Quad left = rockets.quads().getFirst();
+		@NotNull Quad right = rockets.quads().getLast();
+		assertEquals(hud.anchorX, (left.centerX() + right.centerX()) * 0.5f, 0.001f);
+		assertTrue(left.extent(1, 0) < text.m30());
+		assertTrue(-right.extent(-1, 0) > text.m30() + LabelFont.WIDTH * text.m00());
+		for (@NotNull Quad icon : rockets.quads()) {
+			assertEquals(text.m32(), icon.z());
+			assertEquals(backing.centerY(), icon.centerY(), 0.001f);
+			assertEquals(hud.lineHeight * text.m11(), icon.height(), 0.001f);
+			assertEquals(icon.height(), icon.extent(1, 0) + icon.extent(-1, 0), 0.001);
+			assertTrue(icon.corners().stream().allMatch((@NotNull Corner corner) -> backing.containsPoint(corner.x(), corner.y())));
+		}
+	}
+
+	@Test
+	void disabledOrUnmeasurableCelebrationLeavesNoOrphanTexturesAndRetriesNormally() throws Exception {
+		@NotNull ClientConfig config = coloredHud();
+		@NotNull MarkerView view = marker(1, DIMENSION, new ScreenPos(200, 120, 1));
+		@NotNull Frame celebration = Objects.requireNonNull(EasterEgg.NEW_YEAR.frameAt(5_000));
+		@NotNull @Unmodifiable List<@NotNull HudSource<@NotNull HudProperty>> sources = List.of(new HudSource<>(
+			view.getId(), view.getPingColor(), List.of(new HudProperty(null, "State", false, false)), celebration));
+		config.setShowEasterEggs(false);
+		@NotNull Hud disabled = paintSources(config, view, sources, itemTracking(view));
+		assertTrue(disabled.graphics.rockets().isEmpty());
+		config.setShowEasterEggs(true);
+		@NotNull LabelFont font = new LabelFont();
+		font.failWidth = Component.translatable(celebration.translationKey()).getString();
+		try (@NotNull DiagnosticLogCapture ignored = new DiagnosticLogCapture()) {
+			@NotNull Hud failed = paintSources(config, view, false, 1, sources, itemTracking(view), font);
+			assertTrue(failed.graphics.rockets().isEmpty());
+			assertEquals(disabled.labels, failed.labels);
+			assertEquals(disabled.text, failed.text);
+			assertEquals(disabled.backgrounds, failed.backgrounds);
+		}
+		@NotNull Hud retry = paintSources(config, view, sources, itemTracking(view));
+		assertEquals(1, retry.graphics.rockets().size());
+		assertEquals(disabled.labels.size() + 1, retry.labels.size());
+		float step = retry.text.get(5).m31() - retry.text.get(6).m31();
+		assertEquals(step, retry.text.get(6).m31() - retry.text.get(3).m31(), 0.001f, "unused slots leave no gap");
+	}
+
+	@Test
+	void overlappingCelebrationsKeepMarkerDepthAndAbortWithoutReplayingTheFailedMesh() throws Exception {
+		@NotNull ClientConfig config = coloredHud();
+		config.setShowEasterEggs(true);
+		@NotNull ScreenPos point = new ScreenPos(200, 120, 1);
+		@NotNull MarkerView far = marker(1, DIMENSION, point);
+		@NotNull MarkerView near = marker(2, DIMENSION, point);
+		@NotNull Frame cue = Objects.requireNonNull(EasterEgg.NEW_YEAR.frameAt(5_000));
+		@NotNull MarkerHudFrame hud = new MarkerHudFrame(List.of(far, near), List.of(), config, Map.of(
+			far.getId(), List.of(new HudSource<>(far.getId(), far.getPingColor(), List.of(), cue)),
+			near.getId(), List.of(new HudSource<>(near.getId(), near.getPingColor(), List.of(), cue))));
+		for (boolean fail : List.of(false, true)) {
+			@NotNull RecordingGraphics graphics = new RecordingGraphics();
+			@NotNull LabelFont font = new LabelFont();
+			@NotNull MarkerHudLayout layout = new MarkerHudLayout(config, font);
+			@NotNull IllegalStateException failure = new IllegalStateException("rocket submission");
+			@NotNull Runnable draw = () -> OverlayRenderer.draw(graphics, hud.views, DIMENSION, null,
+				(@NotNull DrawContext ctx, @NotNull MarkerView view) -> PingLocationRenderer.draw(ctx, view, config, layout, hud),
+				(@NotNull RenderType type, @NotNull MeshData mesh, int tint) -> {
+					graphics.mesh(type, mesh, tint);
+					if (fail && graphics.submissions.getLast().isRocket()) {
+						graphics.write(false);
+						throw failure;
+					}
+				}, graphics, graphics::paintItem);
+			if (fail) {
+				try (@NotNull DiagnosticLogCapture ignored = new DiagnosticLogCapture()) {
+					assertSame(failure, assertThrows(IllegalStateException.class, draw::run));
+				}
+			} else draw.run();
+			@NotNull @Unmodifiable List<@NotNull Submission> rockets = graphics.rockets();
+			assertEquals(fail ? 1 : 2, rockets.size());
+			float farZ = font.text.getFirst().m32(), nearZ = font.text.getLast().m32();
+			assertTrue(farZ < nearZ);
+			assertEquals(List.of(farZ, farZ), rockets.getFirst().quadDepths());
+			if (!fail) assertEquals(List.of(nearZ, nearZ), rockets.getLast().quadDepths());
+			assertEquals(1, graphics.flushCount());
+			graphics.assertOrdinaryState(false);
+			assertTrue(graphics.pose().clear());
+		}
 	}
 
 	@Test
@@ -2043,6 +2235,10 @@ class CrosshairIndicatorBatchTest {
 
 	@NotNullByDefault
 	private record Submission(RenderType type, int tint, VertexFormat format, @Unmodifiable List<Corner> vertices, boolean depthWrite) {
+		boolean isRocket() {
+			return type instanceof TexturedType material && material.texture.toString().equals("minecraft:textures/item/firework_rocket.png");
+		}
+
 		String role() {
 			if (type == RenderType.gui()) return "solid";
 			if (type.toString().equals(ICON_MATERIAL)) return "icon";
@@ -2171,6 +2367,10 @@ class CrosshairIndicatorBatchTest {
 
 		@Unmodifiable List<Submission> lanes(String role) {
 			return submissions.stream().filter(submission -> submission.role().equals(role)).toList();
+		}
+
+		@NotNull @Unmodifiable List<@NotNull Submission> rockets() {
+			return submissions.stream().filter(Submission::isRocket).toList();
 		}
 
 		Submission only(String role) {
