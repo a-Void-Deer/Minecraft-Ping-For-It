@@ -883,7 +883,7 @@ public final class SpatialOverlayRenderer {
 		/** Current active nodes whose visible paint completed successfully, never detached exit nodes. */
 		public Set<String> paintedChoiceIds() { return paintedChoiceIds; }
 		private boolean paintedActiveFrame;
-		/** Whether the latest drawFrame completed actual paint for presented radial or inventory content. */
+		/** Whether the latest drawFrame completed visible paint for the presented active page itself, not ancestors, exits, or chrome. */
 		public boolean paintedActiveFrame() { return paintedActiveFrame; }
 		private final @NotNull SpatialOverlayTransitions<@NotNull VisualKey, @NotNull Paint> transitions =
 			new SpatialOverlayTransitions<>(TRANSITION_NANOS, TRANSITION_CAPACITY, APPEARANCE_SCALE, true);
@@ -1060,6 +1060,8 @@ public final class SpatialOverlayRenderer {
 			double centerY = guiHeight / 2.0;
 			SpatialController.@Nullable Point origin = activeOrigin(radial);
 			@Nullable String activeMenu = origin == null ? null : radial.menus().getLast().menuId();
+			boolean inventoryPage = inventory != null && inventory.open() && (listActive || origin == null);
+			@Nullable String inventoryListKey = inventoryPage ? inventory.listKey() : null;
 			SpatialInventoryLayout.@NotNull Metrics metrics = SpatialInventoryLayout.measure(inventory, guiWidth, guiHeight,
 				painter.lineHeight(), style.inventoryTextScale(), style.inventoryMaxWidthFraction(), style.inventoryMaxHeightFraction(),
 				inventoryWidths(inventory, painter::width), attempt);
@@ -1195,6 +1197,7 @@ public final class SpatialOverlayRenderer {
 			boolean underlayBatch = false;
 			boolean started = false;
 			boolean paintedFrame = false;
+			boolean activePagePainted = false;
 			for (SpatialOverlayTransitions.@NotNull State<@NotNull VisualKey, @NotNull Paint> state :
 				states.stream().sorted(Comparator.comparingInt(value -> paintRank(value, activeMenu))).toList()) {
 				attempt.plan(Stage.FRAME);
@@ -1277,6 +1280,10 @@ public final class SpatialOverlayRenderer {
 				attempt.paint(displayed.data());
 				if (!painter.paint(displayed, layout, style)) continue;
 				paintedFrame = true;
+				if (displayed.present() && activePagePaint(inventoryPage, activeMenu, inventoryListKey,
+					displayed.key(), displayed.data())) {
+					activePagePainted = true;
+				}
 				// The stacked footprint protects the connector, but never certifies
 				// a title on its own for the pointer, trail or release acknowledgement.
 				boolean frontVisible = layout != null && titleFrameIntersectsViewport(displayed, layout, guiWidth, guiHeight);
@@ -1343,8 +1350,28 @@ public final class SpatialOverlayRenderer {
 			paintedChoiceIds = Set.copyOf(painted);
 			if (recordTrail && !listActive) trail.commit(radial, desiredOwner, followerPoint, nowNanos, style.reduceMotion());
 			if (origin != null && paintedFrame) paintedItemViewport = retaining ? viewport : null;
-			paintedActiveFrame = activeFrame && paintedFrame;
+			paintedActiveFrame = activeFrame && activePagePainted;
 			return selected;
+		}
+
+		/** Only the presented page's own accepted visible paints certify a completed active frame. */
+		private static boolean activePagePaint(boolean inventoryPage, @Nullable String activeMenu,
+			@Nullable String inventoryListKey, @NotNull VisualKey key, @NotNull Paint paint) {
+			if (inventoryPage) {
+				return inventoryListKey != null && key.owner().equals(inventoryListKey) && isInventoryPagePaint(paint);
+			}
+			return activeMenu != null && key.owner().equals(activeMenu) && isRadialPagePaint(paint);
+		}
+
+		private static boolean isRadialPagePaint(@NotNull Paint paint) {
+			return paint instanceof NodePaint || paint instanceof SectorPaint || paint instanceof GuidePaint;
+		}
+
+		private static boolean isInventoryPagePaint(@NotNull Paint paint) {
+			return paint instanceof PanelPaint || paint instanceof RowPaint || paint instanceof HeaderPaint
+				|| paint instanceof FooterPaint || paint instanceof InventorySidePaint
+				|| paint instanceof InventorySelectionPaint || paint instanceof InventoryRailPaint
+				|| paint instanceof InventoryBackSectorPaint;
 		}
 
 		/** Only the controller's matching thaw releases debris; a lost or replaced freeze is not a thaw. */

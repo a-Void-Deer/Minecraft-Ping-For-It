@@ -81,12 +81,14 @@ class SpatialOverlayRendererTrailTest {
 			@NotNull var s = new SpatialOverlayRenderer.Session();
 			@NotNull var painter = new Painter();
 			@NotNull var applied = system ? systemStyle(false, 16, 50) : style(false, 16, 50);
+			@NotNull var seed = system ? systemStyle(true, 16, 50) : style(true, 16, 50);
 			c.movePhysical(0, -100, 1);
-			frame(s, c, painter, applied, 0, VIEW, null);
+			frame(s, c, painter, seed, 0, VIEW, null);
 			frame(s, c, painter, applied, 1, VIEW, null);
 			frame(s, c, painter, applied, 1 + D, VIEW, null);
 			boolean trailPainted = painter.paints.stream().anyMatch(
-				(@NotNull SpatialOverlayTransitions.State<@NotNull SpatialOverlayRenderer.VisualKey, @NotNull SpatialOverlayRenderer.Paint> state) ->
+				(SpatialOverlayTransitions.@NotNull State<SpatialOverlayRenderer.@NotNull VisualKey,
+					SpatialOverlayRenderer.@NotNull Paint> state) ->
 					state.data() instanceof SpatialOverlayRenderer.TrailPaint);
 			assertEquals(!system, trailPainted, "only virtual mode paints a trail");
 			if (system) assertTrue(s.trailPoints().isEmpty(), "system mode keeps no virtual trail history");
@@ -100,7 +102,8 @@ class SpatialOverlayRendererTrailTest {
 			frame(s, c, painter, applied, 2 + D, VIEW, null);
 			frame(s, c, painter, applied, 2 + D + D / 2, VIEW, null);
 			boolean exitTrailPainted = painter.paints.stream().anyMatch(
-				(@NotNull SpatialOverlayTransitions.State<@NotNull SpatialOverlayRenderer.VisualKey, @NotNull SpatialOverlayRenderer.Paint> state) ->
+				(SpatialOverlayTransitions.@NotNull State<SpatialOverlayRenderer.@NotNull VisualKey,
+					SpatialOverlayRenderer.@NotNull Paint> state) ->
 					state.data() instanceof SpatialOverlayRenderer.TrailPaint);
 			assertEquals(!system, exitTrailPainted, "system mode also suppresses an exiting or detached trail");
 			if (system) assertTrue(s.trailPoints().isEmpty(), "exit cannot revive system-mode trail history");
