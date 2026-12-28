@@ -209,6 +209,11 @@ public final class WheelMouseCapture {
 		finally { expectedCapture = previous; }
 	}
 
+	private static boolean canAcquireSystemCursor(@NotNull MouseAccess mouse) {
+		int mode = mouse.cursorMode();
+		return mode == CURSOR_MODE_NORMAL || mode == CURSOR_MODE_DISABLED && mouse.grabbed();
+	}
+
 	public void sync(@NotNull PingInteractionPhase phase, @NotNull Minecraft game) { sync(phase, game, NO_INPUT); }
 	public void sync(@NotNull PingInteractionPhase phase, @NotNull Minecraft game, @NotNull InputTransition input) {
 		sync(phase, game, input, false);
@@ -234,8 +239,14 @@ public final class WheelMouseCapture {
 			endOwnership(mouse, true);
 			return;
 		}
-		// A system session attempts acquisition once. A later owner's grab must not trigger a second warp.
-		if (systemCursor && acquisitionSuppressed) return;
+		// Refuse a foreign mode before vanilla clears its grab. A later grab is not a new opening.
+		if (systemCursor) {
+			if (acquisitionSuppressed || ownedMode != CURSOR_MODE_UNKNOWN) return;
+			if (!canAcquireSystemCursor(mouse)) {
+				acquisitionSuppressed = true;
+				return;
+			}
+		}
 		if (nextAction(true, releasedByWheel, mouse.screenOpen(), mouse.grabbed()) == Action.RELEASE) {
 			releasedByWheel = true;
 			acquisitionSuppressed = false;
@@ -245,7 +256,8 @@ public final class WheelMouseCapture {
 			long window = mouse.window();
 			SELECTOR_RELEASE.set(new SelectorRelease(this, mouse, window, version, releaseDepth + 1, systemCursor));
 			try { transition(mouse, () -> {
-				if (version == ownershipVersion && mouse.window() == window && mouse.grabbed() && !mouse.screenOpen() && mouse.focused())
+				if (version == ownershipVersion && mouse.window() == window && mouse.grabbed() && !mouse.screenOpen() && mouse.focused()
+					&& (!systemCursor || canAcquireSystemCursor(mouse)))
 					vanillaCapture(Action.RELEASE, mouse::release);
 			}); }
 			finally {
@@ -260,7 +272,7 @@ public final class WheelMouseCapture {
 					logger.debug("The wheel capture released the mouse grab so the selector can use the free cursor.");
 				}
 			}
-		} else if (ownedMode == CURSOR_MODE_UNKNOWN && !acquisitionSuppressed && mouse.cursorMode() == CURSOR_MODE_NORMAL) {
+		} else if (ownedMode == CURSOR_MODE_UNKNOWN && !acquisitionSuppressed && (systemCursor || mouse.cursorMode() == CURSOR_MODE_NORMAL)) {
 			ownedWindow = mouse.window();
 			ownedMode = systemCursor ? CURSOR_MODE_NORMAL : CURSOR_MODE_DISABLED;
 			long version = ++ownershipVersion;

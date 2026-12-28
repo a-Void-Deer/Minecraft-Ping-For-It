@@ -203,6 +203,41 @@ class WheelMouseCaptureLifecycleTest {
 		assertFalse(mouse.grabbed); assertTrue(mouse.events.isEmpty()); assertTrue(mouse.modes.isEmpty());
 	}
 
+	@ParameterizedTest @ValueSource(ints = {GLFW.GLFW_CURSOR_HIDDEN, GLFW.GLFW_CURSOR_CAPTURED,
+		GLFW.GLFW_CURSOR_DISABLED, WheelMouseCapture.CURSOR_MODE_UNKNOWN})
+	void incompatibleFreeCursorCannotBeAcquiredAfterAnotherOwnerGrabsIt(int mode) {
+		assertSystemAcquisitionRefused(false, mode);
+	}
+
+	@ParameterizedTest @ValueSource(ints = {GLFW.GLFW_CURSOR_HIDDEN, GLFW.GLFW_CURSOR_CAPTURED, WheelMouseCapture.CURSOR_MODE_UNKNOWN})
+	void incompatibleGrabbedCursorIsRejectedBeforeVanillaClearsTheGrab(int mode) {
+		assertSystemAcquisitionRefused(true, mode);
+	}
+
+	private static void assertSystemAcquisitionRefused(boolean grabbed, int mode) {
+		@NotNull Mouse mouse = new Mouse();
+		mouse.grabbed = grabbed; mouse.mode = mode;
+		mouse.openSystem();
+		assertEquals(grabbed, mouse.grabbed);
+		assertEquals(mode, mouse.mode);
+		assertTrue(mouse.events.isEmpty()); assertTrue(mouse.modes.isEmpty());
+		assertFalse(mouse.owner.ownsInput(mouse));
+		assertEquals(0, mouse.centerAttempts);
+
+		mouse.grabbed = false; // A new owner takes a normal gameplay grab before the next sync.
+		mouse.externalGrab(); mouse.syncSystem(); mouse.syncSystem();
+		assertTrue(mouse.grabbed); assertFalse(mouse.owner.ownsInput(mouse));
+		assertEquals(List.of("grab"), mouse.events);
+		assertEquals(List.of(WheelMouseCapture.CURSOR_MODE_DISABLED), mouse.modes);
+		assertEquals(0, mouse.centerAttempts);
+
+		mouse.idle(); mouse.openSystem();
+		assertTrue(mouse.owner.ownsInput(mouse)); assertFalse(mouse.grabbed);
+		assertEquals(1, mouse.centerAttempts);
+		mouse.idle();
+		assertTrue(mouse.grabbed); assertEquals(List.of("grab", "release", "grab"), mouse.events);
+	}
+
 	@Test void waylandSkipsUnsupportedWarpOnBothReleaseAndRestorationButStillRestoresVanillaGrab() {
 		@NotNull Mouse mouse = new Mouse();
 		mouse.wayland = true; mouse.restoreX = 10; mouse.restoreY = 20;
