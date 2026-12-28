@@ -322,6 +322,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 	private @Nullable Viewport viewport;
 	private @Nullable Viewport paintedViewport;
 	private long paintedPageGeneration;
+	private SpatialController.@Nullable MenuView paintedItemMenu;
 	/** Only the GUI position survives a sample. Movement flags are never replayed by a later pan. */
 	private @Nullable Point cursorGui;
 	/** Temporary pan constraint, not input: keep the child landing visible until the sampled view catches up. */
@@ -1115,9 +1116,28 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 	}
 
 	public @Nullable Viewport paintedViewport() { return paintedViewport; }
+	public long pageGeneration() { return radial.pageGeneration(); }
 
 	public boolean onPaintedPage() {
 		return active && paintedViewport != null && paintedPageGeneration == radial.pageGeneration();
+	}
+
+	/** Check only before a new event. An already pressed row action survives its own refresh for revalidation. */
+	public boolean canStartSystemCursorEvent() {
+		if (!onPaintedPage()) return false;
+		if (itemKey == null) return true;
+		SpatialController.@Nullable MenuView drawn = paintedItemMenu;
+		SpatialController.@Nullable MenuView current = activeMenu();
+		if (drawn == null || current == null || !drawn.origin().equals(current.origin())
+			|| drawn.choices().size() != current.choices().size()) return false;
+		// Row menus contain only allowed type IDs and Back. Focus and display data do not affect their hit regions.
+		for (int i = 0; i < drawn.choices().size(); i++) {
+			SpatialController.@NotNull ChoiceView before = drawn.choices().get(i);
+			SpatialController.@NotNull ChoiceView now = current.choices().get(i);
+			if (!before.id().equals(now.id()) || before.startDegrees() != now.startDegrees()
+				|| before.spanDegrees() != now.spanDegrees()) return false;
+		}
+		return true;
 	}
 
 	/** A list can paint without radial IDs. Precise still acknowledges only the individual leaves actually drawn. */
@@ -1126,6 +1146,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		if (!active || painted == null || !painted.active() || !sessionKey.equals(painted.sessionKey())) return Optional.empty();
 		paintedViewport = painted.viewport();
 		paintedPageGeneration = painted.pageGeneration();
+		paintedItemMenu = systemCursor && painted.inventoryView().retainedRowKey() != null ? painted.radial().menus().getLast() : null;
 		if (liveToken == null || painted.preciseFrame() == null || painted.preciseFrame() != issuedPreciseFrame
 			|| paintedChoiceIds.stream().noneMatch(id -> id.startsWith("precise:")) || !isPreciseSnapshot(painted.radial())
 			|| presentedPreciseFrame != null && painted.preciseFrame().revision() < presentedPreciseFrame.revision()) return Optional.empty();
@@ -1252,6 +1273,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 	private void finish() {
 		cursorGui = null;
 		paintedViewport = null;
+		paintedItemMenu = null;
 		gesture.rebase();
 		resetMapping();
 		pendingItemLanding = null;

@@ -358,6 +358,7 @@ class FreeInventorySessionIntegrationTest {
 			.map(row -> row.key().equals("k2") ? item("other", 998) : row).toList();
 		assertTrue(session.updateContent(batch(2, true, replacement), 31));
 		assertTrue(session.onPaintedPage());
+		assertTrue(session.canStartSystemCursorEvent(), "the same list takes its latest authorized row under the cursor");
 		if (viaIntent) {
 			assertEquals(PrimaryPress.IGNORED, session.pressPrimary(31, click));
 			assertFalse(session.isItemActive());
@@ -368,17 +369,79 @@ class FreeInventorySessionIntegrationTest {
 		}
 	}
 
-	@Test void revokingARowMenuReturnsToAnUnpaintedListEvenThoughTheInventoryPathSurvives() {
+	private static @NotNull SpatialSelectorSession<@NotNull String> systemRowMenu() {
 		@NotNull SpatialSelectorSession<@NotNull String> session = systemList(12);
 		@NotNull Button button = intent(session, 2);
 		session.applySystemCursor(VIEW, new CursorSample(360 + button.centerX(), 300 + button.centerY(), true, true), 30);
 		assertEquals(PrimaryPress.NAVIGATED, session.pressPrimary(31));
+		assertEquals("k2", session.snapshot().inventoryView().retainedRowKey());
+		assertFalse(session.canStartSystemCursorEvent());
+		return session;
+	}
+
+	@Test void aStationaryCursorCannotStartANewEventAfterAnUnpaintedRowMenuMoveOrSectorReorder() {
+		@NotNull SpatialSelectorSession<@NotNull String> session = systemRowMenu();
+		session.updateListGeometry(new ListGeometry(5, 220, 20, 20, 10, 60), 32);
+		@NotNull Viewport centered = new Viewport(1200, 600, -410, -65);
+		session.applySystemCursor(centered, new CursorSample(600, 300, true, true), 33);
+		assertEquals(menu(session).origin(), session.radialSnapshot().pointer());
+		assertNull(menu(session).focusId());
+		session.markPresented(session.snapshot(), Set.of());
+		long generation = session.pageGeneration();
+		assertTrue(session.canStartSystemCursorEvent());
+		// A previous event merged Preview and narrowed the panel, moving the radial origin 30 pixels left.
+		assertTrue(session.updateContent(policy(2, TYPES), 34));
+		session.updateListGeometry(PANEL, 34);
+		assertEquals(new Point(380, 65), menu(session).origin());
+		assertEquals(new Point(410, 65), session.radialSnapshot().pointer());
+		assertTrue(Objects.requireNonNull(menu(session).focusId()).endsWith(":" + REQUEST.id()));
+		assertEquals(generation, session.pageGeneration());
+		assertTrue(session.onPaintedPage());
+		assertFalse(session.canStartSystemCursorEvent(), "the painted deadzone cannot become an unseen leaf click");
+		session.markPresented(session.snapshot(), Set.of());
+		assertTrue(session.canStartSystemCursorEvent());
+		assertTrue(session.updateContent(policy(3, List.of(ATTENTION, REQUEST)), 35));
+		assertTrue(Objects.requireNonNull(menu(session).focusId()).endsWith(":" + ATTENTION.id()));
+		assertFalse(session.canStartSystemCursorEvent(), "equal sector counts do not imply the same actions");
+		session.markPresented(session.snapshot(), Set.of());
+		assertTrue(session.canStartSystemCursorEvent());
+		assertTrue(session.updateContent(policy(4, List.of(ATTENTION)), 36));
+		assertFalse(session.canStartSystemCursorEvent(), "a removed choice also changes the hit layout");
+	}
+
+	@ParameterizedTest @ValueSource(booleans = {false, true})
+	void focusAndReferenceChangesAdmitANewEventButItsOwnRefreshRevalidatesOnlyThePressedType(boolean revoked) {
+		@NotNull SpatialSelectorSession<@NotNull String> session = systemRowMenu();
+		@NotNull Viewport centered = new Viewport(1200, 600, -380, -65);
+		session.applySystemCursor(centered, new CursorSample(600, 300, true, true), 32);
+		session.markPresented(session.snapshot(), Set.of());
+		session.applySystemCursor(centered, new CursorSample(630, 300, true, false), 33);
+		assertTrue(session.canStartSystemCursorEvent(), "a focus change is not a relayout");
+		assertTrue(session.updateContent(policy(2, TYPES), 34));
+		assertTrue(session.canStartSystemCursorEvent(), "a new row reference is not a relayout");
+		SpatialSelectorSession.@NotNull FreeItemRelease click = Objects.requireNonNull(session.previewFreeItemRelease());
+		assertEquals(PrimaryPress.CONFIRM, session.pressPrimary(35, click));
+		assertTrue(session.updateContent(policy(3, revoked ? List.of(ATTENTION) : TYPES), 35));
+		session.updateListGeometry(new ListGeometry(5, 360, 20, 20, 10, 60), 35);
+		assertTrue(session.onPaintedPage());
+		assertFalse(session.canStartSystemCursorEvent());
+		@NotNull SelectorIntent<@NotNull String> result = session.releaseIntent(35, click);
+		if (revoked) assertInstanceOf(SelectorIntent.None.class, result);
+		else assertEquals(new SelectorIntent.SelectInventory<>(TARGET, FENCE, "renewed:3",
+			TARGET.resolvedTarget().targetType().defaultPingType(), REQUEST), result);
+	}
+
+	@Test void revokingARowMenuReturnsToAnUnpaintedListEvenThoughTheInventoryPathSurvives() {
+		@NotNull SpatialSelectorSession<@NotNull String> session = systemRowMenu();
 		session.applySystemCursor(VIEW, new CursorSample(600, 300, true, true), 32);
 		session.markPresented(session.snapshot(), Set.of());
 		assertTrue(session.onPaintedPage());
+		long generation = session.pageGeneration();
 		assertTrue(session.updateContent(batch(2, true, List.of(item("replacement", 100))), 33));
 		assertTrue(session.inventoryPathActive());
 		assertFalse(session.isItemActive());
+		assertNotEquals(generation, session.pageGeneration());
+		assertFalse(session.canStartSystemCursorEvent());
 		assertFalse(session.onPaintedPage());
 		assertRow(session, 0, 0, "replacement");
 		assertEquals(new Point(240, 0), session.radialSnapshot().pointer());
