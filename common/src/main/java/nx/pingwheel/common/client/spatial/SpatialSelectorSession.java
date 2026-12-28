@@ -865,6 +865,8 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 			if (wheelClick) forwardKey = null;
 			pendingListY = Double.NaN;
 			syncFreeHit(pointer, true, nowMillis);
+			// Automatic edge scrolling clears Back dwell progress like wheel scrolling without losing button focus.
+			if (wheelClick) radial.alignExternalBack(list.isBackHoverFocused(), false);
 			return;
 		}
 		@Nullable RowReveal current = reveal;

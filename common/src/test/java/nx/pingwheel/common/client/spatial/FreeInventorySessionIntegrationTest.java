@@ -313,6 +313,71 @@ class FreeInventorySessionIntegrationTest {
 		assertTrue(menu(session).menuId().endsWith(":content"));
 	}
 
+	@Test void edgeScrollingOverBackRestartsItsDwellAndFreshHoverStillReturnsAfterScrollingStops() {
+		@NotNull BigDecimal cap = new BigDecimal("0.30");
+		@NotNull SpatialSelectorSettings settings = preferences();
+		settings.setWheelControlMode(WheelControlMode.PING_KEY_AND_LEFT_CLICK);
+		settings.setSubmenuHoverEnabled(true);
+		settings.setContentIntentEnabled(true);
+		settings.setGestureAwarenessEnabled(true);
+		settings.setInventoryMaxWidthFraction(cap);
+		settings.setInventoryMaxHeightFraction(cap);
+		@NotNull SpatialInventoryLayout.Metrics metrics = SpatialInventoryLayout.measure(640, 240, 9, 1.0,
+			cap.doubleValue(), cap.doubleValue());
+		assertEquals(1, metrics.visibleRows());
+		@NotNull ListGeometry geometry = ListGeometry.fromMetrics(metrics, 60);
+		@NotNull Viewport viewport = new Viewport(640, 240, -240, 0);
+		@NotNull SpatialSelectorSession<@NotNull String> session = new SpatialSelectorSession<>(TARGET, Map.of(),
+			settings.snapshot(), FENCE, (target, fence) -> null, geometry);
+		assertTrue(session.open(0));
+		session.constrainPointer(viewport, 1);
+		assertTrue(session.updateContent(batch(1, false, items(30)), 2));
+		session.moveGui(80, -80, 10);
+		assertEquals(PrimaryPress.NAVIGATED, session.pressPrimary(11));
+		session.moveGui(160, 80, 20);
+		assertEquals(PrimaryPress.NAVIGATED, session.pressPrimary(21));
+		assertTrue(session.inventoryPathActive());
+		assertEquals(InventoryInteractionMode.FREE, session.snapshot().inventoryView().interactionMode());
+
+		session.scrollRows(5, 25);
+		assertRow(session, 5, 5, "k5");
+		@NotNull SpatialInventoryLayout panel = geometry.layout(session.snapshot().inventoryView());
+		@NotNull Button back = panel.backButton(geometry.buttons());
+		double targetY = back.centerY() - 9.0;
+		assertTrue(back.contains(back.centerX(), targetY));
+		assertTrue(targetY < panel.rowsTop(), "the Back button extends into the top edge-scroll band");
+		@NotNull Point pointer = Objects.requireNonNull(session.radialSnapshot().pointer());
+		session.moveGui(back.centerX() - pointer.x(), targetY - pointer.y(), 30);
+		assertTrue(session.snapshot().inventoryView().backAffordance().focused());
+		assertEquals(30, Objects.requireNonNull(session.radialSnapshot().dwellWindow()).startMillis());
+		assertEquals(250, Objects.requireNonNull(session.radialSnapshot().dwellWindow()).durationMillis());
+
+		session.tick(80);
+		assertWindow(session, 4.85);
+		assertTrue(session.snapshot().inventory().open());
+		assertTrue(session.snapshot().inventoryView().backAffordance().focused());
+		assertNull(session.radialSnapshot().dwellWindow());
+		for (long now = 130; now <= 280; now += 50) {
+			session.tick(now);
+			assertTrue(session.inventoryPathActive(), "the old Back dwell must not complete while edge scrolling at " + now);
+			assertTrue(session.snapshot().inventoryView().backAffordance().focused());
+			assertNull(session.radialSnapshot().dwellWindow());
+		}
+		assertWindow(session, 4.25);
+
+		session.moveGui(0, 9, 281); // Still over Back, but within the row-height band so scrolling stops.
+		assertTrue(session.snapshot().inventoryView().backAffordance().focused());
+		assertEquals(281, Objects.requireNonNull(session.radialSnapshot().dwellWindow()).startMillis());
+		session.tick(530);
+		assertTrue(session.inventoryPathActive(), "the fresh Back dwell keeps running until its full interval");
+		assertEquals(281, Objects.requireNonNull(session.radialSnapshot().dwellWindow()).startMillis());
+		assertWindow(session, 4.25);
+		session.tick(531);
+		assertFalse(session.inventoryPathActive());
+		assertFalse(session.snapshot().inventory().open());
+		assertTrue(menu(session).menuId().endsWith(":content"));
+	}
+
 	@Test void edgeScrollingUnderAClippedIntentButtonRequiresFreshRowContactBeforeClickOrHover() {
 		@NotNull SpatialSelectorSession<@NotNull String> session = buttons(12, WheelControlMode.PING_KEY_AND_LEFT_CLICK, true, true);
 		session.scrollRows(0.75, 30);
