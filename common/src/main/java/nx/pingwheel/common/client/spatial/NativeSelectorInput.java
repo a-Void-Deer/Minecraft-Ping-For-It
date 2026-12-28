@@ -3,6 +3,7 @@ package nx.pingwheel.common.client.spatial;
 import java.math.BigDecimal;
 import java.math.MathContext;
 import java.util.Objects;
+import java.util.Optional;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -46,14 +47,40 @@ public final class NativeSelectorInput {
 
 	/** A changed window, scale, focus or capture state invalidates the previous sample. */
 	public record Frame(long window, int windowWidth, int windowHeight, int guiWidth, int guiHeight,
-		boolean focused, boolean grabbed, boolean nativeOwned) {
+		float projectionWidth, float projectionHeight, boolean focused, boolean grabbed, boolean nativeOwned) {
+		/** Headless callers without a framebuffer use the layout as the projection. */
+		public Frame(long window, int windowWidth, int windowHeight, int guiWidth, int guiHeight,
+			boolean focused, boolean grabbed, boolean nativeOwned) {
+			this(window, windowWidth, windowHeight, guiWidth, guiHeight, guiWidth, guiHeight, focused, grabbed, nativeOwned);
+		}
 		/** Compatibility for headless input callers that already supply owned capture. */
 		public Frame(long window, int windowWidth, int windowHeight, int guiWidth, int guiHeight, boolean focused, boolean grabbed) {
 			this(window, windowWidth, windowHeight, guiWidth, guiHeight, focused, grabbed, true);
 		}
 		public Frame {
-			if (windowWidth <= 0 || windowHeight <= 0 || guiWidth <= 0 || guiHeight <= 0)
-				throw new IllegalArgumentException("window and GUI dimensions must be positive");
+			if (!validDimensions(windowWidth, windowHeight, guiWidth, guiHeight, projectionWidth, projectionHeight))
+				throw new IllegalArgumentException("window, GUI and projection dimensions must be finite and positive");
+		}
+		/** GameRenderer's HUD ortho uses float extents, not the ceiled GUI layout dimensions. */
+		public static @NotNull Optional<@NotNull Frame> fromDisplay(long window, int windowWidth, int windowHeight,
+			int guiWidth, int guiHeight, int framebufferWidth, int framebufferHeight, double guiScale,
+			boolean focused, boolean grabbed, boolean nativeOwned) {
+			if (!Double.isFinite(guiScale) || guiScale <= 0) return Optional.empty();
+			float width = (float) (framebufferWidth / guiScale);
+			float height = (float) (framebufferHeight / guiScale);
+			if (!validDimensions(windowWidth, windowHeight, guiWidth, guiHeight, width, height)) return Optional.empty();
+			return Optional.of(new Frame(window, windowWidth, windowHeight, guiWidth, guiHeight, width, height,
+				focused, grabbed, nativeOwned));
+		}
+		private static boolean validDimensions(int windowWidth, int windowHeight, int guiWidth, int guiHeight,
+			float projectionWidth, float projectionHeight) {
+			return windowWidth > 0 && windowHeight > 0 && guiWidth > 0 && guiHeight > 0
+				&& projectionWidth > 0 && Float.isFinite(projectionWidth) && projectionHeight > 0 && Float.isFinite(projectionHeight);
+		}
+		/** The native-to-HUD transform can change even when the ceiled layout size stays the same. */
+		public boolean sameCursorProjection(@Nullable Frame other) {
+			return other != null && window == other.window && windowWidth == other.windowWidth && windowHeight == other.windowHeight
+				&& projectionWidth == other.projectionWidth && projectionHeight == other.projectionHeight;
 		}
 	}
 	/** A fresh native query in window units. Some platforms cache an old position until the next move. */
@@ -149,8 +176,8 @@ public final class NativeSelectorInput {
 		if (read.requiresMove() && !receivedMove) return null;
 		// A delayed mode/warp callback can disagree with an unchanged physical position. Require
 		// callback evidence and actual displacement from the last valid poll on the same axis.
-		@NotNull CursorSample sample = new CursorSample(read.x() * current.guiWidth() / current.windowWidth(),
-			read.y() * current.guiHeight() / current.windowHeight(), movedX && read.x() != lastX, movedY && read.y() != lastY);
+		@NotNull CursorSample sample = new CursorSample(read.x() * current.projectionWidth() / current.windowWidth(),
+			read.y() * current.projectionHeight() / current.windowHeight(), movedX && read.x() != lastX, movedY && read.y() != lastY);
 		lastX = read.x(); lastY = read.y(); primed = true;
 		movedX = movedY = false;
 		return sample;

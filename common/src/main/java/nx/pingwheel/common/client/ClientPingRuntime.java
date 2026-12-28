@@ -291,6 +291,7 @@ public final class ClientPingRuntime {
 	private @Nullable SpatialSelectorSession<ClientInventory.PreviewEntryReference> selector;
 	private @Nullable NativeSelectorInput selectorInput;
 	private NativeSelectorInput.@Nullable Frame lastSelectorFrame;
+	private NativeSelectorInput.@Nullable Frame paintedSelectorFrame;
 	private @Nullable InteractionToken preparingWheel;
 	private boolean drawingSelector;
 	private final EnumSet<Stage> interruptedStages = EnumSet.noneOf(Stage.class);
@@ -1327,6 +1328,7 @@ public final class ClientPingRuntime {
 		baselineHeld = false;
 		if (selectorInput != null) selectorInput.release();
 		lastSelectorFrame = null;
+		paintedSelectorFrame = null;
 		if (selector != null) selector.abort();
 		selector = null; selectorInput = null;
 		NativeSelectorContent old = selectorContent;
@@ -1597,8 +1599,8 @@ public final class ClientPingRuntime {
 			return;
 		} finally { preparingWheel = previous; }
 		if (opened == null || snapshot == null || selector != opened || !ownsWheel(token) || !selectorPaint.paintedActiveFrame()) return;
-		@Unmodifiable Set<String> paintedChoiceIds = selectorPaint.paintedChoiceIds();
-		acknowledgeSelectorPaint(opened, snapshot, paintedChoiceIds);
+		@NotNull @Unmodifiable Set<@NotNull String> paintedChoiceIds = selectorPaint.paintedChoiceIds();
+		acknowledgeSelectorPaint(opened, snapshot, paintedChoiceIds, frame);
 		if (!interruptedStages.isEmpty() && !paintedChoiceIds.isEmpty()) {
 			wheelPrepared(Stage.FRAME);
 			wheelPrepared(Stage.NODE);
@@ -1618,14 +1620,18 @@ public final class ClientPingRuntime {
 			: selectorContent.label(choice.label());
 	}
 	/** Actual renderer handoff; a headless recording may acknowledge only paint it exercised. */
-	void acknowledgeSelectorPaint(SpatialSelectorSession.Snapshot snapshot, Set<String> paintedChoiceIds) {
-		acknowledgeSelectorPaint(selector, snapshot, paintedChoiceIds);
+	void acknowledgeSelectorPaint(SpatialSelectorSession.@NotNull Snapshot snapshot,
+		@NotNull @Unmodifiable Set<@NotNull String> paintedChoiceIds) {
+		acknowledgeSelectorPaint(selector, snapshot, paintedChoiceIds, lastSelectorFrame);
 	}
-	private void acknowledgeSelectorPaint(SpatialSelectorSession<ClientInventory.PreviewEntryReference> opened,
-		SpatialSelectorSession.Snapshot snapshot, Set<String> paintedChoiceIds) {
+	private void acknowledgeSelectorPaint(@Nullable SpatialSelectorSession<ClientInventory.@NotNull PreviewEntryReference> opened,
+		SpatialSelectorSession.@NotNull Snapshot snapshot, @NotNull @Unmodifiable Set<@NotNull String> paintedChoiceIds,
+		NativeSelectorInput.@Nullable Frame inputFrame) {
 		if (opened == null || selector != opened || baselineToken == null || !activeInteraction.isCurrent(baselineToken)) return;
 		opened.markPresented(snapshot, paintedChoiceIds).ifPresent(frame ->
 			machine.markSelectorPresented(baselineToken, frame.revision(), frame.contexts()));
+		// Pair the native transform only with a viewport accepted by this session.
+		if (opened.paintedViewport() == snapshot.viewport()) paintedSelectorFrame = inputFrame;
 	}
 	private void synchronizePreciseBranch() {
 		if (preciseRefresh == null) return;
@@ -1843,7 +1849,10 @@ public final class ClientPingRuntime {
 		if (!ownsWheel(token) || selector != opened || frame == null) return false;
 		if (!selectorSettings.systemCursorActive()) return true;
 		SpatialController.@Nullable Viewport painted = opened.paintedViewport();
-		return painted != null && opened.canStartSystemCursorEvent() && applySystemCursor(frame, painted, now, opened.pageGeneration());
+		// A pan keeps the last displayed offset usable. A resize needs a paint in the new coordinate system.
+		return painted != null && painted.width() == frame.guiWidth() && painted.height() == frame.guiHeight()
+			&& frame.sameCursorProjection(paintedSelectorFrame) && opened.canStartSystemCursorEvent()
+			&& applySystemCursor(frame, painted, now, opened.pageGeneration());
 	}
 
 	/** Claims the physical down edge only for an installed wheel that owns this window. */
@@ -2077,13 +2086,17 @@ public final class ClientPingRuntime {
 				player.displayClientMessage(Component.translatable("pingforit.wheel.key_conflict").withStyle(ChatFormatting.RED), false);
 			}
 		}
-		public Optional<NativeSelectorInput.Frame> inputFrame() {
+		public @NotNull Optional<NativeSelectorInput.@NotNull Frame> inputFrame() {
 			if (Game == null) return Optional.empty();
-			var window = Game.getWindow();
-			if (window.getScreenWidth() <= 0 || window.getScreenHeight() <= 0
-				|| window.getGuiScaledWidth() <= 0 || window.getGuiScaledHeight() <= 0) return Optional.empty();
-			return Optional.of(new NativeSelectorInput.Frame(window.getWindow(), window.getScreenWidth(), window.getScreenHeight(),
-				window.getGuiScaledWidth(), window.getGuiScaledHeight(), Game.isWindowActive(), Game.mouseHandler.isMouseGrabbed(), wheelMouseCapture.ownsInput(Game)));
+			@NotNull var window = Game.getWindow();
+			int width = window.getScreenWidth(), height = window.getScreenHeight();
+			int guiWidth = window.getGuiScaledWidth(), guiHeight = window.getGuiScaledHeight();
+			if (width <= 0 || height <= 0 || guiWidth <= 0 || guiHeight <= 0) return Optional.empty();
+			boolean focused = Game.isWindowActive(), grabbed = Game.mouseHandler.isMouseGrabbed(), owned = wheelMouseCapture.ownsInput(Game);
+			if (!systemCursorWheelOpen()) return Optional.of(new NativeSelectorInput.Frame(window.getWindow(), width, height,
+				guiWidth, guiHeight, focused, grabbed, owned));
+			return NativeSelectorInput.Frame.fromDisplay(window.getWindow(), width, height, guiWidth, guiHeight,
+				window.getWidth(), window.getHeight(), window.getGuiScale(), focused, grabbed, owned);
 		}
 		public Optional<GestureSkipHold.Position> mousePosition() {
 			return Game == null ? Optional.empty() : Optional.of(new GestureSkipHold.Position(Game.mouseHandler.xpos(), Game.mouseHandler.ypos()));

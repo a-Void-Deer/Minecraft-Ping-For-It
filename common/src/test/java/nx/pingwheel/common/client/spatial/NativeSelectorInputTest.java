@@ -87,6 +87,34 @@ class NativeSelectorInputTest {
 		assertEquals(List.of(new SpatialController.Point(2, -5)), sink.moves);
 	}
 
+	@Test void onlySystemPositionsUseTheFractionalHudProjectionRatherThanTheCeiledLayout() {
+		@NotNull Sink sink = new Sink();
+		@NotNull NativeSelectorInput input = new NativeSelectorInput(sink);
+		@NotNull Frame current = Frame.fromDisplay(7, 1920, 1077, 480, 270, 1920, 1077, 4, true, false, true).orElseThrow();
+		input.open(true);
+		assertEquals(new CursorSample(240, 158.75, false, false),
+			input.sampleSystemCursor(current, new CursorRead(960, 635, true, false)));
+		input.release();
+		input.open(false);
+		input.prime(0, 0, current);
+		input.onMove(7, 1920, 1077, current, 1);
+		assertEquals(List.of(new SpatialController.Point(480, 270)), sink.moves);
+	}
+
+	@Test void highDpiWindowCenterMapsToTheCenterOfTheFloatHudProjectionOnBothAxes() {
+		@NotNull NativeSelectorInput input = new NativeSelectorInput(new Sink());
+		@NotNull Frame current = Frame.fromDisplay(7, 1280, 719, 854, 480, 2560, 1438, 3, true, false, true).orElseThrow();
+		input.open(true);
+		// At 2x pixel density the center is framebuffer pixel (1280, 719), in a 3x HUD projection.
+		assertEquals(new CursorSample(426.66666f, 239.66667f, false, false),
+			input.sampleSystemCursor(current, new CursorRead(640, 359.5, true, false)));
+	}
+
+	@ParameterizedTest @CsvSource({"0, 1077, 4", "1920, 0, 4", "1920, 1077, 0", "1920, 1077, NaN", "1920, 1077, Infinity"})
+	void unavailableFramebufferOrScaleCannotProduceAnInputFrame(int width, int height, double scale) {
+		assertTrue(Frame.fromDisplay(7, 1920, 1077, 480, 270, width, height, scale, true, false, true).isEmpty());
+	}
+
 	@Test void systemSamplesNeverReuseAnInvalidOrUnownedPosition() {
 		@NotNull NativeSelectorInput input = new NativeSelectorInput(new Sink());
 		@NotNull Frame current = frame(1200, 600, true, false);

@@ -289,10 +289,10 @@ class ClientPingRuntimeInteractionTest {
 			disposals++; screenDisposal = screenTransition; grabbed = !screenTransition; systemCursor = false;
 		}
 		@Override public void warnWheelClickConflict() { conflictChecks++; }
-		public Optional<NativeSelectorInput.Frame> inputFrame() {
+		public @NotNull Optional<NativeSelectorInput.@NotNull Frame> inputFrame() {
 			readingFrame.run();
 			return validFrame ? Optional.of(new NativeSelectorInput.Frame(frame.window(), frame.windowWidth(), frame.windowHeight(),
-				frame.guiWidth(), frame.guiHeight(), focus, grabbed, nativeOwned)) : Optional.empty();
+				frame.guiWidth(), frame.guiHeight(), frame.projectionWidth(), frame.projectionHeight(), focus, grabbed, nativeOwned)) : Optional.empty();
 		}
 		public SpatialSelectorSession.ListGeometry listGeometry(SpatialOverlayRenderer.Style style) {
 			measuring.run();
@@ -413,8 +413,8 @@ class ClientPingRuntimeInteractionTest {
 		/** Set the position a poll will return, without delivering a move callback. */
 		void pointSystemCursor(SpatialController.@NotNull Viewport viewport, double x, double y) {
 			access.cursor = new NativeSelectorInput.CursorRead(
-				(viewport.centerX() + viewport.viewX() + x) * access.frame.windowWidth() / access.frame.guiWidth(),
-				(viewport.centerY() + viewport.viewY() + y) * access.frame.windowHeight() / access.frame.guiHeight(), true, false);
+				(viewport.centerX() + viewport.viewX() + x) * access.frame.windowWidth() / access.frame.projectionWidth(),
+				(viewport.centerY() + viewport.viewY() + y) * access.frame.windowHeight() / access.frame.projectionHeight(), true, false);
 		}
 		void pointSystemChoice(@NotNull String id) {
 			SpatialSelectorSession.@NotNull Snapshot snapshot = snapshot();
@@ -728,6 +728,53 @@ class ClientPingRuntimeInteractionTest {
 		f.access.focus = true; f.access.nativeOwned = true; f.access.validFrame = true;
 		f.frame(310, false); assertFalse(f.runtime.onWheelClick(1));
 		assertTrue(f.creates().isEmpty()); assertTrue(f.validations.isEmpty());
+	}
+
+	@ParameterizedTest @CsvSource({"635, false", "636, false", "637, true"})
+	void fractionalHudHeightKeepsClicksInsideAndOnTheDeadzoneFromUnpinging(int nativeY, boolean unping) {
+		@NotNull Fixture f = systemCursorFixture();
+		ClientConfig.HANDLER.getConfig().getSpatialSelector().setDeadzone(24);
+		f.access.frame = NativeSelectorInput.Frame.fromDisplay(1, 1920, 1077, 480, 270, 1920, 1077, 4, true, false, true).orElseThrow();
+		// The layout center is y=135. The inclusive lower edge at y=159 is framebuffer pixel 636.
+		f.access.cursor = new NativeSelectorInput.CursorRead(960, nativeY, true, false);
+		f.press(0); f.frame(250, true); f.paint(); f.release(255);
+		if (unping) assertEquals("cancel-marker", f.menu().focusId());
+		else assertNull(f.menu().focusId());
+		f.click(260);
+		assertEquals(PingInteractionPhase.IDLE, f.runtime.phase());
+		assertEquals(unping ? List.of(MARKER_A) : List.of(), removals(f));
+		assertTrue(f.creates().isEmpty());
+	}
+
+	@ParameterizedTest @ValueSource(booleans = {true, false})
+	void systemClicksWaitForPaintWhenResizeCrossesTheGuiScaleThreshold(boolean increaseScale) {
+		@NotNull Fixture f = systemCursorFixture();
+		NativeSelectorInput.@NotNull Frame scaleTwo = NativeSelectorInput.Frame.fromDisplay(
+			1, 1280, 719, 640, 360, 1280, 719, 2, true, false, true).orElseThrow();
+		NativeSelectorInput.@NotNull Frame scaleThree = NativeSelectorInput.Frame.fromDisplay(
+			1, 1280, 720, 427, 240, 1280, 720, 3, true, false, true).orElseThrow();
+		f.access.frame = increaseScale ? scaleTwo : scaleThree;
+		// Mixing the new projection with the old center turns Reserved into Danger, or Intent into Unping.
+		f.access.cursor = new NativeSelectorInput.CursorRead(increaseScale ? 960 : 426, 360, true, false);
+		f.press(0); f.frame(250, true); f.paint(); f.release(255);
+		assertEquals(increaseScale ? "reserved-ne" : "intent", f.menu().focusId());
+		f.access.frame = increaseScale ? scaleThree : scaleTwo;
+		if (increaseScale) f.runtime.onMouseDisplayResized(); // The inverse crossing precedes the notification.
+		f.click(260);
+		assertTrue(f.creates().isEmpty()); assertTrue(removals(f).isEmpty());
+		assertEquals(PingInteractionPhase.WHEEL_OPEN, f.runtime.phase());
+		f.frame(270, false); f.runtime.drawSelector(null); f.click(275);
+		assertTrue(f.creates().isEmpty()); assertTrue(removals(f).isEmpty());
+		assertEquals(1, f.snapshot().radial().menus().size(), "an input frame alone cannot admit navigation");
+		f.paint();
+		if (increaseScale) {
+			f.click(280);
+			assertEquals("reserved-ne", f.menu().focusId());
+			f.access.cursor = new NativeSelectorInput.CursorRead(426, 360, true, false);
+		}
+		f.click(290);
+		assertEquals("intent", f.menu().entryChoiceId());
+		f.runtime.abort();
 	}
 
 	@Test void sameWindowDisplayResizeReprojectsAndConfirmsAStationaryWaylandCursor() {
@@ -2182,6 +2229,17 @@ class ClientPingRuntimeInteractionTest {
 		f.release(290);
 		f.assertInventoryExit(request, "opaque");
 		assertTrue(f.creates().isEmpty());
+	}
+
+	@Test void systemScrollWaitsForTheNewProjectionEvenWhenTheCeiledLayoutIsUnchanged() {
+		@NotNull Fixture f = openSystemCursorList();
+		f.access.frame = NativeSelectorInput.Frame.fromDisplay(
+			1, 2000, 1400, 1000, 700, 3999, 2799, 4, true, false, true).orElseThrow();
+		f.scroll(-1, 295); f.assertWindow(0);
+		f.frame(300, false); f.scroll(-1, 310); f.assertWindow(0);
+		f.paint(); f.scroll(-1, 320); f.assertWindow(1);
+		assertEquals("ITEM:k3", f.snapshot().inventory().selectedKey());
+		f.runtime.abort();
 	}
 
 	@Test void systemScrollPollsTheCurrentRowAndDirectClickMayUseItsAuthorizedReplacement() {
