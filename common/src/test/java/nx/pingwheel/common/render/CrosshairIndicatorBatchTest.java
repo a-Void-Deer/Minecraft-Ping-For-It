@@ -747,6 +747,12 @@ class CrosshairIndicatorBatchTest {
 			}
 			hud.assertPing(view, textures != 0);
 			assertEquals(plain.icon, hud.icon, "same Ping geometry and scale as without an item");
+			// Measure the ordinary unit-scale body, not the rim with its physical-pixel minimum.
+			@NotNull Hud unit = assertDoesNotThrow(() -> paintHud(scales(1, 1, 1, 1, 1), false, 1, 120, List.of(), List.of()));
+			float expectedSize = unit.icon.getLast().height() * 1.5f * factor;
+			@NotNull Quad body = hud.icon.getLast();
+			assertEquals(expectedSize, body.height(), 0.001f);
+			assertEquals(expectedSize, body.extent(1, 0) + body.extent(-1, 0), 0.001);
 			hud.assertInline(stack, plate, 1.5f, factor);
 			assertEquals(plain.text, hud.text, "moving the model cannot displace any text");
 			assertEquals(plain.background(1), hud.background(1), "no extra text backing under the item");
