@@ -6,6 +6,7 @@ import java.util.Objects;
 import java.util.Optional;
 
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 
 /** Owned virtual deltas or sampled system cursor positions, with no Minecraft or GLFW dependency. */
@@ -24,6 +25,10 @@ public final class NativeSelectorInput {
 		default void beginPointerInput() { resetPointerInput(); }
 		/** Motion can leave the window during a drag without a separate cursor-leave callback. */
 		default void pauseSystemCursor() {}
+		/** Pending cursor movement belongs to the page on which it was observed. */
+		default long pageGeneration() { return 0; }
+		/** Forget any provisional departure without pausing absolute hit testing. */
+		default void discardSystemCursorMotion() {}
 	}
 
 	public record VerticalMotion(double previous, double current, @NotNull Frame frame) {
@@ -85,16 +90,48 @@ public final class NativeSelectorInput {
 	}
 	/** A fresh native query in window units. Some platforms cache an old position until the next move. */
 	public record CursorRead(double x, double y, boolean hovered, boolean requiresMove) {}
-	/** GUI position and physical movement evidence since the previous sample. */
+	/** Current GUI position and newly confirmed physical movement, even if its callback arrived late. */
 	public record CursorSample(double guiX, double guiY, boolean movedX, boolean movedY) {}
+
+	/** A live position can run ahead of the GLFW event queue. Retain only the latest unconfirmed step. */
+	@NotNullByDefault
+	private static final class CursorAxis {
+		private double pending;
+		private boolean positive, negative, matched;
+
+		void callback(double delta) {
+			// A callback at the last poll can confirm its step, but a duplicate has no step to confirm.
+			if (delta == 0 && pending != 0) {
+				matched = true;
+				delta = pending;
+			}
+			positive |= delta > 0;
+			negative |= delta < 0;
+		}
+
+		boolean poll(double delta) {
+			// A moving poll can also be ahead of a coalesced callback in the same direction.
+			boolean confirmed = delta > 0 ? positive : delta < 0 ? negative : matched;
+			if (confirmed) pending = 0;
+			else if (delta != 0) pending = delta;
+			positive = negative = matched = false;
+			return confirmed;
+		}
+
+		void discard() {
+			pending = 0;
+			positive = negative = matched = false;
+		}
+	}
 
 	private final @NotNull Sink sink;
 	private boolean owned;
 	private boolean systemCursor;
 	private long outsideWindow;
 	private boolean receivedMove;
-	private boolean movedX;
-	private boolean movedY;
+	private final @NotNull CursorAxis cursorX = new CursorAxis();
+	private final @NotNull CursorAxis cursorY = new CursorAxis();
+	private long cursorPage;
 	private @Nullable Frame frame;
 	private boolean primed;
 	private double lastX;
@@ -123,7 +160,18 @@ public final class NativeSelectorInput {
 		discardSystemCursorMotion();
 	}
 	/** A display notification alone invalidates pending travel, not the last in-window Wayland move. */
-	public void discardSystemCursorMotion() { movedX = movedY = false; }
+	public void discardSystemCursorMotion() {
+		cursorX.discard();
+		cursorY.discard();
+		if (systemCursor) sink.discardSystemCursorMotion();
+	}
+	private void synchronizeCursorPage() {
+		long page = sink.pageGeneration();
+		if (page != cursorPage) {
+			cursorPage = page;
+			discardSystemCursorMotion();
+		}
+	}
 	public boolean ownsInput() { return owned; }
 
 	/** Sample the settled native virtual coordinates so the first actual movement is not discarded. */
@@ -174,12 +222,11 @@ public final class NativeSelectorInput {
 			return null;
 		}
 		if (read.requiresMove() && !receivedMove) return null;
-		// A delayed mode/warp callback can disagree with an unchanged physical position. Require
-		// callback evidence and actual displacement from the last valid poll on the same axis.
+		synchronizeCursorPage();
 		@NotNull CursorSample sample = new CursorSample(read.x() * current.projectionWidth() / current.windowWidth(),
-			read.y() * current.projectionHeight() / current.windowHeight(), movedX && read.x() != lastX, movedY && read.y() != lastY);
+			read.y() * current.projectionHeight() / current.windowHeight(),
+			primed && cursorX.poll(read.x() - lastX), primed && cursorY.poll(read.y() - lastY));
 		lastX = read.x(); lastY = read.y(); primed = true;
-		movedX = movedY = false;
 		return sample;
 	}
 
@@ -195,8 +242,11 @@ public final class NativeSelectorInput {
 				return true;
 			}
 			receivedMove = true;
-			movedX |= primed && x != lastX;
-			movedY |= primed && y != lastY;
+			synchronizeCursorPage();
+			if (primed) {
+				cursorX.callback(x - lastX);
+				cursorY.callback(y - lastY);
+			}
 			return true;
 		}
 		if (!Double.isFinite(x) || !Double.isFinite(y)) { rePrime(); return true; }

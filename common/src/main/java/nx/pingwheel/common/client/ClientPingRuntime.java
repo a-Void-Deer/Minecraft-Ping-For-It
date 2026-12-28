@@ -1496,8 +1496,11 @@ public final class ClientPingRuntime {
 		NativeSelectorInput.@Nullable CursorSample polled = prepareWheel(token, Stage.WINDOW, () -> input.sampleSystemCursor(frame,
 			input.ownsInput() && ownsPointer(frame) ? interactionAccess.readSystemCursor() : null));
 		// Revocation can return to Details before we poll. Keep the position, not movement from the departed page.
-		NativeSelectorInput.@Nullable CursorSample sample = polled != null && inputPage != opened.pageGeneration()
-			? new NativeSelectorInput.CursorSample(polled.guiX(), polled.guiY(), false, false) : polled;
+		NativeSelectorInput.@Nullable CursorSample sample;
+		if (polled != null && inputPage != opened.pageGeneration()) {
+			input.discardSystemCursorMotion();
+			sample = new NativeSelectorInput.CursorSample(polled.guiX(), polled.guiY(), false, false);
+		} else sample = polled;
 		return prepareWheel(token, Stage.VIEWPORT, () -> {
 			opened.applySystemCursor(viewport, sample, nowMillis);
 			return true;

@@ -18,8 +18,10 @@ import org.jetbrains.annotations.Unmodifiable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import nx.pingwheel.common.client.spatial.NativeSelectorInput.CursorRead;
 import nx.pingwheel.common.client.spatial.NativeSelectorInput.CursorSample;
 import nx.pingwheel.common.client.spatial.SpatialController.MenuView;
 import nx.pingwheel.common.client.spatial.SpatialController.Point;
@@ -67,6 +69,8 @@ class FreeInventorySessionIntegrationTest {
 	private static final @NotNull Property LEVEL = new Property("level", "level",
 		PresentationPropertyRef.root("pingforit:basic", "pingforit:level"), new PresentationValue.NumberValue(7), List.of(ATTENTION), ATTENTION);
 	private static final @NotNull Viewport VIEW = new Viewport(1200, 600, -240, 0);
+	private static final NativeSelectorInput.@NotNull Frame SYSTEM_FRAME = new NativeSelectorInput.Frame(7,
+		VIEW.width(), VIEW.height(), VIEW.width(), VIEW.height(), true, false);
 	// At (240, 0), five rows cover [-45, 55), with centers -35, -15, 5, 25, 45.
 	// The asymmetric chrome deliberately puts the pointer above the selected row's center.
 	private static final @NotNull ListGeometry PANEL = new ListGeometry(5, 160, 20, 20, 10, 60);
@@ -257,6 +261,120 @@ class FreeInventorySessionIntegrationTest {
 		assertEquals(new Point(240, 0), session.radialSnapshot().pointer());
 		assertEquals(PrimaryPress.CONFIRM, session.pressPrimary(35));
 		assertRelease(session, 35, "ref:k3", REQUEST);
+	}
+
+	@NotNullByDefault
+	private enum GutterCrossing { CALLBACK_FIRST, POLL_FIRST, PAN_ONLY }
+
+	private static @NotNull CursorRead cursorAt(@NotNull Viewport view, double x, double y) {
+		// SYSTEM_FRAME uses one window pixel per GUI pixel.
+		return new CursorRead(view.centerX() + view.viewX() + x, view.centerY() + view.viewY() + y, true, false);
+	}
+
+	private static @NotNull NativeSelectorInput systemInputOnRow(@NotNull SpatialSelectorSession<@NotNull String> session,
+		@NotNull CursorRead row) {
+		@NotNull NativeSelectorInput input = new NativeSelectorInput(session);
+		input.open(true);
+		@NotNull CursorRead center = new CursorRead(VIEW.centerX(), VIEW.centerY(), true, false);
+		session.applySystemCursor(VIEW, input.sampleSystemCursor(SYSTEM_FRAME, center), 22);
+		assertTrue(input.onMove(SYSTEM_FRAME.window(), row.x(), row.y(), SYSTEM_FRAME, 30));
+		session.applySystemCursor(VIEW, input.sampleSystemCursor(SYSTEM_FRAME, row), 31);
+		assertRow(session, 2, 0, "k2");
+		return input;
+	}
+
+	@ParameterizedTest @EnumSource(GutterCrossing.class)
+	void systemCursorKeepsIntentAcrossTheGutterInEitherCallbackOrderButNotOnPan(@NotNull GutterCrossing crossing) {
+		@NotNull SpatialSelectorSession<@NotNull String> session = systemList(12);
+		@NotNull SpatialInventoryLayout panel = PANEL.layout(session.snapshot().inventoryView());
+		@NotNull Button button = intent(session, 2);
+		NativeSelectorInput.@NotNull Frame frame = SYSTEM_FRAME;
+		double y = panel.rowCenterY(2);
+		@NotNull CursorRead row = cursorAt(VIEW, panel.rowRight() - 1, y);
+		@NotNull NativeSelectorInput input = systemInputOnRow(session, row);
+		assertEquals(new Point(panel.rowRight() - 1, y), session.radialSnapshot().pointer());
+
+		// Move one pixel right, or move the panel one pixel left under the stationary arrow.
+		boolean pan = crossing == GutterCrossing.PAN_ONLY;
+		@NotNull Viewport view = pan ? new Viewport(VIEW.width(), VIEW.height(), VIEW.viewX() - 1, VIEW.viewY()) : VIEW;
+		@NotNull CursorRead gutter = pan ? row : cursorAt(view, panel.rowRight(), y);
+		if (crossing == GutterCrossing.CALLBACK_FIRST)
+			assertTrue(input.onMove(frame.window(), gutter.x(), gutter.y(), frame, 32));
+		session.applySystemCursor(view, input.sampleSystemCursor(frame, gutter), 33);
+		assertEquals(new Point(panel.rowRight(), y), session.radialSnapshot().pointer());
+		assertNoHit(session);
+		session.applySystemCursor(view, input.sampleSystemCursor(frame, gutter), 40);
+		session.tickAfterContent(40);
+		session.markPresented(session.snapshot(), Set.of());
+		if (crossing == GutterCrossing.POLL_FIRST)
+			assertTrue(input.onMove(frame.window(), gutter.x(), gutter.y(), frame, 41));
+		session.applySystemCursor(view, input.sampleSystemCursor(frame, gutter), 42);
+		@NotNull Buttons inGutter = buttons(session);
+		assertFalse(inGutter.intentFocused());
+
+		@NotNull CursorRead target = cursorAt(view, button.centerX(), button.centerY());
+		assertTrue(input.onMove(frame.window(), target.x(), target.y(), frame, 43));
+		assertTrue(session.canStartSystemCursorEvent());
+		session.applySystemCursor(view, input.sampleSystemCursor(frame, target), 44);
+		assertNoHit(session);
+		@NotNull Buttons atButton = buttons(session);
+		@NotNull PrimaryPress press = session.pressPrimary(44);
+		if (pan) {
+			assertEquals(-1, inGutter.intentIndex());
+			assertFalse(atButton.intentFocused());
+			assertEquals(PrimaryPress.IGNORED, press, "moving from the gutter alone did not depart a row");
+			assertFalse(session.isItemActive());
+		} else {
+			assertAll(() -> assertEquals(2, inGutter.intentIndex()),
+				() -> assertTrue(atButton.intentFocused()),
+				() -> assertEquals(PrimaryPress.NAVIGATED, press),
+				() -> assertEquals("k2", session.snapshot().inventoryView().retainedRowKey()));
+		}
+	}
+
+	@NotNullByDefault
+	private enum BeforeIntentCallback { EARLY_CLICK, SCROLL, REMOVE_ROW, REVOKE_AND_RESTORE }
+
+	@ParameterizedTest @EnumSource(BeforeIntentCallback.class)
+	void aDelayedMoveToIntentCanConfirmOnlyAnUninterruptedDeparture(@NotNull BeforeIntentCallback before) {
+		@NotNull SpatialSelectorSession<@NotNull String> session = systemList(12);
+		@NotNull SpatialInventoryLayout panel = PANEL.layout(session.snapshot().inventoryView());
+		@NotNull CursorRead row = cursorAt(VIEW, panel.rowRight() - 1, panel.rowCenterY(2));
+		@NotNull NativeSelectorInput input = systemInputOnRow(session, row);
+		NativeSelectorInput.@NotNull Frame frame = SYSTEM_FRAME;
+		@NotNull Button button = intent(session, 2);
+		@NotNull CursorRead target = cursorAt(VIEW, button.centerX(), button.centerY());
+		session.applySystemCursor(VIEW, input.sampleSystemCursor(frame, target), 33);
+		assertNoHit(session);
+		assertFalse(buttons(session).intentFocused(), "the poll alone cannot prove departure from k2");
+		switch (before) {
+			case EARLY_CLICK -> assertEquals(PrimaryPress.IGNORED, session.pressPrimary(33));
+			case SCROLL -> {
+				assertTrue(input.onScroll(frame.window(), 0, -0.25, frame, 33));
+				assertWindow(session, 0.25);
+			}
+			case REMOVE_ROW -> assertTrue(session.updateContent(batch(2, true, items(12).stream()
+				.filter((@NotNull InventoryRow<@NotNull String> item) -> !item.key().equals("k2")).toList()), 34));
+			case REVOKE_AND_RESTORE -> {
+				assertTrue(session.updateContent(policy(2, List.of()), 34));
+				assertTrue(session.updateContent(policy(3, TYPES), 35));
+			}
+		}
+		// A miss must not be explained by the button moving out from under the arrow.
+		assertEquals(before == BeforeIntentCallback.REMOVE_ROW ? "k3" : "k2",
+			session.snapshot().inventoryView().rows().get(2).key());
+		assertTrue(intent(session, 2).contains(button.centerX(), button.centerY()));
+		assertTrue(input.onMove(frame.window(), target.x(), target.y(), frame, 41));
+		assertTrue(session.canStartSystemCursorEvent());
+		session.applySystemCursor(VIEW, input.sampleSystemCursor(frame, target), 42);
+		if (before == BeforeIntentCallback.EARLY_CLICK) {
+			assertEquals(PrimaryPress.NAVIGATED, session.pressPrimary(42));
+			assertEquals("k2", session.snapshot().inventoryView().retainedRowKey());
+		} else {
+			assertEquals(-1, buttons(session).intentIndex());
+			assertEquals(PrimaryPress.IGNORED, session.pressPrimary(42));
+			assertFalse(session.isItemActive());
+		}
 	}
 
 	@Test void rowDepartureNeedsRealXMotionAndRowMenuAndBackKeepTheActualCursorAndProjection() {
