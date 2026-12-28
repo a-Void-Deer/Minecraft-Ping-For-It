@@ -2,6 +2,8 @@ package nx.pingwheel.common.client;
 
 import java.util.ArrayList;
 import java.util.List;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -22,6 +24,9 @@ class WheelMouseCaptureLifecycleTest {
 		double virtualX = 4000, virtualY = -3000, xpos = 4000, ypos = -3000;
 		double accumulatedDX, accumulatedDY, cameraX, cameraY;
 		boolean ignoreFirstMove, cursorTracked = true, pendingEntry, modePositionCallback = true;
+		boolean wayland, warpIgnored;
+		int centerAttempts, reads;
+		@NotNull Runnable duringRead = () -> {};
 		int vanillaScrolls, resets, positionCallbacks;
 		final List<Boolean> edges = new ArrayList<>();
 		final List<SpatialController.Point> moves = new ArrayList<>();
@@ -40,6 +45,21 @@ class WheelMouseCaptureLifecycleTest {
 		public boolean grabbed() { return grabbed; }
 		public boolean focused() { return focused; }
 		public long window() { return window; }
+		public int windowWidth() { return width; }
+		public int windowHeight() { return height; }
+		public boolean requiresMove() { return wayland; }
+		public void setCursorPosition(double x, double y) {
+			assertEquals(WheelMouseCapture.CURSOR_MODE_NORMAL, mode);
+			assertTrue(focused && !screen && !grabbed && !wayland);
+			centerAttempts++;
+			if (!warpIgnored) nativePosition(x, y);
+		}
+		public NativeSelectorInput.@NotNull CursorRead readCursor() {
+			reads++;
+			NativeSelectorInput.@NotNull CursorRead read = new NativeSelectorInput.CursorRead(cursorX(), cursorY(), cursorTracked, wayland);
+			duringRead.run();
+			return read;
+		}
 		public int cursorMode() { return mode; }
 		NativeSelectorInput.Frame frame() {
 			return new NativeSelectorInput.Frame(window, width, height, guiWidth, guiHeight, focused, grabbed, owner.ownsInput(this));
@@ -85,7 +105,9 @@ class WheelMouseCaptureLifecycleTest {
 			owner.vanillaCaptureChanged(true); events.add("grab"); beforeTransition();
 			if (focused && !grabbed) {
 				grabbed = true; xpos = width / 2.0; ypos = height / 2.0;
-				applyCursorMode(WheelMouseCapture.CURSOR_MODE_DISABLED, xpos, ypos); ignoreFirstMove = true;
+				if (!WheelMouseCapture.restoreWithoutWarp(window, WheelMouseCapture.CURSOR_MODE_DISABLED))
+					applyCursorMode(WheelMouseCapture.CURSOR_MODE_DISABLED, xpos, ypos);
+				ignoreFirstMove = true;
 			}
 			input.rePrime();
 		}
@@ -124,7 +146,121 @@ class WheelMouseCaptureLifecycleTest {
 			edges.add(down);
 		}
 		void open() { owner.sync(PingInteractionPhase.WHEEL_OPEN, this); }
+		void openSystem() { input.open(true); syncSystem(); }
+		void syncSystem() { owner.sync(PingInteractionPhase.WHEEL_OPEN, this, true); }
+		NativeSelectorInput.@Nullable CursorSample sample() { return input.sampleSystemCursor(frame(), owner.readSystemCursor(this)); }
 		void idle() { owner.sync(PingInteractionPhase.IDLE, this); }
+	}
+
+	@Test void onlyAnActuallyOpenSystemWheelReleasesThenCentersAndReclaimsExactlyOnce() {
+		@NotNull Mouse mouse = new Mouse();
+		mouse.accumulatedDX = 100; mouse.accumulatedDY = -20;
+		mouse.owner.sync(PingInteractionPhase.PRESSED, mouse, true);
+		assertTrue(mouse.grabbed);
+		assertNull(mouse.owner.readSystemCursor(mouse));
+		assertEquals(0, mouse.reads);
+		mouse.openSystem();
+		assertFalse(mouse.grabbed);
+		assertEquals(List.of(WheelMouseCapture.CURSOR_MODE_NORMAL), mouse.modes);
+		assertEquals(0, mouse.accumulatedDX); assertEquals(0, mouse.accumulatedDY);
+		assertEquals(new NativeSelectorInput.CursorSample(300, 200, false, false), mouse.sample());
+		mouse.moveBy(20, -30); mouse.press(true); mouse.press(false);
+		mouse.syncSystem(); mouse.syncSystem();
+		assertEquals(1, mouse.centerAttempts);
+		assertEquals(1, mouse.resets);
+		assertEquals(new NativeSelectorInput.CursorSample(310, 185, true, true), mouse.sample());
+		assertTrue(mouse.moves.isEmpty()); assertFalse(mouse.grabbed);
+		mouse.handleMovement(); mouse.moveBy(5, 90);
+		mouse.idle(); mouse.owner.close(mouse, false); mouse.handleMovement();
+		assertTrue(mouse.grabbed);
+		assertEquals(List.of("release", "grab"), mouse.events);
+		assertEquals(0, mouse.cameraX); assertEquals(0, mouse.cameraY);
+		assertNull(mouse.owner.readSystemCursor(mouse));
+		assertEquals(2, mouse.reads);
+		mouse.open();
+		assertTrue(mouse.owner.ownsInput(mouse));
+		assertEquals(WheelMouseCapture.CURSOR_MODE_DISABLED, mouse.mode);
+		assertNull(mouse.owner.readSystemCursor(mouse), "legacy open uses the virtual path");
+		assertEquals(2, mouse.reads);
+	}
+
+	@Test void initiallyFreeAndIgnoredWarpKeepOwnershipIndependentOfHoverAndNeverAcquireAGrab() {
+		@NotNull Mouse mouse = initiallyOutsideFreeMouse();
+		mouse.warpIgnored = true;
+		mouse.openSystem();
+		assertTrue(mouse.owner.ownsInput(mouse));
+		assertNull(mouse.sample());
+		assertTrue(mouse.scroll(1, 0));
+		mouse.cursorTracked = true;
+		assertNull(mouse.sample(), "hover does not excuse an out-of-bounds position");
+		mouse.advancePosition(50, 30);
+		assertEquals(new NativeSelectorInput.CursorSample(5, 5, false, false), mouse.sample());
+		mouse.cursorTracked = false;
+		assertNull(mouse.sample(), "coordinates alone do not imply hover");
+		mouse.syncSystem();
+		assertEquals(1, mouse.centerAttempts);
+		mouse.idle();
+		assertFalse(mouse.grabbed); assertTrue(mouse.events.isEmpty()); assertTrue(mouse.modes.isEmpty());
+	}
+
+	@Test void waylandSkipsUnsupportedWarpOnBothReleaseAndRestorationButStillRestoresVanillaGrab() {
+		@NotNull Mouse mouse = new Mouse();
+		mouse.wayland = true; mouse.restoreX = 10; mouse.restoreY = 20;
+		mouse.openSystem();
+		assertTrue(mouse.owner.ownsInput(mouse));
+		assertNull(mouse.sample(), "the transition callback cannot certify a cached Wayland position");
+		mouse.moveBy(4, 6);
+		assertEquals(new NativeSelectorInput.CursorSample(7, 13, false, false), mouse.sample());
+		mouse.idle();
+		assertTrue(mouse.grabbed);
+		assertEquals(0, mouse.centerAttempts); assertEquals(0, mouse.resets);
+		assertEquals(List.of(WheelMouseCapture.CURSOR_MODE_NORMAL, WheelMouseCapture.CURSOR_MODE_DISABLED), mouse.modes);
+		assertFalse(WheelMouseCapture.restoreWithoutWarp(mouse.window, WheelMouseCapture.CURSOR_MODE_DISABLED));
+	}
+
+	@ParameterizedTest @ValueSource(strings = {"focus", "screen", "window", "handoff", "mode", "grab"})
+	void takeoverDuringNormalModeWriteFencesThePendingCenterAndReclaim(@NotNull String reason) {
+		@NotNull Mouse mouse = new Mouse();
+		mouse.modeChanged = () -> {
+			mouse.modeChanged = () -> {};
+			switch (reason) {
+				case "focus" -> mouse.focused = false;
+				case "screen" -> mouse.screen = true;
+				case "window" -> mouse.window++;
+				case "handoff" -> mouse.owner.close(mouse, true);
+				case "mode" -> mouse.mode = GLFW.GLFW_CURSOR_HIDDEN;
+				case "grab" -> mouse.externalGrab();
+			}
+		};
+		mouse.openSystem();
+		mouse.focused = true; mouse.screen = false;
+		mouse.syncSystem();
+		assertFalse(mouse.owner.ownsInput(mouse));
+		assertNull(mouse.owner.readSystemCursor(mouse));
+		assertEquals(0, mouse.centerAttempts); assertTrue(mouse.logs.isEmpty());
+		mouse.idle();
+		assertEquals(reason.equals("grab") ? List.of("release", "grab") : List.of("release"), mouse.events);
+	}
+
+	@Test void focusLossOrScreenHandoffAfterAcquisitionNeverGrabsEvenWhenFocusReturnsBeforeClose() {
+		@NotNull Mouse focus = new Mouse();
+		focus.openSystem(); focus.focused = false;
+		assertFalse(focus.owner.ownsInput(focus));
+		focus.focused = true; focus.syncSystem(); focus.idle();
+		assertFalse(focus.grabbed); assertEquals(List.of("release"), focus.events);
+		@NotNull Mouse screen = new Mouse();
+		screen.openSystem(); screen.owner.close(screen, true); screen.idle();
+		assertFalse(screen.grabbed); assertEquals(List.of("release"), screen.events);
+	}
+
+	@Test void aReadInterruptedByAnotherOwnerCannotPublishItsOldCoordinatesOrReclaimTheGrab() {
+		@NotNull Mouse mouse = new Mouse();
+		mouse.openSystem();
+		mouse.duringRead = () -> mouse.owner.vanillaCaptureChanged(false);
+		assertNull(mouse.owner.readSystemCursor(mouse));
+		mouse.syncSystem(); mouse.idle();
+		assertEquals(List.of("release"), mouse.events);
+		assertFalse(mouse.grabbed);
 	}
 	private static Mouse initiallyOutsideFreeMouse() {
 		var mouse = new Mouse(); mouse.grabbed = false; mouse.mode = WheelMouseCapture.CURSOR_MODE_NORMAL;

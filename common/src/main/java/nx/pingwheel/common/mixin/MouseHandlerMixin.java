@@ -61,6 +61,11 @@ public abstract class MouseHandlerMixin implements WheelMouseCapture.MouseState 
 	private void pingforit$releaseCursor(long window, int mode, double x, double y) {
 		WheelMouseCapture.releaseCursor(window, mode, x, y);
 	}
+	@Redirect(method = "grabMouse", at = @At(value = "INVOKE",
+		target = "Lcom/mojang/blaze3d/platform/InputConstants;grabOrReleaseMouse(JIDD)V"))
+	private void pingforit$restoreCursor(long window, int mode, double x, double y) {
+		if (!WheelMouseCapture.restoreWithoutWarp(window, mode)) InputConstants.grabOrReleaseMouse(window, mode, x, y);
+	}
 	@Redirect(method = "onPress(JIII)V", at = @At(value = "INVOKE",
 		target = "Lnet/minecraft/client/MouseHandler;grabMouse()V"))
 	private void pingforit$keepSelectorMouseFree(MouseHandler mouse) {
@@ -139,8 +144,14 @@ public abstract class MouseHandlerMixin implements WheelMouseCapture.MouseState 
 	}
 
 	@Inject(method = "onMove(JDD)V", at = @At("TAIL"))
-	private void pingforit$selectorMove(long window, double x, double y, CallbackInfo callback) {
+	private void pingforit$selectorMove(long window, double x, double y, @NotNull CallbackInfo callback) {
 		CommonClient.INSTANCE.onMouseMove(window, x, y);
+	}
+	// The original 1.21.1 bytecode returns early after ignoreFirstMove updates xpos/ypos. Recompiled
+	// Forge/NeoForge have just one return (TAIL above). Wayland needs this first position after entry.
+	@Inject(method = "onMove(JDD)V", at = @At(value = "RETURN", ordinal = 1), require = 0, expect = 0)
+	private void pingforit$selectorEntryMove(long window, double x, double y, @NotNull CallbackInfo callback) {
+		if (CommonClient.INSTANCE.isSelectorMouseTransition()) CommonClient.INSTANCE.onMouseMove(window, x, y);
 	}
 	@Inject(method = "onScroll(JDD)V", at = @At("HEAD"), cancellable = true)
 	private void pingforit$selectorScroll(long window, double horizontal, double vertical, CallbackInfo callback) {

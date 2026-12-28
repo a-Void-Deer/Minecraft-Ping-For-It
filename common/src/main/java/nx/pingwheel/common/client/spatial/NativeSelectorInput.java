@@ -7,7 +7,7 @@ import java.util.Objects;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-/** Absolute window callbacks to owned GUI deltas; no Minecraft or native callback dependency. */
+/** Owned virtual deltas or sampled system cursor positions, with no Minecraft or GLFW dependency. */
 public final class NativeSelectorInput {
 
 	public interface Sink {
@@ -54,9 +54,18 @@ public final class NativeSelectorInput {
 				throw new IllegalArgumentException("window and GUI dimensions must be positive");
 		}
 	}
+	/** A fresh native query in window units. Some platforms cache an old position until the next move. */
+	public record CursorRead(double x, double y, boolean hovered, boolean requiresMove) {}
+	/** GUI position and physical movement evidence since the previous sample. */
+	public record CursorSample(double guiX, double guiY, boolean movedX, boolean movedY) {}
 
 	private final @NotNull Sink sink;
 	private boolean owned;
+	private boolean systemCursor;
+	private long outsideWindow;
+	private boolean receivedMove;
+	private boolean movedX;
+	private boolean movedY;
 	private @Nullable Frame frame;
 	private boolean primed;
 	private double lastX;
@@ -65,35 +74,93 @@ public final class NativeSelectorInput {
 	public NativeSelectorInput(@NotNull Sink sink) { this.sink = Objects.requireNonNull(sink); }
 
 	/** Call after open or any ownership/cursor warp; the first accepted position has zero travel. */
-	public void open() { owned = true; rePrime(); }
-	public void release() { owned = false; rePrime(); }
+	public void open() { open(false); }
+	public void open(boolean systemCursor) {
+		owned = true;
+		this.systemCursor = systemCursor;
+		outsideWindow = 0;
+		rePrime();
+	}
+	public void release() { owned = false; systemCursor = false; rePrime(); }
 	public void rePrime() {
 		boolean initial = owned && !primed;
-		primed = false;
+		resetPosition();
 		frame = null;
 		if (initial) sink.beginPointerInput();
 		else sink.resetPointerInput();
+	}
+	private void resetPosition() {
+		primed = receivedMove = movedX = movedY = false;
 	}
 	public boolean ownsInput() { return owned; }
 
 	/** Sample the settled native virtual coordinates so the first actual movement is not discarded. */
 	public void prime(double x, double y, @NotNull Frame current) {
 		rePrime();
-		onMove(current.window(), x, y, current, 0);
+		// A warp or a position read after switching modes is not a GLFW move callback.
+		if (systemCursor) synchronize(current);
+		else onMove(current.window(), x, y, current, 0);
 	}
 
 	/** Also call on focus/capture/resize changes when no mouse callback is delivered. */
 	public void synchronize(@NotNull Frame current) {
 		Objects.requireNonNull(current);
 		if (current.equals(frame)) return;
-		if (frame != null) rePrime();
+		if (frame != null) {
+			// A resize changes the conversion, not the freshness of an in-window Wayland position.
+			boolean stillPresent = receivedMove && current.window() == frame.window() && accepts(current);
+			rePrime();
+			receivedMove = stillPresent;
+		}
 		frame = current;
+	}
+	private boolean accepts(@NotNull Frame current) {
+		return owned && current.focused() && !current.grabbed() && current.nativeOwned();
+	}
+
+	/** Even an exit and return between two polls break the previous run of physical movement. */
+	public void onCursorBoundary(long window, boolean entered) {
+		if (!owned || !systemCursor || window == 0 || frame != null && frame.window() != window) return;
+		outsideWindow = entered ? 0 : window;
+		resetPosition();
+	}
+
+	private boolean insideWindow(double x, double y, @NotNull Frame current) {
+		// Frame validates both sizes. Check half-open native bounds before GUI scaling, never clamp a miss.
+		return current.window() != 0 && current.window() != outsideWindow
+			&& Double.isFinite(x) && x >= 0 && x < current.windowWidth()
+			&& Double.isFinite(y) && y >= 0 && y < current.windowHeight();
+	}
+
+	/** Polling owns the absolute hit position. Only callbacks can supply evidence of physical movement. */
+	public @Nullable CursorSample sampleSystemCursor(@NotNull Frame current, @Nullable CursorRead read) {
+		if (!owned || !systemCursor) return null;
+		synchronize(current);
+		if (!accepts(current) || read == null || !read.hovered() || !insideWindow(read.x(), read.y(), current)) {
+			resetPosition();
+			return null;
+		}
+		if (read.requiresMove() && !receivedMove) return null;
+		// A delayed mode/warp callback can disagree with an unchanged physical position. Require
+		// callback evidence and actual displacement from the last valid poll on the same axis.
+		@NotNull CursorSample sample = new CursorSample(read.x() * current.guiWidth() / current.windowWidth(),
+			read.y() * current.guiHeight() / current.windowHeight(), movedX && read.x() != lastX, movedY && read.y() != lastY);
+		lastX = read.x(); lastY = read.y(); primed = true;
+		movedX = movedY = false;
+		return sample;
 	}
 
 	/** Return true only for the current window while input is actually owned. */
 	public boolean onMove(long window, double x, double y, @NotNull Frame current, long nowMillis) {
 		synchronize(current);
-		if (!owned || window != current.window() || !current.focused() || current.grabbed() || !current.nativeOwned()) return false;
+		if (window != current.window() || !accepts(current)) return false;
+		if (systemCursor) {
+			if (!insideWindow(x, y, current)) { resetPosition(); return true; }
+			receivedMove = true;
+			movedX |= primed && x != lastX;
+			movedY |= primed && y != lastY;
+			return true;
+		}
 		if (!Double.isFinite(x) || !Double.isFinite(y)) { rePrime(); return true; }
 		if (!primed) { lastX = x; lastY = y; primed = true; return true; }
 		double dx = (x - lastX) * current.guiWidth() / current.windowWidth();
@@ -107,7 +174,7 @@ public final class NativeSelectorInput {
 	/** Native positive-up vertical units become positive-down rows exactly once, only when owned. */
 	public boolean onScroll(long window, double horizontal, double vertical, @NotNull Frame current, long nowMillis) {
 		synchronize(current);
-		if (!owned || window != current.window() || !current.focused() || current.grabbed() || !current.nativeOwned()) return false;
+		if (window != current.window() || !accepts(current)) return false;
 		if (Double.isFinite(vertical) && vertical != 0.0) sink.scrollRows(-vertical, nowMillis);
 		return true;
 	}
