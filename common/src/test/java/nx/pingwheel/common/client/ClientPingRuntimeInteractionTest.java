@@ -2975,6 +2975,38 @@ class ClientPingRuntimeInteractionTest {
 		assertEquals(1, f.creates().size());
 	}
 
+	@ParameterizedTest @ValueSource(booleans = {false, true})
+	void clickOnlyVirtualExpiryAdvancesEdgeScrollingOnlyOnRenderFrames(boolean clickFirst) {
+		@NotNull ClientConfig config = ClientConfig.HANDLER.getConfig();
+		config.setLongPressCompatibilityMode(true);
+		config.getSpatialSelector().setWheelControlMode(WheelControlMode.LEFT_CLICK_ONLY);
+		@NotNull Fixture f = freeEdgeFixture();
+		f.press(0); f.release(10); f.press(115); f.release(116); f.press(230); f.release(231);
+		f.inventoryRows(30); f.frame(250, false); f.prime(); f.clickIntoList(260); f.frame(300, false);
+		SpatialSelectorSession.@NotNull ContentFence fence = f.snapshot().contentFence();
+		long request = f.request();
+		assertEquals("ITEM:row2", f.snapshot().inventory().selectedKey());
+		f.pushToBottom(305);
+		f.frame(355, false);
+		assertTrue(f.runtime.hasCompatibilityState(), "the last press is exactly one slice old");
+		f.assertWindow(2);
+		if (clickFirst) {
+			f.click(380); // Empty space below the rows: observe expiry without presenting a frame.
+			assertFalse(f.runtime.hasCompatibilityState());
+			f.assertWindow(2);
+		}
+		f.frame(405, false);
+		assertFalse(f.runtime.hasCompatibilityState());
+		f.assertWindow(4);
+		f.frame(455, false);
+		f.assertWindow(6);
+		assertEquals(fence, f.snapshot().contentFence());
+		assertFalse(f.access.grabbed); assertEquals(1, f.inventory.stats().previewChannels());
+		f.press(460); f.release(461);
+		f.assertInventoryExit(request, null);
+		assertEquals(1, f.creates().size()); assertEquals(2, f.access.captures);
+	}
+
 	@Test void overdueMixedClickStillConfirmsThePreviouslyFocusedLeafExactlyOnce() {
 		@NotNull Fixture f = openVirtualWheel(WheelControlMode.PING_KEY_AND_LEFT_CLICK);
 		f.click(356);

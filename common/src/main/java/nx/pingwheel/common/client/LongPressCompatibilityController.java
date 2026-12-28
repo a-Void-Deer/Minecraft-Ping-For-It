@@ -390,7 +390,11 @@ public final class LongPressCompatibilityController {
 			long threshold = effectiveSliceMillis();
 
 			if (strictlyBeyondGap(now, activeCandidate.lastPressTimestamp, threshold)) {
-				return terminateCandidate(activeCandidate, now, threshold, Optional::empty);
+				// Only a wheel that survives release still needs this frame. The continuation
+				// runs after the candidate identity check, never on a reentrant replacement.
+				return terminateCandidate(activeCandidate, now, threshold, () ->
+					activeCandidate.wheelOpened && port.phase() == PingInteractionPhase.WHEEL_OPEN
+						? port.presentFrameOutcome(physicalKeyDown, now).action() : Optional.empty());
 			}
 
 			BaselineOutcome outcome = port.presentFrameOutcome(true, now);
