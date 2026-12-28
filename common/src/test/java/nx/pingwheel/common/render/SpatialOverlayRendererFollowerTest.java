@@ -49,6 +49,10 @@ class SpatialOverlayRendererFollowerTest {
 	private static final SpatialController.Viewport VIEW = new SpatialController.Viewport(400, 300, 0, 0);
 	private static final SpatialOverlayRenderer.Style NORMAL = new SpatialOverlayRenderer.Style(100, 100, 1, 1, 88, 1, true, false);
 	private static final SpatialOverlayRenderer.Style REDUCED = new SpatialOverlayRenderer.Style(100, 100, 1, 1, 88, 1, true, true);
+	private static final @NotNull SpatialOverlayRenderer.Style SYSTEM = new SpatialOverlayRenderer.Style(100, 100, 1, 1, 88, 1, true, false,
+		16, 50, 0.375, 0.825, false, true);
+	private static final @NotNull SpatialOverlayRenderer.Style SYSTEM_REDUCED = new SpatialOverlayRenderer.Style(100, 100, 1, 1, 88, 1, true, true,
+		16, 50, 0.375, 0.825, false, true);
 
 	private record Draw(SpatialOverlayTransitions.State<SpatialOverlayRenderer.VisualKey, SpatialOverlayRenderer.Paint> state,
 		SpatialOverlayRenderer.NodeLayout layout) {}
@@ -187,6 +191,97 @@ class SpatialOverlayRendererFollowerTest {
 			6, VIEW, 400, 300, painter);
 		assertFalse(painter.chrome().pointerHidden(), "an inactive exit frame does not retain list-specific hiding");
 		assertTrue(painter.strokes.isEmpty()); assertTrue(session.paintedChoiceIds().isEmpty());
+	}
+
+	@Test void systemCursorHidesCrosshairAndKeepsFollowerScaleConnectorAndPaintedAcknowledgement() {
+		@NotNull var controller = new SpatialController(SpatialMenu.of("root",
+			SpatialMenu.Choice.leaf("a", "a", "a").withSector(90, 180),
+			SpatialMenu.Choice.leaf("b", "b", "b").withSector(270, 180)),
+			new SpatialController.Tuning(12, 20, 1000, false, 500, 16));
+		controller.start(0);
+		@NotNull var painter = new Painter();
+		@NotNull var session = new SpatialOverlayRenderer.Session();
+		frame(session, controller.snapshot(), painter, SYSTEM_REDUCED, 0, VIEW);
+		assertTrue(painter.chrome().pointerHidden(), "system cursor mode hides the virtual pointer even at the center");
+		assertTrue(painter.strokes.isEmpty());
+
+		controller.movePhysical(40, -80, 1);
+		painter.clear();
+		frame(session, controller.snapshot(), painter, SYSTEM_REDUCED, 1, VIEW);
+		assertTrue(painter.chrome().pointerHidden());
+		@NotNull var follower = painter.follower();
+		assertEquals(SpatialOverlayRenderer.NODE_FOCUSED_SCALE, follower.state().scale(), 1e-12,
+			"the unfocused follower retains its focus enlargement");
+		assertEquals(1, painter.strokes.size(), "the follower connector remains after paint");
+		assertTrue(session.paintedChoiceIds().contains("a"));
+		assertTrue(session.paintedActiveFrame());
+
+		painter.clear();
+		painter.accepts = (@NotNull SpatialOverlayTransitions.State<@NotNull SpatialOverlayRenderer.VisualKey,
+			@NotNull SpatialOverlayRenderer.Paint> state) -> !(state.data() instanceof SpatialOverlayRenderer.NodePaint);
+		frame(session, controller.snapshot(), painter, SYSTEM_REDUCED, 2, VIEW);
+		assertTrue(painter.chrome().pointerHidden(), "pointer suppression does not depend on a painted follower");
+		assertTrue(painter.strokes.isEmpty(), "an unaccepted follower emits no connector");
+		assertTrue(session.paintedChoiceIds().isEmpty(), "an unaccepted follower cannot acknowledge a choice");
+		assertTrue(session.paintedActiveFrame(), "other accepted active layers still complete the frame");
+	}
+
+	@Test void systemCursorHidesPointerOnActiveFreeListAndCountsListPaintWithoutTitleAcknowledgement() {
+		@NotNull var list = new SpatialInventoryView("list", true, List.of(new SpatialInventoryView.Row("row", "Inventory Item", 1L,
+			null, SpatialInventoryView.Status.READY)), 0, 0, 3, true, SpatialInventoryView.Status.READY, 90, 0)
+			.withInteraction(InventoryInteractionMode.FREE);
+		@NotNull var ancestors = List.of(menu("root", point(0, 0), null, List.of(leaf("a"))),
+			menu("list-menu", point(90, 0), null, List.of()));
+		@NotNull var listFrame = snapshot(ancestors, point(90, 40));
+
+		@NotNull var virtualSession = new SpatialOverlayRenderer.Session();
+		@NotNull var virtualPainter = new Painter();
+		virtualSession.drawFrame(listFrame, list, (@NotNull SpatialController.ChoiceView c) -> Component.literal(c.label()), null,
+			REDUCED, 0, VIEW, 400, 300, virtualPainter);
+		assertFalse(virtualPainter.chrome().pointerHidden(), "default Free list still shows its virtual crosshair");
+		assertTrue(virtualSession.paintedActiveFrame());
+		assertTrue(virtualSession.paintedChoiceIds().isEmpty());
+
+		@NotNull var systemSession = new SpatialOverlayRenderer.Session();
+		@NotNull var systemPainter = new Painter();
+		systemSession.drawFrame(listFrame, list, (@NotNull SpatialController.ChoiceView c) -> Component.literal(c.label()), null,
+			SYSTEM_REDUCED, 0, VIEW, 400, 300, systemPainter);
+		assertTrue(systemPainter.chrome().pointerHidden(), "system mode hides the virtual pointer on the inventory list too");
+		assertTrue(systemSession.paintedActiveFrame(), "a painted list frame is active even without a title acknowledgement");
+		assertTrue(systemSession.paintedChoiceIds().isEmpty());
+		assertTrue(systemPainter.draws.stream().anyMatch((@NotNull Draw draw) ->
+			draw.state().data() instanceof SpatialOverlayRenderer.PanelPaint));
+		assertTrue(systemPainter.draws.stream().noneMatch((@NotNull Draw draw) ->
+			draw.state().data() instanceof SpatialOverlayRenderer.TrailPaint));
+	}
+
+	@Test void paintedActiveFrameRequiresAcceptedPaintOfPresentedContentNotAnExitTail() {
+		@NotNull var session = new SpatialOverlayRenderer.Session();
+		@NotNull var painter = new Painter();
+		@NotNull var radial = snapshot(leaf("a"), point(90, -70));
+		frame(session, radial, painter, SYSTEM, 0, VIEW);
+		frame(session, radial, painter, SYSTEM, DURATION, VIEW);
+		assertTrue(session.paintedActiveFrame());
+		assertTrue(painter.chrome().pointerHidden());
+
+		painter.accepts = (@NotNull SpatialOverlayTransitions.State<@NotNull SpatialOverlayRenderer.VisualKey,
+			@NotNull SpatialOverlayRenderer.Paint> state) -> false;
+		frame(session, radial, painter, SYSTEM, DURATION + 1, VIEW);
+		assertFalse(session.paintedActiveFrame(), "finish without an accepted active paint is not success");
+		assertTrue(session.paintedChoiceIds().isEmpty(), "rejected layers cannot acknowledge a choice");
+
+		painter.accepts = (@NotNull SpatialOverlayTransitions.State<@NotNull SpatialOverlayRenderer.VisualKey,
+			@NotNull SpatialOverlayRenderer.Paint> state) -> true;
+		frame(session, radial, painter, SYSTEM, DURATION + 2, VIEW);
+		assertTrue(session.paintedActiveFrame());
+		assertTrue(session.paintedChoiceIds().contains("a"));
+
+		painter.clear();
+		session.drawFrame(null, null, (@NotNull SpatialController.ChoiceView c) -> Component.literal(c.label()), null, SYSTEM,
+			DURATION + 3, VIEW, 400, 300, painter);
+		assertFalse(painter.draws.isEmpty(), "the detached exit still paints");
+		assertFalse(session.paintedActiveFrame(), "an exit frame is not an active presented frame");
+		assertTrue(session.paintedChoiceIds().isEmpty());
 	}
 
 	@Test void transparentOpeningFrameGivesTheFirstVisibleFollowerNoRestingPoseToInherit() {

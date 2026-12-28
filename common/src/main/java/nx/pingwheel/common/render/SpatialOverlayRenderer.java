@@ -215,12 +215,24 @@ public final class SpatialOverlayRenderer {
 	 * before the frozen stroke floors the result. The root menu keeps its caller
 	 * distance and the inventory list keeps its own content-driven size, capped
 	 * by the held inventory proportions of the current GUI viewport without
-	 * shrinking its readable text/icon minimum.
+	 * shrinking its readable text/icon minimum. {@code systemCursorActive} hides
+	 * the virtual crosshair and trail while preserving radial followers, their
+	 * connectors and paint acknowledgement.
 	 */
 	public record Style(int opacityPercent, int targetOpacityPercent, double optionTextScale, double inventoryTextScale,
 		double rootDistance, double submenuRadiusScale, boolean showTrail, boolean reduceMotion,
 		int trailLength, int trailOpacityPercent, double inventoryMaxWidthFraction, double inventoryMaxHeightFraction,
-		boolean highContrastEnabled) {
+		boolean highContrastEnabled, boolean systemCursorActive) {
+
+		/** Compatibility form keeps the virtual pointer and supplies the high-contrast guide choice explicitly. */
+		public Style(int opacityPercent, int targetOpacityPercent, double optionTextScale, double inventoryTextScale,
+			double rootDistance, double submenuRadiusScale, boolean showTrail, boolean reduceMotion,
+			int trailLength, int trailOpacityPercent, double inventoryMaxWidthFraction, double inventoryMaxHeightFraction,
+			boolean highContrastEnabled) {
+			this(opacityPercent, targetOpacityPercent, optionTextScale, inventoryTextScale, rootDistance, submenuRadiusScale,
+				showTrail, reduceMotion, trailLength, trailOpacityPercent, inventoryMaxWidthFraction, inventoryMaxHeightFraction,
+				highContrastEnabled, false);
+		}
 
 		/** Compatibility form keeps the non-high-contrast guide treatment. */
 		public Style(int opacityPercent, int targetOpacityPercent, double optionTextScale, double inventoryTextScale,
@@ -347,14 +359,25 @@ public final class SpatialOverlayRenderer {
 		}
 
 		/** Native full form: every value is resolved once by the press-time caller. */
-		public static Style fromLegacyFontSizes(int opacityPercent, int targetOpacityPercent, int optionFontPercent,
+		public static @NotNull Style fromLegacyFontSizes(int opacityPercent, int targetOpacityPercent, int optionFontPercent,
 			int targetFontPercent, double rootDistance, double submenuRadiusScale,
 			boolean showTrail, boolean reduceMotion, int trailLength, int trailOpacityPercent,
 			double inventoryMaxWidthFraction, double inventoryMaxHeightFraction, boolean highContrastEnabled) {
+			return fromLegacyFontSizes(opacityPercent, targetOpacityPercent, optionFontPercent, targetFontPercent,
+				rootDistance, submenuRadiusScale, showTrail, reduceMotion, trailLength, trailOpacityPercent,
+				inventoryMaxWidthFraction, inventoryMaxHeightFraction, highContrastEnabled, false);
+		}
+
+		/** Native full form including the frozen system-cursor choice. */
+		public static @NotNull Style fromLegacyFontSizes(int opacityPercent, int targetOpacityPercent, int optionFontPercent,
+			int targetFontPercent, double rootDistance, double submenuRadiusScale,
+			boolean showTrail, boolean reduceMotion, int trailLength, int trailOpacityPercent,
+			double inventoryMaxWidthFraction, double inventoryMaxHeightFraction, boolean highContrastEnabled,
+			boolean systemCursorActive) {
 			return new Style(opacityPercent, targetOpacityPercent,
 				WheelLabelLayout.BASE_TEXT_SCALE * optionFontPercent / 100.0,
 				targetFontPercent / 100.0, rootDistance, submenuRadiusScale, showTrail, reduceMotion, trailLength, trailOpacityPercent,
-				inventoryMaxWidthFraction, inventoryMaxHeightFraction, highContrastEnabled);
+				inventoryMaxWidthFraction, inventoryMaxHeightFraction, highContrastEnabled, systemCursorActive);
 		}
 	}
 
@@ -822,6 +845,11 @@ public final class SpatialOverlayRenderer {
 			&& radial.menus().getLast().choices().isEmpty();
 	}
 
+	/** System-cursor mode owns the pointer and never records or paints the virtual trail. */
+	private static boolean trailsEnabled(@NotNull Style style) {
+		return style.showTrail() && !style.systemCursorActive();
+	}
+
 	/**
 	 * Samples the single rigid view translation for one frame. An active origin
 	 * re-aims the offset at its negation and samples it; a null origin (inactive
@@ -854,6 +882,9 @@ public final class SpatialOverlayRenderer {
 		private Set<String> paintedChoiceIds = Set.of();
 		/** Current active nodes whose visible paint completed successfully, never detached exit nodes. */
 		public Set<String> paintedChoiceIds() { return paintedChoiceIds; }
+		private boolean paintedActiveFrame;
+		/** Whether the latest drawFrame completed actual paint for presented radial or inventory content. */
+		public boolean paintedActiveFrame() { return paintedActiveFrame; }
 		private final @NotNull SpatialOverlayTransitions<@NotNull VisualKey, @NotNull Paint> transitions =
 			new SpatialOverlayTransitions<>(TRANSITION_NANOS, TRANSITION_CAPACITY, APPEARANCE_SCALE, true);
 		private final SpatialViewOffset viewOffset = new SpatialViewOffset(TRANSITION_NANOS);
@@ -938,6 +969,7 @@ public final class SpatialOverlayRenderer {
 			paintedItemViewport = null;
 			frameGeometry = null;
 			paintedChoiceIds = Set.of();
+			paintedActiveFrame = false;
 		}
 
 		/** Whether inactive frames still need painting/cleanup, not an input-active predicate. */
@@ -970,6 +1002,7 @@ public final class SpatialOverlayRenderer {
 			@Nullable Function<SpatialController.ChoiceView, Component> details, @Nullable Style style, long nowNanos,
 			SpatialController.@Nullable Viewport viewport, FrameEntry entry) {
 			paintedChoiceIds = Set.of();
+			paintedActiveFrame = false;
 			if (radial == null || !radial.active()) frozenTitle = null;
 			if (graphics == null || style == null) return RowLayout.NONE;
 			long owner = generation;
@@ -995,6 +1028,7 @@ public final class SpatialOverlayRenderer {
 			@Nullable Function<SpatialController.ChoiceView, @Nullable Component> details, Style style, long nowNanos,
 			SpatialController.@Nullable Viewport viewport, double width, double height, FramePainter painter) {
 			paintedChoiceIds = Set.of();
+			paintedActiveFrame = false;
 			var attempt = painter.attempt();
 			attempt.begin();
 			attempt.itemIcons = itemIcons;
@@ -1011,12 +1045,15 @@ public final class SpatialOverlayRenderer {
 			@Nullable Function<SpatialController.ChoiceView, @Nullable Component> details, Style style, long nowNanos,
 			SpatialController.@Nullable Viewport viewport, double width, double height, FramePainter painter, WheelRenderAttempt attempt) {
 			long owner = generation;
+			boolean activeFrame = radial != null && radial.active() || inventory != null && inventory.open();
 			// Neither list shows a trail. Only Full Mapping replaces the pointer with a rail.
 			boolean listActive = activeInventoryList(radial, inventory);
 			boolean mappedList = listActive && !inventory.free() && inventory.retainedRowKey() == null;
 			List<SpatialOverlayTransitions.Target<VisualKey, Paint>> targets = new ArrayList<>();
-			trail.prepare(radial, style.trailLength(), nowNanos, style.reduceMotion());
-			TrailPaint historicalTrail = new TrailPaint(trail.points());
+			boolean recordTrail = !style.systemCursorActive();
+			if (recordTrail) trail.prepare(radial, style.trailLength(), nowNanos, style.reduceMotion());
+			else trail.clear();
+			@NotNull TrailPaint historicalTrail = new TrailPaint(recordTrail ? trail.points() : List.<SpatialController.Point>of());
 			double guiWidth = viewport == null ? width : viewport.width();
 			double guiHeight = viewport == null ? height : viewport.height();
 			double centerX = guiWidth / 2.0;
@@ -1129,7 +1166,7 @@ public final class SpatialOverlayRenderer {
 					new LinkPaint(((ChromePaint) linkSource.data()).snapshot().menus()), 0.0));
 			// Share chrome's finite fade/projection, not its payload or topmost paint rank.
 			// No second history or transition-cache entry is needed, even at capacity.
-			if (style.showTrail() && style.trailOpacityPercent() > 0 && !historicalTrail.points().isEmpty()
+			if (trailsEnabled(style) && style.trailOpacityPercent() > 0 && !historicalTrail.points().isEmpty()
 				&& !listActive) {
 				var chrome = states.stream().filter(state -> state.data() instanceof ChromePaint).findFirst().orElse(null);
 				if (chrome != null) states.add(new SpatialOverlayTransitions.State<>(new VisualKey("trail", "radial", ""),
@@ -1152,7 +1189,7 @@ public final class SpatialOverlayRenderer {
 			RowLayout selected = RowLayout.NONE;
 			Set<String> painted = new HashSet<>();
 			@NotNull List<@NotNull VisualKey> visibleTitles = new ArrayList<>();
-			boolean hidePointer = false;
+			boolean hidePointer = style.systemCursorActive();
 			SpatialController.@Nullable Point followerPoint = null;
 			@Nullable Map<VisualKey, NodePaint> branchCommits = null;
 			boolean underlayBatch = false;
@@ -1215,7 +1252,8 @@ public final class SpatialOverlayRenderer {
 					displayed = new SpatialOverlayTransitions.State<>(state.key(),
 						viewport == null && state.present() ? centerX + viewX : displayed.x(),
 						viewport == null && state.present() ? centerY + viewY : displayed.y(),
-						state.scale(), state.alpha(), state.present(), new ChromePaint(chrome.snapshot(), chrome.pointerHidden() || hidePointer),
+						state.scale(), state.alpha(), state.present(),
+						new ChromePaint(chrome.snapshot(), chrome.pointerHidden() || hidePointer),
 						state.backgroundAlpha());
 				}
 				if (state.present() && state.data() instanceof RowPaint row && row.selected())
@@ -1303,8 +1341,9 @@ public final class SpatialOverlayRenderer {
 			}
 			branchProgress.end();
 			paintedChoiceIds = Set.copyOf(painted);
-			if (!listActive) trail.commit(radial, desiredOwner, followerPoint, nowNanos, style.reduceMotion());
+			if (recordTrail && !listActive) trail.commit(radial, desiredOwner, followerPoint, nowNanos, style.reduceMotion());
 			if (origin != null && paintedFrame) paintedItemViewport = retaining ? viewport : null;
+			paintedActiveFrame = activeFrame && paintedFrame;
 			return selected;
 		}
 
@@ -1846,7 +1885,7 @@ public final class SpatialOverlayRenderer {
 	 */
 	static double layerAlpha(Object data, double stateAlpha, Style style) {
 		if (data instanceof SectorPaint || data instanceof InventoryBackSectorPaint) return backdropAlpha(stateAlpha, style);
-		if (data instanceof TrailPaint) return style.showTrail() ? stateAlpha * style.trailOpacityPercent() / 100.0 : 0.0;
+		if (data instanceof TrailPaint) return trailsEnabled(style) ? stateAlpha * style.trailOpacityPercent() / 100.0 : 0.0;
 		if (data instanceof GuidePaint || data instanceof ChromePaint || data instanceof LinkPaint) return stateAlpha;
 		return targetAlpha(stateAlpha, style);
 	}
@@ -2365,7 +2404,8 @@ public final class SpatialOverlayRenderer {
 			return;
 		}
 		if (state.data() instanceof ChromePaint chrome) {
-			if (!chrome.pointerHidden()) drawPointer(batch, chrome.snapshot().pointer(), state.x(), state.y(), alpha);
+			if (!style.systemCursorActive() && !chrome.pointerHidden())
+				drawPointer(batch, chrome.snapshot().pointer(), state.x(), state.y(), alpha);
 			return;
 		}
 		if (state.data() instanceof LinkPaint links) {
