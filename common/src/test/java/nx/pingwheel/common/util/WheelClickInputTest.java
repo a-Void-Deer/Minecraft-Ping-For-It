@@ -2,11 +2,14 @@ package nx.pingwheel.common.util;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.IntPredicate;
 import net.minecraft.client.KeyMapping;
 import nx.pingwheel.common.platform.IPlatformClientEventService;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.lwjgl.glfw.GLFW.*;
@@ -126,6 +129,64 @@ public class WheelClickInputTest {
 		assertTrue(input.mouse(WINDOW, GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE, 0, true));
 		assertFalse(input.mouse(WINDOW, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, GLFW_MOD_CONTROL, false));
 		assertEquals(1, attempts);
+	}
+
+	@ParameterizedTest
+	@ValueSource(ints = {GLFW_KEY_LEFT_CONTROL, GLFW_KEY_RIGHT_CONTROL})
+	void macControlClaimSurvivesWheelCloseButAnUnclaimedOppositeControlStillMakesARightClick(int control) {
+		int opposite = control == GLFW_KEY_LEFT_CONTROL ? GLFW_KEY_RIGHT_CONTROL : GLFW_KEY_LEFT_CONTROL;
+		int otherFlags = GLFW_MOD_SHIFT | GLFW_MOD_ALT | GLFW_MOD_SUPER;
+		int raw = GLFW_MOD_CONTROL | otherFlags;
+		mapping.setKey(InputConstants.getKey(control, 0));
+		ownsWheel = true;
+		assertTrue(input.keyboard(WINDOW, control, 0, GLFW_PRESS));
+		ownsWheel = false;
+
+		int filtered = input.mouseModifiers(WINDOW, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, raw, true, key -> {
+			assertEquals(opposite, key);
+			return false;
+		});
+		assertEquals(otherFlags, filtered, "vanilla must still receive a left click after the wheel closes");
+		mapping.setKey(InputConstants.Type.MOUSE.getOrCreate(GLFW_MOUSE_BUTTON_RIGHT));
+		assertFalse(input.mouse(WINDOW, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, filtered, true));
+		assertEquals(1, attempts, "the wheel must not even try the right-button binding");
+		assertFalse(input.mouse(WINDOW, GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE, raw, true));
+
+		ownsWheel = true;
+		int bothHeld = input.mouseModifiers(WINDOW, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, raw, true, key -> key == opposite);
+		assertEquals(raw, bothHeld);
+		assertTrue(input.mouse(WINDOW, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, bothHeld, true));
+		assertTrue(input.keyboard(WINDOW, control, 0, GLFW_RELEASE));
+		assertFalse(input.mouse(WINDOW, GLFW_MOUSE_BUTTON_RIGHT, GLFW_RELEASE, 0, true));
+		assertTrue(input.mouse(WINDOW, GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE, 0, true));
+	}
+
+	@Test void macControlFilteringOnlyPollsForAnAmbiguousSameWindowLeftPress() {
+		@NotNull IntPredicate noPoll = key -> fail("unexpected native key poll: " + key);
+		int raw = GLFW_MOD_CONTROL | GLFW_MOD_SHIFT;
+		int left = GLFW_MOUSE_BUTTON_LEFT;
+		assertEquals(raw, input.mouseModifiers(WINDOW, left, GLFW_PRESS, raw, true, noPoll));
+		ownsWheel = true;
+		mapping.setKey(InputConstants.getKey(GLFW_KEY_LEFT_CONTROL, 0));
+		assertTrue(input.keyboard(WINDOW, GLFW_KEY_LEFT_CONTROL, 0, GLFW_PRESS));
+		assertEquals(raw, input.mouseModifiers(WINDOW + 1, left, GLFW_PRESS, raw, true, noPoll));
+		assertEquals(raw, input.mouseModifiers(WINDOW, left, GLFW_PRESS, raw, false, noPoll));
+		assertEquals(raw, input.mouseModifiers(WINDOW, GLFW_MOUSE_BUTTON_RIGHT, GLFW_PRESS, raw, true, noPoll));
+		assertEquals(raw, input.mouseModifiers(WINDOW, left, GLFW_RELEASE, raw, true, noPoll));
+		assertEquals(GLFW_MOD_SHIFT, input.mouseModifiers(WINDOW, left, GLFW_PRESS, GLFW_MOD_SHIFT, true, noPoll));
+
+		mapping.setKey(InputConstants.getKey(GLFW_KEY_RIGHT_CONTROL, 0));
+		assertTrue(input.keyboard(WINDOW, GLFW_KEY_RIGHT_CONTROL, 0, GLFW_PRESS));
+		int filtered = input.mouseModifiers(WINDOW, left, GLFW_PRESS, raw, true, noPoll);
+		assertEquals(GLFW_MOD_SHIFT, filtered);
+		mapping.setKey(InputConstants.Type.MOUSE.getOrCreate(left));
+		assertTrue(input.mouse(WINDOW, left, GLFW_PRESS, filtered, true));
+		input.reset();
+		ownsWheel = false;
+		assertTrue(input.mouse(WINDOW, left, GLFW_RELEASE, raw, true));
+		assertTrue(input.keyboard(WINDOW, GLFW_KEY_RIGHT_CONTROL, 0, GLFW_RELEASE));
+		assertFalse(input.keyboard(WINDOW, GLFW_KEY_LEFT_CONTROL, 0, GLFW_PRESS), "fresh press after a missed release");
+		assertEquals(raw, input.mouseModifiers(WINDOW, left, GLFW_PRESS, raw, true, noPoll));
 	}
 
 	@Test void conflictsFollowRebindingAndRequireTwoBoundPrimaryKeysOfTheSameType() {

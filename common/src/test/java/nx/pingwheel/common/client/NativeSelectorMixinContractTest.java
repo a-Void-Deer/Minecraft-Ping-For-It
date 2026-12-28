@@ -175,6 +175,35 @@ class NativeSelectorMixinContractTest {
 		assertNativeToggleHooks(MouseHandler.class, MouseHandlerMixin.class, "onPress", "(JIII)V", 4);
 	}
 
+	private static void assertMouseModifierOrder(@NotNull ClassNode bridge, @NotNull MethodNode callback, @NotNull MethodNode begin) {
+		@NotNull MethodNode filter = method(bridge, "pingforit$mouseModifiers");
+		@NotNull AnnotationNode modify = annotations(filter.visibleAnnotations, filter.invisibleAnnotations).stream()
+			.filter(annotation -> annotation.desc.equals("Lorg/spongepowered/asm/mixin/injection/ModifyVariable;"))
+			.findFirst().orElseThrow();
+		assertEquals(List.of("onPress(JIII)V"), value(modify, "method"));
+		assertEquals("HEAD", value((AnnotationNode) value(modify, "at"), "value"));
+		assertEquals(Boolean.TRUE, value(modify, "argsOnly"));
+		assertEquals(5, value(modify, "index"), "only rewrite modifiers, not button or action");
+		assertEquals("(IJII)I", filter.desc);
+		assertTrue(calls(filter).stream().anyMatch(call -> call.owner.equals("nx/pingwheel/common/util/WheelClickInput")
+			&& call.name.equals("mouseModifiers") && call.desc.equals("(JIIIZ)I")));
+
+		// The wheel must see the rewritten argument without relying on the order of two HEAD injectors.
+		@NotNull AnnotationNode at = (AnnotationNode) ((List<?>) value(inject(begin), "at")).getFirst();
+		assertEquals("INVOKE", value(at, "value"));
+		assertEquals(0, value(at, "ordinal"));
+		@NotNull MethodInsnNode window = calls(callback).getFirst();
+		assertEquals("L" + window.owner + ";" + window.name + window.desc, value(at, "target"));
+		@NotNull FieldInsnNode macOS = fieldReads(callback).stream().filter(field -> field.name.equals("ON_OSX"))
+			.findFirst().orElseThrow();
+		assertTrue(callback.instructions.indexOf(window) < callback.instructions.indexOf(macOS));
+		for (@NotNull MethodNode reader : List.of(begin, callback)) {
+			assertTrue(java.util.stream.StreamSupport.stream(reader.instructions.spliterator(), false)
+				.anyMatch(insn -> insn instanceof VarInsnNode load && load.getOpcode() == Opcodes.ILOAD && load.var == 5),
+				reader.name + " must read the filtered modifier slot");
+		}
+	}
+
 	private static void assertNativeToggleHooks(Class<?> handler, Class<?> mixin, String callbackName,
 		String callbackSignature, int physicalActionSlot) throws Exception {
 		String keyType = "Lcom/mojang/blaze3d/platform/InputConstants$Key;";
@@ -189,9 +218,10 @@ class NativeSelectorMixinContractTest {
 		var bridge = readClass(mixin, mixin.getSimpleName() + ".class");
 		@NotNull MethodNode begin = method(bridge, "pingforit$beginInput");
 		assertEquals(List.of(callbackName + callbackSignature), value(inject(begin), "method"));
-		assertEquals("HEAD", atValue(begin), "the origin must be observed before any UI or loader consumes the event");
 		assertEquals(Boolean.TRUE, value(inject(begin), "cancellable"));
 		boolean mouse = handler == MouseHandler.class;
+		if (mouse) assertMouseModifierOrder(bridge, callback, begin);
+		else assertEquals("HEAD", atValue(begin), "the origin must be observed before any UI or loader consumes the event");
 		assertTrue(calls(begin).stream().anyMatch(call -> call.owner.equals("nx/pingwheel/common/util/WheelClickInput")
 			&& call.name.equals(mouse ? "mouse" : "keyboard") && call.desc.equals(mouse ? "(JIIIZ)Z" : "(JIII)Z")),
 			"only the wheel can claim a native sequence before the mapping sees it");

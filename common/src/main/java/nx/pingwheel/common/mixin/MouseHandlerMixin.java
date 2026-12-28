@@ -16,6 +16,7 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
@@ -32,7 +33,14 @@ public abstract class MouseHandlerMixin implements WheelMouseCapture.MouseState 
 	@Unique private boolean pingforit$pendingLookInput;
 	@Unique private final ToggleInputState pingforit$toggleInput = new ToggleInputState();
 
-	@Inject(method = "onPress(JIII)V", at = @At("HEAD"), cancellable = true)
+	@ModifyVariable(method = "onPress(JIII)V", at = @At("HEAD"), argsOnly = true, index = 5, require = 1)
+	private int pingforit$mouseModifiers(int modifiers, long window, int button, int action) {
+		return CommonClient.INSTANCE.wheelClicks.mouseModifiers(window, button, action, modifiers, Minecraft.ON_OSX);
+	}
+
+	// A separate anchor guarantees the argument was filtered, still before the window gate and fake-right bookkeeping.
+	@Inject(method = "onPress(JIII)V", at = @At(value = "INVOKE", ordinal = 0,
+		target = "Lnet/minecraft/client/Minecraft;getWindow()Lcom/mojang/blaze3d/platform/Window;"), cancellable = true)
 	private void pingforit$beginInput(long window, int button, int action, int modifiers,
 		@NotNull CallbackInfo callback) {
 		pingforit$toggleInput.beginCallback(action,
