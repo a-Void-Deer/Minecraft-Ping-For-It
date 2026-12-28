@@ -89,6 +89,14 @@ and a volume setting also keeps its original bytes. After a writeback fails,
 the test checks that retrying the save leaves a replacement file marked for
 a newer mod version untouched.
 
+`SystemCursorConfigTest` covers **Use System Cursor** defaults for fresh,
+missing and `null` input, explicit serialization and validation round trips,
+and frozen snapshots. It checks that the stored choice remains set outside
+**Left Click Only** while the effective preference is active only there, and
+that earlier snapshot constructors default it off. Its filesystem case checks
+an unchanged same-version file, explicit save and reload, retention across a
+mode change, and reset on disk and after reload.
+
 `SpatialSelectorSettingsTest`,
 `GestureSelectionModeConfigTest` and `VirtualPointerSensitivityConfigTest`
 check that previous snapshot constructors supply `PING_KEY_ONLY`, enabled
@@ -359,8 +367,9 @@ menu.
 pointer position entry with its mode-filtered rows. `OFF` adds neither radius nor
 margins. `CROSSHAIR` adds the radius. `SCREEN_EDGE` adds the two paired margin
 rows. The test also checks the order of the controls in **Content & inventory
-selection** and checks that **Wheel Controls** and **Allow Hover to Open
-Submenus** begin the spatial-selector section before pointer sensitivity.
+selection** and checks that **Wheel Controls**, **Use System Cursor** and
+**Allow Hover to Open Submenus** precede **Virtual Pointer Sensitivity** in the
+spatial-selector section.
 
 `SettingsEnumOptionTest` exercises client dropdowns, including Inventory Page
 Interaction and **Wheel Controls** under Controls & Gestures. It checks the
@@ -390,9 +399,10 @@ owns the display and editing rules.
 expectations across all eight bundled locales. `ClientConfigLocalizationTest`
 and `SettingsLocalizationCoverageTest` check the Inventory Page Interaction
 label, help, choice labels and choice tooltips, the Wheel Controls label, help,
-choice labels and choice tooltips, and Allow Hover to Open Submenus in all
-eight locales. These tests also check the labels, help and argument signatures
-of Inventory Edge Scroll Rate, Wheel Sensitivity and Wheel Acceleration.
+choice labels and choice tooltips, and the Allow Hover to Open Submenus and
+Use System Cursor labels and help in all eight locales. These tests also check
+the labels, help and argument signatures of Inventory Edge Scroll Rate, Wheel
+Sensitivity and Wheel Acceleration.
 `ConfigEnumLocalizationTest` checks enum value labels and choice tooltip keys
 for Wheel Controls and the other enums in `en_us` and `tr_tr` under the root,
 US and `tr_TR` JVM default locales.
@@ -433,6 +443,17 @@ native save call. Switching to **Ping Key Only** hides the hover row and shows
 both dwell sliders. Returning to **Ping Key + Left Click** keeps the stored
 off choice and leaves both sliders hidden until hover is enabled, when they
 return with their exact off-stop captions and no extra native save calls.
+
+`SettingsScreenInputLayoutTest` also mounts the **Use System Cursor** row. In
+**Ping Key Only**, the row is absent and **Virtual Pointer Sensitivity**
+remains. Selecting **Left Click Only** shows the toggle off with its tooltip
+and keeps the sensitivity row. Turning it on hides the sensitivity
+row and keeps its stored value, while an earlier snapshot stays inactive.
+Switching away hides the toggle and restores the sensitivity row with that
+value. It also keeps the stored toggle choice and leaves the earlier active
+snapshot active. Returning to **Left Click Only** shows the toggle on with
+sensitivity hidden. Turning it off restores the sensitivity row with the same
+value. Each mode change and toggle click makes one native save call.
 
 For **Ping Key + Left Click** or **Left Click Only**, highlighting the mode in
 the dropdown changes no setting and makes no native save call, and an open menu
@@ -517,7 +538,10 @@ off-screen pointer controls remain unverified. See the
 [direction-indicator scenario](manual-integration.md#direction-indicator). Live
 dropdown rendering, tooltips, spoken narration, GUI scale changes and physical
 Alt or Option input also remain unverified. See the
-[settings scenario](manual-integration.md#settings).
+[settings scenario](manual-integration.md#settings). The mounted
+**Use System Cursor** cases do not render the row or its help. Live row
+visibility, help and persistence across a restart remain unverified. See the
+[wheel controls scenario](manual-integration.md#wheel-controls).
 
 ## Assembled settings-screen resize
 

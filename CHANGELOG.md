@@ -88,6 +88,14 @@ mode, a wheel click won't also trigger an attack. If **Ping** and
 **Wheel Left Click** share a key or button, a red chat warning appears each
 time you open the wheel in a click mode.
 
+### Using the system cursor
+
+In **Left Click Only**, **Use System Cursor** (off by default) uses your normal
+arrow at system speed and hides **Virtual Pointer Sensitivity** while keeping
+its saved value. The wheel tries to center the arrow once when it opens.
+Submenus and lists do not move it. The virtual crosshair and trail are not
+drawn.
+
 ### Hover and gestures
 
 - When hover is available, pause at or beyond the outer ring to open a submenu

@@ -132,7 +132,9 @@ a missing member keeps its model-initialized value. Explicit members follow
 validation and the preference relationships below.
 
 When the client starts capture for a hold, it takes an immutable snapshot of
-the validated `spatialSelector` settings. Later edits apply to the next capture.
+the validated `spatialSelector` settings, including
+`spatialSelector.wheelControlMode` and `spatialSelector.useSystemCursor`.
+Later edits apply to the next capture.
 
 If [long-press compatibility defers a press](../architecture/input/long-press-compatibility.md#pending-first-capture-deferred-fresh-press),
 the client saves the aiming ray and Cancel Marker choice at key down. Edits
@@ -143,6 +145,7 @@ made during the delay still apply to that hold. Enabling compatibility can still
 | --- | --- | --- |
 | `spatialSelector` | object | Container for the preferences below. It is never sent to the server. |
 | `spatialSelector.wheelControlMode` | `PING_KEY_ONLY`, `PING_KEY_AND_LEFT_CLICK` or `LEFT_CLICK_ONLY` | How to navigate and confirm in an [open wheel](../architecture/picking/wheel.md#opening-and-selection). A missing, `null` or unknown mode uses the default, `PING_KEY_ONLY`. |
+| `spatialSelector.useSystemCursor` | boolean | Selects the native system pointer and its speed for `LEFT_CLICK_ONLY`. Defaults to `false`. See [wheel](../architecture/picking/wheel.md#system-cursor) for pointer behavior and [configuration UI](../UI/settings-screen.md#input-interaction-controls) for when the control appears. |
 | `spatialSelector.submenuHoverEnabled` | boolean | Allow hover to enter and return in `PING_KEY_AND_LEFT_CLICK`, including both [inventory buttons](../architecture/picking/wheel.md#inventory-buttons). Defaults to `true`. |
 | `spatialSelector.gestureSkipHoldEnabled` | boolean | Opt-in gesture shortcut, disabled by default, allowing a physical Ping-key hold and displacement to qualify for early selector opening. [Long-press timing](../architecture/input/long-press.md#optional-physical-hold-gesture) owns eligibility. Compatibility mode takes priority under the preference relationship below. |
 | `spatialSelector.gestureSkipHoldMillis` | number, milliseconds | Minimum continuous physical hold before the optional gesture shortcut may qualify, independent of the ordinary long-press threshold. |
@@ -174,7 +177,11 @@ on load or edit, including when either or both names are lowercase.
 Switching back to `PING_KEY_ONLY` does not restore `FULL_MAPPING`. Changing
 wheel controls preserves the independent gesture, hover, timing, scrolling
 and content-intent preferences, even when their [controls are hidden](../UI/settings-screen.md#input-interaction-controls).
-See [configuration revisioning](../architecture/config/revisioning.md#same-version-shape-normalization)
+It also preserves `spatialSelector.useSystemCursor` and the stored
+`spatialSelector.virtualPointerSensitivity` value. The
+[configuration UI](../UI/settings-screen.md#input-interaction-controls) owns
+when a control is hidden. See
+[configuration revisioning](../architecture/config/revisioning.md#same-version-shape-normalization)
 for writeback of conflicting preferences.
 
 The three multipliers `spatialSelector.virtualPointerSensitivity`,

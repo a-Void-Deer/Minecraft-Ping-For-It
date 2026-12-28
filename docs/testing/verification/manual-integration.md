@@ -240,8 +240,19 @@ The control rules live under [Wheel Controls](../../architecture/picking/wheel.m
   **Wheel Controls** offers **Ping Key Only**, **Ping Key + Left Click** and
   **Left Click Only** in that order. Check its closed help and each choice's
   tooltip. **Ping Key Only** should hide **Allow Hover to Open Submenus** and
-  show Gesture Awareness. Under **Content & inventory selection**, Inventory
-  Page Interaction should be visible.
+  **Use System Cursor**, and show Gesture Awareness. Under **Content & inventory
+  selection**, Inventory Page Interaction should be visible.
+- [ ] Close the client and write a legal between-stop value for
+  `spatialSelector.virtualPointerSensitivity` in `pingforit.json`. Start the
+  client and select **Left Click Only** in **Wheel Controls**. **Use System
+  Cursor** should appear on its own row after **Wheel Controls**, default off,
+  with help. Turn it on. The sensitivity row should disappear. Leave it on,
+  click Done and inspect `pingforit.json`: `spatialSelector.useSystemCursor`
+  should be true and the written value should remain. Restart and switch modes:
+  the toggle stays on but appears only in **Left Click Only**, while the
+  sensitivity row returns with the stored value elsewhere. Switch back to
+  **Left Click Only**, turn the toggle off, and check the row returns with that
+  value. Reset the client settings and check defaults after relaunch.
 - [ ] Select **Ping Key + Left Click** with **Allow Hover to Open Submenus**
   on. The hover switch, Entry Dwell and Back-Hover Dwell should be visible.
   Gesture Awareness, **Return Ignores Gesture Awareness** and Inventory Page
@@ -400,6 +411,66 @@ The control rules live under [Wheel Controls](../../architecture/picking/wheel.m
 - [ ] Repeat the binding reset, conflict warning and attack-preservation checks
   on Fabric, Forge and NeoForge. Open one **Ping Key + Left Click** and one
   **Left Click Only** wheel on each loader.
+
+**System cursor in Left Click Only**
+
+Unless a step says otherwise, use **Left Click Only** with **Use System
+Cursor** on. The [system cursor](../../architecture/picking/wheel.md#system-cursor)
+rules cover the differences. Existing **Left Click Only** checks above still apply.
+
+- [ ] Hold Ping from a grabbed mouse. Before opening, the grab and camera look stay normal while
+  the native arrow stays hidden. At the actual opening the grab releases, the arrow appears, and
+  the selector tries once to center it. If centering fails or is unavailable, it accepts the
+  actual position without retrying and tries again only on a later hold. Closing normally restores
+  the vanilla grab without a camera jump, and the arrow may hide on exit. A previously free mouse
+  stays free. With **Gesture Skips Long Press** on, moving beyond **Center Deadzone** only opens
+  early. Pre-open movement is not replayed as stroke, follower, dwell or trail, and pointing starts
+  from the visible position at opening.
+- [ ] Before enabling **Use System Cursor**, set **Virtual Pointer Sensitivity** to an extreme stop,
+  turn on **Show Gesture Trail** and set **Trail Opacity** above zero. Pointer travel matches the
+  system speed, not the saved sensitivity. While open, the arrow stays visible through the root,
+  submenus, **Free** list, row menus and after Ping release. No virtual crosshair or trail draws
+  there or on exit. Outside **Center Deadzone** and at or beyond **Entry Stroke Length**, an
+  enabled action or branch still follows the arrow, scales with sibling emphasis, and draws the
+  connector only when a gap remains. Other focus does not follow. Focus matches confirmation.
+  Repeat in a row menu and **Precise**.
+- [ ] Opening **Details** or a submenu, returning with Back, entering or leaving the inventory
+  list and opening or leaving a row menu move the view without moving or centering the arrow.
+  Entering the list does not place the arrow on a row. With the arrow still, focus, highlight and
+  clicks use the geometry currently displayed beneath it during and after those moves. Repeat
+  after resizing or toggling fullscreen and at different GUI Scales and high-DPI display scaling.
+  Highlight and click align with the arrow, with no offset or pointer jump.
+- [ ] Before opening, bind **Wheel Left Click** to a keyboard key. Open a **Free** list with the
+  arrow below the rows so edge scrolling runs, then move the arrow outside the window while it
+  keeps focus. The wheel stays open, pointing and edge scrolling stop, and the rebound key is
+  consumed without confirming from the old position. Re-entering on a reliable platform such as
+  Windows resumes pointing and clicking immediately without another move. On Wayland, opening
+  and re-entry wait for fresh in-window movement: the cached position gives no focus or edge
+  scrolling and a press does nothing. After movement, pointing, edge scrolling and clicks use the
+  new visible position. Dragging outside without a leave callback should stop pointing and edge
+  scrolling immediately, moving back inside should resume without an extra enter event, and on
+  Wayland a same-window resize after fresh movement should keep the reliable stationary position
+  unless a window, capture or re-entry interruption occurs.
+- [ ] In a multiplayer world, lose window focus or open a Minecraft screen such as chat or the
+  inventory while a system-cursor wheel is open. The wheel aborts without a ping or marker, no
+  additional grab or release occurs on takeover or recovery, and the camera does not jump. After
+  focus returns or the screen closes, a fresh wheel repeats the first opening and closing checks.
+  In a development client, simulate another mouse owner grabbing while the wheel is open: the
+  selector does not release, center or grab again, pointing stops, and closing does not grab over
+  that owner. Also open a fresh wheel while that owner holds an incompatible native cursor mode
+  such as hidden or captured: that mode and any grab should stay untouched for the whole opening,
+  with no release, centering or retry.
+- [ ] With the arrow still on a row or radial choice, revoke access so the wheel returns
+  automatically. The arrow stays put. A click aimed at the page that left is consumed without
+  action and cannot pass through to a returned layer before it is drawn. If the whole inventory
+  path becomes unavailable and the wheel returns to **Details**, focus waits for new pointer
+  movement, so confirming without moving cannot select a choice there. Open a row's Ping Type
+  menu, then remove that row or revoke its last allowed Ping Type so the wheel returns to the list.
+  Distinguish this from a same-page row replacement, which keeps the direct-row rule. The removed
+  row must not receive a ping.
+- [ ] Repeat the setting, opening, gesture, presentation, stationary hit, resize/high-DPI,
+  leave/re-entry, focus/screen recovery and revoke checks on Fabric, Forge and NeoForge across
+  Windows, macOS high-DPI, and Linux X11 and Wayland where available.
 
 ### Wheel Back progress and ice
 

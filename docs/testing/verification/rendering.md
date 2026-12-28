@@ -292,6 +292,9 @@ input and chrome independence. Render inputs accept zero alpha for an internal
 underlay or text composition. The persisted wheel and target preference floors,
 and the trail's own zero/Off value, are configuration coverage under
 [configuration verification](configuration-ui.md#inventory-and-spatial-selector-configuration).
+`SpatialOverlayRendererStyleTest` also checks the explicit system-cursor style,
+compatibility styles that keep the virtual pointer, and the trail layer's zero
+alpha and suppressed rendering in system-cursor style.
 
 `SpatialOverlayRendererGuideTest`, `SpatialOverlayRendererGuideBatchTest`,
 `SpatialOverlayRendererSolidBatchTest` and `WheelQuadBatchTest` cover radial
@@ -303,6 +306,9 @@ where each inactive ancestor retains its deadzone circle and omits its
 entry-stroke circle while the active menu marks that ring. The solid-batch cases
 also cover boosted underlay, target and trail contributions through the actual
 entry fade and composed-background saturation.
+`SpatialOverlayRendererSolidBatchTest` also checks the native paint boundary.
+The default style submits virtual pointer and trail batches, and system-cursor
+style submits neither.
 
 `SpatialOverlayRendererGuideTest#childTitlesSectorsAndDividersShareTheScaledThenStrokeFlooredOrbit`
 drives the production controller and recorded frame path across viewport sizes
@@ -614,12 +620,37 @@ list/radial presentation handoff.
 
 For the active inventory list, the tests record pointer hiding and trail
 paint. Both modes consume list input without recording trail history, and the
-list draws no trail. Full Mapping hides the crosshair, while Free keeps its
-moving crosshair. A row's Ping Type menu and the return to Details restore the
-ordinary radial pointer rules, so an eligible painted child follower can hide
-the pointer and an unpainted follower cannot. Returning to the mapped list
-hides it again, an inactive exit frame does not retain list-specific hiding,
-and an item submenu keeps the shared trail history below text.
+list draws no trail. With the virtual pointer, Full Mapping hides the
+crosshair, while Free keeps its moving crosshair. A row's Ping Type menu and
+the return to Details restore the ordinary radial pointer rules, so an
+eligible painted child follower can hide the pointer and an unpainted follower
+cannot. Returning to the mapped list hides it again, an inactive exit frame
+does not retain list-specific hiding, and an item submenu keeps the shared
+trail history below text.
+
+`SpatialOverlayRendererFollowerTest` and `SpatialOverlayRendererTrailTest`
+also record system-cursor frames. The virtual crosshair stays hidden at the
+center, on a Free list and without a painted follower, while the follower's
+focus enlargement, connector and painted-choice acknowledgement remain. A
+rejected follower emits no connector and cannot acknowledge a choice, while
+other accepted paint of the active page still completes the frame.
+System-cursor style keeps no virtual trail history and paints no trail across
+active and exit frames. In virtual-pointer mode, active and exit frames paint
+the trail and keep its history. Zero opacity or a hidden trail still records
+history without painting the trail. On a Free list, a system-cursor frame
+paints the panel without a trail and completes an active frame without title
+acknowledgement.
+
+`SpatialOverlayRendererFollowerTest` also checks whether an active frame
+completed paint. Only accepted paint from the current visible page completes
+it, whether that page is a radial menu or an inventory list. Accepted ancestor
+layers, old page layers and hidden chrome do not complete it. A fully rejected
+frame and a detached exit tail also do not. A Free list completes the frame
+once its own panel paints. `SpatialOverlayRendererSolidBatchTest` checks that a
+failed tail submission cannot set the active-frame completion flag and leaves no
+choice acknowledgement. `SpatialViewOffsetProjectionTest` checks that a reset
+during finish cannot set the old frame's active-frame completion flag and
+discards its viewport commit.
 
 `SpatialOverlayTransitionsTest` checks that an off-ray title moves straight
 toward a stationary pointer. When the pointer moves, the title changes course
@@ -644,9 +675,10 @@ acknowledge a choice or authorize a Precise release.
 
 `SpatialOverlayRendererFocusScaleTest`, `SpatialOverlayRendererBackgroundTest`
 and `SpatialOverlayRendererTrailTest` check that scale, alpha and background
-coverage ease from the visible title's resting values. They record when the
-crosshair disappears and how the trail moves from its last committed sample
-toward the painted follower. A returning title contributes no follower sample.
+coverage ease from the visible title's resting values. In virtual-pointer
+frames, they record when the crosshair disappears and how the trail moves from
+its last committed sample toward the painted follower. A returning title
+contributes no follower sample.
 
 `SpatialOverlayRendererBorderTest`, `SpatialInventoryBorderTest` and
 `SpatialSelectorSessionTest` cover border and selection-color projection.
@@ -667,17 +699,23 @@ rigid view translation through the real headless controller and session,
 including projection and detached-exit behavior.
 `SpatialViewOffsetProjectionTest` also checks that an immediate mapped item
 exit keeps the painted landing rather than the unconstrained pan, retains the
-painted offset after a resize and discards the old frame's commit when reset
-runs during submission.
+painted offset after a resize and discards the old frame's commit and active
+paint result when reset runs during submission. Its system-cursor case checks
+that the menu-centering animation continues and that paint uses the published
+projection without resampling or advancing the pan.
 
 `SpatialOverlayRendererNodeLayoutTest` covers controller snapshots through radial
 planning, node layout, bounded avoidance and frame recording, including localized
 titles and previews.
 
 The checks above record paint and submissions or inspect CPU geometry. They do
-not create a GL context or measure final pixels. See
+not create a GL context or a native window, draw the system pointer or measure
+final pixels. See
 [inventory page interaction](manual-integration.md#inventory-page-interaction)
-for live client checks of the scrollbar, clipped rows and footer text.
+for live client checks of the scrollbar, clipped rows and footer text. Native
+arrow visibility, one-time centering, window leave and re-entry, focus loss,
+high-DPI alignment and platform input behavior remain unverified. See the
+[wheel controls scenario](manual-integration.md#wheel-controls).
 
 ### Offscreen frame checks
 
