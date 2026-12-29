@@ -5,7 +5,6 @@ import java.util.List;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.scores.PlayerTeam;
 import nx.pingwheel.common.client.marker.MarkerView;
@@ -13,7 +12,6 @@ import nx.pingwheel.common.config.ClientConfig;
 import nx.pingwheel.common.config.PlayerInfoMode;
 import nx.pingwheel.common.config.TeamColorMode;
 import nx.pingwheel.common.math.ScreenPos;
-import nx.pingwheel.common.render.CrosshairIndicatorBatch.TexturedType;
 import nx.pingwheel.common.render.DrawContext.PingIcon;
 import nx.pingwheel.common.render.MarkerHudFrame.EasterEggRow;
 import nx.pingwheel.common.render.MarkerHudFrame.PropertyRow;
@@ -33,8 +31,6 @@ public class PingLocationRenderer {
 	private PingLocationRenderer() {}
 
 	private static final int WHITE = 0xFFFFFFFF;
-	private static final @NotNull TexturedType ROCKET = new TexturedType("pingforit_hud_rocket",
-		ResourceLocation.withDefaultNamespace("textures/item/firework_rocket.png"));
 
 	static void draw(@NotNull DrawContext ctx, @NotNull MarkerView ping, @NotNull ClientConfig config,
 		@NotNull MarkerHudLayout layout, @NotNull MarkerHudFrame hud) {
@@ -99,7 +95,7 @@ public class PingLocationRenderer {
 			@Nullable EasterEggRow egg = hud.easterEgg(ping);
 			if (egg != null) {
 				ctx.renderExtraLabel(layout.font, Component.translatable(egg.frame().translationKey()),
-					layout.extraY(egg.row(), name), layout.extraTextScale, WHITE, egg.frame().fireworks() ? ROCKET : null);
+					layout.extraY(egg.row(), name), layout.extraTextScale, WHITE, egg.frame().fireworks() ? RocketTexture.current() : null);
 			}
 
 			final @Nullable Component displayName = author == null ? null : authorLabel(ping, config, author);

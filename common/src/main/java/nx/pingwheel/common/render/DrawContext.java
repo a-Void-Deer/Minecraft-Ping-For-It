@@ -18,8 +18,8 @@ import net.minecraft.world.phys.Vec2;
 import nx.pingwheel.common.config.ClientConfig;
 import nx.pingwheel.common.math.MathUtils;
 import nx.pingwheel.common.math.ScreenPos;
-import nx.pingwheel.common.render.CrosshairIndicatorBatch.TexturedType;
 import nx.pingwheel.common.render.RenderColorPolicy.LabelColor;
+import nx.pingwheel.common.render.RocketTexture.Icon;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
@@ -100,13 +100,13 @@ public class DrawContext {
 
 	/** Measure once before queuing any part of the row, including its optional matching icons. */
 	void renderExtraLabel(@NotNull Font font, @NotNull Component text, float y, float scale, int color,
-		@Nullable TexturedType sideIcon) {
+		@Nullable Icon sideIcon) {
 		@Nullable LabelPart label = prepareLabel(font, text, y, RenderColorPolicy.originalText(color), null);
 		if (label != null) drawLabel(font, label, y, scale, null, sideIcon);
 	}
 
 	private float drawLabel(@NotNull Font font, @NotNull LabelPart label, float y, float scale,
-		@Nullable PlayerInfo player, @Nullable TexturedType sideIcon) {
+		@Nullable PlayerInfo player, @Nullable Icon sideIcon) {
 		int side = sideIcon == null ? 0 : font.lineHeight + LABEL_ICON_GAP;
 		int textLeft = player != null ? 10 : side;
 		int width = label.width() + textLeft + side;
@@ -136,9 +136,9 @@ public class DrawContext {
 		return x - LABEL_LEFT_PADDING * scale;
 	}
 
-	private void renderLabelIcon(@NotNull TexturedType icon, int size) {
-		if (hudBatch == null) renderTexture(icon.texture, size, 0xFFFFFFFF);
-		else hudBatch.texture(matrices.last().pose(), icon, size, 0xFFFFFFFF);
+	private void renderLabelIcon(@NotNull Icon icon, int size) {
+		if (hudBatch == null) blitTinted(0xFFFFFFFF, () -> icon.blit(guiGraphics, size));
+		else hudBatch.rocket(matrices.last().pose(), icon, size);
 	}
 
 	/** Returns the shared backing's left edge. If either part fails, draw neither and return NaN. */
@@ -383,8 +383,12 @@ public class DrawContext {
 		}
 	}
 
-	public void renderTexture(ResourceLocation texture, int size, int color) {
-		final var offset = size / -2;
+	public void renderTexture(@NotNull ResourceLocation texture, int size, int color) {
+		int offset = size / -2;
+		blitTinted(color, () -> guiGraphics.blit(texture, offset, offset, 0, 0, 0, size, size, size, size));
+	}
+
+	private static void blitTinted(int color, @NotNull Runnable blit) {
 		final float a = FastColor.ARGB32.alpha(color) / 255f;
 		final float r = FastColor.ARGB32.red(color) / 255f;
 		final float g = FastColor.ARGB32.green(color) / 255f;
@@ -394,18 +398,7 @@ public class DrawContext {
 		RenderSystem.enableBlend();
 
 		try {
-			guiGraphics.blit(
-				texture,
-				offset,
-				offset,
-				0,
-				0,
-				0,
-				size,
-				size,
-				size,
-				size
-			);
+			blit.run();
 		} finally {
 			RenderSystem.disableBlend();
 			RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
