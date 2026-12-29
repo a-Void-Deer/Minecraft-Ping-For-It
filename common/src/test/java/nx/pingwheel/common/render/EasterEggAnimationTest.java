@@ -1,15 +1,18 @@
 package nx.pingwheel.common.render;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 import net.minecraft.network.chat.Style;
+import net.minecraft.network.chat.TextColor;
 import net.minecraft.util.FormattedCharSequence;
 import nx.pingwheel.common.easteregg.EasterEgg.Animation;
 import nx.pingwheel.common.easteregg.EasterEgg.Frame;
 import nx.pingwheel.common.render.EasterEggAnimation.Sample;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.NotNullByDefault;
+import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -23,6 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @NotNullByDefault
 class EasterEggAnimationTest {
 	private static final long DURATION = 4_000L;
+	private static final @NotNull String SHIMMER_TEXT = "ABCDEFGHIJKLMNOPQRST";
 
 	@Test
 	void staticCueStaysUnchanged() {
@@ -136,6 +140,52 @@ class EasterEggAnimationTest {
 	}
 
 	@Test
+	void shimmerPeaksOnTheFirstCharacterAsSoonAsTheFadeCompletes() {
+		long opaqueAt = 0L;
+		for (; opaqueAt < DURATION; opaqueAt++) {
+			@NotNull Sample sample = sample(Animation.SHIMMER, opaqueAt, SHIMMER_TEXT);
+			if (sample.alpha() == 255) break;
+			assertTrue(glyphs(sample, SHIMMER_TEXT).stream().allMatch((@NotNull Glyph glyph) -> glyph.style().getColor() == null),
+				"no highlight during fade-in at " + opaqueAt);
+		}
+		assertTrue(opaqueAt < DURATION, "fade-in reaches full opacity");
+		@NotNull @Unmodifiable List<@NotNull Integer> glow = glowAt(opaqueAt);
+		assertTrue(glow.getFirst() > 0, "first colorable leading character is immediately gold");
+		assertEquals(Collections.max(glow), glow.getFirst(), "leading character is the strongest gold");
+	}
+
+	@Test
+	void shimmerLeavesALongerFadingTrailBehindThePeakAndRepeats() {
+		long middleAt = -1L;
+		int peak = SHIMMER_TEXT.length() / 2;
+		int strongest = 0;
+		for (long elapsed = 0L; elapsed < DURATION; elapsed++) {
+			@NotNull @Unmodifiable List<@NotNull Integer> glow = glowAt(elapsed);
+			if (glow.get(peak) > strongest) {
+				strongest = glow.get(peak);
+				middleAt = elapsed;
+			} else if (strongest > 0 && glow.get(peak) == 0) break;
+		}
+		assertTrue(middleAt >= 0L, "sweep peak crosses the middle of the text");
+		@NotNull @Unmodifiable List<@NotNull Integer> glow = glowAt(middleAt);
+		assertEquals(Collections.max(glow), glow.get(peak));
+		assertEquals(0, glow.getLast(), "distant leading edge stays untinted");
+		boolean longerTail = false;
+		for (int distance = 1; peak + distance < glow.size(); distance++) {
+			int left = glow.get(peak - distance), right = glow.get(peak + distance);
+			if (left == 0 && right == 0) break;
+			assertTrue(left < glow.get(peak - distance + 1), "the trail fades away from the peak");
+			assertTrue(left > right, "equal distance is heavier on the trailing left at " + distance);
+			longerTail |= right == 0;
+		}
+		assertTrue(longerTail, "the trail reaches farther than the front");
+		long repeatAt = middleAt + 1;
+		while (repeatAt < DURATION && glowAt(repeatAt).getFirst() == 0) repeatAt++;
+		assertTrue(repeatAt < DURATION, "the sweep repeats from the leading character");
+		assertEquals(glow, glowAt(middleAt), "jumping back restores the same highlight");
+	}
+
+	@Test
 	void shimmerDecorationKeepsStylesAndRepeatedAcceptsDoNotAccumulate() {
 		@NotNull Style colored = Style.EMPTY.withColor(0x123456).withBold(true).withItalic(true);
 		@NotNull Style flags = Style.EMPTY.withItalic(true).withUnderlined(true)
@@ -143,8 +193,13 @@ class EasterEggAnimationTest {
 		@NotNull FormattedCharSequence source = FormattedCharSequence.composite(List.of(
 			FormattedCharSequence.forward("A", colored), FormattedCharSequence.forward("B", flags)));
 		@NotNull @Unmodifiable List<@NotNull Glyph> original = glyphs(source, Integer.MAX_VALUE);
-		@NotNull FormattedCharSequence decorated = sample(Animation.SHIMMER, DURATION / 2, "AB").decorate(source);
+		@NotNull FormattedCharSequence decorated = sample(Animation.SHIMMER, 0L, "AB").decorate(source);
 		@NotNull @Unmodifiable List<@NotNull Glyph> first = glyphs(decorated, Integer.MAX_VALUE);
+		for (long elapsed = 1L; first.getLast().style().getColor() == null && elapsed < DURATION; elapsed++) {
+			decorated = sample(Animation.SHIMMER, elapsed, "AB").decorate(source);
+			first = glyphs(decorated, Integer.MAX_VALUE);
+		}
+		assertTrue(first.getLast().style().getColor() != null, "shimmer actually reaches the uncolored character");
 		assertEquals(2, first.size());
 		assertEquals((int) 'A', first.getFirst().codePoint());
 		assertEquals(colored.getColor(), first.getFirst().style().getColor(), "explicit color is kept");
@@ -201,6 +256,18 @@ class EasterEggAnimationTest {
 			return result.size() < limit;
 		});
 		return List.copyOf(result);
+	}
+
+	private static @NotNull @Unmodifiable List<@NotNull Glyph> glyphs(@NotNull Sample sample, @NotNull String text) {
+		return glyphs(sample.decorate(FormattedCharSequence.forward(text, Style.EMPTY)), Integer.MAX_VALUE);
+	}
+
+	private static @NotNull @Unmodifiable List<@NotNull Integer> glowAt(long elapsed) {
+		@NotNull Sample sample = sample(Animation.SHIMMER, elapsed, SHIMMER_TEXT);
+		return glyphs(sample, SHIMMER_TEXT).stream().map((@NotNull Glyph glyph) -> {
+			@Nullable TextColor color = glyph.style().getColor();
+			return color == null ? 0 : ((color.getValue() >> 16) & 0xFF) - (color.getValue() & 0xFF);
+		}).toList();
 	}
 
 	@NotNullByDefault

@@ -33,14 +33,17 @@ final class EasterEggAnimation {
 				length[0]++;
 				return true;
 			});
-			double center = sweep * length[0] - 0.5;
-			double radius = Math.clamp(length[0] * 0.12, 1.0, 3.0);
+			double front = Math.clamp(length[0] * 0.12, 1.0, 3.0);
+			double tail = Math.max(front * 2, 4.0);
+			// Start on the first glyph and let the tail clear the last one before wrapping.
+			double center = sweep * (length[0] - 1 + tail);
 			return (@NotNull FormattedCharSink sink) -> {
 				int @NotNull [] position = {0};
 				return visual.accept((int index, @NotNull Style style, int codePoint) -> {
-					double distance = Math.abs(position[0]++ - center);
-					if (distance < radius && style.getColor() == null) {
-						double glow = 1 - distance / radius;
+					double offset = position[0]++ - center;
+					double span = offset < 0 ? tail : front;
+					if (Math.abs(offset) < span && style.getColor() == null) {
+						double glow = 1 - Math.abs(offset) / span;
 						int green = 255 - (int) Math.round(52 * glow);
 						int blue = 255 - (int) Math.round(177 * glow);
 						style = style.withColor(0xFF0000 | green << 8 | blue);
@@ -76,8 +79,11 @@ final class EasterEggAnimation {
 				double breath = 0.985 + 0.015 * Math.cos(Math.TAU * breathing / 1_600);
 				scale = breath * (1 - 0.65 * (1 - t) * (1 - t));
 			}
-		} else if (elapsed >= fade && remaining >= fade) {
-			long period = Math.clamp(duration / 2 - fade, 1L, 1_100L);
+		} else if (elapsed < fade) {
+			// Rounding the fade can otherwise leave several fully opaque frames before the first highlight.
+			alpha = Math.min(alpha, 254);
+		} else {
+			long period = Math.clamp(duration / 2 - fade, 1L, 850L);
 			sweep = (double) ((elapsed - fade) % period) / period;
 		}
 		return new Sample(text, text, false, (float) scale, alpha, sweep);
