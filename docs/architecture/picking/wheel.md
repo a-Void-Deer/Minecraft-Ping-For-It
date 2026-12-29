@@ -1258,15 +1258,28 @@ System cursor mode requires **Left Click Only** with
 enabled when capture starts.
 The selector checks whether it can take control when the
 [wheel opens](capture.md#baseline-release-and-actual-wheel-opening).
+With [Ixeris support](../../compatibility.md#optional-content-fails-soft) active,
+the selector queues cursor mode and centering requests on the window event
+thread. The client checks for completion during regular frames.
 
 | Situation at opening | What the selector does |
 | --- | --- |
-| It takes control and the platform supports centering | Tries once to center the cursor. If the request fails, it uses the cursor's actual position without retrying. |
-| It takes control on Wayland | Skips centering. Pointing starts when you move the cursor inside the window. Move it again after re-entry. |
+| It takes control and the platform supports centering | Waits for the window to report `NORMAL` mode, then tries once to center the cursor. If centering fails or is ignored, the selector uses the cursor's actual position, provided it still controls the cursor. It does not retry. |
+| It takes control on Wayland | Never requests a cursor position change, even when restoring the grab. Pointing starts when you move the cursor inside the window. Move it again after re-entry. |
 | Another component holds the cursor in an incompatible mode | Leaves the mode and any mouse grab untouched. It will not take control before the wheel closes, even if the mode changes. |
 
-While the selector controls it, the cursor stays visible and moves freely at
-system speed. It works across [menus and lists](#submenu-centering-and-view-translation),
+While the mode change or centering is pending, the wheel consumes the movement,
+clicks and scrolling it owns. That input cannot change focus or selection or
+earn gesture credit. The wheel never replays it.
+
+Closing normally does not wait for the request to complete before the wheel
+[restores a grab it released](#mouse-ownership). Losing window focus, changing
+windows, opening a screen or another owner taking control invalidates the
+pending request. An unexpected cursor mode change does too. A late completion
+cannot give cursor control back to the wheel.
+
+Once ready, the cursor stays visible and moves freely at system speed.
+It works across [menus and lists](#submenu-centering-and-view-translation),
 including inventory buttons and row menus, even after you release Ping.
 Use the same [wheel controls](#opening-and-selection) with either pointer.
 

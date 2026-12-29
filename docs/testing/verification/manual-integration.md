@@ -495,6 +495,20 @@ available, cover Windows, macOS with high DPI, and Linux on X11 and Wayland.
   Ping and move beyond **Center Deadzone** between the two thresholds. The
   wheel should open early. Check focus against the first usable cursor
   position. The wheel should not replay your earlier path or draw its trail.
+- [ ] With Ixeris installed and dispatching window input on its event thread,
+  check **Left Click Only** with **Use System Cursor** on in a development
+  client. Record the request and completion times for the cursor mode change
+  and centering, and count centering attempts. Use these to establish the
+  actual pending interval. Leave timing-dependent checks pending if that
+  ordering cannot be established. After the first draw and while a request is
+  pending, move, click and scroll. These inputs should not change focus or
+  selection or trigger a vanilla action. With **Allow Escape to Cancel the
+  Wheel** on, cancel separate openings with Escape while a request is pending.
+  On another opening, wait until pointing resumes and click a confirming
+  choice. Each close should restore the mouse grab without a late warp.
+  Separately, turn **Use System Cursor** off and explicitly select **Ping Key
+  Only**. Open the wheel, leave the pointer in the center and release Ping.
+  Camera control should return without clicking.
 
 **Pointer speed and appearance**
 

@@ -376,8 +376,14 @@ The test inspects compiled annotations and instructions. It finds
 non-cancellable hooks at the start of `onEnter` and the end of `onFocus`.
 `WindowMixin` calls the corresponding client handlers without replacing
 the GLFW callbacks. An optional hook targets the second return in `onMove`
-(`ordinal = 1`). The redirect in `grabMouse` targets only the native call
-that can reposition the cursor.
+(`ordinal = 1`). The cursor redirect in `grabMouse` targets only the native
+call that can reposition the cursor.
+
+The bytecode test checks two redirect targets: the single `KeyMapping.setAll()`
+call in `grabMouse()` and the single `KeyMapping.setDown(boolean)` call in
+`setAll()`. It separately checks that the single `InputConstants.isKeyDown`
+poll precedes `setDown`. It also checks the handler signatures, the calls to
+`WheelMouseCapture` and the `KeyMapping::setAll` callback.
 
 The `setIgnoreFirstMove` hook calls `onMouseDisplayResized`. The test finds
 no direct call in that hook to report a capture change or reset the selector's
@@ -410,6 +416,25 @@ the hold and that a new key can still take ownership after a rebind.
 
 Exit animation failure and a local row display fallback exercise the distinction
 between discarding optional work and aborting an active interaction.
+
+### Held keys on mouse re-grab
+
+In `WheelMouseCaptureLifecycleTest`, pressing Sneak and Sprint with the wheel
+open turns one vanilla toggle on and the other off. The test sends Escape
+through `WheelClickInput` with both keys held. Simulated key polls during
+re-grab preserve both states with the virtual pointer and the system cursor,
+including pending and settled system-cursor cases, and simulated Wayland. An
+ordinary mapping sharing Shift still reads as down.
+
+In separate cases, a rebound Sneak or Sprint toggle stays on while another
+toggle on the same key flips. The movement key in Hold mode follows both down
+and up polls. A nested vanilla grab toggles Sneak, and the next poll in the
+interrupted grab toggles Sprint. If synchronization throws, the exception
+propagates. A later poll outside a grab and a fresh vanilla grab each toggle
+Sprint.
+
+These tests do not exercise closing the wheel with Escape in game while
+holding Sneak or Sprint in Toggle mode.
 
 ### Virtual pointer ownership
 
@@ -485,6 +510,65 @@ interrupts the switch in six ways:
 After acquisition, losing focus or handing control to a screen also prevents
 restoration. If another owner interrupts a read, the wheel returns no
 coordinates and does not reclaim the grab.
+
+The test also simulates delayed system cursor activation. It defers the
+`NORMAL` mode write, centering or both in a manual queue. While a request is
+pending, the wheel owns input, consumes an owned scroll, yields no sample and
+publishes no absolute-position cache update. Queue completion alone publishes
+no position. A sync that observes mode completion requests centering once.
+Once centering completes, a sync publishes the actual position. This is the
+center when honored. It is the restored position when ignored. An already
+failed or later exceptional centering request keeps ownership, publishes the
+actual position without retrying and still reclaims the grab. Later movement
+samples at that position with no virtual movement.
+
+Cancelling a queued centering request prevents the late warp and still
+reclaims the grab once. Closing before the queued mode writes drain restores
+gameplay once for the system cursor and the original virtual pointer path,
+whether closed directly or by an idle sync. The system path queues `NORMAL`
+before the reclaim `DISABLED` write. The virtual path writes no `NORMAL`. A
+late `NORMAL` cannot center a closed wheel, and later close or idle calls add
+no mode writes or events. An immediate reopen while a grabbed `NORMAL`
+readback is masked as `DISABLED` queues its `NORMAL` behind the previous
+close's `DISABLED`. When the first release is still queued at reopen, the
+earlier `NORMAL` and `DISABLED` drain first without settling the new release,
+requesting centering or acting as a takeover. Centering waits for the new
+release, and draining in order preserves ownership and movement.
+
+With a delayed `NORMAL` mode write, the test interrupts the pending release
+before restoring favorable focus, screen and window state. The interruptions
+cover focus loss, a screen opening, a window change, screen handoff, hidden or
+captured mode, a vanilla capture change, another owner's grab and a return to
+`DISABLED` after `NORMAL` arrives. After observation, an arrived or restored
+`NORMAL` cannot recover ownership, samples or centering. A window change,
+hidden mode or captured mode cancels the obsolete request before draining,
+leaving the foreign window or cursor mode untouched. A later compatible
+`NORMAL` is not a new opening. The wheel keeps its original release, except
+another owner's grab remains active with release, grab and a `DISABLED` write.
+
+The Wayland case also covers a deferred mode write. Its restored in-window
+position callback arrives before settlement without certifying a cached
+position. Sampling waits for a new movement inside the window. Closing still
+restores `DISABLED` and the grab without centering or cursor resets.
+
+After a deferred mode write or centering request completes silently, or when
+a silent `NORMAL` is already visible before its completion is signalled, a
+keyboard-opened screen handoff publishes only the actual position the wheel
+owns, even without a position callback or presentation frame. The final read
+is checked again for ownership. If another mode takes over during it, the new
+owner's cached coordinates stay unchanged. A completed centering request has
+recorded one request and attempt. A screen handoff after mode completion,
+including visible `NORMAL`, requests no centering. The screen remains
+ungrabbed.
+
+`IxerisCursorDispatchTest` uses a generated API class and a manual queue to
+cover the optional dispatch seam. It checks inline execution when the API is
+absent, when its singleton lacks the dispatch methods, and when it reports
+that no dispatch is needed. For a queued operation, completion arrives only
+after the write. Cancellation before the queue drains prevents the write. A
+queued failure completes the future exceptionally. A dispatch failure after
+enqueue or execution never runs the write twice. The fixture does not run
+real Ixeris initialization, its window event thread or GLFW.
 
 ### System cursor events in the runtime
 
@@ -568,7 +652,8 @@ or apply Mixin transformations. For recorded paint and trail checks, see
 Configuration and persistence coverage is under
 [configuration verification](configuration-ui.md#inventory-and-spatial-selector-configuration).
 The native arrow, ownership, centering, Escape cancellation, window exit and
-focus recovery, click alignment, Wayland and high-DPI input on macOS remain
+focus recovery, click alignment, Wayland, live Ixeris event-thread dispatch
+and high-DPI input on macOS remain
 [manual checks](manual-integration.md#system-cursor-in-left-click-only).
 
 ## Inventory list gestures and navigation
