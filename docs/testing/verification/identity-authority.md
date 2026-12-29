@@ -23,8 +23,15 @@ do not start a game client or server.
 `EasterEggSelectorTest` uses a fixed clock in the UTC+08:00 time zone. It
 checks the script just before and at each [New Year window](../../architecture/markers/easter-eggs.md#new-year)
 boundary. Hits just before and at midnight on January 1 both select `NEW_YEAR`.
-Separate cases check the frequency cutoffs and count random draws: none for
-`OFF` and one for each other frequency.
+
+The test records the bounds passed to the random number generator:
+
+- In the late window, the frequency cutoff cases expect no draw for `OFF`
+  and one draw with an upper bound of 10,000 for every other frequency.
+- A hit in each seasonal window selects its only script without another draw.
+- Outside those windows, a miss stops after the frequency roll. For a hit,
+  the test supplies both possible results of the second draw and checks that
+  `0` selects `UNDEFINED` and `1` selects `RICKROLL`.
 
 `MarkerCreationEasterEggTest` counts one call to the script selector for each
 ordinary, property or dedicated request the server commits. Rejected requests

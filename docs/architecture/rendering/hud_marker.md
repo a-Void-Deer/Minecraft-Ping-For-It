@@ -99,6 +99,13 @@ inventory tracking rows. The line uses the extra text scale and the ordinary
 label background and leaves the name and content colors unchanged. It takes no
 `maxTargetInfoLines` slot, so it remains visible at a limit of `0`.
 
+An active cue reserves its line even when its text is empty or transparent.
+The HUD centers the line using the full text and any side icons. For the
+[`TYPING` preset](../markers/easter-eggs.md#visual-presets), it measures the
+text after expanding ellipses and reserves space for the cursor. The first
+character stays in place as the client types and deletes. Text animation
+leaves the background, side icons and neighboring rows in place.
+
 A replacement cue temporarily hides the property and tracking rows and takes
 the position directly above the name. The hidden values continue to update.
 When the cue ends, the HUD applies the ordinary row rules to the latest values.

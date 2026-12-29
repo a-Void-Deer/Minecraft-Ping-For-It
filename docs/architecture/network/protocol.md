@@ -153,11 +153,15 @@ tick. That byte identifies the marker's frozen Easter egg script:
 | 2 | `NEW_YEAR` |
 | 3 | `NEW_YEAR_LATE` |
 | 4 | `UNDEFINED` |
+| 5 | `RICKROLL` |
 
 Any other byte invalidates the frame. Every recipient of a marker receives the
-same script ID. For an existing marker ID, the client rejects a snapshot with
-a different script ID. See [Easter eggs](../markers/easter-eggs.md) for how
-the server selects a script and how the client plays it.
+same script ID. The script byte remains part of `presentation-v3`. A client
+that does not recognize script ID 5 rejects the corresponding `CREATED` frame
+as an unknown ID, so that marker is not installed on that client. For an
+existing marker ID, the client rejects a snapshot with a different script ID.
+See [Easter eggs](../markers/easter-eggs.md) for how the server selects a
+script and how the client plays it.
 
 ### Physical targets and logical keys
 

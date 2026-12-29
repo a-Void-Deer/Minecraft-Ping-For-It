@@ -39,7 +39,7 @@ For the [Easter egg scripts](../../architecture/markers/easter-eggs.md), see
 [selection and expiry](identity-authority.md#easter-egg-selection-and-expiry),
 [script IDs on the wire](presentation.md#logical-target-wire-coverage),
 [first receipt and replay](identity-authority.md#client-marker-runtime-coverage)
-and [HUD layout and translations](rendering.md#easter-egg-line-coverage).
+and [animation, HUD layout and translations](rendering.md#easter-egg-line-coverage).
 The [New Year Easter eggs](manual-integration.md#new-year-easter-eggs)
 checklist covers the live client and multiplayer scenarios.
 

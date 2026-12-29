@@ -81,10 +81,11 @@ available for the outline. Noncanonical keys, mismatched members, truncated
 frames and old versions fail decoding.
 
 In `CREATED`, the same test checks the script ID byte between the expiry tick
-and the owner name. For all five IDs, including `NONE`, re-encoding produces
-identical bytes and `encodedCreatedBodyBytes` includes the script byte. The
-decoder rejects and drains the frame if the ID is missing or unknown.
-`EasterEggTest` checks the mapping of all five IDs and rejects unknown IDs.
+and the owner name. For every defined script ID, including `NONE` and
+`RICKROLL`, re-encoding produces identical bytes and `encodedCreatedBodyBytes`
+includes the script byte. The decoder rejects and drains the frame if the ID is
+missing or unknown. `EasterEggTest` checks the mapping of every defined script
+ID and rejects unknown IDs.
 
 See the [wire contract](../../architecture/network/protocol.md#presentation-snapshot-route-presentation-v3)
 and [grouped receipt runtime coverage](#content-receipt-chat-and-pending-completion).
@@ -175,7 +176,7 @@ See [server snapshot and budget coverage](inventory.md#creation-snapshot-server-
 
 Each loader's `EncodedCreatedTransportTest` pairs a corrupt packet object with
 a valid encoded body. For both items and fluids, the loader hands off the
-caller's bytes. Decoding those bytes yields a snapshot with `NEW_YEAR`.
+caller's bytes. Decoding those bytes yields a snapshot with `RICKROLL`.
 Separate cases check refusal and confirm that the caller retains the buffer
 if sending throws. Fabric and NeoForge also exercise registered codecs in
 `PresentationPayloadRegistrationTest`.

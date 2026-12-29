@@ -979,7 +979,8 @@ resource pack with each capture.
 
 Use an isolated server with a controllable clock. Choose two players: an
 editor who can change server settings and a viewer with read-only access.
-Put them in the same dimension and on the same nonempty channel so both can
+Use two clients that recognize all script IDs, including `RICKROLL`. Put the
+players in the same dimension and on the same nonempty channel so both can
 see each other's pings.
 
 Use a test client or proxy to inspect `CREATED`, `RESET` and the marker
@@ -1029,16 +1030,40 @@ After each server duration or frequency change, return to the overview, press
   if no external provider is available.
 - [ ] Set the clients to different [languages](../../../README.md#languages).
   Send a fresh ping in each [New Year window](../../architecture/markers/easter-eggs.md#new-year)
-  and one outside those windows for the [fallback](../../architecture/markers/easter-eggs.md#fallback).
-  Check the cue sequence for each script. At the same elapsed time since
-  playback began on each client, both cues should convey the same message.
+  and repeat pings outside those windows until both
+  [fallback](../../architecture/markers/easter-eggs.md#fallback) scripts have
+  appeared. Check that both `CREATED` frames carry the same script ID. Match
+  the cue changes by elapsed time since each client first accepted the marker.
+  During each hold, check that both texts convey the same message.
+  The two translations may finish typing at different times.
+- [ ] With Ping sounds enabled, check `RICKROLL`. The same English phrase
+  should fade in on both clients. Four seconds into playback, each should
+  start typing the jukebox joke in its own language. Listen for the usual
+  receipt sound. Neither cue should add any audio.
 - [ ] Ping different targets just before and after midnight at the start of January 1.
   Five seconds into each script, one static, flat firework rocket texture
-  should appear on each side of the final greeting.
-- [ ] For each New Year script and the fallback, ping a target showing both a
-  property row and a tracking row. One line should appear above them with no
-  extra animation. Both rows should stay visible with their text and colors
-  unchanged.
+  should appear on each side of the final greeting. While the celebration text
+  shimmers, both rockets should stay still.
+- [ ] For each New Year script and both fallback scripts, ping a target showing
+  both a property row and a tracking row. One line should appear above them.
+  Both rows should stay visible with their text and colors unchanged while the
+  cue text animates.
+- [ ] Compare each cue with its [visual preset](../../architecture/markers/easter-eggs.md#visual-presets).
+  Watch the center of the text during `POP` and the direction of the gold
+  highlight during `SHIMMER`. Check that neither effect moves the background
+  or the neighboring rows. Repeat with a resource pack that colors part of a
+  `SHIMMER` cue. Those characters should keep their color.
+- [ ] Compare `early` in Simplified Chinese and English. Both ellipses should
+  type as three slower dots. In `out_of_ideas`, compare these dots with the
+  ordinary final period in English. Watch the hollow cursor blink at the end of
+  the complete sentence. Check that the first character and background stay
+  fixed and that all characters delete at the same speed, including the dots.
+- [ ] Time the complete Spanish `out_of_ideas` sentence between the last
+  character appearing and the first deletion. It should remain complete for
+  at least half the cue. Repeat with a resource pack that includes a letter
+  followed by a combining accent (for example, `e` followed by U+0301) and a
+  single `…`. Check that the letter and accent appear and disappear together
+  and that the ellipsis types as three dots. Restore the original resources.
 - [ ] Prepare [enough rows](#name-color-and-row-limits) to fill the highest
   **Maximum Target Info Lines** setting. Set the limit to **Hidden** (`0`) and
   ping the target. Only the Easter egg line should appear above the name.
@@ -1058,8 +1083,8 @@ choice and **Off**. Subtract the arrival tick from the expiry tick in each
 Restore **Sync Duration** to 20 seconds and apply the force choice.
 
 - [ ] Send a new ping. The line should end while the marker remains visible.
-  Send another ping and have its owner cancel it during playback. That line
-  should end early.
+  Send another ping and have its owner cancel it during the first hold. The
+  line should disappear immediately without starting an exit animation.
 - [ ] With both clients following the server, create a marker and note its
   display deadline. While it is active, set **Marker Display Duration** on one
   client to more than 0 and less than 10 seconds. Ping another target. Only
@@ -1073,18 +1098,24 @@ Restore **Sync Duration** to 20 seconds and apply the force choice.
   Only that client's line should disappear. The marker's name color and
   display deadline should stay unchanged. The other client's line should keep
   advancing. Four seconds after the client with the hidden line first accepts
-  the marker, turn **Show Easter Eggs** back on there. The second cue should
-  appear without replaying the first.
+  the marker, turn **Show Easter Eggs** back on there. The second cue should be
+  active without replaying the first. For `RICKROLL`, the second cue starts
+  at this instant. Its background can appear just before the first character.
+  Repeat with `RICKROLL`, this time revealing the line partway through typing
+  `jukebox`. The text should already contain part of the sentence.
 - [ ] Before a fresh ping, set the proxy to delay the first `CREATED` for one
-  recipient by 4 seconds. When that client starts the first cue, the other
-  should be on the second. A shorter server lifetime can cut off delayed
-  playback because the server counts from the ping's arrival. After both
-  scripts finish but while the marker is still visible, reload resources on
-  both clients. Neither should replay the script. Disable the delay.
+  recipient by 4 seconds. Record when each client first accepts the marker.
+  When delayed playback starts, compare the other client's cue with its own
+  elapsed time. For `RICKROLL`, check for `rickroll` before 4000 ms and
+  `jukebox` from 4000 ms until playback ends. A shorter server lifetime can
+  cut off delayed playback because the server counts from the ping's arrival.
+  After both scripts finish but while the marker is still visible, reload
+  resources on both clients. Neither should replay the script. Disable the delay.
 - [ ] Have the viewer ping a target. During the second cue, have the editor
   ping the same target. Only the editor's first cue should appear. Have the
-  editor cancel their ping before the viewer's script ends. The viewer's
-  message should return at its current cue.
+  editor cancel their ping before the viewer's script ends. The editor's cue
+  should disappear immediately. The viewer's animation should resume at the
+  point it would have reached without the interruption.
 - [ ] Check a newer ping without a script on the same target:
   1. With the force choice active, have the editor select **Off** and return
      to the overview without pressing **Done**.
@@ -1095,10 +1126,12 @@ Restore **Sync Duration** to 20 seconds and apply the force choice.
   4. Check that the first line keeps advancing without a second line and that
      the first marker keeps its original expiry. Restore the force choice.
 
-For each check below, start a fresh script. Playback should keep its original
-timing without repeating the first cue.
+For each check below, start a fresh script. When the HUD resumes drawing,
+check the cue and animation against the elapsed time since first acceptance.
+If playback has ended, the line should stay hidden.
 
-- [ ] Switch languages during the second cue.
+- [ ] Switch languages during the second cue. If a cue is still active when
+  drawing resumes, check its text in the new language.
 - [ ] Reload resources during the second cue.
 - [ ] Have the editor open [Server Policy](../../UI/settings-screen.md#server-presentation-category)
   before the viewer pings a target. When the viewer sees the second cue, have
