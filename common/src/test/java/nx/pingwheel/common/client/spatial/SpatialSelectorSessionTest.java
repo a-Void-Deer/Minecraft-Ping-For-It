@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -595,16 +596,15 @@ class SpatialSelectorSessionTest {
 	@ParameterizedTest
 	@CsvSource({"LEFT, false", "RIGHT, false", "LEFT, true", "RIGHT, true"})
 	void listExteriorBoundariesUseTheHeldNondefaultSnapshotOnBothNavigationSides(
-		InventoryListModel.Side backSide, boolean forward) {
+		InventoryListModel.@NotNull Side parentSide, boolean forward) {
 		@NotNull SpatialSelectorSettings live = fullMappingPreferences();
 		live.setDeadzone(16); live.setStroke(64); live.setDwellMillis(120);
 		live.setGestureAwarenessEnabled(false); live.setHoverMillis(257); live.setContentIntentEnabled(true);
 		var held = live.snapshot();
-		var session = openedList(held, backSide);
+		@NotNull SpatialSelectorSession<@NotNull String> session = openedList(held, parentSide);
 		String listMenu = current(session).menuId();
 		double axis = session.snapshot().inventory().axisX();
-		double sign = backSide == InventoryListModel.Side.LEFT ? -1 : 1;
-		if (forward) sign = -sign;
+		double sign = forward ? 1 : -1;
 		// Changes to the live preferences cannot retune this already-open hold.
 		live.setDeadzone(32); live.setStroke(85); live.setDwellMillis(89); live.setHoverMillis(89); live.setContentIntentEnabled(false);
 		assertEquals(held, session.snapshot().settings());
@@ -780,15 +780,13 @@ class SpatialSelectorSessionTest {
 		assertEquals(trail, session.snapshot().radial().trail());
 		session.moveGui(1, 0, 300);
 		assertEquals(listMenu, current(session).menuId(), "the projection's former displacement is never inherited as progress");
-		double forward = session.snapshot().inventory().direction().forward() == InventoryListModel.Side.RIGHT ? 1 : -1;
 		double axis = session.snapshot().inventory().axisX();
 		double rowAnchorY = session.snapshot().inventory().glideBaseY();
 		session.moveGui(98, 0, 310); // 8px to the panel edge, then the full 90px exterior stroke
 		finishForwardDwell(session, 310);
 		var entered = current(session);
-		assertEquals(axis + forward * (GEOMETRY.width() / 2.0 + GEOMETRY.childClearance()),
-			entered.origin().x(), 1e-9);
-		assertEquals(rowAnchorY + GEOMETRY.childClearance(), entered.origin().y(), 1e-9);
+		assertEquals(axis + GEOMETRY.width() / 2.0 + GEOMETRY.childClearance(), entered.origin().x(), 1e-9);
+		assertEquals(rowAnchorY, entered.origin().y(), 1e-9);
 		var confined = session.snapshot().viewport().confine(entered.origin());
 		assertPointer(session, confined.x(), confined.y());
 		assertEquals(1, session.snapshot().radial().trail().size(), "external row rebase seeds exactly one point");
@@ -886,8 +884,8 @@ class SpatialSelectorSessionTest {
 	}
 
 	private static @NotNull SpatialSelectorSession<@NotNull String> listAtOffset(SpatialSelectorSettings.@NotNull Snapshot settings,
-		InventoryListModel.@NotNull Side side, double y) {
-		@NotNull SpatialSelectorSession<@NotNull String> session = openedList(settings, side);
+		InventoryListModel.@NotNull Side parentSide, double y) {
+		@NotNull SpatialSelectorSession<@NotNull String> session = openedList(settings, parentSide);
 		SpatialController.@NotNull MenuView menu = current(session);
 		session.constrainPointer(new SpatialController.Viewport(1201, 201, -menu.origin().x() - 0.5, -menu.origin().y() - 0.5), 401);
 		// The panel midpoint is row b, 100 logical pixels below a. Only this setup move is list browsing.
@@ -897,10 +895,10 @@ class SpatialSelectorSessionTest {
 		return session;
 	}
 
-	private static void constrainBackReach(SpatialSelectorSession<?> session, double sign, double reach) {
-		var menu = current(session);
-		double edge = menu.origin().x() + sign * reach;
-		double viewX = (sign < 0 ? -200.5 : 199.5) - edge;
+	private static void constrainBackReach(@NotNull SpatialSelectorSession<@NotNull ?> session, double reach) {
+		SpatialController.@NotNull MenuView menu = current(session);
+		double edge = menu.origin().x() - reach;
+		double viewX = -200.5 - edge;
 		session.constrainPointer(new SpatialController.Viewport(401, 201, viewX, -menu.origin().y() - 0.5), 403);
 	}
 
@@ -982,61 +980,56 @@ class SpatialSelectorSessionTest {
 	@ParameterizedTest
 	@CsvSource({"LEFT, false", "LEFT, true", "RIGHT, false", "RIGHT, true"})
 	void clippedMixedNativeStrokeDoesNotEnterTheRetraceCorridorByFinishingItsUnreachableY(
-		InventoryListModel.Side side, boolean split) {
-		double sign = side == InventoryListModel.Side.LEFT ? -1 : 1;
-		var session = listAtOffset(backGestureSettings(true, false, 257), side, -55);
-		constrainBackReach(session, sign, 159); // 90px to the panel edge, 69px of reachable exterior travel.
+		InventoryListModel.@NotNull Side parentSide, boolean split) {
+		@NotNull SpatialSelectorSession<@NotNull String> session = listAtOffset(backGestureSettings(true, false, 257), parentSide, -55);
+		constrainBackReach(session, 159); // 90px to the panel edge, 69px of reachable exterior travel.
 		String listId = current(session).menuId();
 		var before = session.snapshot().radial().pointer();
 		var nativeFrame = new NativeSelectorInput.Frame(1, 1200, 500, 1200, 500, true, false);
 		var input = new NativeSelectorInput(session);
 		input.open();
 		input.prime(0, 0, nativeFrame);
-		if (split) input.onMove(1, sign * 160, 27.5, nativeFrame, 410);
-		input.onMove(1, sign * 320, 55, nativeFrame, 410);
+		if (split) input.onMove(1, -160, 27.5, nativeFrame, 410);
+		input.onMove(1, -320, 55, nativeFrame, 410);
 		assertEquals(listId, current(session).menuId(), "at the X clamp the mixed segment's Y is still about 28px above the corridor");
 		assertTrue(session.snapshot().inventoryView().backAffordance().focused());
-		assertPointer(session, before.x() + sign * 159, before.y());
+		assertPointer(session, before.x() - 159, before.y());
 
-		input.onMove(1, sign * 320, 65, nativeFrame, 450);
+		input.onMove(1, -320, 65, nativeFrame, 450);
 		assertTrue(current(session).menuId().endsWith(":content"), "a separate reachable vertical segment still completes a true turn");
-		assertPointer(session, before.x() + sign * 159, before.y());
+		assertPointer(session, before.x() - 159, before.y());
 	}
 
 	@ParameterizedTest
-	@ValueSource(booleans = {false, true})
-	void aClippedContinuationOfTheSameMixedStrokeCannotManufactureATurn(boolean mirror) {
-		var side = mirror ? InventoryListModel.Side.RIGHT : InventoryListModel.Side.LEFT;
-		double sign = mirror ? 1 : -1;
-		var session = listAtOffset(backGestureSettings(true, false, 257), side, -90);
-		constrainBackReach(session, sign, 155); // 65px outside the panel, sufficient for a real turn.
+	@EnumSource(InventoryListModel.Side.class)
+	void aClippedContinuationOfTheSameMixedStrokeCannotManufactureATurn(InventoryListModel.@NotNull Side parentSide) {
+		@NotNull SpatialSelectorSession<@NotNull String> session = listAtOffset(backGestureSettings(true, false, 257), parentSide, -90);
+		constrainBackReach(session, 155); // 65px outside the panel, sufficient for a real turn.
 		String listId = current(session).menuId();
 		var before = session.snapshot().radial().pointer();
-		session.moveGui(sign * 155, 20, 410);
-		session.moveGui(sign * 77.5, 10, 450);
+		session.moveGui(-155, 20, 410);
+		session.moveGui(-77.5, 10, 450);
 		assertEquals(listId, current(session).menuId(), "the same continuing slope cannot be interpreted as vertical because X hit the clamp");
-		assertPointer(session, before.x() + sign * 155, before.y());
+		assertPointer(session, before.x() - 155, before.y());
 		session.moveGui(0, 10, 451);
 		assertTrue(current(session).menuId().endsWith(":content"), "zero requested X leaves genuine vertical direction evidence at the clamp");
 	}
 
 	@ParameterizedTest
-	@ValueSource(booleans = {false, true})
-	void leavingBackAndChangingRowsCannotUseThePriorApproachBearing(boolean mirror) {
-		var side = mirror ? InventoryListModel.Side.RIGHT : InventoryListModel.Side.LEFT;
-		double sign = mirror ? 1 : -1;
-		var session = listAtOffset(backGestureSettings(true, false, 257), side, -55);
+	@EnumSource(InventoryListModel.Side.class)
+	void leavingBackAndChangingRowsCannotUseThePriorApproachBearing(InventoryListModel.@NotNull Side parentSide) {
+		@NotNull SpatialSelectorSession<@NotNull String> session = listAtOffset(backGestureSettings(true, false, 257), parentSide, -55);
 		String listId = current(session).menuId();
 		assertEquals("a", session.snapshot().inventory().selectedKey());
-		session.moveGui(sign * 115, 0, 410);
+		session.moveGui(-115, 0, 410);
 		assertTrue(session.snapshot().inventoryView().backAffordance().focused());
-		session.moveGui(-sign * 15, 0, 420);
+		session.moveGui(15, 0, 420);
 		assertFalse(session.snapshot().inventoryView().backAffordance().focused());
 		session.moveGui(0, 1.1 * SHORT_ROW_TRAVEL, 430); // From 55 above the midpoint to 55 below, not the clamp.
 		assertEquals(current(session).origin().y() + 55, session.snapshot().radial().pointer().y(), 1e-9);
 		assertEquals("c", session.snapshot().inventory().selectedKey());
-		session.moveGui(sign * 54, 0, 440);
-		session.moveGui(sign * 8, 0, 480);
+		session.moveGui(-54, 0, 440);
+		session.moveGui(-8, 0, 480);
 		assertEquals(listId, current(session).menuId(), "the new approach at the later row is horizontal, not a turn from the old row");
 		assertEquals("c", session.snapshot().inventory().selectedKey());
 		session.moveGui(0, 10, 481);
@@ -1045,12 +1038,12 @@ class SpatialSelectorSessionTest {
 
 	@ParameterizedTest
 	@CsvSource({"LEFT, false, 10", "LEFT, true, 10", "RIGHT, false, 10", "RIGHT, true, 10", "LEFT, true, 7", "RIGHT, true, 7"})
-	void turnStartsAtTheCurrentPhysicalTipAfterBatchedOrSplitStraightApproach(InventoryListModel.Side side, boolean split, int outbound) {
-		double sign = side == InventoryListModel.Side.LEFT ? -1 : 1;
-		var session = listAtOffset(backGestureSettings(true, false, 257), side, -55);
+	void turnStartsAtTheCurrentPhysicalTipAfterBatchedOrSplitStraightApproach(
+		InventoryListModel.@NotNull Side parentSide, boolean split, int outbound) {
+		@NotNull SpatialSelectorSession<@NotNull String> session = listAtOffset(backGestureSettings(true, false, 257), parentSide, -55);
 		String listId = current(session).menuId();
-		session.moveGui(sign * (split ? 154 : 174), 0, 410);
-		if (split) session.moveGui(sign * 20, 0, 450);
+		session.moveGui(split ? -154 : -174, 0, 410);
+		if (split) session.moveGui(-20, 0, 450);
 		assertEquals(listId, current(session).menuId(), "neither straight approach triggers Back");
 		session.moveGui(0, outbound, 451);
 		if (outbound == 7) assertEquals(listId, current(session).menuId(), "a short perpendicular segment still cannot pay the minimum");
@@ -1128,31 +1121,30 @@ class SpatialSelectorSessionTest {
 	@ParameterizedTest
 	@CsvSource({"false, false, LEFT", "false, true, RIGHT", "true, true, LEFT", "true, false, LEFT", "true, false, RIGHT"})
 	void onlyGlobalAwarenessWithoutTheExceptionAdmitsTrueRetraceAndTurn(boolean global, boolean exception,
-		InventoryListModel.Side side) {
+		InventoryListModel.@NotNull Side parentSide) {
 		var settings = backGestureSettings(global, exception, 257);
-		double sign = side == InventoryListModel.Side.LEFT ? -1 : 1;
 		boolean returnsEarly = global && !exception;
 
-		var retrace = listAtOffset(settings, side, 0);
+		@NotNull SpatialSelectorSession<@NotNull String> retrace = listAtOffset(settings, parentSide, 0);
 		String listId = current(retrace).menuId();
-		retrace.moveGui(sign * 145, 0, 410); // panel half-width 90, then 55 outward pixels.
+		retrace.moveGui(-145, 0, 410); // panel half-width 90, then 55 outward pixels.
 		assertEquals(listId, current(retrace).menuId(), "the retained parent is sufficiently far away to require more than 55 pixels");
-		retrace.moveGui(sign * 15, 0, 420);
+		retrace.moveGui(-15, 0, 420);
 		assertEquals(returnsEarly, current(retrace).menuId().endsWith(":content"), "the centred outward sample crossed the retrace gate");
 		if (returnsEarly) assertEquals(retrace.snapshot().radial().pointer(), current(retrace).origin());
 
-		var turn = listAtOffset(settings, side, -55);
-		turn.moveGui(sign * 154, 0, 410); // full real side stroke, well outside the retrace corridor.
+		@NotNull SpatialSelectorSession<@NotNull String> turn = listAtOffset(settings, parentSide, -55);
+		turn.moveGui(-154, 0, 410); // full real side stroke, well outside the retrace corridor.
 		var pointer = turn.snapshot().radial().pointer();
 		var trail = turn.snapshot().radial().trail();
 		@Nullable String selected = turn.snapshot().inventory().selectedKey();
-		turn.moveGui(sign, 0, 446);
+		turn.moveGui(-1, 0, 446);
 		assertEquals(listId, current(turn).menuId(), "a straight off-lane stroke is not a turn or retrace");
 		turn.moveGui(0, 4, 450);
 		assertEquals(listId, current(turn).menuId(), "an undersized outbound segment does not return");
 		turn.moveGui(0, 6, 451);
 		assertEquals(returnsEarly, current(turn).menuId().endsWith(":content"), "the split, reachable outward turn crosses its own gate");
-		assertPointer(turn, pointer.x() + sign, pointer.y());
+		assertPointer(turn, pointer.x() - 1, pointer.y());
 		if (returnsEarly) assertEquals(turn.snapshot().radial().pointer(), current(turn).origin());
 		else {
 			assertEquals(trail, turn.snapshot().radial().trail());
@@ -1245,20 +1237,20 @@ class SpatialSelectorSessionTest {
 	}
 
 	@ParameterizedTest
-	@CsvSource({"LEFT,1,90", "RIGHT,-1,90", "LEFT,1,60", "RIGHT,-1,60"})
+	@CsvSource({"LEFT,90", "RIGHT,90", "LEFT,60", "RIGHT,60"})
 	void disabledForwardDiscardsOvershootWithoutFreezingMappedYOrWheelUnlock(
-		InventoryListModel.@NotNull Side back, int forward, int reach) {
-		@NotNull SpatialSelectorSession<@NotNull String> session = openedList(settings(false, 30, false), back);
+		InventoryListModel.@NotNull Side parentSide, int reach) {
+		@NotNull SpatialSelectorSession<@NotNull String> session = openedList(settings(false, 30, false), parentSide);
 		double axis = session.snapshot().inventory().axisX();
 		if (reach < 90) session.constrainPointer(new SpatialController.Viewport(121, 201, -axis - 0.5, -0.5), 405);
-		double stop = axis + forward * reach;
-		session.moveGui(forward * 1000, 0.75 * SHORT_ROW_TRAVEL, 410);
+		double stop = axis + reach;
+		session.moveGui(1000, 0.75 * SHORT_ROW_TRAVEL, 410);
 		assertPointer(session, stop, -25, "the same diagonal sample must still select vertically");
 		assertEquals("b", session.snapshot().inventory().selectedKey());
 		session.tick(530);
 		@NotNull SpatialInventoryView view = session.snapshot().inventoryView();
 		assertFalse(view.forwardAvailable());
-		assertEquals(forward * reach / 90.0, view.mapping().panelPosition(), 1e-9);
+		assertEquals(reach / 90.0, view.mapping().panelPosition(), 1e-9);
 		assertEquals(0, view.mapping().sideProgress());
 		assertFalse(view.mapping().intentFocused());
 		assertNull(view.mapping().intentDwell());
@@ -1267,50 +1259,51 @@ class SpatialSelectorSessionTest {
 		assertPointer(session, stop, 0, "the ordinary wheel lock is still enforced");
 		session.moveGui(0, -1 - 0.51 * SHORT_ROW_TRAVEL, 560); // Pay the last raw pixel, then cross the tie by 0.01 row.
 		assertPointer(session, stop, -51);
-		session.moveGui(-forward, 0, 570);
-		assertPointer(session, stop - forward, -51, "the first reverse pixel has no overshoot debt");
+		session.moveGui(-1, 0, 570);
+		assertPointer(session, stop - 1, -51, "the first reverse pixel has no overshoot debt");
 		assertEquals("opaque:a", assertInstanceOf(SelectorIntent.SelectInventory.class, session.releaseIntent(571)).reference());
 	}
 
-	@ParameterizedTest @CsvSource({"LEFT,1", "RIGHT,-1"})
+	@ParameterizedTest @EnumSource(InventoryListModel.Side.class)
 	void gestureAwareForwardCanDwellAtAnUnreachablePanelEdgeAndLandsAtChildCenter(
-		InventoryListModel.@NotNull Side back, int forward) {
-		@NotNull SpatialSelectorSession<@NotNull String> session = openedList(backGestureSettings(true, false, 257), back);
+		InventoryListModel.@NotNull Side parentSide) {
+		@NotNull SpatialSelectorSession<@NotNull String> session = openedList(backGestureSettings(true, false, 257), parentSide);
 		SpatialController.@NotNull Point list = current(session).origin();
 		session.constrainPointer(new SpatialController.Viewport(121, 201, -list.x() - 0.5, -list.y() - 0.5), 405);
-		session.moveGui(forward * 123, 0, 410); // 60 to the screen edge and 63 raw exterior pixels.
+		session.moveGui(123, 0, 410); // 60 to the screen edge and 63 raw exterior pixels.
 		assertNull(session.snapshot().inventoryView().mapping().intentDwell());
-		session.moveGui(forward, 0, 411);
-		assertPointer(session, list.x() + forward * 60, list.y() - 100);
+		session.moveGui(1, 0, 411);
+		assertPointer(session, list.x() + 60, list.y() - 100);
 		finishForwardDwell(session, 411);
 		assertEquals(list, current(session).parentOrigin(), "even the first row uses the fixed central frame");
 		assertEquals(current(session).origin(), session.snapshot().radial().pointer(), "the old screen edge cannot clip the new landing");
 		assertNull(current(session).focusId());
 	}
 
-	@ParameterizedTest @CsvSource({"LEFT,1,0", "RIGHT,-1,0", "LEFT,1,9", "RIGHT,-1,9"})
+	@ParameterizedTest @CsvSource({"LEFT,0", "RIGHT,0", "LEFT,9", "RIGHT,9"})
 	void realForwardTurnCarriesTheWholeSplitOutboundVectorButNoneOfTheApproach(
-		InventoryListModel.@NotNull Side back, int forward, int dx) {
+		InventoryListModel.@NotNull Side parentSide, int dx) {
 		// The Back-only exception must not disable Forward turns.
-		@NotNull SpatialSelectorSession<@NotNull String> session = listAtOffset(backGestureSettings(true, true, 257), back, -55);
+		@NotNull SpatialSelectorSession<@NotNull String> session = listAtOffset(backGestureSettings(true, true, 257), parentSide, -55);
 		SpatialController.@NotNull Point list = current(session).origin();
-		session.moveGui(forward * 154, 0, 410);
+		session.moveGui(154, 0, 410);
 		assertFalse(session.isItemActive());
-		session.moveGui(forward * dx / 2.0, 4, 445); // 35 ms, but not yet eight pixels.
+		session.moveGui(dx / 2.0, 4, 445); // 35 ms, but not yet eight pixels.
 		assertFalse(session.isItemActive());
-		session.moveGui(forward * dx / 2.0, 4, 446); // 8 vertically, or a turn just over 40 degrees.
+		session.moveGui(dx / 2.0, 4, 446); // 8 vertically, or a turn just over 40 degrees.
 		assertTrue(session.isItemActive());
 		assertEquals("a", session.snapshot().inventoryView().retainedRowKey());
 		assertEquals(list, current(session).parentOrigin());
 		SpatialController.@NotNull Point child = current(session).origin();
-		assertPointer(session, child.x() + forward * dx, child.y() + 8);
+		assertEquals(list.y(), child.y(), 1e-9, "the stroke does not move the row anchor");
+		assertPointer(session, child.x() + dx, child.y() + 8);
 	}
 
 	@Test void forwardTurnCanReleaseTheChildAnnotationWithoutASecondMouseCallback() {
 		@NotNull SpatialSelectorSession<@NotNull String> session = openedList(backGestureSettings(true, false, 257), InventoryListModel.Side.LEFT);
 		session.constrainPointer(new SpatialController.Viewport(1200, 401, -360, -0.5), 405);
 		session.moveGui(154, 0, 410);
-		session.moveGui(0, 40, 445); // 35 ms exactly. Down is Request between Attention and the upper-left Back.
+		session.moveGui(0, 40, 445); // 35 ms exactly. Down is Request between Attention and the leftward Back.
 		assertTrue(session.isItemActive());
 		assertEquals(current(session).menuId() + ":request", current(session).focusId());
 		SelectorIntent.@NotNull SelectInventory<@NotNull ?> intent = assertInstanceOf(SelectorIntent.SelectInventory.class,
@@ -1516,49 +1509,36 @@ class SpatialSelectorSessionTest {
 		session.constrainPointer(new SpatialController.Viewport(1200, 201, -360, -0.5), 271);
 		return session;
 	}
-	private static SpatialSelectorSession<String> openedList(boolean hover, InventoryListModel.Side backSide) {
-		if (backSide == InventoryListModel.Side.LEFT) return openedList(hover, new Content());
-		var target = target("ordinary", "entity_block", true);
-		Content port = new Content();
-		port.next = inventory(target, 1, false, List.of(row("a", 50L), row("b", 30L), row("c", 10L)));
-		var session = session(target, Map.of(), hover, port);
-		session.open(0); enter(session, "content", 10);
-		String id = current(session).choices().stream().filter(choice -> choice.id().endsWith(":inventory")).findFirst().orElseThrow().id();
-		// With only inventory and Back, the right-preferring inventory half-circle
-		// still includes 350 degrees: a real reachable left-side entry.
-		moveTo(session, current(session).origin(), 350, session.snapshot().settings().stroke() * 2.0, 150);
-		assertEquals(id, session.snapshot().radial().focusId());
-		session.tick(150 + session.snapshot().settings().dwellMillis());
-		assertEquals(backSide, session.snapshot().inventory().direction().back());
-		var origin = current(session).origin();
-		session.constrainPointer(new SpatialController.Viewport(1200, 201, -origin.x(), -0.5), 271);
-		return session;
+	private static @NotNull SpatialSelectorSession<@NotNull String> openedList(boolean hover, InventoryListModel.@NotNull Side parentSide) {
+		return openedList(settings(hover), parentSide);
 	}
 
-	private static SpatialSelectorSession<String> openedList(SpatialSelectorSettings.Snapshot held, InventoryListModel.Side backSide) {
-		return openedList(held, backSide, 360, GEOMETRY);
+	private static @NotNull SpatialSelectorSession<@NotNull String> openedList(SpatialSelectorSettings.@NotNull Snapshot held,
+		InventoryListModel.@NotNull Side parentSide) {
+		return openedList(held, parentSide, 360, GEOMETRY);
 	}
 
-	private static SpatialSelectorSession<String> openedList(SpatialSelectorSettings.Snapshot held, InventoryListModel.Side backSide,
-		double leftBackAxisX, SpatialSelectorSession.ListGeometry geometry) {
+	private static @NotNull SpatialSelectorSession<@NotNull String> openedList(SpatialSelectorSettings.@NotNull Snapshot held,
+		InventoryListModel.@NotNull Side parentSide, double axisX, SpatialSelectorSession.@NotNull ListGeometry geometry) {
 		var target = target("ordinary", "entity_block", true);
 		var port = new Content();
 		port.next = inventory(target, 1, false, List.of(row("a", 50L), row("b", 30L), row("c", 10L)));
 		var session = new SpatialSelectorSession<>(target, Map.of(), held, fence(target), port, geometry);
 		session.open(0); enter(session, "content", 10);
 		var origin = current(session).origin();
-		// Integer X makes exact exterior thresholds independently observable on
-		// both mirrored sides, without floating-point error in panel-edge sums.
-		double x = backSide == InventoryListModel.Side.LEFT ? leftBackAxisX
+		// With only Inventory and Back, 350° enters to the left of Details. Keep X integral for exact edge probes.
+		double x = parentSide == InventoryListModel.Side.LEFT ? axisX
 			: Math.rint(origin.x() + Math.sin(Math.toRadians(350)) * held.stroke() * 2);
-		double y = backSide == InventoryListModel.Side.LEFT ? 0
+		double y = parentSide == InventoryListModel.Side.LEFT ? 0
 			: origin.y() - Math.cos(Math.toRadians(350)) * held.stroke() * 2;
 		moveToPoint(session, x, y, 150);
 		assertTrue(session.snapshot().radial().focusId().endsWith(":inventory"));
 		session.tick(150 + held.dwellMillis());
 		assertTrue(session.snapshot().inventory().open());
-		assertEquals(backSide, session.snapshot().inventory().direction().back());
-		session.constrainPointer(new SpatialController.Viewport(1200, 201, -x, -0.5), 400);
+		assertEquals(parentSide == InventoryListModel.Side.RIGHT, origin.x() > current(session).origin().x());
+		assertEquals(InventoryListModel.Side.LEFT, session.snapshot().inventory().direction().back());
+		assertEquals(InventoryListModel.Side.RIGHT, session.snapshot().inventory().direction().forward());
+		session.constrainPointer(new SpatialController.Viewport(1200, 201, -x, -0.5), 151 + held.dwellMillis());
 		assertEquals(x, session.snapshot().inventory().axisX(), 0);
 		return session;
 	}
@@ -1809,19 +1789,23 @@ class SpatialSelectorSessionTest {
 	}
 
 	@Test
-	void realUpperRightThenRightGestureFindsInventoryAcrossPropertyGroupCountsAndDisabledState() {
+	void detailsPrefersTheLowerRightInventorySlotWithoutDisplacingBackOrReorderingOtherChoices() {
 		for (int count = 0; count <= 10; count++) {
-			for (double entryBearing : new double[] {27.5, 35, 45, 55, 62.4999}) {
+			for (double entryBearing : List.of(27.5, 35.0, 45.0, 55.0, 62.4999)) {
 				for (boolean disabled : List.of(false, true)) {
 					var target = target("ordinary", "entity_block", !disabled);
 					Content port = new Content(); port.next = layoutProjection(target, count, true);
 					var session = session(target, Map.of(), false, port);
 					session.open(0);
-					moveTo(session, current(session).origin(), entryBearing, 180, 10);
+					if (entryBearing == 45) session.moveGui(128, -128, 10); // Exact diagonal for shared boundaries.
+					else moveTo(session, current(session).origin(), entryBearing, 180, 10);
 					assertEquals("content", current(session).focusId(), "the actual root admits upper-right Content input");
 					session.tick(130);
 					var menu = current(session);
 					assertTrue(menu.menuId().endsWith(":content"));
+					assertEquals(count + 2, menu.choices().size());
+					for (SpatialController.@NotNull ChoiceView slot : menu.choices())
+						assertEquals(360.0 / (count + 2), slot.spanDegrees(), 1e-9);
 					var inventory = menu.choices().stream().filter(choice -> choice.id().endsWith(":inventory")).findFirst().orElseThrow();
 					assertEquals(disabled, inventory.disabled());
 					var labels = java.util.stream.IntStream.range(0, count).mapToObj(index ->
@@ -1830,8 +1814,24 @@ class SpatialSelectorSessionTest {
 						.map(SpatialController.ChoiceView::label).toList(), "properties and navigation groups keep their relative order");
 					var back = menu.choices().stream().filter(SpatialController.ChoiceView::back).findFirst().orElseThrow();
 					assertEquals(entryBearing + 180, (back.startDegrees() + back.spanDegrees() / 2) % 360, 1e-9);
-					session.moveGui(180, 0, 150); // the requested second stroke is exactly right, not the slot centre
-					assertEquals(inventory.id(), session.snapshot().radial().focusId());
+					// With five slots, or four when entering clockwise of 45°, due right still hits a property or group.
+					if (count == 3 || (count == 2 && entryBearing > 45)) {
+						session.moveGui(128, 0, 140);
+						assertEquals(count == 3 ? "value2" : "group1", current(session).choices().stream()
+							.filter(SpatialController.ChoiceView::selected).findFirst().orElseThrow().label(),
+							"90° is not a second inventory shortcut");
+					}
+					moveToPoint(session, menu.origin().x() + 128, menu.origin().y() + 128, 150);
+					if (count == 0 && entryBearing <= 45) {
+						// Two equal halves: Back starts at entry + 90°, inclusive. Inventory gets the only other half.
+						assertEquals(back.id(), current(session).focusId());
+						assertEquals(entryBearing, (inventory.startDegrees() + 90) % 360, 1e-9);
+						moveToPoint(session, menu.origin().x() + 128, menu.origin().y() - 128, 150);
+					} else if (count == 4 && entryBearing == 45) {
+						assertEquals(135, inventory.startDegrees(), 1e-9, "the starting sector owns the exact 135° tie");
+					}
+					assertEquals(inventory.id(), session.snapshot().radial().focusId(),
+						"entry=" + entryBearing + ", siblings=" + count + ", disabled=" + disabled);
 					session.tick(270);
 					assertEquals(!disabled, session.snapshot().inventory().open());
 					assertEquals(disabled ? 2 : 3, session.snapshot().radial().menus().size());
@@ -2180,8 +2180,7 @@ class SpatialSelectorSessionTest {
 			.filter(value -> value.id().equals(property + ":danger")).findFirst().orElseThrow().outlineColor());
 
 		var list = openedList(false, new Content());
-		double forward = list.snapshot().inventory().direction().forward() == InventoryListModel.Side.RIGHT ? 1 : -1;
-		list.moveGui(forward * 200, 0, 290);
+		list.moveGui(200, 0, 290);
 		finishForwardDwell(list, 290);
 		var itemMenu = current(list);
 		for (PingType type : List.of(ping("attention"), ping("request"))) {
@@ -2312,32 +2311,28 @@ class SpatialSelectorSessionTest {
 		var list = session.snapshot().inventory();
 		assertEquals("b", list.selectedKey());
 		double expectedY = list.glideBaseY();
-		double forward = list.direction().forward() == InventoryListModel.Side.RIGHT ? 1 : -1;
 		double clearance = GEOMETRY.childClearance();
-		double panelEdgeX = list.axisX() + forward * GEOMETRY.width() / 2.0;
-		session.moveGui(forward * 200, 35, 300);
+		double panelEdgeX = list.axisX() + GEOMETRY.width() / 2.0;
+		session.moveGui(200, 35, 300);
 		finishForwardDwell(session, 300);
 		var submenu = current(session);
 		assertEquals(submenu.origin(), session.snapshot().radial().pointer(), "dwell never carries the inbound diagonal into the child");
-		assertEquals(clearance, forward * (submenu.origin().x() - panelEdgeX), 1e-9,
-			"the child centre keeps its clearance from the panel's forward edge");
-		assertEquals(clearance, submenu.origin().y() - expectedY, 1e-9,
-			"the same clearance offsets the child centre below the selected row");
+		assertEquals(clearance, submenu.origin().x() - panelEdgeX, 1e-9,
+			"the child centre keeps its clearance from the panel's right edge");
+		assertEquals(expectedY, submenu.origin().y(), 1e-9, "the child stays level with the selected row");
 		assertEquals(list.axisX(), submenu.parentOrigin().x(), 1e-9);
 		assertEquals(expectedY, submenu.parentOrigin().y(), 1e-9, "Back faces the fixed selection frame");
 		assertEquals(1, session.snapshot().radial().trail().size(), "entry does not paint a warp stroke");
 		var back = submenu.choices().stream().filter(SpatialController.ChoiceView::back).findFirst().orElseThrow();
-		double expectedBack = (Math.toDegrees(Math.atan2(submenu.parentOrigin().x() - submenu.origin().x(),
-			submenu.origin().y() - submenu.parentOrigin().y())) + 360.0) % 360.0;
-		assertEquals(expectedBack, (back.startDegrees() + back.spanDegrees() / 2.0 + 360.0) % 360.0, 1e-9,
-			"Back stays centred on the bearing from the child origin to its row anchor");
+		assertEquals(270, (back.startDegrees() + back.spanDegrees() / 2.0) % 360.0, 1e-9,
+			"Back points left at the fixed row anchor");
 		focus(session, back.id(), 430); session.tick(550);
 		assertEquals("b", session.snapshot().inventory().selectedKey());
 		assertTrue(current(session).menuId().endsWith(":inventory"));
 		assertEquals(1, session.snapshot().radial().trail().size(), "return resets the logical stroke");
 		session.tick(1000);
 		assertTrue(current(session).menuId().endsWith(":inventory"), "stationary return cannot reenter");
-		session.moveGui(forward * 200, 0, 1010);
+		session.moveGui(200, 0, 1010);
 		finishForwardDwell(session, 1010);
 		var item = current(session);
 		assertTrue(item.menuId().contains(":item:"), "the list re-enters the item submenu before the input focus");
@@ -2365,12 +2360,11 @@ class SpatialSelectorSessionTest {
 
 	@ParameterizedTest
 	@CsvSource({"false, LEFT", "true, LEFT", "false, RIGHT", "true, RIGHT"})
-	void backFocusedListReleaseNeverSelectsAnItemRegardlessOfExceptionOrParentSide(boolean hover, InventoryListModel.Side backSide) {
-		var session = openedList(hover, backSide);
-		assertEquals(backSide, session.snapshot().inventory().direction().back());
+	void backFocusedListReleaseNeverSelectsAnItemRegardlessOfExceptionOrParentSide(boolean hover,
+		InventoryListModel.@NotNull Side parentSide) {
+		@NotNull SpatialSelectorSession<@NotNull String> session = openedList(hover, parentSide);
 		String listMenu = current(session).menuId();
-		double backSign = backSide == InventoryListModel.Side.LEFT ? -1 : 1;
-		session.moveGui(backSign * 130, 0, 290);
+		session.moveGui(-130, 0, 290);
 		assertNull(session.snapshot().radial().dwellWindow(), "sub-stroke Back focus already suppresses row release");
 		assertEquals(listMenu, current(session).menuId(), "Back focus has not crossed the navigation exit gate");
 		assertEquals("a", session.snapshot().inventory().selectedKey());
@@ -2382,10 +2376,10 @@ class SpatialSelectorSessionTest {
 
 	@ParameterizedTest
 	@CsvSource({"false, LEFT", "true, LEFT", "false, RIGHT", "true, RIGHT"})
-	void backFocusSuppressesWheelWithoutMovingTheCrosshairInEitherExceptionSetting(boolean hover, InventoryListModel.Side backSide) {
-		var session = openedList(hover, backSide);
-		double backSign = backSide == InventoryListModel.Side.LEFT ? -1 : 1;
-		session.moveGui(backSign * 130, 0, 290);
+	void backFocusSuppressesWheelWithoutMovingTheCrosshairInEitherExceptionSetting(boolean hover,
+		InventoryListModel.@NotNull Side parentSide) {
+		@NotNull SpatialSelectorSession<@NotNull String> session = openedList(hover, parentSide);
+		session.moveGui(-130, 0, 290);
 		assertTrue(session.snapshot().inventoryView().backAffordance().focused());
 		var before = session.snapshot().radial().pointer();
 		session.scrollRows(1, 300);
@@ -2399,8 +2393,8 @@ class SpatialSelectorSessionTest {
 	@CsvSource({"false, LEFT, 0", "true, LEFT, 0", "false, RIGHT, 0", "true, RIGHT, 0",
 		"false, LEFT, 1", "true, LEFT, 1", "false, RIGHT, 1", "true, RIGHT, 1"})
 	void centeredListReleaseSelectsCurrentRowExactlyOnceRegardlessOfHoverOrParentSide(boolean hover,
-		InventoryListModel.Side backSide, int scrollRows) {
-		var session = openedList(hover, backSide);
+		InventoryListModel.@NotNull Side parentSide, int scrollRows) {
+		@NotNull SpatialSelectorSession<@NotNull String> session = openedList(hover, parentSide);
 		session.scrollRows(scrollRows, 290);
 		String expectedKey = scrollRows == 0 ? "a" : "b";
 		assertEquals(expectedKey, session.snapshot().inventory().selectedKey());
@@ -2430,8 +2424,7 @@ class SpatialSelectorSessionTest {
 	void listBackHoverOwnsRowsAndPopsOnlyOneLevelWithoutCascade() {
 		var session = openedList(true, new Content());
 		var list = session.snapshot().inventory();
-		double back = list.direction().back() == InventoryListModel.Side.LEFT ? -1 : 1;
-		session.moveGui(back * 180, 0, 290);
+		session.moveGui(-180, 0, 290);
 		session.scrollRows(2, 300); session.moveGui(0, 150, 310);
 		assertEquals(list.selectedKey(), session.snapshot().inventory().selectedKey());
 		session.tick(415);
@@ -2448,10 +2441,9 @@ class SpatialSelectorSessionTest {
 	@Test
 	void listBackHoverLeaveAllowsScrollingAgainWithoutHiddenRemainder() {
 		var session = openedList(true, new Content());
-		double back = session.snapshot().inventory().direction().back() == InventoryListModel.Side.LEFT ? -1 : 1;
-		session.moveGui(back * 180, 0, 290);
+		session.moveGui(-180, 0, 290);
 		session.scrollRows(2, 300);
-		session.moveGui(-back * 180, 0, 310);
+		session.moveGui(180, 0, 310);
 		assertFalse(session.snapshot().inventoryView().backAffordance().focused());
 		assertNull(session.snapshot().radial().dwellWindow());
 		session.scrollRows(1, 320);
@@ -2511,8 +2503,7 @@ class SpatialSelectorSessionTest {
 	void newBatchWhileItemOpenUsesSameLogicalRowAnchorAndRevokedItemTypeCannotRelease() {
 		var target = target("ordinary", "entity_block", true);
 		var session = openedList(false, new Content());
-		double forward = session.snapshot().inventory().direction().forward() == InventoryListModel.Side.RIGHT ? 1 : -1;
-		session.moveGui(forward * 200, 0, 290);
+		session.moveGui(200, 0, 290);
 		finishForwardDwell(session, 290);
 		double anchor = current(session).parentOrigin().y();
 		session.updateContent(inventory(target, 2, false, List.of(row("new", 1000L))), 420);
@@ -2535,8 +2526,7 @@ class SpatialSelectorSessionTest {
 	void hoverReturnFromItemToListPreservesSelectionWithoutCascading() {
 		var session = openedList(true, new Content());
 		session.scrollRows(1, 280);
-		double forward = session.snapshot().inventory().direction().forward() == InventoryListModel.Side.RIGHT ? 1 : -1;
-		session.moveGui(forward * 200, 0, 290);
+		session.moveGui(200, 0, 290);
 		finishForwardDwell(session, 290);
 		var back = current(session).choices().stream().filter(SpatialController.ChoiceView::back).findFirst().orElseThrow();
 		focus(session, back.id(), 420);
@@ -2547,7 +2537,7 @@ class SpatialSelectorSessionTest {
 		assertEquals("b", session.snapshot().inventory().selectedKey());
 		session.tick(2000); session.moveGui(0, 0, 2001); session.tick(3000);
 		assertTrue(current(session).menuId().endsWith(":inventory"));
-		session.moveGui(forward * 200, 0, 3010);
+		session.moveGui(200, 0, 3010);
 		finishForwardDwell(session, 3010);
 		assertFalse(current(session).menuId().endsWith(":inventory"));
 		var reenteredBack = current(session).choices().stream().filter(SpatialController.ChoiceView::back).findFirst().orElseThrow();
@@ -2653,27 +2643,28 @@ class SpatialSelectorSessionTest {
 	}
 
 	@Test
-	void inventoryEnteredLeftOfParentUsesRightBackAndLeftForward() {
-		var session = openedList(false, InventoryListModel.Side.RIGHT);
-		assertEquals(InventoryListModel.Side.RIGHT, session.snapshot().inventory().direction().back());
-		assertEquals(InventoryListModel.Side.LEFT, session.snapshot().inventory().direction().forward());
+	void inventoryEnteredLeftOfParentStillUsesLeftBackAndRightIntent() {
+		@NotNull SpatialSelectorSession<@NotNull String> session = openedList(false, InventoryListModel.Side.RIGHT);
+		assertTrue(session.snapshot().inventoryView().backLeft());
 		double axis = session.snapshot().inventory().axisX();
-		session.moveGui(-200, 0, 290);
+		double rowY = session.snapshot().inventory().glideBaseY();
+		session.moveGui(200, 0, 290);
 		finishForwardDwell(session, 290);
 		var item = current(session);
-		assertTrue(item.origin().x() < axis, "item submenu opens on frozen forward side");
+		assertEquals(axis + GEOMETRY.width() / 2 + GEOMETRY.childClearance(), item.origin().x(), 1e-9);
+		assertEquals(rowY, item.origin().y(), 1e-9);
 		var back = item.choices().stream().filter(SpatialController.ChoiceView::back).findFirst().orElseThrow();
 		session.constrainPointer(new SpatialController.Viewport(1200, 201, -item.origin().x(), -item.origin().y()), 415);
-		focus(session, back.id(), 420);
+		session.moveGui(-180, 0, 420);
 		assertEquals(back.id(), session.snapshot().radial().focusId(),
-			"the centered item projection keeps the Back sector reachable");
+			"a leftward stroke returns toward the row, not toward Details");
 		session.tick(540);
 		assertTrue(current(session).menuId().endsWith(":inventory"));
-		session.moveGui(-1, 0, 545); // physical leave after the held item Back
-		session.moveGui(201, 0, 550);
+		session.moveGui(1, 0, 545); // physical leave after the held item Back
+		session.moveGui(-201, 0, 550);
 		assertTrue(session.snapshot().inventoryView().backAffordance().focused());
 		session.tick(550 + session.snapshot().settings().effectiveBackDwellMillis());
-		assertFalse(current(session).menuId().endsWith(":inventory"), "right-side Back dwell returns to content");
+		assertTrue(current(session).menuId().endsWith(":content"), "left-side Back dwell returns to Details");
 	}
 
 	@Test
@@ -3029,13 +3020,12 @@ class SpatialSelectorSessionTest {
 	@ParameterizedTest
 	@CsvSource({"false, LEFT", "true, LEFT", "false, RIGHT", "true, RIGHT"})
 	void listSideBackUserReturnKeepsThePointerAtTheTriggerAndMovesTheParentCentreThere(boolean hover,
-		InventoryListModel.Side backSide) {
-		var session = openedList(hover, backSide);
+		InventoryListModel.@NotNull Side parentSide) {
+		@NotNull SpatialSelectorSession<@NotNull String> session = openedList(hover, parentSide);
 		var before = session.snapshot().radial().pointer();
-		double backSign = backSide == InventoryListModel.Side.LEFT ? -1.0 : 1.0;
 		double travel = GEOMETRY.width() / 2 + session.snapshot().settings().stroke() + 1;
-		var trigger = session.snapshot().viewport().confine(new SpatialController.Point(before.x() + backSign * travel, before.y()));
-		session.moveGui(backSign * travel, 0, 290);
+		@NotNull Point trigger = session.snapshot().viewport().confine(new Point(before.x() - travel, before.y()));
+		session.moveGui(-travel, 0, 290);
 		assertTrue(session.snapshot().inventoryView().backAffordance().focused(), "Back hover precedes the return");
 		session.tick(290 + session.snapshot().settings().effectiveBackDwellMillis());
 		var returned = session.snapshot().radial();
@@ -3106,8 +3096,7 @@ class SpatialSelectorSessionTest {
 		var target = target("ordinary", "entity_block", true);
 		var session = openedList(false, new Content());
 		var contentBefore = retainedParent(session);
-		double forward = session.snapshot().inventory().direction().forward() == InventoryListModel.Side.RIGHT ? 1 : -1;
-		session.moveGui(forward * 200, 0, 290);
+		session.moveGui(200, 0, 290);
 		finishForwardDwell(session, 290);
 
 		assertTrue(session.updateContent(inventory(target, 2, true, List.of(row("other", 5L))), 420));
@@ -3215,8 +3204,7 @@ class SpatialSelectorSessionTest {
 		session.open(0); enter(session, "content", 10);
 		String id = current(session).choices().stream().filter(choice -> choice.id().endsWith(":inventory")).findFirst().orElseThrow().id();
 		enter(session, id, 150);
-		double forward = session.snapshot().inventory().direction().forward() == InventoryListModel.Side.RIGHT ? 1 : -1;
-		session.moveGui(forward * 200, 0, 290);
+		session.moveGui(200, 0, 290);
 		session.tick(290 + session.snapshot().settings().dwellMillis());
 		assertTrue(current(session).menuId().endsWith(":inventory"), "the frozen OFF toggle keeps Forward inert");
 		assertFalse(session.snapshot().inventoryView().forwardAvailable());
@@ -3230,8 +3218,7 @@ class SpatialSelectorSessionTest {
 		assertNull(listView.retainedRowKey());
 		assertTrue(listView.forwardAvailable());
 		assertTrue(listView.selectedRowCommittable());
-		double forward = session.snapshot().inventory().direction().forward() == InventoryListModel.Side.RIGHT ? 1 : -1;
-		session.moveGui(forward * 200, 0, 290);
+		session.moveGui(200, 0, 290);
 		finishForwardDwell(session, 290);
 		var itemView = session.snapshot().inventoryView();
 		assertEquals("a", itemView.retainedRowKey(), "the frozen item key is exposed while its submenu is active");
@@ -3243,8 +3230,7 @@ class SpatialSelectorSessionTest {
 	@Test
 	void backFocusRemovesOnlyCommittabilityNotTheForwardAffordance() {
 		var session = openedList(false, new Content());
-		double back = session.snapshot().inventory().direction().back() == InventoryListModel.Side.LEFT ? -1 : 1;
-		session.moveGui(back * 130, 0, 290);
+		session.moveGui(-130, 0, 290);
 		var view = session.snapshot().inventoryView();
 		assertTrue(view.backAffordance().focused());
 		assertTrue(view.forwardAvailable(), "Back focus alone does not remove the Forward hint");
@@ -3279,13 +3265,12 @@ class SpatialSelectorSessionTest {
 		var before = session.snapshot();
 		session.updateListGeometry(new SpatialSelectorSession.ListGeometry(1, 64, 26, 22, 15, 70), 680);
 		assertEquals(before.radial(), session.snapshot().radial(), "capacity-only relayout is not physical leave input");
-		double backSign = session.snapshot().inventory().direction().back() == InventoryListModel.Side.LEFT ? -1 : 1;
-		session.moveGui(backSign * 70, 0, 690); // 38 exterior pixels: below the stroke, but not a physical leave.
+		session.moveGui(-70, 0, 690); // 38 exterior pixels: below the stroke, but not a physical leave.
 		assertTrue(session.snapshot().inventoryView().backAffordance().focused());
-		session.moveGui(backSign * 60, 0, 700); session.tick(1000);
+		session.moveGui(-60, 0, 700); session.tick(1000);
 		assertEquals(listMenu, current(session).menuId(), "entering Back while the shared block is held cannot cascade");
-		session.moveGui(-backSign * 130, 0, 1010);
-		session.moveGui(backSign * 130, 0, 1020); session.tick(1270);
+		session.moveGui(130, 0, 1010);
+		session.moveGui(-130, 0, 1020); session.tick(1270);
 		assertTrue(current(session).menuId().endsWith(":content"), "a deliberate physical leave/reentry still permits one return");
 	}
 
@@ -3293,17 +3278,15 @@ class SpatialSelectorSessionTest {
 	void itemClearanceUpdateRepositionsTheActiveItemAndIsInertBeforeEntry() {
 		var session = openedList(false, new Content());
 		session.updateItemClearance(120, 290); // before entry: caches only
-		double forward = session.snapshot().inventory().direction().forward() == InventoryListModel.Side.RIGHT ? 1 : -1;
 		double rowAnchorY = session.snapshot().inventory().glideBaseY();
-		session.moveGui(forward * 200, 0, 291);
+		session.moveGui(200, 0, 291);
 		finishForwardDwell(session, 291);
 		var item = current(session);
 		assertTrue(item.menuId().contains(":item:"));
 		double axis = session.snapshot().inventory().axisX();
-		assertEquals(axis + forward * (GEOMETRY.width() / 2 + 120), item.origin().x(), 1e-9,
+		assertEquals(axis + GEOMETRY.width() / 2 + 120, item.origin().x(), 1e-9,
 			"entry uses the prepared clearance metric");
-		assertEquals(rowAnchorY + 120, item.origin().y(), 1e-9,
-			"entry adds the prepared clearance below the row anchor");
+		assertEquals(rowAnchorY, item.origin().y(), 1e-9, "the clearance affects only the horizontal distance");
 		assertEquals(new SpatialController.Point(axis, rowAnchorY), item.parentOrigin(),
 			"the selected row remains the return origin");
 		assertEquals(List.of(item.origin()), session.snapshot().radial().trail(),
@@ -3314,9 +3297,8 @@ class SpatialSelectorSessionTest {
 		session.updateItemClearance(160, 420);
 		var moved = current(session);
 		assertTrue(moved.menuId().contains(":item:"));
-		assertEquals(axis + forward * (GEOMETRY.width() / 2 + 160), moved.origin().x(), 1e-9);
-		assertEquals(rowAnchorY + 160, moved.origin().y(), 1e-9,
-			"the updated clearance moves the origin down by the same amount");
+		assertEquals(axis + GEOMETRY.width() / 2 + 160, moved.origin().x(), 1e-9);
+		assertEquals(rowAnchorY, moved.origin().y(), 1e-9, "relayout keeps the origin level with its row");
 		assertEquals(new SpatialController.Point(axis, rowAnchorY), moved.parentOrigin(),
 			"the frozen row anchor is kept");
 		assertEquals(pointer, session.snapshot().radial().pointer(), "a pure metric update moves no pointer");
@@ -3334,8 +3316,7 @@ class SpatialSelectorSessionTest {
 	@Test
 	void itemSubmenuBackReturnStaysOnTheListWithoutAContentReturnPlacement() {
 		var session = openedList(false, new Content());
-		double forward = session.snapshot().inventory().direction().forward() == InventoryListModel.Side.RIGHT ? 1 : -1;
-		session.moveGui(forward * 200, 0, 290);
+		session.moveGui(200, 0, 290);
 		finishForwardDwell(session, 290);
 		var back = current(session).choices().stream().filter(SpatialController.ChoiceView::back).findFirst().orElseThrow();
 		focus(session, back.id(), 420);
@@ -3352,8 +3333,7 @@ class SpatialSelectorSessionTest {
 	void inventoryPathActiveCoversTheListAndItemSubmenuAndEndsAtContent() {
 		var session = openedList(false, new Content());
 		assertTrue(session.inventoryPathActive());
-		double forward = session.snapshot().inventory().direction().forward() == InventoryListModel.Side.RIGHT ? 1 : -1;
-		session.moveGui(forward * 200, 0, 290);
+		session.moveGui(200, 0, 290);
 		finishForwardDwell(session, 290);
 		assertTrue(session.inventoryPathActive(), "an item submenu remains on the inventory path");
 
@@ -3363,9 +3343,8 @@ class SpatialSelectorSessionTest {
 		assertTrue(current(session).menuId().endsWith(":inventory"));
 		assertTrue(session.inventoryPathActive(), "item Back returns to the list");
 
-		double backSign = session.snapshot().inventory().direction().back() == InventoryListModel.Side.LEFT ? -1 : 1;
-		session.moveGui(-backSign, 0, 690); // physically leave held item Back before focusing list Back
-		session.moveGui(backSign * 201, 0, 700);
+		session.moveGui(1, 0, 690); // physically leave held item Back before focusing list Back
+		session.moveGui(-201, 0, 700);
 		session.tick(700 + session.snapshot().settings().effectiveBackDwellMillis());
 		assertFalse(session.inventoryPathActive(), "leaving the list for Content ends the inventory path");
 	}

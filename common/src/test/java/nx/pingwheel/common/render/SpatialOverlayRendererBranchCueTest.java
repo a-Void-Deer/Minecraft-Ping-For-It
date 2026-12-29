@@ -109,12 +109,25 @@ class SpatialOverlayRendererBranchCueTest {
 	}
 
 	@Test
-	void freeInventoryForwardFooterAddsOnlyTextNotATitleCue() throws ReflectiveOperationException {
-		var radial = snapshot(List.of(menu(ORIGIN, null, List.of())), ORIGIN, false, null);
-		@NotNull Scene hidden = capture(new Session(), radial, inventory(false).withInteraction(InventoryInteractionMode.FREE), 0, true, false);
-		@NotNull Scene visible = capture(new Session(), radial, inventory(true).withInteraction(InventoryInteractionMode.FREE), 0, true, false);
-		assertTrue(visible.textMarkers().size() > hidden.textMarkers().size(), "the footer's Forward hint actually painted");
-		assertEquals(hidden.quads(), visible.quads(), "enabling the footer hint does not add frame or cue ink");
+	void pingOnlyFreeSubmitsIndependentDwellLinesAndOnlyIntentHasARearFrame() throws ReflectiveOperationException {
+		@NotNull MenuView surface = new MenuView("surface", ORIGIN, ORIGIN, null, List.of());
+		@NotNull DwellWindow backClock = new DwellWindow("surface:back", 1_300, 800);
+		@NotNull DwellWindow intentClock = new DwellWindow("pingforit.spatial.intent", 1_000, 400);
+		@NotNull Snapshot resting = new Snapshot(true, ORIGIN, List.of(), null, List.of(surface), 12, 60, false, -1, 0, 0, 0, null);
+		@NotNull Snapshot returning = new Snapshot(true, ORIGIN, List.of(), null, List.of(surface), 12, 60, false, -1, 0, 0, 0, backClock);
+		@NotNull SpatialInventoryView free = inventory(true).withInteraction(InventoryInteractionMode.FREE);
+		@NotNull Session session = new Session();
+		@NotNull Scene idle = capture(session, resting, free.withFreeSides(0, false, null, 60), 0, true, false);
+		assertButtonPair(idle, .40, .40);
+		@NotNull Scene opening = capture(session, resting, free.withFreeSides(0, true, intentClock, 60), 1_200, true, false);
+		assertButtonPair(opening, .40, .90);
+		@NotNull SpatialInventoryView back = free.withNavigation(null, false, false).withFreeSides(-1, false, null, 60)
+			.withBackAffordance(true);
+		@NotNull Scene withdrawn = capture(session, returning, back, 1_500, true, false);
+		assertEquals(1, titleFaces(withdrawn).size(), "no stale Intent title or rear frame");
+		assertFrameInk(withdrawn, backFace(withdrawn), false, .775);
+		assertEquals(withdrawn.textMarkers().size() + 1, idle.textMarkers().size(),
+			"a one-row list adds an Intent label, not a second Forward label");
 	}
 
 	@ParameterizedTest @ValueSource(booleans = {true, false})
@@ -642,9 +655,7 @@ class SpatialOverlayRendererBranchCueTest {
 	}
 
 	private static @NotNull SpatialInventoryView inventory(boolean forward, boolean backLeft) {
-		// A fixed, wider row keeps panel geometry unchanged when the shorter
-		// Forward label starts contributing to the natural width measurement.
-		var row = new SpatialInventoryView.Row("row", WIDE, null, null, null, SpatialInventoryView.Status.READY, null,
+		SpatialInventoryView.@NotNull Row row = new SpatialInventoryView.Row("row", WIDE, null, null, null, SpatialInventoryView.Status.READY, null,
 			new SpatialInventoryView.RowDisplay(Component.literal(WIDE)));
 		return new SpatialInventoryView("list", true, List.of(row), 0, 0, 3, backLeft, SpatialInventoryView.Status.READY,
 			0, 0, Double.NaN, SpatialInventoryView.BackAffordance.NONE, null, forward, false);

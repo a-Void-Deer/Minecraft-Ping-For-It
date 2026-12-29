@@ -33,6 +33,7 @@ import nx.pingwheel.common.render.SpatialInventoryView.Row;
 import nx.pingwheel.common.render.SpatialInventoryView.Status;
 import nx.pingwheel.common.render.SpatialOverlayRenderer.FooterIcon;
 import nx.pingwheel.common.render.SpatialOverlayRenderer.FooterPaint;
+import nx.pingwheel.common.render.SpatialOverlayRenderer.GuidePaint;
 import nx.pingwheel.common.render.SpatialOverlayRenderer.HeaderPaint;
 import nx.pingwheel.common.render.SpatialOverlayRenderer.InventoryRailPaint;
 import nx.pingwheel.common.render.SpatialOverlayRenderer.InventorySelectionPaint;
@@ -204,7 +205,7 @@ class SpatialInventoryMotionTest {
 		@NotNull @Unmodifiable List<@NotNull Label> footer(double width) {
 			var footer = (FooterPaint) state(FooterPaint.class).data();
 			var labels = new ArrayList<Label>();
-			SpatialOverlayRenderer.paintFooter(new FooterPaint(width, footer.height(), footer.backLeft(), footer.forwardAvailable(), footer.geometry()),
+			SpatialOverlayRenderer.paintFooter(new FooterPaint(width, footer.height(), footer.backLeft(), footer.geometry()),
 				1, this::width, metrics, (text, x, y, color) -> labels.add(new Label(text.text(), x, y, text.width(), color)));
 			return List.copyOf(labels);
 		}
@@ -1759,19 +1760,73 @@ class SpatialInventoryMotionTest {
 		assertEquals(expected, painter.rows().stream().map(s -> ((RowPaint) s.data()).row().key()).toList());
 	}
 
+	@ParameterizedTest @ValueSource(ints = {35, 80})
+	void freeHoverGuideInkFollowsThePanelAndTheWholeCandidateEvenAfterDirectSelectionEnds(int stroke)
+		throws ReflectiveOperationException {
+		@NotNull Painter painter = new Painter();
+		@NotNull SpatialInventoryView list = view(20, -1, 7.75, 3).withNavigation(null, true, false);
+		int step = 0;
+		for (int index : List.of(8, 7, 9, 10, -1)) {
+			SpatialController.@NotNull Viewport viewport = new SpatialController.Viewport(1000, 360, 13.5 - step, 3.75 + step);
+			painter.draw(list.withFreeSides(index, false, null, stroke), REDUCED, step++, viewport);
+			@NotNull var panel = painter.state(PanelPaint.class);
+			double half = ((PanelPaint) panel.data()).width() * panel.scale() / 2;
+			@NotNull @Unmodifiable List<@NotNull Ink> ink = submittedInk(painter, GuidePaint.class, REDUCED);
+			assertHalfCircle(ink.stream().filter((@NotNull Ink q) -> q.centerX() < panel.x()).toList(), panel.x() - half, panel.y(), stroke, -1);
+			assertTrue(painter.state(SpatialOverlayRenderer.InventoryBackSectorPaint.class).present(),
+				"the outline does not replace the Back gradient");
+			assertTrue(painter.states.stream().noneMatch((@NotNull var s) -> s.data() instanceof InventoryRailPaint));
+			@NotNull @Unmodifiable List<@NotNull Ink> right = ink.stream().filter((@NotNull Ink q) -> q.centerX() >= panel.x()).toList();
+			if (index == 8 || index == 9) {
+				double rowY = painter.rows().stream().filter((@NotNull var s) -> ((RowPaint) s.data()).row().key().equals("r" + index))
+					.findFirst().orElseThrow().y();
+				assertHalfCircle(right, panel.x() + half, rowY, stroke, 1);
+				assertEquals(rowY, painter.state(SpatialOverlayRenderer.InventoryIntentPaint.class).y(), 1e-8);
+			} else {
+				assertTrue(right.isEmpty(), "no right arc for a clipped or absent candidate");
+				assertTrue(painter.states.stream().noneMatch((@NotNull var s) -> s.data() instanceof SpatialOverlayRenderer.InventoryIntentPaint));
+			}
+		}
+		painter.draw(list.withButtons(8, false, null), REDUCED, step);
+		assertTrue(submittedInk(painter, GuidePaint.class, REDUCED).isEmpty(), "clickable frames have no hover arcs");
+	}
+
+	/** Observe terminal GUI quads, not the hit-test helper. Allow for rounding and the pixel's half-width. */
+	private static void assertHalfCircle(@NotNull @Unmodifiable List<@NotNull Ink> ink, double x, double y,
+		double radius, int outward) {
+		assertFalse(ink.isEmpty(), "missing side arc");
+		for (@NotNull Ink q : ink) {
+			double dx = q.centerX() - x, dy = (q.top() + q.bottom()) / 2 - y;
+			assertTrue(outward * dx >= -1, "no inward half");
+			assertEquals(radius, Math.hypot(dx, dy), 1.5, "stroke radius measured from the panel, not the gutter or title");
+		}
+		for (int degrees = -90; degrees <= 90; degrees += 15) {
+			double sampleX = x + outward * radius * Math.cos(Math.toRadians(degrees));
+			double sampleY = y + radius * Math.sin(Math.toRadians(degrees));
+			assertTrue(ink.stream().anyMatch((@NotNull Ink q) -> q.left() <= sampleX + 1 && q.right() >= sampleX - 1
+				&& q.top() <= sampleY + 1 && q.bottom() >= sampleY - 1), "missing arc ink at " + degrees + " degrees");
+		}
+	}
+
 	@Test void clickableFramesShareInputBoundsAcrossPanScaleAndPartialRowChangesWithoutOldSideHints() {
 		@NotNull Painter painter = new Painter();
 		@NotNull Style style = new Style(100, 100, 0.7, 1.25, 60, 1, false, false, 8, 100, 0.8, 0.8);
-		@NotNull SpatialInventoryView list = view(20, -1, 7.75, 3).withNavigation(null, true, false).withButtons(7, false, null);
+		@NotNull SpatialInventoryView list = view(20, -1, 7.75, 3).withNavigation(null, true, false).withButtons(8, false, null);
 		painter.draw(list, style, 0);
 		int step = 0;
-		for (int index : List.of(7, 10, 8)) {
+		for (int index : List.of(8, 7, 9, 10, 8)) {
 			SpatialController.@NotNull Viewport viewport = new SpatialController.Viewport(720, 360, 13.5 - step, 3.75 + step);
 			@NotNull SpatialInventoryView sample = list.withButtons(index, true, null);
 			painter.draw(sample, style, 70_000_000L + step++, viewport);
 			SpatialInventoryLayout.@NotNull Metrics input = SpatialInventoryLayout.measureForInput(sample, viewport.width(), viewport.height(),
 				painter.lineHeight(), style.inventoryTextScale(), style.inventoryMaxWidthFraction(), style.inventoryMaxHeightFraction(), painter::width);
 			@NotNull SpatialInventoryLayout layout = input.layout(sample, 0, 0);
+			if (index == 7 || index == 10) {
+				assertTrue(painter.states.stream().noneMatch((@NotNull var state) -> state.data() instanceof SpatialOverlayRenderer.InventoryIntentPaint),
+					"a partial candidate cannot paint even a stale Intent frame");
+				assertTrue(painter.state(SpatialOverlayRenderer.InventoryBackPaint.class).present());
+				continue;
+			}
 			assertEquals(2, painter.states.stream().filter(state -> state.data() instanceof InventorySidePaint).count());
 			assertTrue(painter.states.stream().noneMatch(state -> state.data() instanceof SpatialOverlayRenderer.InventoryBackSectorPaint
 				|| state.data() instanceof InventoryRailPaint), "only the buttons offer navigation");
@@ -1799,26 +1854,27 @@ class SpatialInventoryMotionTest {
 		assertTrue(painter.states.stream().noneMatch(state -> state.data() instanceof InventorySidePaint), "no stale controls under the row menu");
 	}
 
-	@Test void footerShowsTheWheelOnlyForHiddenRowsAndKeepsForwardOnTheOppositeSide() {
+	@Test void pingOnlyFreeFooterShowsOnlyTheWheelForHiddenRowsAndDimsItOverBack() {
 		@NotNull Painter painter = new Painter();
-		@NotNull SpatialInventoryView list = view(3, 0, 0, 2);
+		@NotNull SpatialInventoryView list = view(3, 0, 0, 2).withFreeSides(0, false, null, 60);
 		painter.draw(list, REDUCED, 0);
 		@NotNull @Unmodifiable List<@NotNull Label> wide = painter.footer(600);
-		assertEquals(2, wide.size());
+		assertEquals(1, wide.size(), "even a row with Intent has no Forward hint");
 		assertEquals(Component.translatable("pingforit.spatial.inventory.scroll_hint"), wide.getFirst().text());
-		assertTrue(wide.getFirst().x() + wide.getFirst().width() <= wide.getLast().x());
 		@NotNull @Unmodifiable List<@NotNull Label> narrow = painter.footer(80);
+		assertEquals(1, narrow.size());
+		assertEquals("↕", narrow.getFirst().text().getString());
 		assertTrue(narrow.getFirst().width() < wide.getFirst().width());
-		assertTrue(narrow.getFirst().x() + narrow.getFirst().width() <= narrow.getLast().x());
-		painter.draw(list.withBackAffordance(true), REDUCED, 1);
+		assertTrue(narrow.getFirst().x() >= -40 && narrow.getFirst().x() + narrow.getFirst().width() <= 40);
+		painter.draw(list.withFreeSides(-1, false, null, 60).withBackAffordance(true), REDUCED, 1);
 		assertNotEquals(wide.getFirst().color(), painter.footer(600).getFirst().color());
-		painter.draw(view(2, 0, 0, 2), REDUCED, 2);
-		assertEquals(List.of(wide.getLast()), painter.footer(600), "all rows fit: only Forward remains");
-		painter.draw(view(0, -1, 0, 2), REDUCED, 3);
+		painter.draw(view(2, 0, 0, 2).withFreeSides(0, false, null, 60), REDUCED, 2);
+		assertTrue(painter.footer(600).isEmpty(), "all rows fit and Forward is absent");
+		painter.draw(view(0, -1, 0, 2).withFreeSides(-1, false, null, 60), REDUCED, 3);
 		assertTrue(painter.footer(600).isEmpty());
 		painter.draw(list, REDUCED, 4);
 		assertTrue(painter.rows().getFirst().backgroundAlpha() > 0);
-		painter.draw(view(3, -1, 0, 2), ANIMATED, 5);
+		painter.draw(view(3, -1, 0, 2).withFreeSides(-1, false, null, 60), ANIMATED, 5);
 		assertEquals(List.of(wide.getFirst()), painter.footer(600), "unselected but scrollable: only the wheel hint remains");
 		assertTrue(painter.rows().stream().allMatch(s -> s.backgroundAlpha() == 0), "Free does not fade a prior highlight over a miss");
 	}

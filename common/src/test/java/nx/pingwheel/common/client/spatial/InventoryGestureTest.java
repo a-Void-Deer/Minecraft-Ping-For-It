@@ -76,7 +76,7 @@ class InventoryGestureTest {
 		}
 		@Nullable Point forwardSample(double dx, double dy, long now) {
 			@NotNull Point before = pointer();
-			boolean focused = gesture.isForwardSideFocused();
+			boolean focused = !list.freeMode() && gesture.isForwardSideFocused();
 			move(dx, dy);
 			return gesture.sampleForward(before, pointer(), gesture.horizontalDelta(dx, dy), dy, focused,
 				left, right, 0, viewport, now);
@@ -250,7 +250,7 @@ class InventoryGestureTest {
 		assertEquals(-3, gesture.verticalDelta(-3));
 	}
 
-	@Test void backIgnoresWheelIncludingItsHistoryAndOnlyARebaseResetsTheBurst() {
+	@Test void freeSideProgressDoesNotBlockWheelInputOrResetTheBurst() {
 		@NotNull InventoryListModel list = freeList(20);
 		@NotNull InventoryGesture gesture = new InventoryGesture(list, 24, 50, false,
 			BigDecimal.ONE, BigDecimal.ONE, BigDecimal.valueOf(100));
@@ -258,12 +258,8 @@ class InventoryGestureTest {
 		assertTrue(gesture.wheelRows(1, 0));
 		gesture.moveHorizontal(-75, 0, -75, -50, 50, null);
 		assertTrue(gesture.isBackSideFocused());
-		assertFalse(gesture.wheelRows(-5, 20));
-		assertFalse(gesture.wheelRows(2, 30));
-		assertEquals(1, list.windowStart());
-		gesture.moveHorizontal(75, -75, 0, -50, 50, null);
 		gesture.cancelEdge();
-		assertTrue(gesture.wheelRows(1, 40));
+		assertTrue(gesture.wheelRows(1, 40), "only the session knows whether the pointer is over Back");
 		assertEquals(2.125, list.windowStart());
 		gesture.rebase();
 		assertTrue(gesture.wheelRows(1, 50));
@@ -271,6 +267,27 @@ class InventoryGestureTest {
 		gesture.begin(list.direction());
 		assertTrue(gesture.wheelRows(1, 60));
 		assertEquals(4.125, list.windowStart());
+	}
+
+	@ParameterizedTest @CsvSource({"1,true,false", "-1,false,false", "0,false,true", "NaN,false,true"})
+	void onlyAdmittedFreeWheelInputCancelsAPartialBackTurnEvenAtAListEndpoint(double rows, boolean scrolled, boolean turns) {
+		@NotNull Fixture f = new Fixture(11, true, false, 20, 60, InventoryInteractionMode.FREE);
+		f.controller.alignExternalPointer(0, 0, 0);
+		assertFalse(f.backSample(-110, 0, 0, 200));
+		assertFalse(f.backSample(0, 3, 35, 200)); // Outside the semicircle, still on the Back side.
+		assertEquals(scrolled, f.gesture.wheelRows(rows, 36));
+		assertEquals(turns, f.backSample(0, 5, 37, 200));
+	}
+
+	@ParameterizedTest @ValueSource(ints = {-1, 1})
+	void freePointerKeepsTheWholeVerticalComponentOnBothSides(int sign) {
+		@NotNull Fixture f = freeForwardFixture(false);
+		f.move(sign * 140, -16);
+		assertTrue(sign < 0 ? f.gesture.backStrokeReached() : f.gesture.forwardStrokeReached());
+		assertEquals(-16, f.pointer().y());
+		f.move(0, 12.5);
+		assertEquals(-3.5, f.pointer().y());
+		assertEquals(0, f.gesture.verticalDelta(Double.NaN));
 	}
 
 	@Test void extremeFiniteWheelStepsDiscardOvershootAndReverseImmediately() {
@@ -504,6 +521,140 @@ class InventoryGestureTest {
 		f.right = 130;
 		f.controller.alignExternalPointer(50, 0, 0);
 		return f;
+	}
+
+	@Test void freeForwardTimesTheFirstExteriorMovementNotTheGutterOrTheSideDeadzone() {
+		long crossing = 100, ready = crossing + SpatialController.ENTRY_MIN_ELAPSED_MILLIS;
+		@NotNull Fixture f = freeForwardFixture(false);
+		assertNull(f.forwardSample(80, 0, 0)); // Exactly at x=130, not yet outside.
+		assertNull(f.forwardSample(1, 0, crossing));
+		assertFalse(f.gesture.sideIntent());
+		assertNull(f.forwardSample(59, 0, ready - 2));
+		assertNull(f.forwardSample(0, 8, ready - 1), "time at the panel edge is not exterior time");
+		assertEquals(new Point(0, 8), f.forwardSample(0, 8, ready), "the first exterior pixel started the clock");
+		assertEquals(new Point(190, 16), f.pointer(), "both movements reached the pointer, but only the second turned");
+	}
+
+	@ParameterizedTest @ValueSource(ints = {-1, 1})
+	void freeTurnNeedsAPriorStrokeAndKeepsTheWholeNetDepartureWithoutSideFocus(int vertical) {
+		@NotNull Fixture f = new Fixture(5, false, false, 60, 60, InventoryInteractionMode.FREE);
+		f.controller.alignExternalPointer(0, 0, 0);
+		assertNull(f.forwardSample(100, 0, 0)); // Only 50 exterior pixels.
+		assertNull(f.forwardSample(0, vertical * 8, 35));
+		assertNull(f.forwardSample(10, vertical * 12, 36), "the diagonal reaching the stroke is still the approach");
+		assertFalse(f.gesture.isForwardSideFocused(), "the exact shared boundary has no old side intent");
+		assertNull(f.forwardSample(-3, vertical * 3, 37));
+		assertNull(f.forwardSample(0, -vertical, 38));
+		assertEquals(new Point(-6, vertical * 6), f.forwardSample(-3, vertical * 4, 39));
+		assertEquals(new Point(104, vertical * 26), f.pointer());
+	}
+
+	@Test void freeTurnMeasuresTheDiagonalFromItsPanelCrossingAndRejectsBothStraightDirections() {
+		@NotNull Fixture f = freeForwardFixture(false);
+		f.controller.alignExternalPointer(100, -50, 0);
+		assertNull(f.forwardSample(40, 80, 0)); // Only (10,20) of this diagonal is exterior.
+		assertNull(f.forwardSample(50, 0, 5)); // The whole exterior approach is (60,20).
+		assertNull(f.forwardSample(10, 1, 35), "including the interior would falsely qualify this shallow continuation");
+		assertNull(f.forwardSample(-10, -1, 36), "near reversal is not a turn either");
+		assertEquals(new Point(10, -6), f.forwardSample(10, -6, 37));
+	}
+
+	@Test void freeTurnCanFinishAtThePanelEdgeWhileTheDepartureRowStillOwnsTheGutter() {
+		@NotNull Fixture f = freeForwardFixture(false);
+		assertNull(f.forwardSample(140, 0, 0));
+		assertEquals(new Point(-60, -60), f.forwardSample(-60, -60, 35));
+		assertEquals(f.right, f.pointer().x());
+	}
+
+	private static @NotNull Fixture steepFreeApproach(boolean back, int vertical) {
+		@NotNull Fixture f = new Fixture(5, true, false, 20, 60, InventoryInteractionMode.FREE);
+		f.viewport = new Viewport(640, 240, -240, 0);
+		f.controller.constrainPointer(f.viewport, 0);
+		f.controller.alignExternalPointer(240, 0, 0);
+		f.left = 160;
+		f.right = 320;
+		// The stroke ends at 118 or -119, one pixel from the bottom or top.
+		f.move(back ? -80 : 80, vertical > 0 ? -2 : 1);
+		if (back) assertFalse(f.backSample(-60, vertical * 120, 300, 200));
+		else assertNull(f.forwardSample(60, vertical * 120, 300));
+		return f;
+	}
+
+	@ParameterizedTest @CsvSource({"1,1", "1,8", "-1,1", "-1,8"})
+	void clippingAStraightFreeDiagonalCannotCreateATurnInOneOrManySamples(int vertical, int step) {
+		@NotNull Fixture forward = steepFreeApproach(false, vertical);
+		@NotNull Fixture back = steepFreeApproach(true, vertical);
+		for (int travel = step; travel <= 8; travel += step) {
+			// (8,16) looks like (8,1) on screen, but the mouse is still on the approach line.
+			assertNull(forward.forwardSample(step, vertical * 2 * step, 334 + travel));
+			assertFalse(back.backSample(-step, vertical * 2 * step, 334 + travel, 200));
+		}
+		assertEquals(new Point(12, -vertical * 6), forward.forwardSample(12, -vertical * 6, 343));
+		assertTrue(back.backSample(-12, -vertical * 6, 343, 200));
+	}
+
+	@ParameterizedTest @ValueSource(ints = {-1, 1})
+	void aVerticalReversalCanFinishAPartialFreeTurnWithoutRepayingClippedY(int vertical) {
+		@NotNull Fixture forward = steepFreeApproach(false, vertical);
+		@NotNull Fixture back = steepFreeApproach(true, vertical);
+		assertNull(forward.forwardSample(7, vertical * 14, 335));
+		assertFalse(back.backSample(-7, vertical * 14, 335, 200));
+		// Only one pixel of the diagonal's Y was reachable. Five back makes four net.
+		assertEquals(new Point(7, -vertical * 4), forward.forwardSample(0, -vertical * 5, 336));
+		assertTrue(back.backSample(0, -vertical * 5, 336, 200));
+	}
+
+	@Test void freeForwardRejectsRawEdgeTravelAndRequiresFreshTravelAfterReset() {
+		@NotNull Fixture f = freeForwardFixture(false);
+		f.right = SCREEN_RIGHT - 59;
+		assertNull(f.forwardSample(500, 0, 0));
+		assertTrue(f.gesture.forwardStrokeReached());
+		assertNull(f.forwardSample(0, 8, 35), "only 59 of the required 60 exterior pixels were visible");
+
+		@NotNull Fixture interrupted = freeForwardFixture(false);
+		assertNull(interrupted.forwardSample(140, 0, 0));
+		assertNull(interrupted.forwardSample(0, 7, 35));
+		interrupted.gesture.resetForwardEvidence();
+		assertNull(interrupted.forwardSample(0, 8, 36));
+		assertNull(interrupted.forwardSample(1, 0, 37));
+		assertNull(interrupted.forwardSample(0, 8, 72), "the old pointer position cannot supply a new approach");
+	}
+
+	@Test void freeTurnsUseTheConfinedHeightAndReverseWithoutAnyVerticalDebt() {
+		// The last controller-space pixel is y=32.5, only two pixels below the corner.
+		@NotNull Fixture forward = freeForwardFixture(false);
+		forward.controller.alignExternalPointer(50, 30.5, 0);
+		assertNull(forward.forwardSample(140, 0, 0));
+		assertNull(forward.forwardSample(0, 20, 35));
+		assertEquals(new Point(0, -8), forward.forwardSample(0, -10, 36));
+		assertEquals(22.5, forward.pointer().y());
+
+		@NotNull Fixture back = new Fixture(5, true, false, 20, 60, InventoryInteractionMode.FREE);
+		back.controller.alignExternalPointer(0, 30.5, 0);
+		assertFalse(back.backSample(-110, 0, 0, 200));
+		assertFalse(back.backSample(0, 20, 35, 200));
+		assertTrue(back.backSample(0, -10, 36, 200));
+		assertEquals(22.5, back.pointer().y());
+	}
+
+	@Test void slidingAlongTheScreenEdgeCannotTurnAFreeDiagonalIntoAVerticalGesture() {
+		@NotNull Fixture forward = freeForwardFixture(false);
+		forward.right = SCREEN_RIGHT - 62;
+		forward.controller.alignExternalPointer(forward.right, 0, 0);
+		assertNull(forward.forwardSample(60, 0, 0));
+		assertNull(forward.forwardSample(20, -20, 35), "only (2,-2) fits before the right edge");
+		assertNull(forward.forwardSample(20, -20, 36));
+		assertEquals(new Point(2, -8), forward.forwardSample(0, -6, 37));
+		assertEquals(new Point(SCREEN_RIGHT, -46), forward.pointer(), "the pointer itself still moves freely");
+
+		@NotNull Fixture back = new Fixture(5, true, false, 20, 60, InventoryInteractionMode.FREE);
+		back.left = SCREEN_LEFT + 62;
+		back.controller.alignExternalPointer(back.left, 0, 0);
+		assertFalse(back.backSample(-60, 0, 0, 200));
+		assertFalse(back.backSample(-20, -20, 35, 200));
+		assertFalse(back.backSample(-20, -20, 36, 200));
+		assertTrue(back.backSample(0, -6, 37, 200));
+		assertEquals(new Point(SCREEN_LEFT, -46), back.pointer());
 	}
 
 	@Test void aVisibleBackEndpointCannotCreditAlignmentRelayoutOrDiscardedOvershoot() {
@@ -1028,6 +1179,7 @@ class InventoryGestureTest {
 		for (int i = 0; i < vertical.length; i++) assertFalse(f.backSample(0, vertical[i], 50 + i, 200));
 		assertEquals(pointer, f.pointer());
 		assertEquals(2, f.list.selectedIndex());
+		assertFalse(f.gesture.wheelRows(1, 54), "Full Mapping suppresses the wheel without cancelling a Back turn");
 		assertTrue(f.backSample(0, 3, 55, 200), "nine net reachable Y pixels complete the outbound segment");
 		assertEquals(pointer, f.pointer());
 		f.backSample(100, 0, 56, 200);

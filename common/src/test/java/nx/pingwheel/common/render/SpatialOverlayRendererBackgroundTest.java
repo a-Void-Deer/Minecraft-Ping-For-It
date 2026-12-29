@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import nx.pingwheel.common.client.spatial.InventoryListModel;
 import nx.pingwheel.common.client.spatial.SpatialController;
 import nx.pingwheel.common.client.spatial.SpatialMenu;
+import nx.pingwheel.common.config.InventoryInteractionMode;
 import nx.pingwheel.common.render.SpatialInventoryView.Status;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
@@ -129,9 +130,6 @@ class SpatialOverlayRendererBackgroundTest {
 		boolean hasRow(String key) {
 			return draws.stream().anyMatch(draw -> draw.state().data() instanceof SpatialOverlayRenderer.RowPaint row
 				&& row.row().key().equals(key));
-		}
-		SpatialOverlayRenderer.FooterPaint footer() {
-			return (SpatialOverlayRenderer.FooterPaint) presentData(SpatialOverlayRenderer.FooterPaint.class).state().data();
 		}
 	}
 
@@ -647,16 +645,18 @@ class SpatialOverlayRendererBackgroundTest {
 
 	@Test
 	void activeInventoryBackAndActiveItemSectorsUseTheGradientBatchInTheirOwnModes() {
-		for (boolean backLeft : new boolean[] {true, false}) {
+		@NotNull SpatialInventoryView mapped = new SpatialInventoryView("list", true, rows(1), 0, 0, 1, true, Status.READY, 0, 0);
+		@NotNull SpatialInventoryView mirrored = new SpatialInventoryView("list", true, rows(1), 0, 0, 1, false, Status.READY, 0, 0);
+		for (@NotNull SpatialInventoryView view : List.of(mapped, mirrored,
+			mapped.withInteraction(InventoryInteractionMode.FREE).withFreeSides(0, false, null, 60))) {
 			var painter = new Painter();
 			var session = new SpatialOverlayRenderer.Session();
 			var style = new SpatialOverlayRenderer.Style(50, 70, 1, 1, 88, 1, false, true);
-			var view = new SpatialInventoryView("list", true, rows(1), 0, 0, 1, backLeft, Status.READY, 0, 0);
 			frame(session, listSnapshot(p(90, 0)), painter, style, 0, view);
 			assertEquals(1, painter.gradients.size(), "panel, header, row and Back title never take the radial route");
 			var gradient = painter.gradients.getFirst();
 			assertTrue(gradient.state().data() instanceof SpatialOverlayRenderer.InventoryBackSectorPaint);
-			assertEquals(backLeft ? 180 : 0, gradient.start());
+			assertEquals(view.backLeft() ? 180 : 0, gradient.start());
 			assertEquals(180, gradient.span());
 			assertEquals(0.30, gradient.coverage(), 1.0e-12);
 			assertEquals(50, gradient.opacity());
@@ -696,7 +696,7 @@ class SpatialOverlayRendererBackgroundTest {
 			frame(session, null, painter, animated, DURATION + 1 + DURATION / 2, null);
 			assertEquals(1, painter.gradients.size(), "the detached Back half keeps the same gradient route");
 			assertFalse(painter.gradients.getFirst().state().present());
-			assertEquals(backLeft ? 180 : 0, painter.gradients.getFirst().start());
+			assertEquals(view.backLeft() ? 180 : 0, painter.gradients.getFirst().start());
 			assertEquals(0.15, painter.gradients.getFirst().coverage(), 1.0e-12);
 			assertEquals(19, painter.gradients.getFirst().centerAlpha());
 			assertUnderlayBatch(painter);
@@ -824,7 +824,6 @@ class SpatialOverlayRendererBackgroundTest {
 			"unselected rows keep their established unfilled paint");
 		assertTrue(painter.hasRow("r1") && painter.hasRow("r2") && painter.hasRow("r3"));
 		assertFalse(painter.hasRow("r0"), "the mapped strip, not the logical window, determines visible rows");
-		assertFalse(painter.footer().forwardAvailable(), "explicit availability reaches the footer unchanged");
 
 		frame(session, listSnapshot(p(90, 0)), painter, REDUCED, 1, view.withNavigation(null, true, false));
 		assertEquals(0.42, painter.presentData(SpatialOverlayRenderer.InventorySelectionPaint.class).state().backgroundAlpha(), 1.0e-12,
@@ -840,7 +839,6 @@ class SpatialOverlayRendererBackgroundTest {
 		assertEquals(0.42, painter.presentData(SpatialOverlayRenderer.PanelPaint.class).state().backgroundAlpha(), 1.0e-12,
 			"the list drops to the resting coverage under the item submenu");
 		assertEquals(0.42, painter.presentData(SpatialOverlayRenderer.InventorySelectionPaint.class).state().backgroundAlpha(), 1.0e-12);
-		assertFalse(painter.footer().forwardAvailable(), "the nonexistent Forward hint is hidden");
 
 		var empty = new SpatialInventoryView("list", true, List.of(), -1, 0, 3, true, Status.UNAVAILABLE, 0, 0)
 			.withNavigation(null, false, false);
@@ -850,7 +848,7 @@ class SpatialOverlayRendererBackgroundTest {
 		assertEquals(0.84, painter.presentData(SpatialOverlayRenderer.HeaderPaint.class).state().backgroundAlpha(), 1.0e-12);
 		assertFalse(painter.hasRow("r2"), "the previous window leaves after the reduced-motion snap");
 		assertFalse(painter.hasPresentData(SpatialOverlayRenderer.InventorySelectionPaint.class));
-		assertFalse(painter.footer().forwardAvailable());
+		assertTrue(painter.hasPresentData(SpatialOverlayRenderer.FooterPaint.class), "an empty mapped list still paints its footer");
 	}
 
 	@Test

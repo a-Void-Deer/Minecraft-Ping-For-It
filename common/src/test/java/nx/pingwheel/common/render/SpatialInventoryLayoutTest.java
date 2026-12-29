@@ -143,25 +143,26 @@ class SpatialInventoryLayoutTest {
 	}
 
 	@Test
-	void exteriorButtonsFollowTheVisibleGlobalRowWithoutClaimingTheGutterOrRequiringDirectSelection() {
+	void exteriorButtonsFollowTheWholeGlobalRowWithoutClaimingTheGutterOrRequiringDirectSelection() {
 		SpatialController.@NotNull DwellWindow dwell = new SpatialController.DwellWindow("pingforit.spatial.intent", 200, 300);
 		@NotNull SpatialInventoryView original = new SpatialInventoryView("list", true, rows(20), -1, 0, 8,
 			false, Status.READY, 30, -10);
-		@NotNull SpatialInventoryView view = original.withButtons(7, true, dwell).withInteraction(InventoryInteractionMode.FREE)
+		@NotNull SpatialInventoryView view = original.withButtons(8, true, dwell).withInteraction(InventoryInteractionMode.FREE)
 			.withMapping(new Mapping(0, 0, 0, false, null)).withWindow(7.75, 3).withSelectedRowCenterY(80)
 			.withNavigation(null, true, false).withBackAffordance(false).withStatusMessage(null).withResourceGroups(List.of());
 		assertNull(original.buttons());
-		assertEquals(new SpatialInventoryView.Buttons(7, true, dwell), view.buttons());
+		assertEquals(new SpatialInventoryView.Buttons(8, true, dwell, 0), view.buttons());
 		SpatialInventoryLayout.@NotNull Metrics metrics = new SpatialInventoryLayout.Metrics(3, 120, 12, 20, 8);
 		@NotNull SpatialInventoryLayout layout = metrics.layout(view, 100, 100);
 		// The panel spans x=[70,190]. The row strip is [62,122), with a five-pixel first fragment.
 		SpatialInventoryLayout.@NotNull Button back = layout.backButton(metrics.buttons());
 		assertTrue(back.right() <= 70);
 		assertEquals(90, back.centerY());
-		for (int index : List.of(7, 8, 10)) {
+		for (int index : List.of(8, 9)) {
 			SpatialInventoryLayout.@NotNull Button intent = layout.intentButton(metrics.buttons(), index);
 			assertTrue(intent.left() >= 190);
-			assertEquals(index, layout.hitRow(130, intent.centerY()), "even a clipped row's button lines up with a visible hit");
+			assertEquals(index, layout.hitRow(130, intent.centerY()));
+			assertEquals(77 + (index - 8) * 20, intent.centerY());
 			assertEquals(-1, layout.hitRow(intent.centerX(), intent.centerY()));
 			assertFalse(intent.contains(layout.rowRight(), intent.centerY()), "the scrollbar is not the button");
 			assertTrue(intent.contains(intent.left(), intent.top()));
@@ -169,6 +170,36 @@ class SpatialInventoryLayoutTest {
 			assertFalse(intent.contains(intent.centerX(), intent.bottom()));
 		}
 		assertFalse(layout.intentButton(metrics.buttons(), 6).contains(200, 62), "a clipped-away row has no button");
+		for (int index : List.of(7, 10)) {
+			double y = index == 7 ? 64 : 116;
+			assertEquals(index, layout.hitRow(130, y), "the fragment itself still accepts direct confirmation");
+			SpatialInventoryLayout.@NotNull Button clipped = layout.intentButton(metrics.buttons(), index);
+			assertFalse(clipped.contains(clipped.centerX(), y), "a partial row cannot be clicked through Intent");
+			assertFalse(layout.intentZone(index, 50).contains(200, y), "a partial row cannot start Intent dwell");
+		}
+	}
+
+	@Test
+	void freeSideZonesExcludeThePanelDiameterButIncludeTheOutwardArc() {
+		// Panel [70,190] x [50,130]. Row 7 ends at y=67; the first whole row is 8, centered at 77.
+		@NotNull SpatialInventoryLayout panel = new SpatialInventoryLayout(7.75, 3, 130, 90, 120, 80, 12, 20, 8, 6);
+		SpatialInventoryLayout.@NotNull SideZone back = panel.backZone(50);
+		SpatialInventoryLayout.@NotNull SideZone intent = panel.intentZone(8, 50);
+		assertEquals(new SpatialInventoryLayout.SideZone(70, 90, 50, true), back);
+		assertEquals(new SpatialInventoryLayout.SideZone(190, 77, 50, false), intent);
+		for (SpatialInventoryLayout.@NotNull SideZone zone : List.of(back, intent)) {
+			double x = zone.centerX(), y = zone.centerY(), outward = zone.left() ? -1 : 1;
+			assertFalse(zone.contains(x, y));
+			assertFalse(zone.contains(x, y + 50));
+			assertFalse(zone.contains(x - outward, y), "neither a row nor the gutter can start dwell");
+			assertTrue(zone.contains(x + outward, y), "no deadzone outside the edge");
+			assertTrue(zone.contains(x + outward * 50, y));
+			assertFalse(zone.contains(x + outward * 50.01, y));
+			for (int dy : List.of(-40, 40)) {
+				assertTrue(zone.contains(x + outward * 30, y + dy), "3:4:5 point lies on the arc");
+				assertFalse(zone.contains(x + outward * 31, y + dy), "not a rectangular hit area");
+			}
+		}
 	}
 
 	@Test
@@ -741,11 +772,11 @@ class SpatialInventoryLayoutTest {
 	}
 
 	@Test
-	void fullMappingReservesMouseAndWheelHintsInsteadOfTheFreeForwardLabel() {
+	void fullMappingReservesBothInputHintsButFreeReservesOnlyTheWheel() {
 		@NotNull ToIntFunction<@NotNull FormattedText> widths = (@NotNull FormattedText text) -> {
 			if (Component.translatable(SpatialInventoryLayout.MOUSE_HINT).equals(text)) return 100;
 			if (Component.translatable(SpatialInventoryLayout.SCROLL_HINT).equals(text)) return 80;
-			if (Component.translatable(SpatialInventoryLayout.FORWARD).equals(text)) return 300;
+			if (Component.translatable("pingforit.spatial.inventory.forward").equals(text)) return 300;
 			return 10;
 		};
 		@NotNull SpatialInventoryView view = content("Short item");
@@ -754,8 +785,11 @@ class SpatialInventoryLayoutTest {
 		assertEquals(full, SpatialInventoryLayout.measure(view.withNavigation(null, true, true), 1600, 1000, 9, 1, 0.5, 0.6, widths));
 		assertEquals(full, SpatialInventoryLayout.measure(view.withNavigation("name", false, false), 1600, 1000, 9, 1, 0.5, 0.6, widths));
 		assertEquals(120, SpatialInventoryLayout.measure(view, 240, 1000, 9, 1, 0.5, 0.6, widths).width());
-		assertTrue(SpatialInventoryLayout.measure(view.withInteraction(InventoryInteractionMode.FREE), 1600, 1000, 9, 1,
-			0.5, 0.6, widths).width() >= 380, "Free still reserves the wheel and Forward together");
+		@NotNull SpatialInventoryView free = view.withInteraction(InventoryInteractionMode.FREE).withNavigation(null, true, true);
+		for (@NotNull SpatialInventoryView list : List.of(free.withFreeSides(0, false, null, 60), free.withButtons(0, false, null))) {
+			double width = SpatialInventoryLayout.measure(list, 1600, 1000, 9, 1, 0.5, 0.6, widths).width();
+			assertTrue(width >= 80 && width < 100, "neither Forward nor the mouse hint may inflate the Free panel");
+		}
 	}
 
 	@Test
@@ -918,7 +952,7 @@ class SpatialInventoryLayoutTest {
 		assertEquals(2, view.visibleRows());
 		assertEquals(1, view.windowFirst());
 		assertEquals(2, view.selectedIndex());
-		assertFalse(view.backLeft());
+		assertFalse(view.backLeft(), "the standalone model's explicit bearing is projected unchanged, unlike session placement");
 		assertEquals(0L, view.rows().get(2).count());
 		assertEquals("minecraft:stone", view.rows().get(2).itemId());
 		assertEquals(Status.COMPONENT_TOO_LONG, view.rows().get(2).quality());

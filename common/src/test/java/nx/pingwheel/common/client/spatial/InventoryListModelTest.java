@@ -396,7 +396,8 @@ class InventoryListModelTest {
 	}
 
 	@Test
-	void verticalParentsKeepBackLeftAtEitherPole() {
+	void explicitBearingHelperSupportsMirroredGestureFixturesAndKeepsBackLeftAtEitherPole() {
+		// The real selector fixes Back on the left regardless of its parent. This probes only the bearing overload.
 		for (int bearing : List.of(0, 2, 358, 180, 178, 182, 270, 183)) {
 			assertEquals(new Direction(LEFT, RIGHT), InventoryListModel.directionFor(bearing));
 		}

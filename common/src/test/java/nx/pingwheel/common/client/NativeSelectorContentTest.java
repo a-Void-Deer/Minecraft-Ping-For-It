@@ -567,8 +567,7 @@ class NativeSelectorContentTest {
 	}
 	@Test void equalOpaqueKeysInDifferentLanesCannotShareAPendingForwardDwell() {
 		@NotNull MixedInventorySession fixture = new MixedInventorySession();
-		double forward = fixture.session.snapshot().inventoryView().backLeft() ? 1 : -1;
-		fixture.session.moveGui(forward * 200, 0, 290);
+		fixture.session.moveGui(200, 0, 290);
 		assertNotNull(fixture.session.snapshot().inventoryView().mapping().intentDwell());
 		fixture.publish(InventoryResourceKind.ITEM, 10, 2, 2, InventoryS2CPacket.Status.INVALID, List.of());
 		fixture.session.refreshContent(350);
@@ -580,11 +579,31 @@ class NativeSelectorContentTest {
 		fixture.releaseAndDispatch(InventoryResourceKind.FLUID, "opaque:A", 411);
 	}
 
+	@Test void fullMappingFluidMenuOpensLevelWithItsSelectionFrameAndKeepsTheFluidReference() {
+		@NotNull MixedInventorySession fixture = new MixedInventorySession();
+		fixture.session.scrollRows(2, 275); // Water shares its opaque key with the first item.
+		SpatialSelectorSession.@NotNull Snapshot list = fixture.session.snapshot();
+		assertEquals("FLUID:opaque:A", list.inventory().selectedKey());
+		fixture.session.moveGui(SELECTOR_GEOMETRY.width() / 2 + list.settings().stroke() + 1, 0, 290);
+		long enteredAt = 290 + list.settings().dwellMillis();
+		fixture.session.tick(enteredAt);
+		SpatialSelectorSession.@NotNull Snapshot entered = fixture.session.snapshot();
+		assertEquals("FLUID:opaque:A", entered.inventoryView().retainedRowKey());
+		SpatialController.@NotNull MenuView menu = entered.radial().menus().getLast();
+		double right = list.inventory().axisX() + SELECTOR_GEOMETRY.width() / 2;
+		assertEquals(right + SELECTOR_GEOMETRY.childClearance(), menu.origin().x(), 1e-9);
+		assertEquals(list.inventory().glideBaseY(), menu.origin().y(), 1e-9);
+		assertEquals(menu.origin(), entered.radial().pointer());
+		SpatialController.@NotNull ChoiceView back = menu.choices().stream().filter(SpatialController.ChoiceView::back)
+			.findFirst().orElseThrow();
+		assertEquals(270, (back.startDegrees() + back.spanDegrees() / 2) % 360, 1e-9);
+		focus(fixture.session, firstNonBack(fixture.session), enteredAt + 10);
+		fixture.releaseAndDispatch(InventoryResourceKind.FLUID, "opaque:A", enteredAt + 11);
+	}
+
 	@Test void invalidatingTheEnteredItemLaneReturnsToTheSurvivingList() {
 		@NotNull MixedInventorySession fixture = new MixedInventorySession();
-		double forward = fixture.session.snapshot().inventory().direction().forward()
-			== nx.pingwheel.common.client.spatial.InventoryListModel.Side.RIGHT ? 1 : -1;
-		fixture.session.moveGui(forward * 200, 0, 290);
+		fixture.session.moveGui(200, 0, 290);
 		assertFalse(fixture.session.isItemActive());
 		long enteredAt = 290 + fixture.session.snapshot().settings().dwellMillis();
 		fixture.session.tick(enteredAt);

@@ -52,11 +52,14 @@ public final class InventoryGesture {
 	private long backFocusedAt;
 	private @Nullable Point backApproach;
 	private @Nullable Point backCorner;
+	private double backClippedY;
 	private double forwardStartX = Double.NaN;
+	private double forwardStartY;
 	private double forwardApproachY;
 	private long forwardFocusedAt;
 	private @Nullable Point forwardCorner;
 	private double forwardOutboundY;
+	private double forwardClippedY;
 
 	public InventoryGesture(@NotNull InventoryListModel list, double deadzone, double stroke, boolean backGesturesEnabled) {
 		this(list, deadzone, stroke, backGesturesEnabled, ConfigDefaults.Client.SpatialSelector.INVENTORY_EDGE_SCROLL_RATE);
@@ -129,12 +132,15 @@ public final class InventoryGesture {
 		backDirectionY = Double.NaN;
 		backApproach = null;
 		backCorner = null;
+		backClippedY = 0;
 	}
 
 	void resetForwardEvidence() {
 		forwardStartX = Double.NaN;
+		forwardStartY = 0;
 		forwardApproachY = 0;
 		forwardOutboundY = 0;
+		forwardClippedY = 0;
 		forwardCorner = null;
 	}
 
@@ -279,8 +285,8 @@ public final class InventoryGesture {
 	/**
 	 * Evaluate one timed two-dimensional sample after pointer settlement. Back's
 	 * physical net X is separate from side progress, which may include raw
-	 * screen-edge extrapolation. The caller supplies admitted Y before any row
-	 * speed gain, or requested Y while side intent freezes the pointer.
+	 * screen-edge extrapolation. Free already has settled pointer heights. Full
+	 * Mapping supplies Y before row speed gain or while the pointer is frozen.
 	 */
 	boolean sampleBack(@NotNull Point before, @NotNull Point after, double requestedDx, double requestedDy,
 		boolean wasBackFocused, @NotNull Action navigation, double panelLeft, double panelRight, double panelCenterY,
@@ -300,9 +306,10 @@ public final class InventoryGesture {
 		double beforeTravel = physicalBackTravel;
 		physicalBackTravel = Math.max(0, beforeTravel + (afterExterior - beforeExterior));
 
-		double beforeY = Double.isNaN(backDirectionY) ? before.y() : backDirectionY;
-		double afterY = after.y();
-		if (viewport != null) {
+		boolean free = list.freeMode();
+		double beforeY = free || Double.isNaN(backDirectionY) ? before.y() : backDirectionY;
+		double afterY = free ? freeGestureY(before, after, requestedDx, requestedDy, viewport) : after.y();
+		if (!free && viewport != null) {
 			beforeY = confinedY(beforeY, viewport);
 			double dy = sideIntent() ? projectedDy(after.x() - before.x(), requestedDx, requestedDy) : requestedDy;
 			afterY = confinedY(beforeY + dy, viewport);
@@ -319,14 +326,21 @@ public final class InventoryGesture {
 		boolean turn = false;
 		if (wasBackFocused && beforeTravel >= stroke && nowMillis - backFocusedAt >= SpatialController.ENTRY_MIN_ELAPSED_MILLIS
 			&& backApproach != null) {
-			if (backCorner == null) backCorner = previous;
+			if (backCorner == null) {
+				backCorner = previous;
+				backClippedY = 0;
+			}
+			if (free) backClippedY = clippedTurnY(backClippedY, before, after, requestedDx, requestedDy, viewport);
 			// Unlike retrace, the outbound segment may end inside the panel.
 			@NotNull Point tip = new Point(beforeTravel + outward, afterY);
 			if (SpatialController.hasTurnSegment(backCorner, tip)) {
-				turn = SpatialController.turns(backApproach, backCorner, tip);
+				turn = SpatialController.turns(backApproach, backCorner, tip)
+					&& (backClippedY == 0 || SpatialController.turns(backApproach, backCorner,
+						new Point(tip.x(), tip.y() + backClippedY)));
 				// The qualified-length segment was straight, so none of it belongs
 				// to the next outbound segment. Short ones still accumulate net.
 				if (!turn) backCorner = tip;
+				backClippedY = 0;
 			}
 		} else backCorner = null;
 		if (!focused) {
@@ -336,8 +350,14 @@ public final class InventoryGesture {
 			if (wasBackFocused) backApproach = null;
 		}
 		if (physicalBackTravel == 0) backApproach = null;
-		// The approach begins at the panel edge, before focus. Never resume it from an accelerated row position.
-		backDirectionY = focused || backApproach != null ? afterY : Double.NaN;
+		if (!free) {
+			// The approach begins before focus. Never resume it from an accelerated row position.
+			backDirectionY = focused || backApproach != null ? afterY : Double.NaN;
+		} else if (afterY != after.y()) {
+			// The next sample starts at the actual pointer, not at the clipped diagonal's tip.
+			backApproach = shiftY(backApproach, after.y() - afterY);
+			backCorner = shiftY(backCorner, after.y() - afterY);
+		}
 
 		// Project the real parent/child distance outward from the fixed mid-edge.
 		return turn || focused && SpatialController.retraces(new Point(0, panelCenterY),
@@ -345,68 +365,118 @@ public final class InventoryGesture {
 	}
 
 	/**
-	 * Full Mapping only. The caller gates gesture awareness and row eligibility.
-	 * A corner retained from an earlier sample proves both side admission and a
-	 * real exterior stroke before this movement. Return only the outbound GUI delta.
+	 * The caller gates gesture awareness and row eligibility. A corner retained
+	 * from an earlier sample proves a real exterior stroke before this movement.
+	 * Free tracks the row's departure independently of either hover target.
+	 * Return only the outbound GUI delta.
 	 */
 	SpatialController.@Nullable Point sampleForward(@NotNull Point before, @NotNull Point after, double requestedDx,
 		double requestedDy, boolean wasForwardFocused, double panelLeft, double panelRight, double panelCenterY,
 		@Nullable Viewport viewport, long nowMillis) {
-		if (!forwardEnabled || list.freeMode()) return null;
+		if (!forwardEnabled) return null;
+		boolean free = list.freeMode();
 		double fromX = before.x();
+		double tipY = free ? freeGestureY(before, after, requestedDx, requestedDy, viewport) : after.y();
 		if (Double.isNaN(forwardStartX)) {
 			// Interpolate the first diagonal at the crossing. A reset already outside
 			// the panel can only earn fresh travel from the corrected pointer.
 			fromX = backSign < 0 ? Math.max(fromX, panelRight) : Math.min(fromX, panelLeft);
 			if (-backSign * (after.x() - fromX) <= 0) return null;
 			forwardStartX = fromX;
+			if (free) {
+				double crossing = (fromX - before.x()) / (after.x() - before.x());
+				forwardStartY = Math.fma(crossing, tipY - before.y(), before.y());
+			}
 			forwardFocusedAt = nowMillis;
 		}
-		if (!wasForwardFocused) forwardFocusedAt = nowMillis;
+		if (!free && !wasForwardFocused) forwardFocusedAt = nowMillis;
 		double physicalTravel = -backSign * (after.x() - forwardStartX);
-		if (physicalTravel <= 0) {
-			resetForwardEvidence();
-			return null;
+		// Free uses the settled pointer, not the requested Y a second time. Full
+		// Mapping needs a direction vector independent of the frozen selection.
+		double mappedDy = 0;
+		if (!free) {
+			mappedDy = projectedDy(after.x() - fromX, requestedDx, requestedDy);
+			forwardApproachY += mappedDy;
+		} else if (tipY != after.y()) {
+			forwardStartY += after.y() - tipY;
+			forwardCorner = shiftY(forwardCorner, after.y() - tipY);
 		}
-		// The approach is a vector, not a second on-screen pointer. Clamping its Y
-		// at the mapped row or the center would flatten a steep straight stroke.
-		double dy = projectedDy(after.x() - fromX, requestedDx, requestedDy);
-		forwardApproachY += dy;
 		@Nullable Point corner = forwardCorner;
-		if (wasForwardFocused && corner != null && nowMillis - forwardFocusedAt >= SpatialController.ENTRY_MIN_ELAPSED_MILLIS) {
-			// Limit the usable departure to the centered lane, but keep its true
-			// bearing: running out of vertical space cannot bend a straight line.
-			double center = confinedY(panelCenterY, viewport);
-			forwardOutboundY += dy;
-			double availableY = confinedY(center + forwardOutboundY, viewport) - center;
+		boolean canTurn = free || (wasForwardFocused && physicalTravel > 0);
+		if (canTurn && corner != null && nowMillis - forwardFocusedAt >= SpatialController.ENTRY_MIN_ELAPSED_MILLIS) {
+			// Only Full Mapping needs to limit the departure to the centered lane
+			// while keeping the true bearing of the unclipped input.
+			double center = free ? corner.y() : confinedY(panelCenterY, viewport);
+			forwardOutboundY = free ? after.y() - corner.y() : forwardOutboundY + mappedDy;
+			if (free) forwardClippedY = clippedTurnY(forwardClippedY, before, after, requestedDx, requestedDy, viewport);
+			double availableY = free ? forwardOutboundY : confinedY(center + forwardOutboundY, viewport) - center;
 			@NotNull Point outbound = new Point(after.x() - corner.x(), availableY);
 			if (SpatialController.hasTurnSegment(ZERO, outbound)) {
-				if (turnsFromForward(corner, outbound, center)) {
+				if (turnsFromForward(corner, outbound, center, forwardOutboundY)
+					&& (forwardClippedY == 0 || turnsFromForward(corner, outbound, center, forwardOutboundY + forwardClippedY))) {
 					resetForwardEvidence();
 					return outbound;
 				}
-			} else if (isForwardSideFocused()) {
-				// A short inward diagonal can finish inside the stroke. Keep the
-				// qualified corner while it still belongs to the same focus.
+			} else if (free ? physicalTravel > 0 : isForwardSideFocused()) {
+				// A short inward diagonal can finish inside the stroke. Free keeps
+				// the corner for the same departure row, even outside the semicircle.
 				return null;
 			}
 		}
+		// A Free turn may end over the gutter, but a withdrawal there ends the approach.
 		forwardOutboundY = 0;
-		forwardCorner = forwardStrokeReached() && physicalTravel >= stroke ? new Point(after.x(), forwardApproachY) : null;
+		forwardClippedY = 0;
+		if (physicalTravel <= 0) resetForwardEvidence();
+		else if (physicalTravel >= stroke && (free || forwardStrokeReached()))
+			forwardCorner = free ? after : new Point(after.x(), forwardApproachY);
+		else forwardCorner = null;
 		return null;
 	}
 
-	private boolean turnsFromForward(@NotNull Point corner, @NotNull Point outbound, double center) {
+	private boolean turnsFromForward(@NotNull Point corner, @NotNull Point outbound, double center, double bearingY) {
 		// Neither horizontal travel nor roundoff left by cancelling Y samples is a departure.
 		if (Math.abs(outbound.y()) <= Math.ulp(Math.max(Math.abs(center), Math.abs(outbound.x())))) return false;
 		// Test the actual approach line in either direction. A reversal with a little
 		// lateral noise must clear the same turn angle as an outward continuation.
-		double dx = corner.x() - forwardStartX, dy = corner.y();
-		double sign = dx * outbound.x() + dy * forwardOutboundY < 0 ? 1 : -1;
-		return SpatialController.turns(new Point(sign * dx, sign * dy), ZERO, new Point(outbound.x(), forwardOutboundY));
+		double dx = corner.x() - forwardStartX, dy = corner.y() - forwardStartY;
+		double sign = dx * outbound.x() + dy * bearingY < 0 ? 1 : -1;
+		return SpatialController.turns(new Point(sign * dx, sign * dy), ZERO, new Point(outbound.x(), bearingY));
 	}
 
-	/** Frozen Y follows only the visible prefix of mixed motion. A fresh vertical sample uses all Y. */
+	/**
+	 * Use settled Free heights. If X stops first on a diagonal, the pointer can
+	 * still slide along the edge, but that tail is not a new vertical gesture.
+	 */
+	private static double freeGestureY(@NotNull Point before, @NotNull Point after, double requestedDx,
+		double requestedDy, @Nullable Viewport viewport) {
+		if (viewport == null || requestedDx == 0) return after.y();
+		double limit = (requestedDx > 0 ? viewport.width() - 1.0 : 0) - viewport.centerX() - viewport.viewX();
+		double visibleDx = after.x() - before.x();
+		if (after.x() != limit || Math.abs(visibleDx) >= Math.abs(requestedDx)) return after.y();
+		double dy = projectedDy(visibleDx, requestedDx, requestedDy);
+		return Math.abs(dy) < Math.abs(after.y() - before.y()) ? before.y() + dy : after.y();
+	}
+
+	private static @Nullable Point shiftY(@Nullable Point point, double dy) {
+		return point == null ? null : new Point(point.x(), point.y() + dy);
+	}
+
+	/**
+	 * Keep the slope of a Free diagonal across samples pinned at the top or bottom.
+	 * Missing Y can veto a false turn, never add length or move the landing. As
+	 * soon as the pointer moves off that edge, there is no overshoot to repay.
+	 */
+	private static double clippedTurnY(double clipped, @NotNull Point before, @NotNull Point after,
+		double requestedDx, double requestedDy, @Nullable Viewport viewport) {
+		double movedY = after.y() - before.y();
+		if (movedY != 0) clipped = 0;
+		double requestedY = before.y() + requestedDy;
+		if (requestedDx == 0 || requestedY == confinedY(requestedY, viewport)) return clipped;
+		double dy = projectedDy(after.x() - before.x(), requestedDx, requestedDy);
+		return Math.abs(dy) > Math.abs(movedY) ? clipped + (dy - movedY) : clipped;
+	}
+
+	/** A diagonal contributes only its visible prefix. A fresh vertical sample uses all Y. */
 	private static double projectedDy(double visibleDx, double requestedDx, double requestedDy) {
 		double portion = requestedDx == 0 ? 1 : Math.min(1, Math.abs(visibleDx / requestedDx));
 		return requestedDy * portion;
@@ -420,6 +490,7 @@ public final class InventoryGesture {
 	/** Signed-net raw GUI travel unlocks Y; only the excess over the lock is admitted. */
 	public double verticalDelta(double dy) {
 		if (!Double.isFinite(dy)) return 0;
+		if (list.freeMode()) return dy;
 		if (sideIntent()) {
 			if (isBackSideFocused()) wheelUnlockTravel = BigDecimal.ZERO;
 			return 0;
@@ -525,12 +596,12 @@ public final class InventoryGesture {
 
 	/** Returns whether the Free window or the Full Mapping position actually changed. */
 	public boolean wheelRows(double rows, long nowMillis) {
-		if (isBackSideFocused() || !Double.isFinite(rows) || rows == 0) return false;
+		if (!Double.isFinite(rows) || rows == 0 || (!list.freeMode() && isBackSideFocused())) return false;
+		resetBackEvidence();
 		if (!list.continuesWheelSample()) wheel.endSample();
 		if (list.freeMode()) return list.scrollBy(wheel.exactDisplacement(rows, nowMillis));
 		wheelLocked = true;
 		wheelUnlockTravel = BigDecimal.ZERO;
-		resetBackEvidence();
 		resetForwardEvidence();
 		return list.scrollMapped(wheel.signedUnits(rows, nowMillis), InventoryWheelMotion.UNITS_PER_ROW);
 	}

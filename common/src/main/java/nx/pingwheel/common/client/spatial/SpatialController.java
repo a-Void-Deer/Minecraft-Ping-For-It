@@ -450,7 +450,7 @@ public final class SpatialController {
 		return constrainPointer(viewport, nowMillis, false);
 	}
 
-	/** Free-list Back is qualified by earned side progress, not by the corrected pointer coordinates. */
+	/** Free rechecks Back against the panel after correcting the pointer, preserving dwell while it stays inside. */
 	boolean constrainPointer(@NotNull Viewport viewport, long nowMillis, boolean retainListDwell) {
 		this.viewport = Objects.requireNonNull(viewport);
 		if (pendingReturn != null && confined(pendingReturn.target()).equals(pendingReturn.target())) {

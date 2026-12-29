@@ -16,6 +16,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.Test;
 
 import nx.pingwheel.common.client.spatial.SpatialController;
+import nx.pingwheel.common.config.InventoryInteractionMode;
 import nx.pingwheel.common.config.SpatialSelectorSettings;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -89,18 +90,20 @@ class SpatialInventoryBackTest {
 		assertTrue(paint.back().focused());
 		assertEquals(.40, paint.progressCoverage(), "focus alone does not invent a timer");
 		var footer = (SpatialOverlayRenderer.FooterPaint) painter.state(SpatialOverlayRenderer.FooterPaint.class).data();
-		assertEquals(backLeft, footer.backLeft(), "Forward remains on the opposite side");
+		assertEquals(backLeft, footer.backLeft(), "the standalone projection preserves the supplied orientation");
 		assertTrue(session.paintedChoiceIds().isEmpty(), "navigation paint cannot acknowledge a fabricated choice");
 	}
 
-	@Test
-	void backEnhancementUsesOnlyTheUnderlayCoverageAndIndependentOpacityLayer() {
+	@ParameterizedTest
+	@ValueSource(booleans = {true, false})
+	void backEnhancementUsesOnlyTheUnderlayCoverageAndIndependentOpacityLayer(boolean free) {
 		var painter = new Painter();
 		var session = new SpatialOverlayRenderer.Session();
-		frame(session, painter, view(true), STYLE, 640, 360, 0);
+		@NotNull SpatialInventoryView list = free ? view(true).withInteraction(InventoryInteractionMode.FREE).withFreeSides(-1, false, null, 50) : view(true);
+		frame(session, painter, list, STYLE, 640, 360, 0);
 		var idleBack = painter.state(SpatialOverlayRenderer.InventoryBackPaint.class);
 		var idleSector = painter.state(SpatialOverlayRenderer.InventoryBackSectorPaint.class);
-		frame(session, painter, view(true).withBackAffordance(true), STYLE, 640, 360, 1);
+		frame(session, painter, list.withBackAffordance(true), STYLE, 640, 360, 1);
 		var focusBack = painter.state(SpatialOverlayRenderer.InventoryBackPaint.class);
 		var focusSector = painter.state(SpatialOverlayRenderer.InventoryBackSectorPaint.class);
 		assertEquals(idleBack.alpha(), focusBack.alpha());

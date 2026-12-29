@@ -77,6 +77,7 @@ class FreeInventorySessionIntegrationTest {
 
 	private static @NotNull SpatialSelectorSettings preferences() {
 		@NotNull SpatialSelectorSettings settings = new SpatialSelectorSettings();
+		settings.setWheelControlMode(WheelControlMode.PING_KEY_ONLY);
 		settings.setStroke(60);
 		settings.setDeadzone(20);
 		settings.setDwellMillis(120);
@@ -197,18 +198,54 @@ class FreeInventorySessionIntegrationTest {
 		assertTrue(session.updateContent(batch(1, false, items(count)), 2));
 		session.moveGui(80, -80, 10);
 		assertEquals(PrimaryPress.NAVIGATED, session.pressPrimary(11));
-		// A parent on the right would normally put Back on the right. Even the empty list has a left button.
+		// Keep the parent on the right in the empty-list case to exercise the fixed left button.
 		if (count == 0) session.moveGui(-10, -65, 20);
 		else session.moveGui(160, 80, 20);
 		assertEquals(PrimaryPress.NAVIGATED, session.pressPrimary(21));
 		assertTrue(session.inventoryPathActive());
 		assertEquals(InventoryInteractionMode.FREE, session.snapshot().inventoryView().interactionMode());
 		assertTrue(session.snapshot().inventoryView().backLeft());
+		assertEquals(0, buttons(session).hoverRadius(), "click modes use measured rectangles, not semicircles");
 		return session;
 	}
 
 	private static @NotNull Buttons buttons(@NotNull SpatialSelectorSession<@NotNull String> session) {
 		return Objects.requireNonNull(session.snapshot().inventoryView().buttons());
+	}
+
+	private static void assertNoIntent(@NotNull SpatialSelectorSession<@NotNull String> session) {
+		@NotNull Buttons controls = buttons(session);
+		assertEquals(-1, controls.intentIndex());
+		assertFalse(controls.intentFocused());
+		assertNull(controls.intentDwell());
+	}
+
+	private static void assertIntentDwell(@NotNull SpatialSelectorSession<@NotNull String> session, int row, long start) {
+		assertNoHit(session);
+		@NotNull Buttons controls = buttons(session);
+		assertEquals(row, controls.intentIndex());
+		assertTrue(controls.intentFocused());
+		SpatialController.@NotNull DwellWindow dwell = Objects.requireNonNull(controls.intentDwell());
+		assertEquals(start, dwell.startMillis());
+		assertEquals(120, dwell.durationMillis());
+	}
+
+	private static void hoverIntoItem(@NotNull SpatialSelectorSession<@NotNull String> session, long start) {
+		session.moveGui(110, 0, start); // From the center column, halfway into the exterior semicircle.
+		session.tick(start + 120);
+		assertTrue(session.isItemActive());
+		assertEquals(menu(session).origin(), session.radialSnapshot().pointer());
+	}
+
+	private static void assertRowMenu(@NotNull SpatialSelectorSession<@NotNull String> session, @NotNull String key,
+		double x, double y) {
+		assertTrue(session.isItemActive());
+		assertEquals(key, session.snapshot().inventoryView().retainedRowKey());
+		assertEquals(new Point(240, y), menu(session).parentOrigin());
+		assertEquals(new Point(x, y), menu(session).origin());
+		SpatialController.@NotNull ChoiceView back = menu(session).choices().stream()
+			.filter(SpatialController.ChoiceView::back).findFirst().orElseThrow();
+		assertEquals(270, (back.startDegrees() + back.spanDegrees() / 2) % 360, 1e-9);
 	}
 
 	private static @NotNull Button intent(@NotNull SpatialSelectorSession<@NotNull String> session, int row) {
@@ -452,20 +489,18 @@ class FreeInventorySessionIntegrationTest {
 		session.markPresented(listPaint, Set.of());
 		assertEquals(PrimaryPress.NAVIGATED, session.pressPrimary(34));
 		assertFalse(session.onPaintedPage());
-		assertEquals("k2", session.snapshot().inventoryView().retainedRowKey());
-		assertEquals(new Point(240, 5), menu(session).parentOrigin());
-		assertEquals(new Point(380, 65), menu(session).origin());
+		assertRowMenu(session, "k2", 380, 5);
 		assertEquals(narrow, session.snapshot().viewport(), "the offscreen child must not force an initial pan");
 		assertEquals(new Point(intent.centerX(), intent.centerY()), session.radialSnapshot().pointer());
 		session.pauseSystemCursor();
 		assertNull(menu(session).focusId());
 		assertEquals("k2", session.snapshot().inventoryView().retainedRowKey());
-		@NotNull Viewport centered = new Viewport(250, 600, -380, -65);
+		@NotNull Viewport centered = new Viewport(250, 600, -380, -5);
 		session.applySystemCursor(centered, new CursorSample(95, 285, false, false), 35);
 		session.markPresented(session.snapshot(), Set.of());
 		assertEquals(PrimaryPress.NAVIGATED, session.pressPrimary(36));
-		assertEquals(new Point(350, 50), session.radialSnapshot().pointer(), "do not align Y to the row center on Back");
-		assertEquals(new Point(350, 50), menu(session).origin());
+		assertEquals(new Point(350, -10), session.radialSnapshot().pointer(), "do not align Y to the row center on Back");
+		assertEquals(new Point(350, -10), menu(session).origin());
 		assertRow(session, 2, 0, "k2");
 		session.markPresented(listPaint, Set.of());
 		assertFalse(session.onPaintedPage(), "a prior visit to this list is not a paint of the returned page");
@@ -555,7 +590,7 @@ class FreeInventorySessionIntegrationTest {
 	@Test void aStationaryCursorCannotStartANewEventAfterAnUnpaintedRowMenuMoveOrSectorReorder() {
 		@NotNull SpatialSelectorSession<@NotNull String> session = systemRowMenu();
 		session.updateListGeometry(new ListGeometry(5, 220, 20, 20, 10, 60), 32);
-		@NotNull Viewport centered = new Viewport(1200, 600, -410, -65);
+		@NotNull Viewport centered = new Viewport(1200, 600, -410, -5);
 		session.applySystemCursor(centered, new CursorSample(600, 300, true, true), 33);
 		assertEquals(menu(session).origin(), session.radialSnapshot().pointer());
 		assertNull(menu(session).focusId());
@@ -565,16 +600,17 @@ class FreeInventorySessionIntegrationTest {
 		// A previous event merged Preview and narrowed the panel, moving the radial origin 30 pixels left.
 		assertTrue(session.updateContent(policy(2, TYPES), 34));
 		session.updateListGeometry(PANEL, 34);
-		assertEquals(new Point(380, 65), menu(session).origin());
-		assertEquals(new Point(410, 65), session.radialSnapshot().pointer());
-		assertTrue(Objects.requireNonNull(menu(session).focusId()).endsWith(":" + REQUEST.id()));
+		assertEquals(new Point(380, 5), menu(session).origin());
+		assertEquals(new Point(410, 5), session.radialSnapshot().pointer());
+		// With Back centered at 270°, due right is the start of the second of two annotation sectors.
+		assertTrue(Objects.requireNonNull(menu(session).focusId()).endsWith(":" + ATTENTION.id()));
 		assertEquals(generation, session.pageGeneration());
 		assertTrue(session.onPaintedPage());
 		assertFalse(session.canStartSystemCursorEvent(), "the painted deadzone cannot become an unseen leaf click");
 		session.markPresented(session.snapshot(), Set.of());
 		assertTrue(session.canStartSystemCursorEvent());
 		assertTrue(session.updateContent(policy(3, List.of(ATTENTION, REQUEST)), 35));
-		assertTrue(Objects.requireNonNull(menu(session).focusId()).endsWith(":" + ATTENTION.id()));
+		assertTrue(Objects.requireNonNull(menu(session).focusId()).endsWith(":" + REQUEST.id()));
 		assertFalse(session.canStartSystemCursorEvent(), "equal sector counts do not imply the same actions");
 		session.markPresented(session.snapshot(), Set.of());
 		assertTrue(session.canStartSystemCursorEvent());
@@ -585,10 +621,11 @@ class FreeInventorySessionIntegrationTest {
 	@ParameterizedTest @ValueSource(booleans = {false, true})
 	void focusAndReferenceChangesAdmitANewEventButItsOwnRefreshRevalidatesOnlyThePressedType(boolean revoked) {
 		@NotNull SpatialSelectorSession<@NotNull String> session = systemRowMenu();
-		@NotNull Viewport centered = new Viewport(1200, 600, -380, -65);
+		@NotNull Viewport centered = new Viewport(1200, 600, -380, -5);
 		session.applySystemCursor(centered, new CursorSample(600, 300, true, true), 32);
 		session.markPresented(session.snapshot(), Set.of());
-		session.applySystemCursor(centered, new CursorSample(630, 300, true, false), 33);
+		session.applySystemCursor(centered, new CursorSample(630, 285, true, true), 33);
+		assertTrue(Objects.requireNonNull(menu(session).focusId()).endsWith(":" + REQUEST.id()));
 		assertTrue(session.canStartSystemCursorEvent(), "a focus change is not a relayout");
 		assertTrue(session.updateContent(policy(2, TYPES), 34));
 		assertTrue(session.canStartSystemCursorEvent(), "a new row reference is not a relayout");
@@ -808,18 +845,23 @@ class FreeInventorySessionIntegrationTest {
 		assertTrue(menu(session).menuId().endsWith(":content"));
 	}
 
-	@Test void edgeScrollingUnderAClippedIntentButtonRequiresFreshRowContactBeforeClickOrHover() {
+	@Test void edgeScrollingUnderATallIntentButtonRequiresFreshRowContactBeforeClickOrHover() {
 		@NotNull SpatialSelectorSession<@NotNull String> session = buttons(12, WheelControlMode.PING_KEY_AND_LEFT_CLICK, true, true);
-		session.scrollRows(0.75, 30);
-		session.moveGui(0, -43, 31);
-		assertRow(session, 0, 0.75, "k0");
-		@NotNull Button button = intent(session, 0);
-		session.moveGui(button.centerX() - 240, 0, 32);
-		session.moveGui(0, -3, 33); // Above the row area, but still inside the button.
+		// A fully exposed top row can still have a measured button extending into the header.
+		@NotNull var sizes = new SpatialInventoryLayout.ButtonSizes(32, 44, 28, 1);
+		@NotNull var metrics = new SpatialInventoryLayout.Metrics(5, 160, 20, 20, 10, sizes);
+		session.updateListGeometry(ListGeometry.fromMetrics(metrics, 60), 29);
+		session.scrollRows(1, 30);
+		session.moveGui(0, -35, 31);
+		assertRow(session, 1, 1, "k1");
+		@NotNull Button button = PANEL.layout(session.snapshot().inventoryView()).intentButton(sizes, 1);
+		point(session, button, 32);
+		session.moveGui(0, -11, 33); // Above the row area, but still inside the button.
 		assertEquals(32, Objects.requireNonNull(buttons(session).intentDwell()).startMillis());
 		session.tick(52);
-		assertTrue(session.snapshot().inventory().windowStart() < 0.75);
-		assertTrue(intent(session, 0).contains(button.centerX(), -46), "geometry alone still hits the old button");
+		assertTrue(session.snapshot().inventory().windowStart() < 1);
+		assertTrue(PANEL.layout(session.snapshot().inventoryView()).intentButton(sizes, 1).contains(button.centerX(), -46),
+			"geometry alone still hits the old button");
 		assertEquals(-1, buttons(session).intentIndex());
 		assertFalse(buttons(session).intentFocused());
 		assertNull(buttons(session).intentDwell());
@@ -827,15 +869,15 @@ class FreeInventorySessionIntegrationTest {
 		assertFalse(session.isItemActive());
 		assertNoHit(session);
 		assertEquals(PrimaryPress.IGNORED, session.pressPrimary(153));
-		session.moveGui(0, 3, 154);
+		session.moveGui(0, 16, 154);
 		assertEquals(-1, buttons(session).intentIndex(), "returning to row height outside the rows is not a hit");
 		session.moveGui(240 - button.centerX(), 0, 155);
-		assertEquals(0, buttons(session).intentIndex());
-		point(session, intent(session, 0), 156);
+		assertEquals(1, buttons(session).intentIndex());
+		point(session, PANEL.layout(session.snapshot().inventoryView()).intentButton(sizes, 1), 156);
 		session.tick(275);
 		assertFalse(session.isItemActive());
 		session.tick(276);
-		assertEquals("k0", session.snapshot().inventoryView().retainedRowKey());
+		assertEquals("k1", session.snapshot().inventoryView().retainedRowKey());
 	}
 
 	@ParameterizedTest @ValueSource(doubles = {-1, 0.25})
@@ -901,19 +943,39 @@ class FreeInventorySessionIntegrationTest {
 		assertRelease(session, 36, "renewed:3", ATTENTION);
 	}
 
-	@Test void clickingBesideAClippedRowExposesItWithoutSelectingTheAdjacentRow() {
-		@NotNull SpatialSelectorSession<@NotNull String> session = buttons(12, WheelControlMode.LEFT_CLICK_ONLY, true, true);
-		session.scrollRows(0.75, 30);
-		session.moveGui(0, -43, 31);
+	@ParameterizedTest @EnumSource(WheelControlMode.class)
+	void leavingDuringRevealCannotShowOrOpenIntentUntilTheRowIsFullyExposed(@NotNull WheelControlMode mode) {
+		@NotNull SpatialSelectorSession<@NotNull String> session = mode == WheelControlMode.PING_KEY_ONLY
+			? open(12) : buttons(12, mode, true, true);
+		session.scrollRows(0.75, 300);
+		session.moveGui(0, -43, 301);
 		assertRow(session, 0, 0.75, "k0");
-		@NotNull Button button = intent(session, 0);
-		// The bottom of the button is below the tiny visible fragment of k0.
-		session.moveGui(button.centerX() - 240, button.bottom() - 1 + 43, 32);
+		assertTrue(session.snapshot().inventoryView().selectedRowCommittable());
+		assertNoIntent(session);
+		session.tick(400);
+		assertNoIntent(session);
+		// The partial row has no Intent geometry. Probe the same finite exterior point before and after reveal.
+		session.moveGui(110, 4, 401);
+		assertEquals(new Point(350, -39), session.radialSnapshot().pointer());
 		assertNoHit(session);
-		assertEquals(PrimaryPress.NAVIGATED, session.pressPrimary(33));
-		assertEquals("k0", session.snapshot().inventoryView().retainedRowKey());
+		assertNoIntent(session);
+		assertEquals(PrimaryPress.IGNORED, session.pressPrimary(402));
+		session.tick(600);
+		assertFalse(session.isItemActive());
+		assertNoIntent(session);
+		session.moveGui(-110, -4, 601);
+		session.tick(800);
+		assertNoIntent(session);
+		session.tick(801);
+		assertRow(session, 0, 0, "k0");
+		assertEquals(0, buttons(session).intentIndex());
+		session.moveGui(110, 4, 802);
+		assertEquals(new Point(350, -39), session.radialSnapshot().pointer());
+		assertTrue(buttons(session).intentFocused());
+		if (mode == WheelControlMode.PING_KEY_ONLY) session.tick(922);
+		else assertEquals(PrimaryPress.NAVIGATED, session.pressPrimary(803));
+		assertRowMenu(session, "k0", 380, -35);
 		assertWindow(session, 0);
-		assertEquals(new Point(240, -35), menu(session).parentOrigin());
 	}
 
 	@ParameterizedTest @ValueSource(booleans = {false, true})
@@ -995,12 +1057,201 @@ class FreeInventorySessionIntegrationTest {
 		assertRelease(session, 301, "ref:k4", REQUEST);
 	}
 
-	@Test void forwardTravelBeforeTheFirstBatchCannotCompleteANewStroke() {
+	@Test void travelBeforeTheFirstBatchCannotStartIntentDwellForTheNewRow() {
 		@NotNull SpatialSelectorSession<@NotNull String> session = firstBatchAfterSideMove(125);
-		session.moveGui(95, 0, 300); // Only 15 beyond the panel, inside the 20-unit deadzone.
-		assertTrue(menu(session).menuId().endsWith(":inventory"));
-		session.moveGui(45, 0, 301); // Now the fresh stroke reaches 60 from the edge.
+		assertNull(buttons(session).intentDwell());
+		session.moveGui(95, 0, 300); // Only 15 beyond the panel, inside the radial deadzone.
+		assertIntentDwell(session, 2, 300);
+		session.tick(419);
+		assertFalse(session.isItemActive());
+		session.tick(420);
 		assertEquals("k2", session.snapshot().inventoryView().retainedRowKey());
+	}
+
+	@ParameterizedTest @CsvSource({"-1,0,250", "1,5,120"})
+	void exteriorSemicirclesExcludeTheDiameterIncludeTheArcAndTimeContinuousFocus(int side, int centerY, int dwell) {
+		@NotNull SpatialSelectorSession<@NotNull String> session = open(12);
+		assertEquals(60, buttons(session).hoverRadius());
+		session.moveGui(side * 80, centerY, 280);
+		assertFalse(session.snapshot().inventoryView().backAffordance().focused());
+		assertFalse(buttons(session).intentFocused());
+		assertNull(session.radialSnapshot().dwellWindow());
+		assertNull(buttons(session).intentDwell());
+
+		session.moveGui(side * 0.25, 0, 300); // No deadzone outside either edge.
+		assertNoHit(session);
+		assertEquals(side < 0, session.snapshot().inventoryView().backAffordance().focused());
+		assertEquals(side > 0, buttons(session).intentFocused());
+		session.moveGui(side * 35.75, 48, 360); // 36² + 48² = 60², relative to the specific control's center.
+		assertEquals(new Point(240 + side * 116, centerY + 48), session.radialSnapshot().pointer());
+		SpatialController.@NotNull DwellWindow initial = Objects.requireNonNull(side < 0
+			? session.radialSnapshot().dwellWindow() : buttons(session).intentDwell());
+		assertEquals(300, initial.startMillis());
+		assertEquals(dwell, initial.durationMillis());
+
+		session.moveGui(0, 0.25, 380);
+		assertFalse(session.snapshot().inventoryView().backAffordance().focused());
+		assertFalse(buttons(session).intentFocused());
+		assertNull(session.radialSnapshot().dwellWindow());
+		assertNull(buttons(session).intentDwell());
+		if (side > 0) assertEquals(2, buttons(session).intentIndex(), "leaving the arc is not a new row hit");
+		session.moveGui(0, -0.25, 400);
+		session.moveGui(side * 24, -48, 450); // Axial stroke reached. Still inside the same focus.
+		session.moveGui(-side * 50, -25, 400 + dwell - 1);
+		assertTrue(menu(session).menuId().endsWith(":inventory"));
+		if (side < 0) assertEquals(400, Objects.requireNonNull(session.radialSnapshot().dwellWindow()).startMillis());
+		else assertIntentDwell(session, 2, 400);
+		session.moveGui(0, 5, 400 + dwell); // A moving sample can finish the same dwell without an idle frame.
+		if (side < 0) assertTrue(menu(session).menuId().endsWith(":content"));
+		else {
+			assertRowMenu(session, "k2", 380, 5);
+			assertEquals(menu(session).origin(), session.radialSnapshot().pointer(), "dwell discards the approach");
+		}
+	}
+
+	@ParameterizedTest @CsvSource({"1,false,120", "1,true,120", "-1,false,250", "-1,true,250"})
+	void overshootAndReturnAtTheSameEndpointCannotBorrowSaturatedSideProgress(int side, boolean split, int dwell) {
+		@NotNull SpatialSelectorSession<@NotNull String> session = open(12);
+		if (split) session.moveGui(side * 110, 0, 280);
+		session.moveGui(side * (split ? 110 : 220), 0, 281);
+		assertEquals(new Point(240 + side * 220, 0), session.radialSnapshot().pointer());
+		assertEquals(side > 0 ? 2 : -1, buttons(session).intentIndex());
+		assertFalse(session.snapshot().inventoryView().backAffordance().focused());
+		assertNull(session.radialSnapshot().dwellWindow());
+		assertFalse(buttons(session).intentFocused());
+		assertNull(buttons(session).intentDwell());
+		session.tick(600);
+		assertTrue(menu(session).menuId().endsWith(":inventory"));
+		session.moveGui(-side * 110, 0, 610); // More than one full stroke back, but still 30 outside.
+		assertEquals(new Point(240 + side * 110, 0), session.radialSnapshot().pointer());
+		if (side > 0) assertIntentDwell(session, 2, 610);
+		else assertEquals(610, Objects.requireNonNull(session.radialSnapshot().dwellWindow()).startMillis());
+		session.tick(610 + dwell - 1);
+		assertTrue(menu(session).menuId().endsWith(":inventory"));
+		session.tick(610 + dwell);
+		if (side > 0) assertRowMenu(session, "k2", 380, 5);
+		else assertTrue(menu(session).menuId().endsWith(":content"));
+	}
+
+	@ParameterizedTest @CsvSource({"78,150,false", "-76,140,false", "180,160,false",
+		"110,150,true", "-110,140,true", "140,160,true"})
+	void relayoutOrClippingCanPreserveButCannotStartASideDwell(int dx, int width, boolean continuous) {
+		@NotNull SpatialSelectorSession<@NotNull String> session = open(12);
+		boolean back = dx < 0;
+		int y = back ? 0 : 5;
+		int dwell = back ? 250 : 120;
+		session.moveGui(dx, y, 280);
+		assertEquals(new Point(240 + dx, y), session.radialSnapshot().pointer());
+		// Narrow the panel under the pointer, or keep its width and clamp X to the last visible pixel.
+		if (width == PANEL.width()) session.constrainPointer(new Viewport(640, 600, -60, 0), 290);
+		else session.updateListGeometry(new ListGeometry(5, width, 20, 20, 10, 60), 290);
+		assertEquals(new Point(width == PANEL.width() ? 379 : 240 + dx, y), session.radialSnapshot().pointer());
+		session.tick(300);
+		if (!continuous) {
+			assertNull(session.radialSnapshot().dwellWindow());
+			assertNull(buttons(session).intentDwell());
+			session.tick(300 + dwell);
+			assertTrue(menu(session).menuId().endsWith(":inventory"));
+			session.moveGui(0, 1, 600); // First physical movement inside the new region.
+		}
+		long start = continuous ? 280 : 600;
+		if (back) assertEquals(start, Objects.requireNonNull(session.radialSnapshot().dwellWindow()).startMillis());
+		else assertIntentDwell(session, 2, start);
+		session.tick(start + dwell - 1);
+		assertTrue(menu(session).menuId().endsWith(":inventory"));
+		session.tick(start + dwell);
+		if (back) assertTrue(menu(session).menuId().endsWith(":content"));
+		else assertRowMenu(session, "k2", width == 150 ? 375 : 380, 5);
+	}
+
+	@ParameterizedTest @CsvSource({"1,-60,379,5,420", "-1,-421,101,0,550"})
+	void aPinnedCallbackCannotSpendTheDwellButTheSameTimeFrameCan(int side, int viewX, int edgeX, int y, long deadline) {
+		@NotNull SpatialSelectorSession<@NotNull String> session = open(12);
+		session.constrainPointer(new Viewport(640, 600, viewX, 0), 275);
+		session.moveGui(side * 200, y, 300);
+		assertEquals(new Point(edgeX, y), session.radialSnapshot().pointer());
+		if (side > 0) assertIntentDwell(session, 2, 300);
+		else assertEquals(300, Objects.requireNonNull(session.radialSnapshot().dwellWindow()).startMillis());
+		session.moveGui(side * 5, 0, deadline);
+		assertTrue(menu(session).menuId().endsWith(":inventory"));
+		assertEquals(new Point(edgeX, y), session.radialSnapshot().pointer());
+		session.tick(deadline);
+		if (side > 0) assertRowMenu(session, "k2", 380, 5);
+		else assertTrue(menu(session).menuId().endsWith(":content"));
+	}
+
+	@Test void intentTracksTheDepartureKeyAcrossOtherRowHeightsUntilThePointerActuallyReturnsToTheRows() {
+		@NotNull SpatialSelectorSession<@NotNull String> session = open(12);
+		session.moveGui(0, -35, 280);
+		session.moveGui(80, 0, 281);
+		assertNoHit(session);
+		assertEquals(0, buttons(session).intentIndex());
+		session.moveGui(30, 0, 282);
+		assertIntentDwell(session, 0, 282);
+		session.moveGui(0, 80, 380); // Beside k4, outside k0's semicircle.
+		assertEquals(0, buttons(session).intentIndex());
+		assertFalse(buttons(session).intentFocused());
+		assertNull(buttons(session).intentDwell());
+		session.tick(550);
+		session.moveGui(0, -60, 551); // Beside k1, back in k0's semicircle.
+		assertIntentDwell(session, 0, 551);
+		session.moveGui(-110, 0, 650);
+		assertRow(session, 1, 0, "k1");
+		assertEquals(1, buttons(session).intentIndex());
+		assertNull(buttons(session).intentDwell());
+		session.moveGui(110, 0, 651);
+		session.moveGui(0, 40, 770);
+		assertIntentDwell(session, 1, 651);
+		session.tick(771);
+		assertRowMenu(session, "k1", 380, -15);
+		session.moveGui(0, 30, 772);
+		assertRelease(session, 773, "ref:k1", ATTENTION);
+	}
+
+	@ParameterizedTest @ValueSource(strings = {"wheel", "wheel at limit", "edge", "revoke"})
+	void invalidatedIntentNeedsNewRowContactEvenIfTheOldHeightIsStillHittable(@NotNull String interruption) {
+		@NotNull SpatialSelectorSession<@NotNull String> session = open(12);
+		session.moveGui(95, 0, 280);
+		assertIntentDwell(session, 2, 280);
+		switch (interruption) {
+			case "wheel" -> session.scrollRows(0.125, 330);
+			case "wheel at limit" -> session.scrollRows(-1, 330);
+			case "edge" -> {
+				session.moveGui(0, 56, 300); // Inside k2's arc, below the row band.
+				assertIntentDwell(session, 2, 280);
+				session.tick(330);
+				assertWindow(session, 0.09);
+				session.moveGui(0, -56, 331);
+			}
+			case "revoke" -> {
+				assertTrue(session.updateContent(policy(2, List.of()), 330));
+				assertNoIntent(session);
+				assertTrue(session.updateContent(policy(3, TYPES), 331));
+			}
+			default -> fail(interruption);
+		}
+		assertNoIntent(session);
+		session.moveGui(-16, 0, 340); // Gutter only, no fresh row hit.
+		session.moveGui(16, 0, 350);
+		session.tick(600);
+		assertFalse(session.isItemActive());
+		assertNoIntent(session);
+		assertInstanceOf(SelectorIntent.None.class, session.releaseIntent(601));
+	}
+
+	@Test void anEdgeThatCannotScrollAndAReferenceRefreshKeepTheOriginalDwell() {
+		@NotNull SpatialSelectorSession<@NotNull String> session = open(12);
+		session.moveGui(95, 0, 280);
+		session.moveGui(0, -46, 300); // Inside the arc but above the rows, already at the top of the list.
+		session.tick(350);
+		assertWindow(session, 0);
+		assertTrue(session.updateContent(policy(2, TYPES), 360));
+		session.tick(399);
+		assertIntentDwell(session, 2, 280);
+		session.tick(400);
+		assertRowMenu(session, "k2", 380, 5);
+		session.moveGui(0, -30, 401);
+		assertRelease(session, 402, "renewed:2", REQUEST);
 	}
 
 	@ParameterizedTest @CsvSource({"false, 537, 4", "true, 537, 4", "false, 536.999999999, 3"})
@@ -1342,7 +1593,7 @@ class FreeInventorySessionIntegrationTest {
 		if (cross) session.scrollRows(2e-17, 300);
 		assertEquals(0.75, session.snapshot().inventory().windowStart());
 		assertEquals(cross ? "k3" : "k2", session.snapshot().inventory().selectedKey());
-		session.moveGui(150, 0, 301);
+		hoverIntoItem(session, 301);
 		assertEquals(cross ? "k3" : "k2", session.snapshot().inventoryView().retainedRowKey());
 	}
 
@@ -1402,19 +1653,24 @@ class FreeInventorySessionIntegrationTest {
 		session.moveGui(panel.rowRight() - panel.centerX(), 0, 281);
 		session.moveGui(0, 50, 282);
 		assertNoHit(session);
-		session.moveGui(150, 0, 283);
+		session.moveGui(350 - panel.rowRight(), 0, 283);
+		assertNoIntent(session);
+		session.tick(403);
 		assertTrue(menu(session).menuId().endsWith(":inventory"));
-		assertInstanceOf(SelectorIntent.None.class, session.releaseIntent(284));
+		assertInstanceOf(SelectorIntent.None.class, session.releaseIntent(404));
 	}
 
 	@ParameterizedTest @ValueSource(ints = {-46, 55, 100})
 	void forwardFromOutsideTheRowsCannotOpenTheLastPointedAtItem(int y) {
 		@NotNull SpatialSelectorSession<@NotNull String> session = open(20);
 		session.moveGui(0, y, 280);
-		session.moveGui(150, 0, 281);
+		session.moveGui(110, 0, 281);
+		session.moveGui(0, -y, 282); // At the height of k2, but there was no departure from a row.
+		assertNoIntent(session);
+		session.tick(402);
 		assertTrue(menu(session).menuId().endsWith(":inventory"));
 		assertFalse(session.snapshot().inventoryView().forwardAvailable());
-		assertInstanceOf(SelectorIntent.None.class, session.releaseIntent(282));
+		assertInstanceOf(SelectorIntent.None.class, session.releaseIntent(403));
 	}
 
 	// At start 2.5 the visible halves of k2 and k7 occupy [-45,-35) and [45,55).
@@ -1441,6 +1697,17 @@ class FreeInventorySessionIntegrationTest {
 		assertRelease(session, 290, "ref:k" + index, REQUEST);
 	}
 
+	@ParameterizedTest @CsvSource({"PING_KEY_AND_LEFT_CLICK, IGNORED", "LEFT_CLICK_ONLY, CONFIRM"})
+	void aPendingRevealBlocksOnlyIntentNotNormalRowConfirmation(@NotNull WheelControlMode mode, @NotNull PrimaryPress press) {
+		@NotNull SpatialSelectorSession<@NotNull String> session = buttons(12, mode, true, true);
+		session.scrollRows(2.5, 30);
+		session.moveGui(0, 50, 31);
+		assertRow(session, 7, 2.5, "k7");
+		assertNoIntent(session);
+		assertEquals(press, session.pressPrimary(32));
+		assertRelease(session, 32, "ref:k7", REQUEST);
+	}
+
 	@ParameterizedTest @CsvSource({"true,-40,2,2", "false,50,7,3"})
 	void revealOnlyExposesTheRestOfThePointedRowOverTwoHundredMillis(boolean wheelLast, int y, int index, int end) {
 		@NotNull SpatialSelectorSession<@NotNull String> session = partialRow(wheelLast, false, y);
@@ -1451,8 +1718,10 @@ class FreeInventorySessionIntegrationTest {
 		assertTrue(session.snapshot().inventoryView().selectedRowCommittable());
 		session.tick(489);
 		assertNotEquals(end, session.snapshot().inventory().windowStart());
+		assertNoIntent(session);
 		session.tick(490);
 		assertRow(session, index, end, "k" + index);
+		assertEquals(index, buttons(session).intentIndex());
 		assertEquals(new Point(240, y), session.snapshot().radial().pointer());
 		assertRelease(session, 491, "ref:k" + index, REQUEST);
 	}
@@ -1460,6 +1729,7 @@ class FreeInventorySessionIntegrationTest {
 	@Test void reducedMotionExposesThePartialRowImmediately() {
 		@NotNull SpatialSelectorSession<@NotNull String> session = partialRow(true, true, 50);
 		assertRow(session, 7, 3, "k7");
+		assertEquals(7, buttons(session).intentIndex());
 		assertRelease(session, 290, "ref:k7", REQUEST);
 	}
 
@@ -1584,7 +1854,7 @@ class FreeInventorySessionIntegrationTest {
 		assertRelease(session, 285, "ref:k5", REQUEST);
 	}
 
-	@Test void rawForwardTravelAtTheScreenEdgeFinishesTheWheelRevealBeforeAnchoring() {
+	@Test void rawTravelAtTheScreenEdgeCannotFinishRevealOrReplaceThePhysicalDeparture() {
 		// The last screen pixel is X=300, inside the row and short of the panel edge at 320.
 		@NotNull SpatialSelectorSession<@NotNull String> session = open(20, preferences(), PANEL, new Viewport(640, 600, 19, 0));
 		session.moveGui(60, 0, 275);
@@ -1595,16 +1865,17 @@ class FreeInventorySessionIntegrationTest {
 		assertEquals("k7", session.snapshot().inventory().selectedKey());
 		double start = session.snapshot().inventory().windowStart();
 		assertTrue(start > 2.25 && start < 3, "the row is still sliding into view");
+		assertNoIntent(session);
 		session.moveGui(60, 0, 331); // Only raw travel remains. The pointer cannot move farther right.
-		assertEquals("k7", session.snapshot().inventoryView().retainedRowKey());
+		assertNoIntent(session);
+		assertRow(session, 7, start, "k7");
+		session.tick(480);
 		assertRow(session, 7, 3, "k7");
-		assertEquals(new Point(240, 45), menu(session).parentOrigin());
-		assertEquals(45, PANEL.layout(session.snapshot().inventoryView()).rowCenterY(7));
-		session.moveGui(-20, -100, 340);
-		session.tick(590);
-		assertTrue(menu(session).menuId().endsWith(":inventory"));
-		assertRow(session, 7, 3, "k7");
+		session.moveGui(600, 0, 481);
+		assertFalse(buttons(session).intentFocused());
+		assertNull(buttons(session).intentDwell());
 		session.tick(640);
+		assertFalse(session.isItemActive());
 		assertRow(session, 7, 3, "k7");
 		assertRelease(session, 641, "ref:k7", REQUEST);
 	}
@@ -1644,63 +1915,74 @@ class FreeInventorySessionIntegrationTest {
 			assertRow(session, 8, 4, "k8");
 			assertRelease(session, 961, "ref:k8", REQUEST);
 		} else {
-			session.moveGui(150, 0, 760);
+			session.moveGui(110 - edge, 0, 760);
+			assertNoIntent(session);
+			session.tick(880);
 			assertTrue(menu(session).menuId().endsWith(":inventory"));
-			assertInstanceOf(SelectorIntent.None.class, session.releaseIntent(761));
+			assertInstanceOf(SelectorIntent.None.class, session.releaseIntent(881));
 		}
 	}
 
 	@ParameterizedTest @CsvSource({"false,false", "true,false", "true,true"})
-	void forwardCarriesTheDepartureRowAcrossTheGutterButOnlyCountsExteriorTravel(boolean split, boolean reduced) {
+	void intentCarriesTheRevealedRowAcrossTheGutterButTimesOnlyExteriorFocus(boolean split, boolean reduced) {
 		@NotNull SpatialSelectorSession<@NotNull String> session = partialRow(true, reduced, 50);
-		session.tick(340);
+		session.tick(490);
+		assertRow(session, 7, 3, "k7");
 		if (split) {
 			@NotNull SpatialInventoryLayout panel = PANEL.layout(session.snapshot().inventoryView());
-			session.moveGui(panel.rowRight() - panel.centerX(), 0, 341);
+			session.moveGui(panel.rowRight() - panel.centerX(), 0, 510);
 			assertNoHit(session);
-			session.moveGui(panel.centerX() + panel.width() / 2 - panel.rowRight(), 0, 342);
+			assertEquals(7, buttons(session).intentIndex());
+			assertNull(buttons(session).intentDwell());
+			session.moveGui(panel.centerX() + panel.width() / 2 - panel.rowRight(), 0, 530);
 			assertNoHit(session);
-			session.moveGui(59.75, 0, 343); // The stroke starts at the outer edge, not the gutter.
-			assertTrue(menu(session).menuId().endsWith(":inventory"));
-			assertNoHit(session);
-			session.moveGui(0.25, 0, 344);
-		} else session.moveGui(140, 0, 344);
-		assertEquals("k7", session.snapshot().inventoryView().retainedRowKey());
-		assertEquals(new Point(240, 45), menu(session).parentOrigin());
-		assertEquals(new Point(380, 105), menu(session).origin());
-		session.scrollRows(1, 345);
-		session.tick(600);
+			assertNull(buttons(session).intentDwell());
+			session.moveGui(60, -5, 550);
+		} else session.moveGui(140, -5, 550);
+		assertIntentDwell(session, 7, 550);
+		session.tick(669);
+		assertFalse(session.isItemActive());
+		session.tick(670);
+		assertRowMenu(session, "k7", 380, 45);
+		session.scrollRows(1, 671);
+		session.tick(800);
 		assertRow(session, 7, 3, "k7");
 	}
 
-	@Test void freeForwardNativeScaleThreeSplitsOpenTheSameRowMenu() {
+	@Test void nativeScaleThreeSplitsLandOnTheSameArcAndWaitForDwell() {
 		NativeSelectorInput.@NotNull Frame frame = new NativeSelectorInput.Frame(7, 3600, 1800, 1200, 600, true, false);
 		// Absolute native x positions: 420, or 38 then 420 (deltas 38 and 382).
 		for (@NotNull @Unmodifiable List<@NotNull Double> samples : List.of(
 			List.of(420.0), List.of(38.0, 420.0))) {
 			@NotNull SpatialSelectorSession<@NotNull String> session = open(20);
+			session.moveGui(0, 5, 275); // k2 center, so the exact axial endpoint is on the arc.
 			assertEquals("k2", session.snapshot().inventory().selectedKey());
 			@NotNull NativeSelectorInput input = new NativeSelectorInput(session);
 			input.open();
 			input.prime(0, 0, frame);
 			long now = 280;
 			for (double x : samples) assertTrue(input.onMove(7, x, 0, frame, now++));
-			assertEquals("k2", session.snapshot().inventoryView().retainedRowKey());
-			assertTrue(menu(session).menuId().contains(":item:"), "Forward opens k2's row menu: " + samples);
+			assertIntentDwell(session, 2, now - 1);
+			session.tick(now + 118);
+			assertFalse(session.isItemActive());
+			session.tick(now + 119);
+			assertRowMenu(session, "k2", 380, 5);
 		}
 	}
 
-	@Test void freeForwardNativeNearMissStaysOnTheList() {
+	@Test void nativeJustShortOfTheHorizontalStrokeMayDwellButNeverDirectlyRelease() {
 		NativeSelectorInput.@NotNull Frame frame = new NativeSelectorInput.Frame(7, 3600, 1800, 1200, 600, true, false);
 		// Absolute native x positions: 419.999, or 38 then 419.999 (deltas 38 and 381.999).
 		for (@NotNull @Unmodifiable List<@NotNull Double> samples : List.of(
 			List.of(419.999), List.of(38.0, 419.999))) {
 			@NotNull SpatialSelectorSession<@NotNull String> session = open(20);
+			session.moveGui(0, 5, 275);
 			@NotNull NativeSelectorInput input = new NativeSelectorInput(session);
 			input.open();
 			input.prime(0, 0, frame);
 			long now = 280;
 			for (double x : samples) assertTrue(input.onMove(7, x, 0, frame, now++));
+			assertIntentDwell(session, 2, now - 1);
 			assertTrue(menu(session).menuId().endsWith(":inventory"));
 			assertNull(session.snapshot().inventoryView().retainedRowKey());
 			assertInstanceOf(SelectorIntent.None.class, session.releaseIntent(now));
@@ -1786,17 +2068,18 @@ class FreeInventorySessionIntegrationTest {
 		int direction = y > 0 ? 1 : -1;
 		session.tick(320);
 		assertWindow(session, 5 + direction * 0.06);
-		session.tick(2320);
-		assertWindow(session, 5 + direction * 0.21); // The two-second pause pays only 50 ms.
-		session.scrollRows(0.5, 2330);
-		double base = dx == -110 ? 5 : 5.5; // Only Back focus suppresses manual wheel input.
+		session.tick(490); // Still before any Back deadline, but long enough to exercise the frame cap.
+		assertWindow(session, 5 + direction * 0.21); // The pause pays only 50 ms.
+		assertEquals(dx == -81, session.snapshot().inventoryView().backAffordance().focused());
+		session.scrollRows(0.5, 500);
+		double base = dx == -81 ? 5 : 5.5; // (-1,-50) is inside Back; (-30,60) is not.
 		assertWindow(session, base + direction * 0.21);
-		session.tick(2370);
+		session.tick(540);
 		assertWindow(session, base + direction * 0.36);
 		assertEquals(new Point(240 + dx, y), session.snapshot().radial().pointer());
-		session.moveGui(-dx, 0, 2371);
-		session.moveGui(0, -y, 2372);
-		session.tick(2420);
+		session.moveGui(-dx, 0, 541);
+		session.moveGui(0, -y, 542);
+		session.tick(590);
 		assertWindow(session, base + direction * 0.36);
 	}
 
@@ -1869,16 +2152,113 @@ class FreeInventorySessionIntegrationTest {
 	}
 
 	@ParameterizedTest @ValueSource(booleans = {false, true})
-	void sideIntentFreezesTheSameDiagonalSampleButDoesNotRetainADirectHit(boolean back) {
+	void neitherSideFreezesTheCrossingDiagonalOrRetainsADirectHit(boolean back) {
 		@NotNull SpatialSelectorSession<@NotNull String> session = open(20);
 		session.scrollRows(1, 280);
 		session.moveGui(0, 25, 281);
 		int dx = back ? -110 : 110;
-		session.moveGui(dx, -80, 282);
-		assertEquals(new Point(240 + dx, 25), session.snapshot().radial().pointer());
+		session.moveGui(dx, -40, 282);
+		assertEquals(new Point(240 + dx, -15), session.snapshot().radial().pointer());
 		assertNoHit(session);
 		assertEquals(back, session.snapshot().inventoryView().backAffordance().focused());
+		if (!back) assertIntentDwell(session, 4, 282); // Still k4, not k2 beside the endpoint.
 		assertInstanceOf(SelectorIntent.None.class, session.releaseIntent(283));
+	}
+
+	private static @NotNull SpatialSelectorSession<@NotNull String> withTurns() {
+		@NotNull SpatialSelectorSettings settings = preferences();
+		settings.setGestureAwarenessEnabled(true);
+		settings.setBackGestureAwarenessDisabled(true); // The exception applies to Back alone.
+		return open(12, settings, PANEL, VIEW);
+	}
+
+	@Test void turnTimeStartsOnLeavingThePanelAndASplitOutboundSegmentCanFinishOutsideTheArc() {
+		@NotNull SpatialSelectorSession<@NotNull String> session = withTurns();
+		session.moveGui(0, 5, 275);
+		session.moveGui(81, 0, 300); // One exterior pixel starts the focus clock.
+		session.moveGui(59, 0, 330);
+		assertIntentDwell(session, 2, 300); // A real full stroke alone never enters.
+		session.moveGui(0, 4, 335);
+		assertFalse(session.isItemActive());
+		assertFalse(buttons(session).intentFocused());
+		assertNull(buttons(session).intentDwell());
+		session.moveGui(0, 4, 336);
+		assertRowMenu(session, "k2", 380, 5);
+		assertEquals(new Point(380, 13), session.radialSnapshot().pointer(), "carry both pieces, none of the approach");
+		assertInstanceOf(SelectorIntent.None.class, session.releaseIntent(337), "the offset is still inside the child deadzone");
+	}
+
+	@ParameterizedTest @CsvSource({
+		"true, 59, 335, 0, 12", "true, 55, 335, 5, 10", "true, 60, 334, 0, 12", "true, 60, 335, 0, 7",
+		"true, 60, 335, 10, 8", "true, 60, 335, -10, 8", "true, 60, 335, -15, 0", "false, 60, 335, 0, 30"})
+	void earlyIntentRequiresPriorStrokeTimeDistanceAngleAndAwareness(boolean gestures, int exterior, long at, int dx, int dy) {
+		@NotNull SpatialSelectorSession<@NotNull String> session = gestures ? withTurns() : open(12);
+		session.moveGui(80, 5, 275); // Neither the gutter nor the panel edge starts the turn clock.
+		session.moveGui(exterior, 0, 300);
+		assertFalse(session.isItemActive());
+		session.moveGui(dx, dy, at); // (±10,8) is only 38.7° from continuing or retracing.
+		assertFalse(session.isItemActive());
+		assertNoHit(session);
+		assertInstanceOf(SelectorIntent.None.class, session.releaseIntent(at + 1));
+	}
+
+	@ParameterizedTest @ValueSource(ints = {-9, 9})
+	void aTurnJustOverTheAngleThresholdCarriesTheActualSignedDeparture(int dx) {
+		@NotNull SpatialSelectorSession<@NotNull String> session = withTurns();
+		session.moveGui(0, 5, 275);
+		session.moveGui(140, 0, 300);
+		assertFalse(session.isItemActive());
+		session.moveGui(dx, 8, 335); // 41.6° from the nearer horizontal direction.
+		assertRowMenu(session, "k2", 380, 5);
+		assertEquals(new Point(380 + dx, 13), session.radialSnapshot().pointer());
+	}
+
+	@ParameterizedTest @ValueSource(booleans = {false, true})
+	void turnAngleUsesTheApproachFromTheRightEdgeNotTheRowCenter(boolean turn) {
+		@NotNull SpatialSelectorSession<@NotNull String> session = withTurns();
+		session.moveGui(80, 5, 280);
+		session.moveGui(60, 45, 300); // A slanted approach ends outside the semicircle.
+		assertFalse(session.isItemActive());
+		assertFalse(buttons(session).intentFocused());
+		session.moveGui(24, turn ? -24 : 48, 335); // Down is 27° from the approach but 46° from the row-center ray.
+		if (turn) {
+			assertRowMenu(session, "k2", 380, 5);
+			assertEquals(new Point(404, -19), session.radialSnapshot().pointer());
+			assertRelease(session, 336, "ref:k2", REQUEST);
+		} else {
+			assertFalse(session.isItemActive());
+			assertInstanceOf(SelectorIntent.None.class, session.releaseIntent(336));
+		}
+	}
+
+	@ParameterizedTest @CsvSource({"1,1", "1,8", "-1,1", "-1,8"})
+	void aStraightDiagonalClippedAtTheBottomCannotNavigateEitherSide(int side, int samples) {
+		@NotNull SpatialSelectorSettings settings = preferences();
+		settings.setGestureAwarenessEnabled(true);
+		@NotNull SpatialSelectorSession<@NotNull String> session = open(12, settings, PANEL, new Viewport(640, 240, -240, 0));
+		session.moveGui(side * 80, -2, 280);
+		session.moveGui(side * 60, 120, 300);
+		assertEquals(new Point(240 + side * 140, 118), session.radialSnapshot().pointer());
+		// Same 1:2 line in one callback or eight. Only one more vertical pixel fits on screen.
+		for (int i = samples; i > 0; i--) session.moveGui(side * 8.0 / samples, 16.0 / samples, 343 - i);
+		assertTrue(menu(session).menuId().endsWith(":inventory"));
+		assertEquals(new Point(240 + side * 148, 119), session.radialSnapshot().pointer());
+		assertNoHit(session);
+		assertInstanceOf(SelectorIntent.None.class, session.releaseIntent(343));
+	}
+
+	@ParameterizedTest @ValueSource(booleans = {false, true})
+	void screenOvershootCannotSupplyMissingApproachOrOutboundDistance(boolean clipApproach) {
+		@NotNull SpatialSelectorSession<@NotNull String> session = withTurns();
+		// Rightmost X=379 is one pixel short of the stroke. Alternatively, bottom Y=9 admits only four pixels.
+		session.constrainPointer(clipApproach ? new Viewport(640, 600, -60, 0) : new Viewport(1200, 600, -240, 290), 275);
+		session.moveGui(0, 5, 280);
+		session.moveGui(clipApproach ? 300 : 140, 0, 300);
+		assertIntentDwell(session, 2, 300);
+		session.moveGui(0, 40, 335);
+		assertEquals(clipApproach ? new Point(379, 45) : new Point(380, 9), session.radialSnapshot().pointer());
+		assertFalse(session.isItemActive());
+		assertInstanceOf(SelectorIntent.None.class, session.releaseIntent(336));
 	}
 
 	@ParameterizedTest
@@ -1894,39 +2274,48 @@ class FreeInventorySessionIntegrationTest {
 		retrace.moveGui(-150, 0, 280); // 70 actual exterior pixels on the midline.
 		assertEquals(shortcut, menu(retrace).menuId().endsWith(":content"));
 		if (!shortcut) {
-			retrace.tick(529);
+			assertFalse(retrace.snapshot().inventoryView().backAffordance().focused());
+			retrace.tick(530); // Beyond the arc there is no dwell, even after a full stroke.
 			assertTrue(retrace.inventoryPathActive());
-			retrace.tick(530);
+			retrace.moveGui(10, 0, 531);
+			assertEquals(531, Objects.requireNonNull(retrace.radialSnapshot().dwellWindow()).startMillis());
+			retrace.tick(780);
+			assertTrue(retrace.inventoryPathActive());
+			retrace.tick(781);
 			assertTrue(menu(retrace).menuId().endsWith(":content"));
 		}
 
 		@NotNull SpatialSelectorSession<@NotNull String> turn = open(10, settings, PANEL, VIEW);
 		turn.moveGui(0, 45, 280);
 		turn.moveGui(-150, 0, 281); // Outside the retrace corridor.
-		assertTrue(turn.snapshot().inventoryView().backAffordance().focused());
+		assertFalse(turn.snapshot().inventoryView().backAffordance().focused(), "shortcut evidence is not hover focus");
 		turn.moveGui(0, -20, 321);
 		assertEquals(shortcut, menu(turn).menuId().endsWith(":content"));
-		assertEquals(new Point(90, 45), turn.snapshot().radial().pointer(), "frozen Y is turn evidence, not pointer travel");
+		assertEquals(new Point(90, 25), turn.snapshot().radial().pointer(), "Back also uses the settled Y");
 		assertInstanceOf(SelectorIntent.None.class, turn.releaseIntent(322));
 
 		@NotNull SpatialSelectorSession<@NotNull String> cross = open(10, settings, PANEL, VIEW);
 		cross.moveGui(0, 45, 280);
 		cross.moveGui(-150, 0, 281);
-		cross.moveGui(300, -80, 321); // One potential Back turn that already reached Forward.
+		cross.moveGui(300, -80, 321); // One potential Back turn that already reached the other side.
 		assertTrue(menu(cross).menuId().endsWith(":inventory"), "the stroke began outside the rows, not on k4");
 		assertFalse(cross.snapshot().inventoryView().backAffordance().focused());
+		assertNoIntent(cross);
 		cross.moveGui(-150, 0, 322); // Re-enter a row before starting an actual departure.
-		assertRow(cross, 4, 0, "k4");
-		cross.moveGui(150, 0, 323);
+		assertRow(cross, 0, 0, "k0");
+		cross.moveGui(110, 0, 323);
 		if (intent) {
-			assertEquals("k4", cross.snapshot().inventoryView().retainedRowKey());
-			assertEquals(new Point(240, 45), menu(cross).parentOrigin());
+			assertIntentDwell(cross, 0, 323);
+			cross.tick(443);
+			assertRowMenu(cross, "k0", 380, -35);
 		} else {
+			assertNoIntent(cross);
+			cross.tick(443);
 			assertTrue(menu(cross).menuId().endsWith(":inventory"));
 			assertFalse(cross.snapshot().inventoryView().forwardAvailable());
 			assertNoHit(cross);
-			cross.moveGui(-150, 0, 324);
-			assertRelease(cross, 325, "ref:k4", ATTENTION);
+			cross.moveGui(-110, 0, 444);
+			assertRelease(cross, 445, "ref:k0", ATTENTION);
 		}
 	}
 
@@ -1934,72 +2323,120 @@ class FreeInventorySessionIntegrationTest {
 		@NotNull SpatialSelectorSession<@NotNull String> session = open(20);
 		session.scrollRows(3.25, 280);
 		session.moveGui(0, 40, 281);
-		session.moveGui(150, 0, 282);
-		assertEquals("k7", session.snapshot().inventoryView().retainedRowKey());
-		assertEquals(new Point(240, 40), menu(session).parentOrigin());
-		session.moveGui(-100, -100, 290);
+		hoverIntoItem(session, 282);
+		assertRowMenu(session, "k7", 380, 40);
+		session.moveGui(-100, -40, 410);
 		assertEquals(new Point(280, 0), session.snapshot().radial().pointer());
-		session.tick(540);
+		session.tick(660);
 		assertEquals(new Point(280, 0), menu(session).origin());
 		assertEquals(new Point(280, 40), session.snapshot().radial().pointer());
 		assertRow(session, 7, 3.25, "k7");
-		session.scrollRows(0.25, 541);
-		session.moveGui(0, -20, 542);
+		session.scrollRows(0.25, 661);
+		session.moveGui(-110, -20, 662);
+		assertTrue(session.snapshot().inventoryView().backAffordance().focused());
+		assertNull(session.radialSnapshot().dwellWindow());
+		session.tick(912);
+		assertTrue(session.inventoryPathActive(), "neither rebasing nor scrolling rearms held Back");
+		session.moveGui(110, 0, 913);
 		assertRow(session, 6, 3.5, "k6");
 		assertEquals(new Point(280, 20), session.snapshot().radial().pointer());
-		session.moveGui(-150, 0, 543);
-		session.tick(793);
-		assertTrue(session.inventoryPathActive(), "neither rebase, scrolling nor vertical movement rearms held Back");
-		session.moveGui(150, 0, 794);
-		session.moveGui(-150, 0, 795);
-		session.tick(1045);
+		session.moveGui(-110, 0, 914);
+		session.tick(1164);
 		assertFalse(session.inventoryPathActive());
 		assertTrue(session.snapshot().inventory().entries().isEmpty());
-		assertEquals(new Point(130, 20), menu(session).origin());
+		assertEquals(new Point(170, 20), menu(session).origin());
 		assertEquals(menu(session).origin(), session.snapshot().radial().pointer());
+		session.moveGui(-80, 80, 1165); // Details Back points at its parent, along 225°.
+		session.tick(1415);
+		assertTrue(menu(session).menuId().endsWith(":content"), "the latch is shared with radial menus");
+		session.moveGui(80, -80, 1416);
+		session.moveGui(-80, 80, 1417);
+		session.tick(1667);
+		assertEquals(1, session.radialSnapshot().menus().size());
+	}
+
+	@Test void continuingTheRowRetraceBeyondTheListArcCannotPopTwoLevels() {
+		@NotNull SpatialSelectorSettings settings = preferences();
+		settings.setGestureAwarenessEnabled(true);
+		@NotNull SpatialSelectorSession<@NotNull String> session = open(12, settings, PANEL, VIEW);
+		hoverIntoItem(session, 280);
+		session.moveGui(-70, 0, 401);
+		assertTrue(menu(session).menuId().endsWith(":inventory"));
+		assertRow(session, 2, 0, "k2");
+		session.moveGui(-150, 0, 402); // A complete list retrace, but still the same held Back.
+		assertTrue(menu(session).menuId().endsWith(":inventory"));
+		session.moveGui(150, 0, 403);
+		assertRow(session, 2, 0, "k2");
+		session.moveGui(-150, 0, 404);
+		assertTrue(menu(session).menuId().endsWith(":content"));
+	}
+
+	@ParameterizedTest @ValueSource(booleans = {false, true})
+	void pingOnlyFreeKeepsBackLeftAndIntentRightWhenTheListOpensLeftOfDetails(boolean back) {
+		@NotNull SpatialSelectorSettings settings = preferences();
+		settings.setInventoryInteractionMode(InventoryInteractionMode.FREE);
+		@NotNull SpatialSelectorSession<@NotNull String> session = details(batch(1, false, items(5)), settings, PANEL, VIEW);
+		session.moveGui(-10, -65, 150);
+		session.tick(270);
+		assertEquals(new Point(70, -145), menu(session).origin());
+		assertTrue(menu(session).parentOrigin().x() > menu(session).origin().x());
+		assertTrue(session.snapshot().inventoryView().backLeft());
+		session.moveGui(back ? -110 : 110, 0, 280);
+		if (back) {
+			assertTrue(session.snapshot().inventoryView().backAffordance().focused());
+			session.tick(530);
+			assertTrue(menu(session).menuId().endsWith(":content"));
+		} else {
+			assertIntentDwell(session, 2, 280);
+			session.tick(400);
+			assertEquals("k2", session.snapshot().inventoryView().retainedRowKey());
+			assertEquals(new Point(70, -140), menu(session).parentOrigin());
+			assertEquals(new Point(210, -140), menu(session).origin());
+		}
 	}
 
 	@Test void shrinkingThePanelUnderAnOpenMenuKeepsTheRowFullyVisibleAndBackReturnsToItsCenter() {
 		@NotNull SpatialSelectorSession<@NotNull String> session = open(20);
 		session.scrollRows(3.25, 280);
 		session.moveGui(0, 40, 281);
-		session.moveGui(150, 0, 282);
+		hoverIntoItem(session, 282);
 		assertEquals("k7", session.snapshot().inventoryView().retainedRowKey());
 		@NotNull Point anchor = new Point(240, 40);
 		assertEquals(anchor, menu(session).parentOrigin());
 		@NotNull ListGeometry shorter = new ListGeometry(4, 160, 20, 20, 10, 60);
-		session.updateListGeometry(shorter, 283);
+		session.updateListGeometry(shorter, 403);
 		// With only four slots, the nearest window containing all of k7 is [4,8).
 		assertRow(session, 7, 4, "k7");
 		@NotNull SpatialInventoryLayout retained = shorter.layout(session.snapshot().inventoryView());
 		assertEquals(1, retained.visibleFraction(7));
 		assertEquals(anchor, menu(session).parentOrigin());
 		assertEquals(anchor.y(), retained.rowCenterY(7));
-		session.moveGui(-100, -100, 290);
-		session.tick(540);
+		session.moveGui(-100, -40, 410);
+		session.tick(660);
 		assertTrue(menu(session).menuId().endsWith(":inventory"));
 		assertEquals(new Point(280, 35), session.snapshot().radial().pointer());
 		assertRow(session, 7, 4, "k7");
-		session.tick(590);
+		session.tick(710);
 		assertRow(session, 7, 4, "k7"); // The pointer did not land in the footer and start edge scrolling.
-		assertRelease(session, 591, "ref:k7", REQUEST);
+		assertRelease(session, 711, "ref:k7", REQUEST);
 	}
 
-	@Test void clippingThePointerClearsPhysicalTurnEvidenceButNotEarnedBackDwell() {
+	@ParameterizedTest @ValueSource(booleans = {false, true})
+	void clippingThePointerClearsPhysicalTurnEvidenceButNotContinuousBackDwell(boolean inside) {
 		@NotNull SpatialSelectorSettings settings = preferences();
 		settings.setGestureAwarenessEnabled(true);
 		@NotNull SpatialSelectorSession<@NotNull String> session = open(12, settings, PANEL, VIEW);
 		session.moveGui(0, 45, 280);
-		session.moveGui(-150, 0, 281);
-		assertTrue(session.snapshot().inventoryView().backAffordance().focused());
+		session.moveGui(inside ? -110 : -150, 0, 281);
+		assertEquals(inside, session.snapshot().inventoryView().backAffordance().focused());
 		session.constrainPointer(new Viewport(1200, 200, -240, 69), 320); // Clip Y to 30, still off the midline.
-		assertEquals(new Point(90, 30), session.snapshot().radial().pointer());
+		assertEquals(new Point(inside ? 130 : 90, 30), session.snapshot().radial().pointer());
 		session.moveGui(0, -20, 321);
 		session.tick(530);
 		assertTrue(session.inventoryPathActive(), "the old corner cannot qualify after a physical discontinuity");
 		assertNoHit(session);
 		session.tick(531);
-		assertTrue(menu(session).menuId().endsWith(":content"), "the original stroke still owns the deadline");
+		assertEquals(inside, menu(session).menuId().endsWith(":content"), "only continuous focus owns the deadline");
 	}
 
 	private static @NotNull SpatialSelectorSession<@NotNull String> openInventoryBesideLevel(int entryDy) {
@@ -2034,14 +2471,14 @@ class FreeInventorySessionIntegrationTest {
 
 	@ParameterizedTest @CsvSource({"0, 0", "1, 0", "0, -1"})
 	void unreachableProgrammaticReturnCannotReleaseThePropertyUnderTheOldListPointer(int horizontalWheel, int freshY) {
-		@NotNull SpatialSelectorSession<@NotNull String> session = openInventoryBesideLevel(0);
-		session.constrainPointer(new Viewport(1200, 600, -380, 80), 280);
+		@NotNull SpatialSelectorSession<@NotNull String> session = openInventoryBesideLevel(-220);
+		session.constrainPointer(new Viewport(1200, 600, -380, 300), 280);
 		// Relative to Details, reachable X starts at +60. The entire radius-20 return circle is offscreen.
-		session.constrainPointer(new Viewport(480, 600, -380, 80), 281);
-		session.moveGui(0, -130, 290);
-		session.moveGui(-200, 0, 291);
+		session.constrainPointer(new Viewport(480, 600, -380, 300), 281);
+		session.moveGui(0, -15, 290);
+		session.moveGui(-130, 0, 291);
 		assertTrue(session.snapshot().inventoryView().backAffordance().focused());
-		assertEquals(new Point(180, -210), session.snapshot().radial().pointer());
+		assertEquals(new Point(250, -315), session.snapshot().radial().pointer()); // (+170,-235) is inside Level.
 		revokeLastInventoryGroup(session);
 		if (horizontalWheel != 0) {
 			@NotNull NativeSelectorInput input = new NativeSelectorInput(session);
@@ -2104,30 +2541,28 @@ class FreeInventorySessionIntegrationTest {
 	@ParameterizedTest @ValueSource(booleans = {false, true})
 	void rowMenuKeepsItsAnchorThroughReorderAndResizeButRevalidatesItsReferenceAndPermissions(boolean revoke) {
 		@NotNull SpatialSelectorSession<@NotNull String> session = open(10);
-		session.moveGui(150, 0, 280);
-		assertEquals(new Point(240, 5), menu(session).parentOrigin());
-		assertTrue(session.updateContent(batch(2, false, List.of(item("hot", 5000))), 281));
+		hoverIntoItem(session, 280);
+		assertRowMenu(session, "k2", 380, 5);
+		assertTrue(session.updateContent(batch(2, false, List.of(item("hot", 5000))), 401));
 		assertRow(session, 3, 1, "k2");
-		session.updateListGeometry(new ListGeometry(2, 200, 20, 24, 10, 70), 282);
-		assertTrue(session.updateContent(policy(3, List.of(ATTENTION)), 283));
+		session.updateListGeometry(new ListGeometry(2, 200, 20, 24, 10, 70), 402);
+		assertTrue(session.updateContent(policy(3, List.of(ATTENTION)), 403));
 		assertRow(session, 3, 2, "k2");
-		assertEquals("k2", session.snapshot().inventoryView().retainedRowKey());
-		assertEquals(new Point(240, 5), menu(session).parentOrigin());
-		assertEquals(new Point(410, 75), menu(session).origin());
+		assertRowMenu(session, "k2", 410, 5);
 		assertEquals(List.of(ATTENTION.displayKey()), menu(session).choices().stream().filter(choice -> !choice.back())
 			.map(SpatialController.ChoiceView::label).toList());
-		session.moveGui(100, 50, 284); // Away from Back into the one remaining annotation.
+		session.moveGui(100, 50, 404); // Away from Back into the one remaining annotation.
 		if (!revoke) {
-			assertRelease(session, 285, "renewed:3", ATTENTION);
+			assertRelease(session, 405, "renewed:3", ATTENTION);
 			return;
 		}
-		assertTrue(session.updateContent(policy(4, List.of()), 285));
+		assertTrue(session.updateContent(policy(4, List.of()), 405));
 		assertTrue(menu(session).menuId().endsWith(":inventory"));
 		assertEquals(new Point(240, 0), menu(session).origin(), "programmatic return is not a user translation");
 		assertEquals("k2", session.snapshot().inventoryView().rows().get(3).key(), "loss of permission is not loss of identity");
 		assertNoHit(session);
 		assertFalse(session.snapshot().inventoryView().forwardAvailable());
-		assertInstanceOf(SelectorIntent.None.class, session.releaseIntent(286));
+		assertInstanceOf(SelectorIntent.None.class, session.releaseIntent(406));
 	}
 
 	@Test void disabledContentIntentDoesNotBorrowAttentionFromAnotherLane() {
@@ -2137,11 +2572,13 @@ class FreeInventorySessionIntegrationTest {
 		assertTrue(session.snapshot().inventoryView().selectedRowCommittable());
 		assertTrue(session.updateContent(policy(2, List.of(REQUEST)), 280));
 		assertFalse(session.snapshot().inventoryView().selectedRowCommittable());
-		session.moveGui(150, 0, 281);
+		session.moveGui(110, 0, 281);
+		assertNoIntent(session);
+		session.tick(401);
 		assertTrue(menu(session).menuId().endsWith(":inventory"));
-		session.moveGui(-150, 0, 282);
+		session.moveGui(-110, 0, 402);
 		assertRow(session, 2, 0, "k2"); // Release on the unauthorized item, not outside the panel.
-		assertInstanceOf(SelectorIntent.None.class, session.releaseIntent(283));
+		assertInstanceOf(SelectorIntent.None.class, session.releaseIntent(403));
 	}
 
 	@ParameterizedTest @ValueSource(booleans = {false, true})
@@ -2159,7 +2596,7 @@ class FreeInventorySessionIntegrationTest {
 			assertRelease(session, 283, "ref:replacement", REQUEST);
 			return;
 		}
-		session.moveGui(-150, 0, 284);
+		session.moveGui(-110, 0, 284);
 		session.tick(534);
 		assertFalse(session.inventoryPathActive());
 		session.moveGui(160, 0, 535);
@@ -2169,36 +2606,41 @@ class FreeInventorySessionIntegrationTest {
 		assertRelease(session, 656, "ref:k2", REQUEST);
 	}
 
-	@Test void replacingTheDepartureRowDuringASplitForwardStrokeCannotEnterEitherMenu() {
-		@NotNull SpatialSelectorSession<@NotNull String> session = open(12);
-		session.moveGui(110, 0, 280);
-		assertNoHit(session);
+	@Test void replacingTheDepartureRowDuringAStrokeCannotTransferDwellOrTurnToEitherMenu() {
+		@NotNull SpatialSelectorSession<@NotNull String> session = withTurns();
+		session.moveGui(140, 5, 280);
+		assertIntentDwell(session, 2, 280);
 		assertTrue(session.updateContent(batch(2, true, List.of(item("other", 4))), 281));
-		session.moveGui(40, 0, 282);
+		assertNoIntent(session);
+		assertTrue(session.updateContent(batch(3, true, items(12)), 282));
+		session.moveGui(0, 20, 320);
+		assertNoIntent(session);
+		session.moveGui(0, -20, 321);
+		session.tick(500);
 		assertTrue(menu(session).menuId().endsWith(":inventory"));
-		assertInstanceOf(SelectorIntent.None.class, session.releaseIntent(283));
+		assertInstanceOf(SelectorIntent.None.class, session.releaseIntent(501));
 	}
 
 	@ParameterizedTest @ValueSource(booleans = {false, true})
 	void aRevokedMenuCannotSubmitItsOldActionWhenTheSameKeyReappears(boolean freshHit) {
 		@NotNull SpatialSelectorSession<@NotNull String> session = open(12);
-		session.moveGui(150, 0, 280);
+		hoverIntoItem(session, 280);
 		assertEquals("k2", session.snapshot().inventoryView().retainedRowKey());
-		session.moveGui(100, 50, 281);
+		session.moveGui(100, 50, 401);
 		assertNotNull(menu(session).focusId());
-		assertTrue(session.updateContent(batch(2, true, List.of()), 282));
+		assertTrue(session.updateContent(batch(2, true, List.of()), 402));
 		assertTrue(menu(session).menuId().endsWith(":inventory"));
 		assertNoHit(session);
-		assertTrue(session.updateContent(batch(3, false, items(12)), 283));
+		assertTrue(session.updateContent(batch(3, false, items(12)), 403));
 		assertNull(session.snapshot().inventoryView().retainedRowKey());
 		assertNoHit(session);
 		if (!freshHit) {
-			assertInstanceOf(SelectorIntent.None.class, session.releaseIntent(284));
+			assertInstanceOf(SelectorIntent.None.class, session.releaseIntent(404));
 			return;
 		}
-		session.moveGui(-240, 0, 284);
-		session.moveGui(0, -160, 285); // From the former leaf at Y=115 to the inclusive top edge.
+		session.moveGui(-240, 0, 404);
+		session.moveGui(0, -100, 405); // From the former leaf at Y=55 to the inclusive top edge.
 		assertRow(session, 0, 0, "k0");
-		assertRelease(session, 286, "ref:k0", REQUEST);
+		assertRelease(session, 406, "ref:k0", REQUEST);
 	}
 }

@@ -54,8 +54,8 @@ import nx.pingwheel.common.render.WheelRenderAttempt.Stage;
  * origin — one divider per true shared sector boundary, from the frozen
  * deadzone circle to that menu's backdrop outer radius, plus a closed circle at
  * the frozen deadzone radius and, for the active menu when the two differ, a
- * concentric closed circle at the frozen entry stroke. A bearing still only
- * positions a node along a straight guide line.
+ * concentric closed circle at the frozen entry stroke. Free hover navigation
+ * marks the outward half of that stroke at each available panel-side control.
  *
  * <p>Wheel opacity governs only the sector underlay; target opacity governs
  * every text-bearing frame together with its label and external name preview.
@@ -491,8 +491,7 @@ public final class SpatialOverlayRenderer {
 			this(width, height, Component.literal(position), status, null);
 		}
 	}
-	record FooterPaint(double width, double height, boolean backLeft, boolean forwardAvailable,
-		@Nullable InventoryGeometry geometry) implements Paint {}
+	record FooterPaint(double width, double height, boolean backLeft, @Nullable InventoryGeometry geometry) implements Paint {}
 	/** Navigation paint, never a fabricated radial choice, follower, or release candidate. */
 	@NotNullByDefault
 	sealed interface InventorySidePaint extends Paint permits InventoryBackPaint, InventoryIntentPaint {
@@ -559,11 +558,8 @@ public final class SpatialOverlayRenderer {
 			this(boundaries, deadzoneRadius, strokeRadius, null);
 		}
 
-		/**
-		 * Closed circle at the frozen deadzone radius. Runtime keys store just the
-		 * radius; tessellate only when paint needs the chords.
-		 */
-		@Unmodifiable List<GuideLine> circle() {
+		/** A radial deadzone circle or the explicit chords of a Free side's outward arc. */
+		@NotNull @Unmodifiable List<@NotNull GuideLine> circle() {
 			return explicitCircle != null ? explicitCircle : circleSegments(deadzoneRadius);
 		}
 
@@ -1066,7 +1062,7 @@ public final class SpatialOverlayRenderer {
 				painter.lineHeight(), style.inventoryTextScale(), style.inventoryMaxWidthFraction(), style.inventoryMaxHeightFraction(),
 				inventoryWidths(inventory, painter::width), attempt);
 			@Nullable FreeListAnchor freeList = inventory != null && inventory.open() && inventory.free()
-				? new FreeListAnchor(inventory.listKey(), inventory.axisX() + (inventory.backLeft() ? 0.5 : -0.5) * metrics.width(),
+				? new FreeListAnchor(inventory.listKey(), inventory.axisX() + metrics.width() / 2.0,
 					inventory.glideBaseY()) : null;
 			// Same-width discovery can change the occupied height or move the retained
 			// key to another index without changing capacity or the menu's origin.
@@ -1107,7 +1103,7 @@ public final class SpatialOverlayRenderer {
 			double ownerOffsetY = geometryShiftY + viewY;
 			@Nullable String listOwner = listActive && inventory.retainedRowKey() == null ? inventory.listKey() : null;
 			@Nullable String listBackId = listOwner == null ? null : activeMenu + ":back";
-			SpatialInventoryView.@Nullable Buttons buttons = listOwner == null ? null : inventory.buttons();
+			SpatialInventoryView.@Nullable Buttons buttons = listOwner == null || !inventory.free() ? null : inventory.buttons();
 			boolean intentFocused = listOwner != null && !inventory.backAffordance().focused()
 				&& (buttons != null ? buttons.intentIndex() >= 0 && buttons.intentFocused()
 					: mappedList && inventory.forwardAvailable() && inventory.mapping().intentFocused());
@@ -1117,7 +1113,7 @@ public final class SpatialOverlayRenderer {
 			SpatialController.@Nullable DwellWindow dwell = intentFocused ? (buttons == null ? inventory.mapping().intentDwell() : buttons.intentDwell())
 				: radial == null ? null : radial.dwellWindow();
 			boolean hoverAllowed = radial == null || radial.hoverAllowed();
-			// A button can change rows between paints. Never transfer a withdrawn dwell to the new candidate.
+			// In either Free mode Intent can change rows between paints. Never carry withdrawn ink to another row.
 			branchProgress.begin(hoverAllowed ? radial : null, listOwner, dwellFocus, dwell, relayout, nowNanos,
 				style.reduceMotion() || buttons != null);
 			if (radial != null && radial.active()) {
@@ -1236,11 +1232,11 @@ public final class SpatialOverlayRenderer {
 				var displayed = data instanceof IceShards ? state
 					: new SpatialOverlayTransitions.State<>(state.key(), displayX, displayY,
 						state.scale(), state.alpha(), state.present(), data, state.backgroundAlpha());
-				if (state.present() && state.data() instanceof GuidePaint) {
-					// A guide is the actual frozen interaction boundary, not a moving
-					// node. Fade it at its current menu origin without scaling its radius.
-					String guideOwner = state.key().owner();
-					var menu = radial.menus().stream().filter(value -> value.menuId().equals(guideOwner)).findFirst().orElseThrow();
+				if (state.present() && state.data() instanceof GuidePaint guide && guide.explicitCircle() == null) {
+					// Snap radial guides to their logical menu. Explicit Free arcs already use the panel's hit geometry.
+					@NotNull String guideOwner = state.key().owner();
+					SpatialController.@NotNull MenuView menu = radial.menus().stream()
+						.filter((SpatialController.@NotNull MenuView value) -> value.menuId().equals(guideOwner)).findFirst().orElseThrow();
 					displayed = new SpatialOverlayTransitions.State<>(state.key(), centerX + menu.origin().x() + viewX,
 						centerY + menu.origin().y() + viewY, 1.0, state.alpha(), true, state.data(), state.backgroundAlpha());
 				}
@@ -1998,16 +1994,24 @@ public final class SpatialOverlayRenderer {
 	 * exactly to the first vertex; a non-positive or non-finite radius yields no
 	 * segments.
 	 */
-	static @Unmodifiable List<GuideLine> circleSegments(double radius) {
+	static @NotNull @Unmodifiable List<@NotNull GuideLine> circleSegments(double radius) {
+		return arcSegments(radius, 0, GUIDE_CIRCLE_SAMPLES);
+	}
+
+	/** The full circle or either half, with both ends of each semicircle exactly on its diameter. */
+	private static @NotNull @Unmodifiable List<@NotNull GuideLine> arcSegments(double radius, int first, int end) {
 		if (!(radius > 0.0) || !Double.isFinite(radius)) {
 			return List.of();
 		}
-		List<GuideLine> segments = new ArrayList<>(GUIDE_CIRCLE_SAMPLES);
-		for (int i = 0; i < GUIDE_CIRCLE_SAMPLES; i++) {
-			double startRadians = TWO_PI * i / GUIDE_CIRCLE_SAMPLES;
-			double endRadians = i + 1 == GUIDE_CIRCLE_SAMPLES ? 0.0 : TWO_PI * (i + 1) / GUIDE_CIRCLE_SAMPLES;
-			segments.add(new GuideLine(Math.sin(startRadians) * radius, -Math.cos(startRadians) * radius,
-				Math.sin(endRadians) * radius, -Math.cos(endRadians) * radius));
+		@NotNull List<@NotNull GuideLine> segments = new ArrayList<>(end - first);
+		double x = 0.0, y = first == 0 ? -radius : radius;
+		for (int i = first + 1; i <= end; i++) {
+			double radians = TWO_PI * i / GUIDE_CIRCLE_SAMPLES;
+			double nextX = i % (GUIDE_CIRCLE_SAMPLES / 2) == 0 ? 0.0 : Math.sin(radians) * radius;
+			double nextY = -Math.cos(radians) * radius;
+			segments.add(new GuideLine(x, y, nextX, nextY));
+			x = nextX;
+			y = nextY;
 		}
 		return List.copyOf(segments);
 	}
@@ -2064,12 +2068,13 @@ public final class SpatialOverlayRenderer {
 				layout.centerX(), y + 8.0, panel);
 		}
 		// A retained resource keeps the panel but hands navigation back to the radial menu.
-		if (view.retainedRowKey() == null && view.buttons() == null) {
-			@NotNull InventoryBackLayout back = inventoryBackLayout(layout, painter, style, view.backLeft());
+		if (view.retainedRowKey() == null && !view.clickButtons()) {
+			boolean backLeft = view.free() || view.backLeft();
+			@NotNull InventoryBackLayout back = inventoryBackLayout(layout, painter, style, backLeft);
 			boolean focused = listActive && view.backAffordance().focused();
 			add(targets, new VisualKey("inventory-back-sector", owner, ""), back.originX(), y, 1.0, 1.0,
 				backgroundCoverage(SECTOR_BACKGROUND_PERCENT, focused ? SECTOR_FOCUSED_GAIN : 1.0, 1.0),
-				back.originX(), y, new InventoryBackSectorPaint(back.radius(), view.backLeft() ? 180.0 : 0.0, source));
+				back.originX(), y, new InventoryBackSectorPaint(back.radius(), backLeft ? 180.0 : 0.0, source));
 			add(targets, new VisualKey("inventory-back", owner, ""), back.frameX(), y, 1.0, 1.0,
 				backgroundCoverage(BOX_BACKGROUND_PERCENT, 1.0, 1.0), back.frameX(), y,
 				new InventoryBackPaint(Component.translatable(SpatialInventoryLayout.BACK), back.frame(),
@@ -2112,7 +2117,7 @@ public final class SpatialOverlayRenderer {
 					1.0, state.alpha(), state.present(), panel, state.backgroundAlpha());
 				states.set(i, state);
 			} else if (state.present() && source.view().retainedRowKey() != null && Double.isFinite(source.view().selectedRowCenterY())) {
-				// Forward and discovery can share the first menu frame, even at full scale.
+				// Keep the row level with its menu even if discovery changes the first menu frame.
 				double anchor = source.view().selectedRowCenterY();
 				double y = height / 2 + anchor + (layout.centerY() - anchor) * state.scale();
 				state = new SpatialOverlayTransitions.State<>(state.key(), state.x(), y, state.scale(), state.alpha(), true, panel,
@@ -2120,6 +2125,11 @@ public final class SpatialOverlayRenderer {
 				states.set(i, state);
 			}
 			addInventoryContents(states, source, state);
+			SpatialInventoryView.@Nullable Buttons buttons = source.view().buttons();
+			if (source.view().free() && buttons != null && buttons.hoverRadius() > 0 && source.view().retainedRowKey() == null) {
+				attempt.plan(Stage.INVENTORY_LAYOUT);
+				addFreeSides(states, state, source, buttons, painter, style);
+			}
 		}
 	}
 
@@ -2161,17 +2171,52 @@ public final class SpatialOverlayRenderer {
 				view.free() ? visible * panel.alpha() * opacity.background() : 0.0));
 		}
 		SpatialInventoryView.@Nullable Buttons buttons = view.buttons();
-		if (buttons != null && retained == null) {
+		if (buttons != null && view.clickButtons() && retained == null) {
 			addInventoryButton(states, panel, source, layout.backButton(source.sizes()), true, view.backAffordance().focused());
-			if (layout.visibleFraction(buttons.intentIndex()) > 0) {
-				addInventoryButton(states, panel, source, layout.intentButton(source.sizes(), buttons.intentIndex()), false,
-					buttons.intentFocused() && !view.backAffordance().focused());
+			SpatialInventoryLayout.@NotNull Button intent = layout.intentButton(source.sizes(), buttons.intentIndex());
+			if (Double.isFinite(intent.centerY())) {
+				addInventoryButton(states, panel, source, intent, false, buttons.intentFocused() && !view.backAffordance().focused());
 			}
 		} else if (!view.free() && retained == null) addMappingRail(states, source, panel);
 		double footerY = panel.y() + (layout.height() - layout.footerHeight()) * scale / 2.0;
-		boolean forward = buttons == null && view.free() && retained == null && view.forwardAvailable();
 		states.add(new SpatialOverlayTransitions.State<>(new VisualKey("footer", owner, ""), panel.x(), footerY, scale,
-			panel.alpha(), panel.present(), new FooterPaint(layout.width(), layout.footerHeight(), view.backLeft(), forward, source), 0.0));
+			panel.alpha(), panel.present(), new FooterPaint(layout.width(), layout.footerHeight(), view.backLeft(), source), 0.0));
+	}
+
+	/** Share Back's appearance fade, but never interpolate the guides or Intent from a previous row's position. */
+	private static void addFreeSides(@NotNull List<SpatialOverlayTransitions.@NotNull State<@NotNull VisualKey, @NotNull Paint>> states,
+		SpatialOverlayTransitions.@NotNull State<@NotNull VisualKey, @NotNull Paint> panel, @NotNull InventoryGeometry source,
+		SpatialInventoryView.@NotNull Buttons buttons, @NotNull FramePainter painter, @NotNull Style style) {
+		@NotNull SpatialInventoryView view = source.view();
+		SpatialOverlayTransitions.@Nullable State<@NotNull VisualKey, @NotNull Paint> back = states.stream()
+			.filter((SpatialOverlayTransitions.@NotNull State<@NotNull VisualKey, @NotNull Paint> state) ->
+				state.data() instanceof InventoryBackPaint && state.present() == panel.present() && state.key().owner().equals(view.listKey()))
+			.findFirst().orElse(null);
+		if (back == null) return;
+		@NotNull SpatialInventoryLayout layout = source.layout();
+		double dx = panel.x() - layout.centerX(), dy = panel.y() - layout.centerY();
+		addSideArc(states, back, layout.backZone(buttons.hoverRadius()), dx, dy);
+		SpatialInventoryLayout.@NotNull SideZone zone = layout.intentZone(buttons.intentIndex(), buttons.hoverRadius());
+		if (!Double.isFinite(zone.centerY())) return;
+		addSideArc(states, back, zone, dx, dy);
+		@NotNull Component label = Component.translatable(INVENTORY_INTENT);
+		@NotNull NodeLayout frame = nodeLayout(painter.width(label), painter.lineHeight(), style.optionTextScale());
+		boolean focused = source.listActive() && buttons.intentFocused() && !view.backAffordance().focused();
+		@NotNull InventoryIntentPaint intent = new InventoryIntentPaint(label, frame, focused, source.restingProgress(),
+			WheelBranchTitle.UP_RIGHT, source);
+		states.add(new SpatialOverlayTransitions.State<>(new VisualKey("inventory-intent", view.listKey(), INVENTORY_INTENT),
+			panel.x() + sideOffset(layout, frame, false), dy + zone.centerY(), back.scale(), back.alpha(), panel.present(), intent,
+			backgroundCoverage(BOX_BACKGROUND_PERCENT, focused ? BOX_FOCUSED_GAIN : 1.0, back.alpha())));
+	}
+
+	private static void addSideArc(@NotNull List<SpatialOverlayTransitions.@NotNull State<@NotNull VisualKey, @NotNull Paint>> states,
+		SpatialOverlayTransitions.@NotNull State<@NotNull VisualKey, @NotNull Paint> back,
+		SpatialInventoryLayout.@NotNull SideZone zone, double dx, double dy) {
+		int first = zone.left() ? GUIDE_CIRCLE_SAMPLES / 2 : 0;
+		@NotNull GuidePaint guide = new GuidePaint(List.of(), arcSegments(zone.radius(), first, first + GUIDE_CIRCLE_SAMPLES / 2));
+		@NotNull VisualKey key = new VisualKey("inventory-guide", back.key().owner(), zone.left() ? "back" : INVENTORY_INTENT);
+		states.add(new SpatialOverlayTransitions.State<>(key, dx + zone.centerX(), dy + zone.centerY(), 1.0, back.alpha(),
+			back.present(), guide, 0.0));
 	}
 
 	/** Like a Free row, a button takes its entire pose from the current panel, never a previous candidate's transition. */
@@ -2301,8 +2346,9 @@ public final class SpatialOverlayRenderer {
 			dx += sideOffset(next, frame, left) - sideOffset(previous, intent.frame(), left);
 			paint = new InventoryIntentPaint(intent.label(), frame, intent.focused(), source.restingProgress(), intent.branchTitle(), source);
 		} else {
-			@NotNull InventoryBackLayout oldBack = inventoryBackLayout(previous, painter, style, source.view().backLeft());
-			@NotNull InventoryBackLayout nextBack = inventoryBackLayout(next, painter, style, source.view().backLeft());
+			boolean backLeft = source.view().free() || source.view().backLeft();
+			@NotNull InventoryBackLayout oldBack = inventoryBackLayout(previous, painter, style, backLeft);
+			@NotNull InventoryBackLayout nextBack = inventoryBackLayout(next, painter, style, backLeft);
 			if (paint instanceof InventoryBackPaint value) {
 				dx = nextBack.frameX() - oldBack.frameX();
 				paint = new InventoryBackPaint(value.label(), nextBack.frame(), value.back(), source.restingProgress(), source);
@@ -2366,9 +2412,9 @@ public final class SpatialOverlayRenderer {
 	}
 
 	/**
-	 * Sole renderer-owned clearance metric: the distance from the inventory
-	 * panel's forward edge to the item menu's centre at which the item menu's
-	 * geometry and its toward-panel Back frame stay clear of the panel.
+	 * Horizontal distance from the inventory panel's right edge to the item menu's
+	 * centre at the selected row's height. Back points directly left, so its full
+	 * centre distance contributes to the clearance, not a diagonal projection.
 	 *
 	 * <p>One bound is the outer sector radius conservatively extended by the
 	 * selected push and multiplied by {@link #CLEARANCE_OUTER_FACTOR}. The other
@@ -2503,7 +2549,7 @@ public final class SpatialOverlayRenderer {
 				int left = frame.left(), right = frame.right(), top = frame.top(), bottom = frame.bottom();
 				int textColor = side.focused() ? TEXT_COLOR : TEXT_DIMMED_COLOR;
 				@Nullable WheelBranchTitle stack = side instanceof InventoryIntentPaint intent ? intent.branchTitle() : null;
-				boolean highlighted = side.focused() && (stack != null || side.geometry().view().buttons() != null);
+				boolean highlighted = side.focused() && (stack != null || side.geometry().view().clickButtons());
 				batch.fill(left, top, right, bottom,
 					withBackgroundAlpha(highlighted ? NODE_SELECTED_BACKGROUND : NODE_BACKGROUND,
 						state.backgroundAlpha(), style.targetOpacityPercent()));
@@ -2718,23 +2764,14 @@ public final class SpatialOverlayRenderer {
 				stacked ? -mouseWidth / 2.0 : right - mouseWidth, secondY, color);
 			return;
 		}
-		double available = free ? right - left : footer.width() / 2.0 - 8.0;
-		@Nullable Component action = footer.forwardAvailable() ? Component.translatable(SpatialInventoryLayout.FORWARD) : null;
-		double actionWidth = action == null ? 0 : widths.applyAsInt(action) * scale;
 		if (free && source.view().rows().size() > source.layout().count()) {
+			double available = right - left;
 			@NotNull Component hint = Component.translatable(SpatialInventoryLayout.SCROLL_HINT);
-			double gap = action == null ? 0.0 : 4.0;
-			if (widths.applyAsInt(hint) * scale + gap + actionWidth > available) hint = Component.literal("↕");
+			if (widths.applyAsInt(hint) * scale > available) hint = Component.literal("↕");
 			double hintWidth = Math.min(available, widths.applyAsInt(hint) * scale);
-			boolean blocked = source.view().buttons() == null && source.view().backAffordance().focused();
+			boolean blocked = !source.view().clickButtons() && source.view().backAffordance().focused();
 			painter.draw(inventoryText(hint, hintWidth, scale, widths, splitter), footer.backLeft() ? left : right - hintWidth,
 				top, blocked ? TEXT_DISABLED_COLOR : TEXT_DIMMED_COLOR);
-			available -= hintWidth + gap;
-		}
-		if (action != null && available > 0.0) {
-			double textWidth = Math.min(available, actionWidth);
-			painter.draw(inventoryText(action, free ? textWidth : available, scale, widths, splitter),
-				footer.backLeft() ? right - textWidth : left, top, TEXT_DIMMED_COLOR);
 		}
 	}
 
