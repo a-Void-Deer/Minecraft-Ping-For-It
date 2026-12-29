@@ -2,8 +2,10 @@ package nx.pingwheel.common.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import java.lang.reflect.Field;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.BooleanSupplier;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.OptionInstance;
@@ -28,13 +30,17 @@ class WheelMouseCaptureLifecycleTest {
 		boolean screen, grabbed = true, focused = true;
 		long window = 1;
 		int mode = WheelMouseCapture.CURSOR_MODE_DISABLED;
+		boolean deferModes, deferCenter, maskGrabbedNormal;
+		private final @NotNull ArrayDeque<@NotNull Runnable> queue = new ArrayDeque<>();
 		int width = 1200, height = 800, guiWidth = 600, guiHeight = 400;
 		double physicalX = 600, physicalY = 400, restoreX = -40, restoreY = -20;
 		double virtualX = 4000, virtualY = -3000, xpos = 4000, ypos = -3000;
 		double accumulatedDX, accumulatedDY, cameraX, cameraY;
 		boolean ignoreFirstMove, cursorTracked = true, pendingEntry, modePositionCallback = true;
 		boolean wayland, warpIgnored, warpPositionCallback = true;
-		int centerAttempts, reads;
+		int centerRequests, centerAttempts, reads, cacheUpdates;
+		@Nullable RuntimeException centerFailure;
+		@Nullable CompletableFuture<@Nullable Void> queuedCenter;
 		@NotNull Runnable duringRead = () -> {};
 		@NotNull Runnable grabHead = () -> {};
 		@Nullable Options options;
@@ -62,20 +68,30 @@ class WheelMouseCaptureLifecycleTest {
 		public int windowWidth() { return width; }
 		public int windowHeight() { return height; }
 		public boolean requiresMove() { return wayland; }
+		@Override public @Nullable CompletableFuture<@Nullable Void> requestCenter(double x, double y) {
+			centerRequests++;
+			if (!deferCenter && centerFailure == null) return WheelMouseCapture.MouseAccess.super.requestCenter(x, y);
+			// A dispatched failure may already be in the future when the request returns.
+			queuedCenter = CompletableFuture.runAsync(() -> setCursorPosition(x, y), deferCenter ? queue::addLast : Runnable::run);
+			return queuedCenter;
+		}
 		public void setCursorPosition(double x, double y) {
+			centerAttempts++;
 			assertEquals(WheelMouseCapture.CURSOR_MODE_NORMAL, mode);
 			assertTrue(focused && !screen && !grabbed && !wayland);
-			centerAttempts++;
+			if (centerFailure != null) throw centerFailure;
 			if (!warpIgnored) nativePosition(x, y);
 		}
-		public void syncAbsolutePosition(double x, double y) { xpos = x; ypos = y; }
+		public void syncAbsolutePosition(double x, double y) { cacheUpdates++; xpos = x; ypos = y; }
 		public NativeSelectorInput.@NotNull CursorRead readCursor() {
 			reads++;
 			NativeSelectorInput.@NotNull CursorRead read = new NativeSelectorInput.CursorRead(cursorX(), cursorY(), cursorTracked, wayland);
 			duringRead.run();
 			return read;
 		}
-		public int cursorMode() { return mode; }
+		public int cursorMode() {
+			return maskGrabbedNormal && grabbed && mode == GLFW.GLFW_CURSOR_NORMAL ? GLFW.GLFW_CURSOR_DISABLED : mode;
+		}
 		NativeSelectorInput.Frame frame() {
 			return new NativeSelectorInput.Frame(window, width, height, guiWidth, guiHeight, focused, grabbed, owner.ownsInput(this));
 		}
@@ -95,8 +111,21 @@ class WheelMouseCaptureLifecycleTest {
 		}
 		double cursorX() { return mode == WheelMouseCapture.CURSOR_MODE_DISABLED ? virtualX : physicalX; }
 		double cursorY() { return mode == WheelMouseCapture.CURSOR_MODE_DISABLED ? virtualY : physicalY; }
+		@Override public @Nullable CompletableFuture<@Nullable Void> requestSystemCursor() {
+			if (!deferModes) return WheelMouseCapture.MouseAccess.super.requestSystemCursor();
+			modes.add(GLFW.GLFW_CURSOR_NORMAL);
+			return CompletableFuture.runAsync(() -> applyMode(GLFW.GLFW_CURSOR_NORMAL), queue::addLast);
+		}
 		public void setCursorMode(int next) {
 			modes.add(next);
+			if (deferModes) queue.addLast(() -> applyMode(next)); else applyMode(next);
+		}
+		// Position restoration and callbacks occur at application, not request.
+		void drainNext() { queue.removeFirst().run(); }
+		void drain() {
+			while (!queue.isEmpty()) drainNext();
+		}
+		private void applyMode(int next) {
 			if (next != mode) {
 				int previous = mode; mode = next;
 				virtualX = physicalX; virtualY = physicalY;
@@ -215,7 +244,7 @@ class WheelMouseCaptureLifecycleTest {
 		return options;
 	}
 
-	@ParameterizedTest @CsvSource({"virtual,true", "virtual,false", "system,true", "wayland,false"})
+	@ParameterizedTest @CsvSource({"virtual,true", "virtual,false", "system,true", "wayland,false", "pending,true", "settled,false"})
 	void escapeClosePreservesBothHeldMovementLatches(@NotNull String cursor, boolean crouchLatched) throws ReflectiveOperationException {
 		@NotNull Mouse mouse = new Mouse();
 		@NotNull Options keys = movementKeys(mouse, true, true);
@@ -236,10 +265,18 @@ class WheelMouseCaptureLifecycleTest {
 		@NotNull KeyMapping initiallyOn = crouchLatched ? keys.keySprint : keys.keyShift;
 		initiallyOn.setDown(true); initiallyOn.setDown(false);
 		mouse.wayland = cursor.equals("wayland");
+		mouse.deferModes = cursor.equals("pending") || cursor.equals("settled");
 		if (cursor.equals("virtual")) mouse.open(); else mouse.openSystem();
+		if (cursor.equals("settled")) {
+			mouse.drain(); mouse.syncSystem();
+			assertNotNull(mouse.sample());
+		}
 		keys.keyShift.setDown(true); keys.keySprint.setDown(true);
 		assertEquals(crouchLatched, keys.keyShift.isDown()); assertEquals(!crouchLatched, keys.keySprint.isDown());
 		assertTrue(bridge.keyboard(mouse.window, GLFW.GLFW_KEY_ESCAPE, 1, GLFW.GLFW_PRESS));
+		mouse.drain();
+		assertEquals(List.of("release", "grab"), mouse.events);
+		assertEquals(GLFW.GLFW_CURSOR_DISABLED, mouse.mode);
 		assertTrue(mouse.grabbed);
 		assertTrue(shared.isDown(), "the same Shift poll still reaches an ordinary mapping");
 		assertEquals(crouchLatched, keys.keyShift.isDown(), "a re-poll is not another crouch press");
@@ -337,6 +374,208 @@ class WheelMouseCaptureLifecycleTest {
 		assertEquals(WheelMouseCapture.CURSOR_MODE_DISABLED, mouse.mode);
 		assertNull(mouse.owner.readSystemCursor(mouse), "legacy open uses the virtual path");
 		assertEquals(3, mouse.reads);
+	}
+
+	@ParameterizedTest @CsvSource({"mode,applied", "mode,ignored", "mode,failed", "center,ignored", "center,failed", "both,applied"})
+	void deferredSystemActivationCentersOnceAndPublishesOnlyTheSettledPosition(@NotNull String delay, @NotNull String warp) {
+		@NotNull Mouse mouse = new Mouse();
+		mouse.deferModes = !delay.equals("center"); mouse.deferCenter = !delay.equals("mode");
+		mouse.warpIgnored = warp.equals("ignored"); mouse.modePositionCallback = warp.equals("applied");
+		if (warp.equals("failed")) mouse.centerFailure = new IllegalStateException("window rejected centering");
+		mouse.warpPositionCallback = !mouse.deferCenter;
+		mouse.virtualX = mouse.xpos = 120; mouse.virtualY = mouse.ypos = 90; // Plausible but stale in-window coordinates.
+		mouse.restoreX = 435.25; mouse.restoreY = 789.5;
+		mouse.openSystem();
+		assertFalse(mouse.grabbed);
+		if (mouse.deferModes) {
+			assertEquals(GLFW.GLFW_CURSOR_DISABLED, mouse.mode);
+			assertEquals(600, mouse.xpos); assertEquals(400, mouse.ypos); // Vanilla release center, not the virtual position.
+			assertPendingUntilNextFrame(mouse);
+			assertEquals(GLFW.GLFW_CURSOR_NORMAL, mouse.mode);
+			assertEquals(0, mouse.centerRequests, "ownership queries cannot center before the frame");
+			mouse.syncSystem();
+		}
+		if (mouse.deferCenter) {
+			assertEquals(1, mouse.centerRequests);
+			assertPendingUntilNextFrame(mouse);
+			assertEquals(1, mouse.centerAttempts);
+		}
+		if (mouse.centerFailure != null) {
+			assertNotNull(mouse.queuedCenter);
+			assertSame(mouse.centerFailure, mouse.queuedCenter.exceptionNow());
+		}
+		if (mouse.deferCenter || mouse.centerFailure != null) mouse.syncSystem();
+		double x = warp.equals("applied") ? 600 : 435.25, y = warp.equals("applied") ? 400 : 789.5;
+		assertEquals(new NativeSelectorInput.CursorSample(x / 2, y / 2, false, false), mouse.sample());
+		assertEquals(1, mouse.centerAttempts);
+		assertEquals(x, mouse.xpos); assertEquals(y, mouse.ypos);
+		mouse.moveBy(20, -30); mouse.syncSystem();
+		assertEquals(new NativeSelectorInput.CursorSample(x / 2 + 10, y / 2 - 15, true, true), mouse.sample());
+		assertEquals(List.of(GLFW.GLFW_CURSOR_NORMAL), mouse.modes);
+		assertEquals(1, mouse.centerRequests);
+		assertEquals(1, mouse.centerAttempts); assertTrue(mouse.moves.isEmpty());
+		mouse.idle();
+		drainAndVerifyReclaim(mouse);
+	}
+
+	private static void assertPendingUntilNextFrame(@NotNull Mouse mouse) {
+		assertTrue(mouse.owner.ownsInput(mouse), "pending capture still consumes wheel input");
+		assertNull(mouse.owner.readSystemCursor(mouse));
+		mouse.syncSystem();
+		assertTrue(mouse.scroll(1, 0)); assertNull(mouse.sample());
+		assertEquals(0, mouse.centerAttempts); assertEquals(0, mouse.cacheUpdates);
+		mouse.drain();
+		assertTrue(mouse.owner.ownsInput(mouse)); assertNull(mouse.sample());
+		assertEquals(0, mouse.cacheUpdates, "completion alone cannot publish the absolute position");
+	}
+
+	@Test void closingWhileCenterIsQueuedCancelsTheWarpButStillReclaimsGameplay() {
+		@NotNull Mouse mouse = new Mouse(); mouse.deferModes = true; mouse.deferCenter = true;
+		mouse.openSystem(); mouse.drain(); mouse.syncSystem();
+		assertEquals(1, mouse.centerRequests); assertEquals(0, mouse.centerAttempts);
+		mouse.idle();
+		drainAndVerifyReclaim(mouse);
+		assertEquals(0, mouse.centerAttempts, "the queued center must not warp after close");
+	}
+
+	@ParameterizedTest @ValueSource(booleans = {true, false})
+	void immediateReopenQueuesNormalBehindThePreviousGrabDespiteMaskedReadback(boolean firstSettled) {
+		@NotNull Mouse mouse = new Mouse(); mouse.deferModes = true; mouse.maskGrabbedNormal = true;
+		mouse.restoreX = 240; mouse.restoreY = 160; // A premature read would be a usable in-window position.
+		mouse.openSystem();
+		if (firstSettled) {
+			mouse.drain(); mouse.syncSystem();
+			assertNotNull(mouse.sample());
+		}
+		mouse.idle();
+		assertTrue(mouse.grabbed); assertEquals(firstSettled ? GLFW.GLFW_CURSOR_NORMAL : GLFW.GLFW_CURSOR_DISABLED, mouse.mode);
+		assertEquals(GLFW.GLFW_CURSOR_DISABLED, mouse.cursorMode(), "the logical grab masks the cached NORMAL");
+		mouse.openSystem();
+		assertFalse(mouse.grabbed);
+		assertEquals(List.of(GLFW.GLFW_CURSOR_NORMAL, GLFW.GLFW_CURSOR_DISABLED, GLFW.GLFW_CURSOR_NORMAL), mouse.modes);
+		if (!firstSettled) {
+			mouse.drainNext(); // A's NORMAL is visible, but B's release has not run.
+			mouse.syncSystem();
+			assertEquals(0, mouse.centerRequests);
+		}
+		assertEquals(GLFW.GLFW_CURSOR_NORMAL, mouse.cursorMode());
+		assertTrue(mouse.owner.ownsInput(mouse)); assertNull(mouse.sample());
+		mouse.drainNext(); // A's DISABLED is not a takeover of B's pending release.
+		assertEquals(GLFW.GLFW_CURSOR_DISABLED, mouse.mode);
+		assertTrue(mouse.owner.ownsInput(mouse)); assertNull(mouse.sample());
+		mouse.drain(); mouse.syncSystem();
+		assertEquals(firstSettled ? 2 : 1, mouse.centerAttempts);
+		assertEquals(new NativeSelectorInput.CursorSample(300, 200, false, false), mouse.sample());
+		mouse.moveBy(20, -30);
+		assertEquals(new NativeSelectorInput.CursorSample(310, 185, true, true), mouse.sample());
+		mouse.idle(); mouse.drain();
+		assertTrue(mouse.grabbed); assertEquals(GLFW.GLFW_CURSOR_DISABLED, mouse.mode);
+		assertEquals(List.of("release", "grab", "release", "grab"), mouse.events);
+	}
+
+	@ParameterizedTest @CsvSource({"system,false", "system,true", "virtual,false", "virtual,true"})
+	void closingBeforeModeDrainRestoresGameplayOnce(@NotNull String cursor, boolean dispose) {
+		@NotNull Mouse mouse = new Mouse(); mouse.deferModes = true;
+		if (cursor.equals("system")) mouse.openSystem(); else mouse.open();
+		assertFalse(mouse.grabbed); assertEquals(GLFW.GLFW_CURSOR_DISABLED, mouse.mode);
+		if (dispose) mouse.owner.close(mouse, false); else mouse.idle();
+		if (cursor.equals("system")) assertEquals(List.of(GLFW.GLFW_CURSOR_NORMAL, GLFW.GLFW_CURSOR_DISABLED), mouse.modes);
+		drainAndVerifyReclaim(mouse);
+		assertEquals(0, mouse.centerAttempts, "late NORMAL must not center a closed wheel");
+		if (cursor.equals("virtual")) assertFalse(mouse.modes.contains(GLFW.GLFW_CURSOR_NORMAL));
+	}
+
+	private static void drainAndVerifyReclaim(@NotNull Mouse mouse) {
+		mouse.drain(); mouse.handleMovement();
+		assertTrue(mouse.grabbed, "the wheel must restore the grab without a second disposal");
+		assertEquals(GLFW.GLFW_CURSOR_DISABLED, mouse.mode);
+		assertEquals(0, mouse.cameraX); assertEquals(0, mouse.cameraY);
+		assertFalse(mouse.owner.ownsInput(mouse)); assertNull(mouse.owner.readSystemCursor(mouse));
+		int writes = mouse.modes.size();
+		mouse.owner.close(mouse, false); mouse.idle(); mouse.drain();
+		assertEquals(writes, mouse.modes.size());
+		assertEquals(List.of("release", "grab"), mouse.events);
+	}
+
+	@ParameterizedTest @ValueSource(strings = {"focus", "screen", "window", "handoff", "hidden", "captured", "capture", "grab", "disabled-again"})
+	void interruptedPendingReleaseCannotReacquireWhenNormalArrives(@NotNull String reason) {
+		@NotNull Mouse mouse = new Mouse(); mouse.deferModes = true;
+		mouse.openSystem();
+		assertEquals(List.of(GLFW.GLFW_CURSOR_NORMAL), mouse.modes);
+		long originalWindow = mouse.window;
+		switch (reason) {
+			case "focus" -> mouse.focused = false;
+			case "screen" -> mouse.screen = true;
+			case "window" -> mouse.window++;
+			case "handoff" -> mouse.owner.close(mouse, true);
+			case "hidden" -> mouse.mode = GLFW.GLFW_CURSOR_HIDDEN;
+			case "captured" -> mouse.mode = GLFW.GLFW_CURSOR_CAPTURED;
+			case "capture" -> mouse.owner.vanillaCaptureChanged(false);
+			case "grab" -> mouse.externalGrab();
+			case "disabled-again" -> {
+				mouse.drain();
+				assertEquals(GLFW.GLFW_CURSOR_NORMAL, mouse.mode); assertTrue(mouse.owner.ownsInput(mouse));
+				mouse.mode = GLFW.GLFW_CURSOR_DISABLED; // A takeover, not the old readback from before NORMAL.
+			}
+		}
+		int interruptedMode = mouse.mode;
+		mouse.syncSystem(); // Observe the interruption before restoring otherwise favorable conditions.
+		if (reason.equals("window") || reason.equals("hidden") || reason.equals("captured")) {
+			mouse.drain();
+			assertEquals(interruptedMode, mouse.mode, "the obsolete request must not write over a foreign cursor");
+			mouse.mode = GLFW.GLFW_CURSOR_NORMAL; // A later compatible mode is not a new opening.
+		}
+		mouse.focused = true; mouse.screen = false; mouse.window = originalWindow;
+		if (reason.equals("disabled-again")) mouse.mode = GLFW.GLFW_CURSOR_NORMAL;
+		mouse.drain(); mouse.syncSystem();
+		assertFalse(mouse.owner.ownsInput(mouse)); assertNull(mouse.sample());
+		if (reason.equals("handoff") || reason.equals("screen")) assertEquals(GLFW.GLFW_CURSOR_NORMAL, mouse.mode);
+		mouse.idle(); mouse.drain();
+		assertEquals(0, mouse.centerAttempts);
+		assertEquals(reason.equals("grab") ? List.of(GLFW.GLFW_CURSOR_NORMAL, GLFW.GLFW_CURSOR_DISABLED)
+			: List.of(GLFW.GLFW_CURSOR_NORMAL), mouse.modes);
+		assertEquals(reason.equals("grab"), mouse.grabbed);
+		assertEquals(reason.equals("grab") ? List.of("release", "grab") : List.of("release"), mouse.events);
+	}
+
+	@ParameterizedTest @CsvSource({"mode,false", "center,false", "visible,false", "mode,true", "center,true", "visible,true"})
+	void keyboardScreenHandoffAfterSilentCompletionUsesOnlyTheStillOwnedPosition(@NotNull String timing, boolean interrupted) {
+		@NotNull Mouse mouse = new Mouse();
+		mouse.modePositionCallback = false; mouse.warpPositionCallback = false;
+		boolean initiallyFree = timing.equals("center");
+		if (!initiallyFree) {
+			mouse.deferModes = true; mouse.restoreX = 435.25; mouse.restoreY = 789.5;
+		} else {
+			mouse.grabbed = false; mouse.mode = GLFW.GLFW_CURSOR_NORMAL; mouse.deferCenter = true;
+			mouse.xpos = mouse.physicalX = 480; mouse.ypos = mouse.physicalY = 500;
+		}
+		mouse.openSystem();
+		double actualX = initiallyFree ? mouse.width / 2.0 : mouse.restoreX;
+		double actualY = initiallyFree ? mouse.height / 2.0 : mouse.restoreY;
+		assertNotEquals(actualX, mouse.xpos);
+		@NotNull Runnable handoff = () -> {
+			if (interrupted) mouse.duringRead = () -> {
+				mouse.mode = GLFW.GLFW_CURSOR_HIDDEN;
+				mouse.xpos = 37; mouse.ypos = 64;
+			};
+			mouse.owner.close(mouse, true); // setScreen HEAD still sees a null screen.
+			mouse.screen = true;
+		};
+		if (timing.equals("visible")) mouse.modeChanged = handoff; // NORMAL applied, future not yet completed.
+		mouse.drain(); // No presentation frame before the keyboard opens a screen.
+		if (!timing.equals("visible")) {
+			assertEquals(GLFW.GLFW_CURSOR_NORMAL, mouse.mode); assertNotEquals(mouse.physicalX, mouse.xpos);
+			handoff.run();
+		}
+		assertTrue(mouse.screen); assertEquals(0, mouse.positionCallbacks);
+		assertEquals(interrupted ? GLFW.GLFW_CURSOR_HIDDEN : GLFW.GLFW_CURSOR_NORMAL, mouse.mode);
+		assertEquals(interrupted ? 37 : actualX, mouse.xpos);
+		assertEquals(interrupted ? 64 : actualY, mouse.ypos);
+		mouse.idle(); mouse.drain();
+		assertEquals(initiallyFree ? 1 : 0, mouse.centerRequests);
+		assertEquals(mouse.centerRequests, mouse.centerAttempts);
+		assertEquals(initiallyFree ? List.of() : List.of("release"), mouse.events);
+		assertFalse(mouse.grabbed);
 	}
 
 	@Test void silentSystemWarpHandsTheActualPositionToAKeyboardOpenedScreenWithoutMotion() {
@@ -457,16 +696,24 @@ class WheelMouseCaptureLifecycleTest {
 		assertTrue(mouse.grabbed); assertEquals(List.of("grab", "release", "grab"), mouse.events);
 	}
 
-	@Test void waylandSkipsUnsupportedWarpOnBothReleaseAndRestorationButStillRestoresVanillaGrab() {
+	@ParameterizedTest @ValueSource(booleans = {false, true})
+	void waylandSkipsUnsupportedWarpOnBothReleaseAndRestorationButStillRestoresVanillaGrab(boolean deferred) {
 		@NotNull Mouse mouse = new Mouse();
-		mouse.wayland = true; mouse.restoreX = 10; mouse.restoreY = 20;
+		mouse.wayland = true; mouse.deferModes = deferred; mouse.restoreX = 10; mouse.restoreY = 20;
 		mouse.openSystem();
+		if (deferred) {
+			assertNull(mouse.sample());
+			mouse.drain();
+			assertEquals(1, mouse.positionCallbacks, "the restored in-window position arrived before settlement");
+			mouse.syncSystem();
+		}
 		assertTrue(mouse.owner.ownsInput(mouse));
 		assertNull(mouse.sample(), "the transition callback cannot certify a cached Wayland position");
 		mouse.moveBy(4, 6);
 		assertEquals(new NativeSelectorInput.CursorSample(7, 13, false, false), mouse.sample());
-		mouse.idle();
+		mouse.idle(); mouse.drain();
 		assertTrue(mouse.grabbed);
+		assertEquals(GLFW.GLFW_CURSOR_DISABLED, mouse.mode);
 		assertEquals(0, mouse.centerAttempts); assertEquals(0, mouse.resets);
 		assertEquals(List.of(WheelMouseCapture.CURSOR_MODE_NORMAL, WheelMouseCapture.CURSOR_MODE_DISABLED), mouse.modes);
 		assertFalse(WheelMouseCapture.restoreWithoutWarp(mouse.window, WheelMouseCapture.CURSOR_MODE_DISABLED));
