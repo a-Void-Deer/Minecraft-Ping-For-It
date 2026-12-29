@@ -19,7 +19,8 @@ public enum EasterEgg {
 	NEW_YEAR_EARLY(1, cue(0, "greeting"), cue(3_000, "early"), cue(8_000, "bye")),
 	NEW_YEAR(2, cue(0, "greeting"), cue(3_000, "right_time"), cue(5_000, "celebration", true)),
 	NEW_YEAR_LATE(3, cue(0, "greeting"), cue(3_000, "late"), cue(5_000, "wish")),
-	UNDEFINED(4, cue(0, "undefined"), cue(3_000, "out_of_ideas"));
+	UNDEFINED(4, cue(0, "undefined"), cue(3_000, "out_of_ideas")),
+	RICKROLL(5, cue(0, "rickroll"), cue(4_000, "jukebox"));
 
 	public static final long DURATION_MILLIS = 10_000L;
 	public static final long DURATION_TICKS = DURATION_MILLIS / 50L;

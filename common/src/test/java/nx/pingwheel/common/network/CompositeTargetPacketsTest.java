@@ -119,7 +119,7 @@ class CompositeTargetPacketsTest {
 			MarkerPacketCodec.writeTargetKey(frame, key);
 			int offset = snapshotTail(frame);
 			@NotNull @Unmodifiable List<@NotNull EasterEgg> scripts = List.of(EasterEgg.NONE, EasterEgg.NEW_YEAR_EARLY,
-				EasterEgg.NEW_YEAR, EasterEgg.NEW_YEAR_LATE, EasterEgg.UNDEFINED);
+				EasterEgg.NEW_YEAR, EasterEgg.NEW_YEAR_LATE, EasterEgg.UNDEFINED, EasterEgg.RICKROLL);
 			for (int code = 0; code < scripts.size(); code++) {
 				frame.setByte(offset, code);
 				@NotNull PresentationS2CPacket decoded = PresentationS2CPacket.readSafe(frame);
@@ -132,7 +132,7 @@ class CompositeTargetPacketsTest {
 				assertEquals(frame, encoded);
 				assertEquals(frame.readableBytes(), decoded.encodedCreatedBodyBytes());
 			}
-			for (int invalid : List.of(5, 128, 255)) {
+			for (int invalid : List.of(6, 127, 128, 255)) {
 				corrupt(buf -> { buf.writeBytes(frame, 0, frame.writerIndex()); buf.setByte(offset, invalid); });
 			}
 			corrupt(buf -> {

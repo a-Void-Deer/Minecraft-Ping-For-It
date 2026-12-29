@@ -31,24 +31,24 @@ class ServerMarkerEasterEggTest {
 	@Test
 	void committedCreateRollsOnceAndSharesTheFrozenScriptAcrossRecipients() {
 		@NotNull AtomicInteger draws = new AtomicInteger();
-		@NotNull ServerMarkerStore store = storeReturning(draws, EasterEgg.NEW_YEAR);
+		@NotNull ServerMarkerStore store = storeReturning(draws, EasterEgg.RICKROLL);
 		@NotNull MarkerCreation creation = create(store, entityTarget(UUID.randomUUID()), "entity", 40L, 600L,
 			List.of(RECIPIENT_A, RECIPIENT_B));
 
 		assertEquals(1, draws.get());
 		@NotNull ServerMarker marker = creation.marker();
-		assertEquals(EasterEgg.NEW_YEAR, marker.easterEgg());
+		assertEquals(EasterEgg.RICKROLL, marker.easterEgg());
 		assertEquals(40L, marker.arrivalTick());
 		assertEquals(600L, marker.expiresAtTick(), "a longer configured lifetime is not shortened");
 		assertEquals(2, creation.winnerChanges().size());
 		@NotNull MarkerSnapshot stored = MarkerSnapshot.from(store.find(marker.id()).orElseThrow());
-		assertEquals(EasterEgg.NEW_YEAR, stored.easterEgg());
+		assertEquals(EasterEgg.RICKROLL, stored.easterEgg());
 
 		for (@NotNull UUID recipient : List.of(RECIPIENT_A, RECIPIENT_B)) {
 			@NotNull ServerMarker visible = store.winnersFor(recipient, 100L).getFirst();
 			assertEquals(marker.id(), visible.id());
 			@NotNull MarkerSnapshot projected = MarkerSnapshot.from(visible);
-			assertEquals(EasterEgg.NEW_YEAR, projected.easterEgg());
+			assertEquals(EasterEgg.RICKROLL, projected.easterEgg());
 			assertEquals(stored.arrivalTick(), projected.arrivalTick());
 			assertEquals(stored.expiresAtTick(), projected.expiresAtTick());
 		}

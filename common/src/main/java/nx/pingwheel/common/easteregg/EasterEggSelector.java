@@ -18,7 +18,8 @@ public final class EasterEggSelector {
 	private static final @NotNull @Unmodifiable List<@NotNull EasterEgg> EARLY = List.of(EasterEgg.NEW_YEAR_EARLY);
 	private static final @NotNull @Unmodifiable List<@NotNull EasterEgg> NEW_YEAR = List.of(EasterEgg.NEW_YEAR);
 	private static final @NotNull @Unmodifiable List<@NotNull EasterEgg> LATE = List.of(EasterEgg.NEW_YEAR_LATE);
-	private static final @NotNull @Unmodifiable List<@NotNull EasterEgg> OTHER = List.of(EasterEgg.UNDEFINED);
+	private static final @NotNull @Unmodifiable List<@NotNull EasterEgg> OTHER =
+		List.of(EasterEgg.UNDEFINED, EasterEgg.RICKROLL);
 
 	private EasterEggSelector() {}
 

@@ -62,7 +62,7 @@ class EncodedCreatedTransportTest {
 					assertEquals(expected, output, "registered encoder must use supplied body rather than packet(99)");
 					var decoded = assertInstanceOf(PresentationS2CPacket.class, codec.decode(output));
 					assertFalse(decoded.isCorrupt()); assertEquals(lane, decoded.content().inventorySnapshot().resourceKind());
-					assertEquals(EasterEgg.NEW_YEAR, decoded.snapshot().easterEgg());
+					assertEquals(EasterEgg.RICKROLL, decoded.snapshot().easterEgg());
 					assertEquals(5, decoded.content().inventorySnapshot().amount()); assertFalse(output.isReadable());
 				} finally { output.release(); expected.release(); }
 			}
@@ -128,7 +128,7 @@ class EncodedCreatedTransportTest {
 	private static @NotNull PresentationS2CPacket packet(@NotNull InventoryResourceKind lane, long amount, long epoch) {
 		@NotNull Target target = new Target.BlockTarget("minecraft:overworld", 1, 64, 2, "minecraft:chest");
 		@NotNull MarkerSnapshot marker = new MarkerSnapshot(new MarkerId(91), new UUID(1, 2), target, TargetKey.from(target),
-			"block", "attention", new MarkerAnchor(1, 64, 2), 1, 201, EasterEgg.NEW_YEAR);
+			"block", "attention", new MarkerAnchor(1, 64, 2), 1, 201, EasterEgg.RICKROLL);
 		return PresentationS2CPacket.created(epoch, 3, 5, marker, "Owner", PresentationPropertyRef.root(PresentationBasic.ID, PresentationBasic.NAME),
 			PresentationReceiptContent.inventory(new InventoryCreationSnapshot(lane, "row", lane == InventoryResourceKind.ITEM ? "minecraft:stone" : "minecraft:water",
 				"Resource", null, amount, false, "request", false, true)),
