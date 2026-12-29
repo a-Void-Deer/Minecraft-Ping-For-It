@@ -21,6 +21,7 @@ import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.client.resources.model.SimpleBakedModel;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FormattedText;
+import net.minecraft.network.chat.Style;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemDisplayContext;
@@ -40,6 +41,7 @@ import nx.pingwheel.common.diagnostics.LoggingProfile;
 import nx.pingwheel.common.domain.MarkerId;
 import nx.pingwheel.common.domain.Target;
 import nx.pingwheel.common.easteregg.EasterEgg;
+import nx.pingwheel.common.easteregg.EasterEgg.Animation;
 import nx.pingwheel.common.easteregg.EasterEgg.Frame;
 import nx.pingwheel.common.marker.MarkerAnchor;
 import nx.pingwheel.common.marker.MarkerSnapshot;
@@ -463,13 +465,19 @@ class CrosshairIndicatorBatchTest {
 		config.setShowEasterEggs(true);
 		config.setMaxTargetInfoLines(2);
 		@NotNull MarkerView primary = marker(1, DIMENSION, new ScreenPos(200, 120, 1));
-		@NotNull Frame hit = Objects.requireNonNull(script.frameAt(4_000));
+		// Midpoints of typing cues: no fade, shimmer tint or rocket on the selected row.
+		@NotNull Frame hit = Objects.requireNonNull(script.frameAt(switch (script) {
+			case NEW_YEAR_EARLY -> 9_000;
+			case UNDEFINED -> 6_500;
+			case RICKROLL -> 7_000;
+			default -> 4_000;
+		}));
 		@NotNull String cue = Component.translatable(hit.translationKey()).getString();
 		@NotNull HudSource<@NotNull HudProperty> latest = new HudSource<>(new MarkerId(3), 0xFF556677,
 			List.of(new HudProperty(null, "State", false, false)));
 		@NotNull HudSource<@NotNull HudProperty> selected = new HudSource<>(new MarkerId(2), 0xFF112233, List.of(), hit);
 		@NotNull HudSource<@NotNull HudProperty> older = new HudSource<>(primary.getId(), primary.getPingColor(), List.of(),
-			EasterEgg.NEW_YEAR.frameAt(0));
+			EasterEgg.NEW_YEAR.frameAt(7_500));
 		@NotNull @Unmodifiable List<@NotNull HudSource<@NotNull HudProperty>> group = List.of(latest, selected, older);
 		@NotNull @Unmodifiable List<@NotNull HudSource<@NotNull Line>> tracking = itemTracking(primary);
 		@NotNull Hud full = paintSources(config, primary, group, tracking);
@@ -490,11 +498,166 @@ class CrosshairIndicatorBatchTest {
 		config.setMaxTargetInfoLines(0);
 		@NotNull Hud zero = paintSources(config, primary, group, tracking);
 		assertEquals(List.of("Target", cue, "Author"), zero.labels.subList(1, zero.labels.size()));
-		assertEquals(full.text.get(2), zero.text.get(2), "no gap for hidden properties or tracking");
+		assertEquals(new Matrix4f(full.text.get(2)).m30(full.text.get(3).m30()), zero.text.get(2),
+			"first property slot, retaining the typing line's horizontal cursor allowance");
 		assertEquals(0xFFFFFFFF, zero.colors.get(1), "hidden content still suppresses name coloring");
 		@NotNull Hud only = paintSources(config, primary, List.of(selected), List.of());
 		assertEquals(zero.labels, only.labels);
 		assertEquals(primary.getPingColor(), only.colors.get(1), "an egg alone is not active target content");
+	}
+
+	/** A fully visible older celebration would be obvious even if only its decorations leaked through. */
+	private static @NotNull Hud drawCue(@NotNull Frame cue) throws ReflectiveOperationException {
+		@NotNull ClientConfig config = scales(1, 1, 1, 1.25, 1);
+		config.setShowEasterEggs(true);
+		config.setDirectionIndicatorPosition(DirectionIndicatorPosition.OFF);
+		@NotNull MarkerView view = marker(1, DIMENSION, new ScreenPos(200, 120, 1));
+		setViewField(view, "targetName", Component.literal("Target"));
+		@NotNull LabelFont font = new LabelFont();
+		font.proportional = true;
+		@NotNull Hud hud = drawSources(config, view, new Target.LocationTarget(DIMENSION, 0, 0, 0), 1, List.of(
+			new HudSource<>(new MarkerId(2), 0xFF112233, List.of(), cue),
+			new HudSource<>(view.getId(), view.getPingColor(), List.of(), EasterEgg.NEW_YEAR.frameAt(7_500))), List.of(), font);
+		hud.graphics.assertOrdinaryState(false);
+		if (!cue.fireworks()) assertTrue(hud.graphics.rockets().isEmpty(), "the older source must stay hidden");
+		return hud;
+	}
+
+	@Test
+	void typingKeepsTheNormalizedLineFixedThroughPrefixesDeletionAndRepeatedCursorBlinks() throws Exception {
+		// An untranslated key gives us controlled wide/narrow glyphs and a one-glyph ellipsis.
+		@NotNull String key = "Wi…WiWiiWWWiiiiWiWiiW";
+		@NotNull String line = "Wi...WiWiiWWWiiiiWiWiiW";
+		@NotNull Hud full = drawCue(new Frame(line, false, false, Animation.TYPING, 3_000, 6_000));
+		assertEquals(line, full.labels.get(2));
+		@NotNull String previous = "";
+		boolean entering = false, deleting = false, lit = false;
+		int flashes = 0;
+		for (int t = 0; t < 6_000; t += 100) {
+			@NotNull Hud hud = drawCue(new Frame(key, false, false, Animation.TYPING, t, 6_000));
+			assertEquals(full.backgrounds, hud.backgrounds, "reserve the normalized width even with no visible glyphs");
+			@NotNull String visible = hud.labels.size() == 3 ? "" : hud.labels.get(2);
+			assertTrue(line.startsWith(visible), "expected a prefix at " + t);
+			assertTrue(t <= 3_000 ? visible.startsWith(previous) : previous.startsWith(visible), "wrong typing direction at " + t);
+			previous = visible;
+			if (t == 0) assertTrue(visible.isEmpty());
+			if (t == 3_000) assertEquals(line, visible);
+			if (!visible.isEmpty()) assertEquals(full.text.get(2), hud.text.get(2), "a partial line must not recenter");
+			if (!line.equals(visible)) {
+				entering |= !visible.isEmpty() && t < 3_000;
+				deleting |= !visible.isEmpty() && t > 3_000;
+				assertTrue(hud.cursor.isEmpty(), "no cursor while adding or deleting glyphs");
+			} else if (!hud.cursor.isEmpty()) {
+				if (!lit) flashes++;
+				assertHollowCursor(hud, LabelFont.advance(line));
+			}
+			lit = !hud.cursor.isEmpty();
+		}
+		assertTrue(entering && deleting, "both transitions must reach the font as partial text");
+		assertTrue(flashes >= 2, "the cursor must disappear and light up again");
+	}
+
+	private static void assertHollowCursor(@NotNull Hud hud, int width) {
+		@NotNull @Unmodifiable List<@NotNull Quad> edges = hud.cursor;
+		assertEquals(4, edges.size());
+		float left = (float) -edges.stream().mapToDouble((@NotNull Quad q) -> q.extent(-1, 0)).max().orElseThrow();
+		float right = (float) edges.stream().mapToDouble((@NotNull Quad q) -> q.extent(1, 0)).max().orElseThrow();
+		float top = (float) edges.stream().mapToDouble(Quad::top).min().orElseThrow();
+		float bottom = (float) edges.stream().mapToDouble(Quad::bottom).max().orElseThrow();
+		float x = (left + right) / 2, y = (top + bottom) / 2;
+		@NotNull Matrix4f text = hud.text.get(2);
+		float gap = left - (text.m30() + width * text.m00());
+		assertTrue(gap >= 0 && gap <= right - left, "the cursor belongs next to the full text");
+		assertEquals(hud.anchorX, (text.m30() + right) / 2, 0.001f, "center text and cursor together");
+		@NotNull Quad backing = hud.background(2);
+		for (@NotNull Quad edge : edges) {
+			assertTrue(edge.height() > 0 && edge.extent(1, 0) > -edge.extent(-1, 0));
+			assertFalse(edge.containsPoint(x, y), "the center must stay open");
+			assertTrue(edge.corners().stream().allMatch((@NotNull Corner c) -> backing.containsPoint(c.x(), c.y())
+				&& Objects.requireNonNull(c.argb()) >>> 24 > 0));
+		}
+		for (float side : List.of(left, right)) assertTrue(edges.stream().anyMatch((@NotNull Quad q) -> q.containsPoint(side, y)));
+		for (float side : List.of(top, bottom)) assertTrue(edges.stream().anyMatch((@NotNull Quad q) -> q.containsPoint(x, side)));
+	}
+
+	@ParameterizedTest
+	@CsvSource({"NEW_YEAR, 3000", "RICKROLL, 4000"})
+	void fadingCueNeverFlashesOpaqueOrRevealsAnOlderSource(@NotNull EasterEgg script, int end) throws Exception {
+		@NotNull Hud held = drawCue(Objects.requireNonNull(script.frameAt(end / 2)));
+		assertEquals(255, held.colors.get(2) >>> 24);
+		for (boolean exit : List.of(false, true)) {
+			boolean translucent = false;
+			int previousAlpha = 0;
+			for (int offset : List.of(0, 1, 10, 16, 80)) {
+				@NotNull Frame cue = Objects.requireNonNull(script.frameAt(exit ? end - 1 - offset : offset));
+				@NotNull Hud hud = drawCue(cue);
+				assertEquals(held.backgrounds, hud.backgrounds);
+				@NotNull @Unmodifiable List<@NotNull String> rows = hud.labels.subList(1, hud.labels.size());
+				if (rows.equals(List.of("Target", "Author"))) continue;
+				assertEquals(List.of("Target", Component.translatable(cue.translationKey()).getString(), "Author"), rows);
+				int alpha = hud.colors.get(2) >>> 24;
+				assertTrue(alpha >= 4, "Minecraft 1.21.1 Font.adjustColor promotes alpha 0..3 to opaque");
+				assertTrue(alpha >= previousAlpha, "no bright flash nearer the fade boundary");
+				previousAlpha = alpha;
+				translucent |= alpha < 255;
+			}
+			assertTrue(translucent, "expected a visible fade, not a hard cut");
+		}
+	}
+
+	@Test
+	void popBreathesAroundTheTextCenterWithoutScalingTheBackingOrItsNeighbors() throws Exception {
+		@NotNull String key = Objects.requireNonNull(EasterEgg.NEW_YEAR.frameAt(1_500)).translationKey();
+		@NotNull Hud still = drawCue(new Frame(key, false, false));
+		@NotNull Matrix4f base = still.text.get(2);
+		float centerY = base.m31() + still.lineHeight * base.m11() / 2;
+		float min = Float.POSITIVE_INFINITY, max = 0;
+		for (int t : List.of(80, 850, 1_250, 1_500, 2_100, 2_920)) {
+			@NotNull Hud hud = drawCue(Objects.requireNonNull(EasterEgg.NEW_YEAR.frameAt(t)));
+			assertEquals(still.labels, hud.labels);
+			assertEquals(still.backgrounds, hud.backgrounds);
+			assertEquals(still.icon, hud.icon);
+			assertEquals(still.text.getLast(), hud.text.getLast(), "author drawn after the pop");
+			@NotNull Matrix4f text = hud.text.get(2);
+			assertEquals(text.m00(), text.m11());
+			assertEquals(hud.anchorX, text.m30() + LabelFont.advance(hud.labels.get(2)) * text.m00() / 2, 0.001f);
+			assertEquals(centerY, text.m31() + hud.lineHeight * text.m11() / 2, 0.001f);
+			if (hud.colors.get(2) >>> 24 == 255) {
+				min = Math.min(min, text.m11());
+				max = Math.max(max, text.m11());
+			}
+		}
+		assertTrue(min > 0 && min < max, "the fully readable text should still breathe");
+	}
+
+	@Test
+	void celebrationSweepsGoldAcrossGlyphStylesWithoutMovingOrTintingTheRockets() throws Exception {
+		@NotNull Hud full = drawCue(Objects.requireNonNull(EasterEgg.NEW_YEAR.frameAt(7_500)));
+		@NotNull Submission fixed = full.graphics.rockets().getFirst();
+		boolean left = false, crossed = false;
+		for (int t = 5_100; t < 10_000; t += 200) {
+			@NotNull Hud hud = drawCue(Objects.requireNonNull(EasterEgg.NEW_YEAR.frameAt(t)));
+			assertEquals(full.labels, hud.labels);
+			assertEquals(full.text, hud.text);
+			assertEquals(full.background(2), hud.background(2));
+			assertEquals(1, hud.graphics.rockets().size());
+			@NotNull Submission rockets = hud.graphics.rockets().getFirst();
+			assertEquals(fixed.quads(), rockets.quads());
+			assertEquals(0xFFFFFFFF, rockets.tint());
+			// A uniform tint cancels out. Look for more warm gold on the left, then on the right.
+			@NotNull @Unmodifiable List<@NotNull Integer> glyphs = hud.glyphColors.get(2);
+			int balance = 0;
+			for (int i = 0; i < glyphs.size(); i++) {
+				int color = glyphs.get(i), red = color >> 16 & 255, green = color >> 8 & 255, blue = color & 255;
+				if (red > green && green > blue) balance += Integer.compare(i, glyphs.size() - 1 - i) * (red - blue);
+			}
+			if (balance < 0) left = true;
+			if (balance > 0) {
+				assertTrue(left, "the first sweep must start on the left");
+				crossed = true;
+			}
+		}
+		assertTrue(crossed, "the font must receive a moving per-glyph highlight");
 	}
 
 	@Test
@@ -540,7 +703,7 @@ class CrosshairIndicatorBatchTest {
 		config.setMaxTargetInfoLines(0);
 		@NotNull MarkerView view = droppedItem(Component.literal("Target"));
 		setViewField(view, "itemStack", new ItemStack(Items.STICK));
-		@NotNull Frame celebration = Objects.requireNonNull(EasterEgg.NEW_YEAR.frameAt(5_000));
+		@NotNull Frame celebration = Objects.requireNonNull(EasterEgg.NEW_YEAR.frameAt(7_500));
 		@NotNull String cue = Component.translatable(celebration.translationKey()).getString();
 		@NotNull LabelFont font = new LabelFont();
 		@NotNull Hud hud = drawSources(config, view, DROPPED_ITEM, distance,
@@ -580,7 +743,7 @@ class CrosshairIndicatorBatchTest {
 	void disabledOrUnmeasurableCelebrationLeavesNoOrphanTexturesAndRetriesNormally() throws Exception {
 		@NotNull ClientConfig config = coloredHud();
 		@NotNull MarkerView view = marker(1, DIMENSION, new ScreenPos(200, 120, 1));
-		@NotNull Frame celebration = Objects.requireNonNull(EasterEgg.NEW_YEAR.frameAt(5_000));
+		@NotNull Frame celebration = Objects.requireNonNull(EasterEgg.NEW_YEAR.frameAt(7_500));
 		@NotNull @Unmodifiable List<@NotNull HudSource<@NotNull HudProperty>> sources = List.of(new HudSource<>(
 			view.getId(), view.getPingColor(), List.of(new HudProperty(null, "State", false, false)), celebration));
 		config.setShowEasterEggs(false);
@@ -610,7 +773,7 @@ class CrosshairIndicatorBatchTest {
 		@NotNull ScreenPos point = new ScreenPos(200, 120, 1);
 		@NotNull MarkerView far = marker(1, DIMENSION, point);
 		@NotNull MarkerView near = marker(2, DIMENSION, point);
-		@NotNull Frame cue = Objects.requireNonNull(EasterEgg.NEW_YEAR.frameAt(5_000));
+		@NotNull Frame cue = Objects.requireNonNull(EasterEgg.NEW_YEAR.frameAt(7_500));
 		@NotNull MarkerHudFrame hud = new MarkerHudFrame(List.of(far, near), List.of(), config, Map.of(
 			far.getId(), List.of(new HudSource<>(far.getId(), far.getPingColor(), List.of(), cue)),
 			near.getId(), List.of(new HudSource<>(near.getId(), near.getPingColor(), List.of(), cue))));
@@ -1972,33 +2135,40 @@ class CrosshairIndicatorBatchTest {
 		var icon = new ArrayList<Quad>();
 		@NotNull List<@NotNull Quad> plates = new ArrayList<>();
 		var backgrounds = new ArrayList<Quad>();
+		@NotNull List<@NotNull Quad> cursor = new ArrayList<>();
 		for (var submission : graphics.lanes("solid")) {
 			for (var quad : submission.quads()) {
-				// Only the backing rectangles are axis-aligned with depth writes enabled.
+				// In these single-marker fixtures backings straddle the anchor, unlike the four cursor edges.
 				var a = quad.corners.get(0);
 				var b = quad.corners.get(1);
 				if (!submission.depthWrite()) plates.add(quad);
-				else if (a.x == b.x || a.y == b.y) backgrounds.add(quad);
-				else icon.add(quad);
+				else if (a.x != b.x && a.y != b.y) icon.add(quad);
+				else if (quad.containsPoint(point.x, quad.centerY())) backgrounds.add(quad);
+				else cursor.add(quad);
 			}
 		}
 		for (@NotNull Submission submission : graphics.lanes("icon")) {
 			assertEquals(view.getPingColor(), submission.tint());
 			icon.addAll(submission.quads());
 		}
+		if (!cursor.isEmpty()) assertEquals(Animation.TYPING, Objects.requireNonNull(hud.easterEgg(view)).frame().animation(),
+			"unexpected off-center solid fills outside a typing cue");
 		assertEquals(config.isItemIconBackplateVisible() ? graphics.painterCalls.size() : 0, plates.size());
 		for (@NotNull PainterCall call : graphics.painterCalls) {
 			assertSame(view.getItemStack(), call.stack());
 			if (config.isItemIconBackplateVisible()) graphics.assertPlate(call, view);
 		}
-		return new Hud(List.copyOf(font.text), List.copyOf(font.labels), List.copyOf(font.colors), List.copyOf(backgrounds), List.copyOf(icon),
+		return new Hud(List.copyOf(font.text), List.copyOf(font.labels), List.copyOf(font.colors), List.copyOf(font.glyphColors),
+			List.copyOf(backgrounds), List.copyOf(cursor), List.copyOf(icon),
 			List.copyOf(plates), graphics.only("pingforit_hud_portrait").quads(), graphics,
 			graphics.painterCalls.isEmpty() ? 0f : graphics.painterCalls.getFirst().scale(), font.lineHeight, point.x);
 	}
 
 	@NotNullByDefault
 	private record Hud(@NotNull @Unmodifiable List<@NotNull Matrix4f> text, @NotNull @Unmodifiable List<@NotNull String> labels,
-		@NotNull @Unmodifiable List<@NotNull Integer> colors, @NotNull @Unmodifiable List<@NotNull Quad> backgrounds,
+		@NotNull @Unmodifiable List<@NotNull Integer> colors,
+		@NotNull @Unmodifiable List<@NotNull @Unmodifiable List<@NotNull Integer>> glyphColors,
+		@NotNull @Unmodifiable List<@NotNull Quad> backgrounds, @NotNull @Unmodifiable List<@NotNull Quad> cursor,
 		@NotNull @Unmodifiable List<@NotNull Quad> icon, @NotNull @Unmodifiable List<@NotNull Quad> plates,
 		@NotNull @Unmodifiable List<@NotNull Quad> portrait, @NotNull RecordingGraphics graphics,
 		float itemScale, int lineHeight, float anchorX) {
@@ -2079,13 +2249,20 @@ class CrosshairIndicatorBatchTest {
 		private final @NotNull List<@NotNull Matrix4f> text = new ArrayList<>();
 		private final @NotNull List<@NotNull String> labels = new ArrayList<>();
 		private final @NotNull List<@NotNull Integer> colors = new ArrayList<>();
+		private final @NotNull List<@NotNull @Unmodifiable List<@NotNull Integer>> glyphColors = new ArrayList<>();
+		private boolean proportional;
 		private @Nullable String failWidth;
 		LabelFont() { super(id -> { throw new AssertionError("unexpected glyph lookup"); }, false); }
+		@Override public int width(@NotNull String line) { return measure(line); }
 		@Override public int width(@NotNull FormattedText line) { return measure(line.getString()); }
 		@Override public int width(@NotNull FormattedCharSequence line) { return measure(label(line)); }
+		private static int advance(@NotNull String value) {
+			return value.codePoints().map(code -> code == 'i' || code == '.' ? 2 : 7).sum();
+		}
 		private int measure(@NotNull String value) {
 			measured.add(value);
 			if (value.equals(failWidth)) throw new IllegalStateException("property-width");
+			if (proportional) return advance(value);
 			if (value.equals(LONG_NAME)) return LONG_WIDTH;
 			return value.startsWith(" x ") ? COUNT_WIDTH : WIDTH;
 		}
@@ -2094,18 +2271,19 @@ class CrosshairIndicatorBatchTest {
 			line.accept((index, style, code) -> { label.appendCodePoint(code); return true; });
 			return label.toString();
 		}
-		@Override public int drawInBatch(FormattedCharSequence line, float x, float y, int color, boolean shadow,
-			Matrix4f pose, MultiBufferSource buffers, DisplayMode mode, int background, int light) {
+		@Override public int drawInBatch(@NotNull FormattedCharSequence line, float x, float y, int color, boolean shadow,
+			@NotNull Matrix4f pose, @NotNull MultiBufferSource buffers, @NotNull DisplayMode mode, int background, int light) {
 			text.add(new Matrix4f(pose).translate(x, y, 0));
-			var label = new StringBuilder();
-			line.accept((index, style, code) -> {
-				if (label.isEmpty()) {
-					@Nullable var rgb = style.getColor();
-					colors.add(rgb == null ? color : (color & 0xFF000000) | rgb.getValue());
-				}
+			@NotNull StringBuilder label = new StringBuilder();
+			@NotNull List<@NotNull Integer> glyphs = new ArrayList<>();
+			line.accept((int index, @NotNull Style style, int code) -> {
+				@Nullable var rgb = style.getColor();
+				glyphs.add(rgb == null ? color : (color & 0xFF000000) | rgb.getValue());
 				label.appendCodePoint(code);
 				return true;
 			});
+			if (!glyphs.isEmpty()) colors.add(glyphs.getFirst());
+			glyphColors.add(List.copyOf(glyphs));
 			labels.add(label.toString());
 			return 0;
 		}

@@ -16,11 +16,24 @@ import org.jetbrains.annotations.Unmodifiable;
 @NotNullByDefault
 public enum EasterEgg {
 	NONE(0),
-	NEW_YEAR_EARLY(1, cue(0, "greeting"), cue(3_000, "early"), cue(8_000, "bye")),
-	NEW_YEAR(2, cue(0, "greeting"), cue(3_000, "right_time"), cue(5_000, "celebration", true)),
-	NEW_YEAR_LATE(3, cue(0, "greeting"), cue(3_000, "late"), cue(5_000, "wish")),
-	UNDEFINED(4, cue(0, "undefined"), cue(3_000, "out_of_ideas")),
-	RICKROLL(5, cue(0, "rickroll"), cue(4_000, "jukebox"));
+	NEW_YEAR_EARLY(1,
+		cue(0, "greeting", Animation.POP),
+		cue(3_000, "early", Animation.TYPING),
+		cue(8_000, "bye", Animation.TYPING)),
+	NEW_YEAR(2,
+		cue(0, "greeting", Animation.POP),
+		cue(3_000, "right_time", Animation.TYPING),
+		cue(5_000, "celebration", Animation.SHIMMER, true)),
+	NEW_YEAR_LATE(3,
+		cue(0, "greeting", Animation.POP),
+		cue(3_000, "late", Animation.TYPING),
+		cue(5_000, "wish", Animation.SHIMMER)),
+	UNDEFINED(4,
+		cue(0, "undefined", Animation.POP),
+		cue(3_000, "out_of_ideas", Animation.TYPING)),
+	RICKROLL(5,
+		cue(0, "rickroll", Animation.SHIMMER),
+		cue(4_000, "jukebox", Animation.TYPING));
 
 	public static final long DURATION_MILLIS = 10_000L;
 	public static final long DURATION_TICKS = DURATION_MILLIS / 50L;
@@ -45,31 +58,60 @@ public enum EasterEgg {
 		return egg;
 	}
 
-	/** Returns the active frame without allocating or advancing any playback state. */
+	/** Returns the active cue snapshot for this instant without advancing or caching playback state. */
 	public @Nullable Frame frameAt(long elapsedMillis) {
 		if (elapsedMillis < 0 || elapsedMillis >= DURATION_MILLIS) return null;
 		for (int i = script.size() - 1; i >= 0; i--) {
 			@NotNull Cue cue = script.get(i);
-			if (elapsedMillis >= cue.startMillis()) return cue.frame();
+			if (elapsedMillis < cue.startMillis()) continue;
+			long endMillis = i + 1 < script.size() ? script.get(i + 1).startMillis() : DURATION_MILLIS;
+			return cue.frameAt(elapsedMillis, endMillis);
 		}
 		return null;
 	}
 
 	@NotNullByDefault
-	public record Frame(@NotNull String translationKey, boolean fireworks, boolean replacesInfo) {
+	public enum Animation {
+		STATIC,
+		TYPING,
+		POP,
+		SHIMMER
+	}
+
+	@NotNullByDefault
+	public record Frame(@NotNull String translationKey, boolean fireworks, boolean replacesInfo,
+		@NotNull Animation animation, long elapsedMillis, long durationMillis) {
 		public Frame {
 			Objects.requireNonNull(translationKey, "translationKey");
+			Objects.requireNonNull(animation, "animation");
+		}
+
+		/** A fixed label has no animation timeline. */
+		public Frame(@NotNull String translationKey, boolean fireworks, boolean replacesInfo) {
+			this(translationKey, fireworks, replacesInfo, Animation.STATIC, 0L, 0L);
 		}
 	}
 
 	@NotNullByDefault
-	private record Cue(long startMillis, @NotNull Frame frame) {}
+	private record Cue(long startMillis, @NotNull String translationKey, boolean fireworks, boolean replacesInfo,
+		@NotNull Animation animation) {
+		private Cue {
+			Objects.requireNonNull(translationKey, "translationKey");
+			Objects.requireNonNull(animation, "animation");
+		}
 
-	private static @NotNull Cue cue(long startMillis, @NotNull String suffix) {
-		return cue(startMillis, suffix, false);
+		@NotNull Frame frameAt(long elapsedMillis, long endMillis) {
+			return new Frame(translationKey, fireworks, replacesInfo, animation,
+				elapsedMillis - startMillis, endMillis - startMillis);
+		}
 	}
 
-	private static @NotNull Cue cue(long startMillis, @NotNull String suffix, boolean fireworks) {
-		return new Cue(startMillis, new Frame("easter_egg.pingforit." + suffix, fireworks, false));
+	private static @NotNull Cue cue(long startMillis, @NotNull String suffix, @NotNull Animation animation) {
+		return cue(startMillis, suffix, animation, false);
+	}
+
+	private static @NotNull Cue cue(long startMillis, @NotNull String suffix, @NotNull Animation animation,
+		boolean fireworks) {
+		return new Cue(startMillis, "easter_egg.pingforit." + suffix, fireworks, false, animation);
 	}
 }

@@ -136,14 +136,16 @@ class MarkerHudPreparationTest {
 		@NotNull MarkerOverlayState overlay = MarkerOverlayState.INSTANCE;
 		@NotNull ClientMarkerStore store = ClientMarkerFixtures.localStore(1, 4);
 		@NotNull ClientTargetNameStore names = new ClientTargetNameStore();
+		long hitReceivedAt = 2_000L;
+		long winnerReceivedAt = 4_000L;
 		// Receipt order deliberately disagrees with server order. The most recent server hit is already hidden.
 		@NotNull MarkerSnapshot hidden = scripted(50, 3, EasterEgg.NEW_YEAR_LATE);
 		@NotNull MarkerSnapshot hit = scripted(30, 2, EasterEgg.NEW_YEAR);
 		@NotNull MarkerSnapshot winner = scripted(40, 1, EasterEgg.UNDEFINED);
 		@NotNull MarkerSnapshot miss = scripted(31, 2, EasterEgg.NONE);
 		store.onCreated(hidden, 0, () -> 1_000);
-		store.onCreated(hit, 1, () -> 2_000);
-		store.onCreated(winner, 2, () -> 4_000);
+		store.onCreated(hit, 1, () -> hitReceivedAt);
+		store.onCreated(winner, 2, () -> winnerReceivedAt);
 		store.onCreated(miss, 4, () -> 4_500);
 		store.onWinnerChanged(winner.targetKey(), Optional.of(winner.id()));
 		@NotNull BiConsumer<@NotNull MarkerId, @NotNull MarkerView> update = (@NotNull MarkerId id, @NotNull MarkerView view) -> {
@@ -152,30 +154,34 @@ class MarkerHudPreparationTest {
 		};
 		overlay.clear();
 		try {
-			@NotNull AtomicLong time = new AtomicLong(6_999);
+			long firstSampledAt = 6_999L;
+			@NotNull AtomicLong time = new AtomicLong(firstSampledAt);
 			overlay.prepareViews(store, names, RegistryAccess.EMPTY, WORLD, time::getAndIncrement, update);
-			assertEquals(7_000, time.get(), "sampling per hit would split two simultaneous cue changes");
+			assertEquals(firstSampledAt + 1L, time.get(), "sampling per hit would split two simultaneous cue changes");
 			assertEquals(List.of(winner.id()), overlay.renderViews().stream().map(MarkerView::getId).toList());
 			@NotNull @Unmodifiable List<@NotNull HudSource<@NotNull HudProperty>> sources =
 				Objects.requireNonNull(overlay.propertySources().get(winner.id()));
 			assertEquals(List.of(miss.id(), hit.id(), winner.id()), sources.stream().map(HudSource::sourceId).toList());
 			assertNull(sources.getFirst().easterEgg());
 			assertTrue(sources.get(1).rows().isEmpty());
-			assertEquals(EasterEgg.NEW_YEAR.frameAt(3_000), sources.get(1).easterEgg());
-			assertEquals(EasterEgg.UNDEFINED.frameAt(0), sources.getLast().easterEgg());
+			assertEquals(EasterEgg.NEW_YEAR.frameAt(firstSampledAt - hitReceivedAt), sources.get(1).easterEgg());
+			assertEquals(EasterEgg.UNDEFINED.frameAt(firstSampledAt - winnerReceivedAt), sources.getLast().easterEgg());
 
 			overlay.prepareViews(store, names, RegistryAccess.EMPTY, "minecraft:the_nether", time::getAndIncrement, update);
 			assertTrue(overlay.propertySources().isEmpty());
-			assertEquals(7_000, time.get(), "no eligible source needs a clock read");
-			store.onCreated(hit, 4, () -> 7_000);
-			overlay.prepareViews(store, names, RegistryAccess.EMPTY, WORLD, () -> 7_000, update);
+			assertEquals(firstSampledAt + 1L, time.get(), "no eligible source needs a clock read");
+			long resumedAt = 7_000L;
+			store.onCreated(hit, 4, () -> resumedAt);
+			overlay.prepareViews(store, names, RegistryAccess.EMPTY, WORLD, () -> resumedAt, update);
 			@NotNull HudSource<@NotNull HudProperty> resumed = Objects.requireNonNull(overlay.propertySources().get(winner.id())).get(1);
-			assertTrue(Objects.requireNonNull(resumed.easterEgg()).fireworks(), "neither hiding nor a refresh restarts playback");
-			overlay.prepareViews(store, names, RegistryAccess.EMPTY, WORLD, () -> 12_000, update);
+			assertEquals(EasterEgg.NEW_YEAR.frameAt(resumedAt - hitReceivedAt), resumed.easterEgg(),
+				"neither hiding nor a refresh restarts playback");
+			long afterHitEnd = 12_000L;
+			overlay.prepareViews(store, names, RegistryAccess.EMPTY, WORLD, () -> afterHitEnd, update);
 			@NotNull @Unmodifiable List<@NotNull HudSource<@NotNull HudProperty>> remaining =
 				Objects.requireNonNull(overlay.propertySources().get(winner.id()));
 			assertEquals(List.of(miss.id(), winner.id()), remaining.stream().map(HudSource::sourceId).toList());
-			assertEquals(EasterEgg.UNDEFINED.frameAt(3_000), remaining.getLast().easterEgg());
+			assertEquals(EasterEgg.UNDEFINED.frameAt(afterHitEnd - winnerReceivedAt), remaining.getLast().easterEgg());
 			overlay.prepareViews(store, names, RegistryAccess.EMPTY, WORLD, () -> 14_000, update);
 			assertEquals(List.of(sources.getFirst()), overlay.propertySources().get(winner.id()), "ordinary rows survive expiry");
 		} finally {

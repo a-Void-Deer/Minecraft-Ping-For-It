@@ -28,25 +28,30 @@ class EasterEggTest {
 
 	@ParameterizedTest
 	@CsvSource({
-		"NEW_YEAR_EARLY, 0,    3000,  greeting,     false",
-		"NEW_YEAR_EARLY, 3000, 8000,  early,        false",
-		"NEW_YEAR_EARLY, 8000, 10000, bye,          false",
-		"NEW_YEAR,       0,    3000,  greeting,     false",
-		"NEW_YEAR,       3000, 5000,  right_time,   false",
-		"NEW_YEAR,       5000, 10000, celebration,  true",
-		"NEW_YEAR_LATE,  0,    3000,  greeting,     false",
-		"NEW_YEAR_LATE,  3000, 5000,  late,         false",
-		"NEW_YEAR_LATE,  5000, 10000, wish,         false",
-		"UNDEFINED,      0,    3000,  undefined,    false",
-		"UNDEFINED,      3000, 10000, out_of_ideas, false",
-		"RICKROLL,       0,    4000,  rickroll,     false",
-		"RICKROLL,       4000, 10000, jukebox,      false"
+		"NEW_YEAR_EARLY, 0,    3000,  greeting,     false, POP",
+		"NEW_YEAR_EARLY, 3000, 8000,  early,        false, TYPING",
+		"NEW_YEAR_EARLY, 8000, 10000, bye,          false, TYPING",
+		"NEW_YEAR,       0,    3000,  greeting,     false, POP",
+		"NEW_YEAR,       3000, 5000,  right_time,   false, TYPING",
+		"NEW_YEAR,       5000, 10000, celebration,  true,  SHIMMER",
+		"NEW_YEAR_LATE,  0,    3000,  greeting,     false, POP",
+		"NEW_YEAR_LATE,  3000, 5000,  late,         false, TYPING",
+		"NEW_YEAR_LATE,  5000, 10000, wish,         false, SHIMMER",
+		"UNDEFINED,      0,    3000,  undefined,    false, POP",
+		"UNDEFINED,      3000, 10000, out_of_ideas, false, TYPING",
+		"RICKROLL,       0,    4000,  rickroll,     false, SHIMMER",
+		"RICKROLL,       4000, 10000, jukebox,      false, TYPING"
 	})
 	void eachCueIsActiveUntilTheNextBoundaryWithoutReplacingInfo(@NotNull EasterEgg script, long start,
-		long end, @NotNull String suffix, boolean fireworks) {
-		EasterEgg.@NotNull Frame expected = new EasterEgg.Frame("easter_egg.pingforit." + suffix, fireworks, false);
-		assertEquals(expected, script.frameAt(start));
-		assertEquals(expected, script.frameAt(end - 1));
+		long end, @NotNull String suffix, boolean fireworks, EasterEgg.@NotNull Animation animation) {
+		long durationMillis = end - start;
+		@NotNull String translationKey = "easter_egg.pingforit." + suffix;
+		EasterEgg.@NotNull Frame expectedAtStart = new EasterEgg.Frame(translationKey, fireworks, false,
+			animation, 0L, durationMillis);
+		EasterEgg.@NotNull Frame expectedBeforeEnd = new EasterEgg.Frame(translationKey, fireworks, false,
+			animation, durationMillis - 1L, durationMillis);
+		assertEquals(expectedAtStart, script.frameAt(start));
+		assertEquals(expectedBeforeEnd, script.frameAt(end - 1L));
 	}
 
 	@Test

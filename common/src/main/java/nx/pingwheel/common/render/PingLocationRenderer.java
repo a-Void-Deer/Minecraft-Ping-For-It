@@ -95,7 +95,8 @@ public class PingLocationRenderer {
 			@Nullable EasterEggRow egg = hud.easterEgg(ping);
 			if (egg != null) {
 				ctx.renderExtraLabel(layout.font, Component.translatable(egg.frame().translationKey()),
-					layout.extraY(egg.row(), name), layout.extraTextScale, WHITE, egg.frame().fireworks() ? RocketTexture.current() : null);
+					layout.extraY(egg.row(), name), layout.extraTextScale, WHITE,
+					egg.frame().fireworks() ? RocketTexture.current() : null, egg.frame());
 			}
 
 			final @Nullable Component displayName = author == null ? null : authorLabel(ping, config, author);

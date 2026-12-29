@@ -7,7 +7,6 @@ import net.minecraft.network.chat.Component;
 import nx.pingwheel.common.easteregg.EasterEgg;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.NotNullByDefault;
-import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 import org.junit.jupiter.api.Test;
 
@@ -24,12 +23,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Resource-backed coverage for every easter-egg frame reachable from the
- * production scripts. Expected keys come from sampling
- * {@link EasterEgg#frameAt(long)} once per second instead of a copied list, and
- * every bundled locale must provide a non-blank string that renders without
- * arguments. The test intentionally does not snapshot translated prose or
- * reject extra keys.
+ * Follow cue boundaries so even a sub-second message needs a non-blank,
+ * argument-free translation in every bundled locale.
  */
 @NotNullByDefault
 class EasterEggLocalizationTest {
@@ -42,9 +37,12 @@ class EasterEggLocalizationTest {
 		for (@NotNull String locale : LOCALES) {
 			@NotNull JsonObject root = read(locale);
 			for (@NotNull EasterEgg script : EasterEgg.values()) {
-				for (long elapsed = 0; elapsed < EasterEgg.DURATION_MILLIS; elapsed += 1_000L) {
-					@Nullable EasterEgg.Frame frame = script.frameAt(elapsed);
-					if (frame == null) continue;
+				if (script == EasterEgg.NONE) continue;
+				long elapsed = 0;
+				while (elapsed < EasterEgg.DURATION_MILLIS) {
+					EasterEgg.@NotNull Frame frame = Objects.requireNonNull(script.frameAt(elapsed));
+					assertTrue(frame.durationMillis() > 0, "a cue must advance the timeline");
+					elapsed += frame.durationMillis();
 					@NotNull String key = frame.translationKey();
 					assertTrue(root.has(key), () -> locale + ": missing translation " + key);
 					@NotNull JsonElement element = Objects.requireNonNull(root.get(key),
