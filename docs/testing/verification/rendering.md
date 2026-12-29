@@ -178,6 +178,71 @@ GUI scaling. See the
 and [marker text scenarios](manual-integration.md#marker-names-and-extra-information).
 Live multiplayer display remains unverified.
 
+### Easter egg line coverage
+
+**Timing and sources.** `MarkerHudPreparationTest` measures playback from
+each marker's first acceptance using a controlled millisecond clock.
+
+- One millisecond before two cues change together, the HUD reads the clock
+  once for all sources. After a switch to a dimension with no eligible
+  sources, it makes no clock reads.
+- The prepared sources follow server order even when markers arrive in a
+  different order. They exclude a marker past its display deadline and include
+  a marker with a cue but no property rows. A `NONE` marker has no cue.
+- Refreshing the same marker ID keeps playback on schedule. At ten seconds,
+  the cue ends and ordinary rows remain.
+
+`EasterEggTest` checks each built-in cue at its start and one millisecond
+before its end. Only `celebration` sets the fireworks flag. No built-in cue
+sets the flag to replace ordinary rows. The test finds no frame before
+playback starts, at or after ten seconds, or for `NONE`.
+
+**Row placement and color.** `CrosshairIndicatorBatchTest` records text
+transforms for each script other than `NONE`.
+
+| Case | Observation |
+| --- | --- |
+| A property row and a tracking row fill the two available slots | The cue sits above both. Turning off **Show Easter Eggs** removes the cue and leaves both rows' text transforms unchanged. |
+| Line limit of zero | The cue takes the first slot above the name without a gap. |
+| Name coloring enabled | A cue alone allows name coloring. At a line limit of zero, hidden active content still suppresses it. |
+
+In a separate case, the test supplies a replacement frame. The cue takes the
+first extra slot and hides only the property and tracking rows. The name,
+count, author, item painter calls and backplates stay unchanged. Removing the
+replacement reveals the updated property and tracking values.
+
+**Celebration rockets.** The same test suite records two cases: a nearby
+marker with item icons off and a distant one with icons on. The cases use
+different extra text scales. In both, the font measures the cue once and the
+Ping icon stays at the projected point. Only the case with item icons on calls
+the item painter.
+
+After the label background, the renderer submits one untinted `POSITION_TEX`
+mesh. Its two quads flank the text inside the scaled background at the same
+depth as the cue. Separate cases check the following outcomes:
+
+- With **Show Easter Eggs** off, the recorder receives no rocket mesh.
+- If measuring the cue fails, the renderer submits no rockets. When measurement
+  succeeds on a later frame, both rockets share one mesh and the cue row has
+  no gap below it.
+- For two overlapping celebrations, each pair keeps its marker's text depth.
+  The recorder counts one host flush.
+- If the callback throws after recording the first rocket mesh, the original
+  exception propagates. The renderer restores graphics state and pose without
+  submitting the mesh again.
+
+**Translations.** `EasterEggLocalizationTest` checks every reachable cue in
+all eight bundled locales. Each translation must be a nonblank string with no
+placeholders that consume arguments. The test compares the fallback component's
+text with the resource value after replacing `%%` with `%`. It allows extra
+keys and does not require fixed wording.
+
+The timing and resource tests neither switch languages in game nor draw text.
+The graphics recorder captures measurements, transforms and submissions. It
+cannot verify localized text on screen, rocket textures, blending, pixels or
+the live HUD. See
+[New Year Easter eggs](manual-integration.md#new-year-easter-eggs).
+
 ## Marker HUD batching and submission
 
 `CrosshairIndicatorBatchTest` records scissor calls, GUI flushes and submitted

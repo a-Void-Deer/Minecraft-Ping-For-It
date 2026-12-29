@@ -17,6 +17,7 @@ Throughout these scenarios, **Ping** means the **Ping Location** key binding.
 | Client settings and display | [Settings](#settings), [marker scales](#marker-target-presentation), [direction indicator](#direction-indicator) |
 | Connected clients and server | [Negotiation and policy](#presentation-negotiation-and-policy), [world-backed preview](#world-backed-preview-and-property-creation), [local target loss](#local-target-loss), [receipts](#multiplayer-receipts-and-updates), [entity tracking](#entity-tracking-on-a-multiplayer-client) |
 | Multiplayer HUD | [Marker names and extra information](#marker-names-and-extra-information), [dropped items](#dropped-item-name-and-count) |
+| Two clients and a server with a controllable clock | [New Year Easter eggs](#new-year-easter-eggs) |
 | Installed optional mods | [Sable and Simulated in a live world](#sable-and-simulated-in-a-live-world), [installed external presentations](#installed-external-presentations) |
 | Hidden OpenGL window | [Stock GUI](#stock-gui-gpu-probe), [pointer clipping](#pointer-renderer-and-nested-scissor), [native item depth](#native-item-depth), [HUD submission and overlap](#marker-hud-submission-and-overlap), [marker outlines](#marker-outline-gpu-scenario) |
 | Hidden GLFW framebuffer | [Offscreen selector frames](#offscreen-selector-frames) |
@@ -973,6 +974,136 @@ resource pack with each capture.
   the maximum number of rows. Reduce the limit one step at a time and check
   which rows remain closest to the name. Inspect spacing at different GUI
   scales, near the top of the screen and where two markers overlap.
+
+### New Year Easter eggs
+
+Use an isolated server with a controllable clock. Choose two players: an
+editor who can change server settings and a viewer with read-only access.
+Put them in the same dimension and on the same nonempty channel so both can
+see each other's pings.
+
+Use a test client or proxy to inspect `CREATED`, `RESET` and the marker
+baseline. For timing checks, match each marker ID to its server expiry and
+each client's local display deadline in the debugger. The delayed delivery
+check also needs a proxy that can hold a packet.
+
+On both clients, enable **Show Easter Eggs** and set **Marker Display Duration**
+to **Follow server**. Unless a check says otherwise, use a **Sync Duration** of
+20 seconds and force an Easter egg on every accepted ping. To reveal the force
+choice (`_DEBUG_FORCE_ALWAYS`), hold Alt (Option on macOS) while opening the
+server's **Easter Eggs** menu. In English, select **3000% Easter Eggs... Are
+you a developer too?**
+
+After each server duration or frequency change, return to the overview, press
+**Done** and reopen server settings to confirm the value in a fresh snapshot.
+
+#### Controls
+
+- [ ] On both [Debug pages](../../UI/settings-screen.md#easter-egg-controls),
+  check that Easter Eggs precedes Logging under every logging profile.
+- [ ] Enable narration and focus **Show Easter Eggs**. The tooltip and narration
+  should explain what the toggle shows or hides on this client. Turn it off,
+  return to the overview, press **Done** and restart the client. The toggle
+  should stay off. Turn it back on.
+- [ ] With the server's **Easter Eggs** menu closed, the tooltip and narration
+  should explain the setting. Open the menu. Both should follow the highlight.
+  Help for the button and ordinary choices should give no hint of hidden choices.
+- [ ] Select **More Often** (`MORE_OFTEN`). Reopen the menu to find **Are You
+  Serious?** (`REALLY`). Close it and reopen it while holding Alt. Both extra
+  choices should be present.
+  Releasing Alt should leave the list unchanged.
+- [ ] Apply the force choice. Have the read-only viewer reopen server settings.
+  The viewer should see the selected value but be unable to open the menu.
+
+#### Scripts and layout
+
+- [ ] With **Off** (`OFF`) applied, ping an unmarked target. A marker should appear
+  without an Easter egg line. Restore the force choice and ping a different
+  unmarked target. Its marker should have one line.
+- [ ] Preview a fresh container. No line should appear until you select an
+  item or fluid from the list. The accepted selection should add one line.
+- [ ] Have the server reject a ping. Check that it adds no line.
+- [ ] Remove an existing marker. Check that removal adds no new line.
+- [ ] Use the [Sable refresh setup](#sable-sampling-and-refresh) to refresh an
+  external marker. The refresh should add no line. Leave this check pending
+  if no external provider is available.
+- [ ] Set the clients to different [languages](../../../README.md#languages).
+  Send a fresh ping in each [New Year window](../../architecture/markers/easter-eggs.md#new-year)
+  and one outside those windows for the [fallback](../../architecture/markers/easter-eggs.md#fallback).
+  Check the cue sequence for each script. At the same elapsed time since
+  playback began on each client, both cues should convey the same message.
+- [ ] Ping different targets just before and after midnight at the start of January 1.
+  Five seconds into each script, one static, flat firework rocket texture
+  should appear on each side of the final greeting.
+- [ ] For each New Year script and the fallback, ping a target showing both a
+  property row and a tracking row. One line should appear above them with no
+  extra animation. Both rows should stay visible with their text and colors
+  unchanged.
+- [ ] Prepare [enough rows](#name-color-and-row-limits) to fill the highest
+  **Maximum Target Info Lines** setting. Set the limit to **Hidden** (`0`) and
+  ping the target. Only the Easter egg line should appear above the name.
+  While that script is active, raise the limit to its highest value. The line
+  should stay visible above the full set of ordinary rows.
+
+#### Lifetime
+
+At each **Sync Duration**, ping separate unmarked targets using the force
+choice and **Off**. Subtract the arrival tick from the expiry tick in each
+`CREATED` snapshot.
+
+- [ ] At 20 seconds, the two spans should match.
+- [ ] At 1 second, the forced hit should span 200 ticks and the marker created
+  with **Off** should span 20 ticks.
+
+Restore **Sync Duration** to 20 seconds and apply the force choice.
+
+- [ ] Send a new ping. The line should end while the marker remains visible.
+  Send another ping and have its owner cancel it during playback. That line
+  should end early.
+- [ ] With both clients following the server, create a marker and note its
+  display deadline. While it is active, set **Marker Display Duration** on one
+  client to more than 0 and less than 10 seconds. Ping another target. Only
+  that client's new marker and line should disappear early. The older marker
+  should keep its deadline. Restore **Follow server**.
+
+#### Playback on two clients
+
+- [ ] Enable **Marker Name Color** and ping an unmarked block without selecting
+  content. During the first cue, turn **Show Easter Eggs** off on one client.
+  Only that client's line should disappear. The marker's name color and
+  display deadline should stay unchanged. The other client's line should keep
+  advancing. Four seconds after the client with the hidden line first accepts
+  the marker, turn **Show Easter Eggs** back on there. The second cue should
+  appear without replaying the first.
+- [ ] Before a fresh ping, set the proxy to delay the first `CREATED` for one
+  recipient by 4 seconds. When that client starts the first cue, the other
+  should be on the second. A shorter server lifetime can cut off delayed
+  playback because the server counts from the ping's arrival. After both
+  scripts finish but while the marker is still visible, reload resources on
+  both clients. Neither should replay the script. Disable the delay.
+- [ ] Have the viewer ping a target. During the second cue, have the editor
+  ping the same target. Only the editor's first cue should appear. Have the
+  editor cancel their ping before the viewer's script ends. The viewer's
+  message should return at its current cue.
+- [ ] Check a newer ping without a script on the same target:
+  1. With the force choice active, have the editor select **Off** and return
+     to the overview without pressing **Done**.
+  2. Have the viewer ping an unmarked target and signal when the line appears.
+  3. Have the editor press **Done**, confirm **Off** in a fresh snapshot and
+     close settings. Before the first script ends, the editor pings the same
+     target. The new `CREATED` should carry `NONE`.
+  4. Check that the first line keeps advancing without a second line and that
+     the first marker keeps its original expiry. Restore the force choice.
+
+For each check below, start a fresh script. Playback should keep its original
+timing without repeating the first cue.
+
+- [ ] Switch languages during the second cue.
+- [ ] Reload resources during the second cue.
+- [ ] Have the editor open [Server Policy](../../UI/settings-screen.md#server-presentation-category)
+  before the viewer pings a target. When the viewer sees the second cue, have
+  the editor change a rule. Confirm that the server applies it and sends a
+  same-epoch `RESET` followed by the baseline for that marker.
 
 ### Direction indicator
 

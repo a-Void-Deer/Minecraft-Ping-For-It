@@ -45,5 +45,14 @@ server context. Later recipient and owner cleanup follows the lifecycle table
 above. Every ordinary removal recomputes affected authoritative winner slots as
 specified by [ping winner](ping_winner.md).
 
+## Easter egg lifetime
+
+The server freezes the [Easter egg selection](../markers/easter-eggs.md#selection)
+and expiry when it commits the Ping. A marker with script ID `NONE` keeps the
+ordinary `syncDuration` expiry. A hit uses the later of that expiry and
+`arrivalTick + 200`. The addition saturates at the largest signed 64-bit tick
+value. The removal rules above and the client's independent
+[display deadline](../markers/client-state.md#visual-deadline-fixing) still apply.
+
 Evidence for the server store and lifecycle seams is consolidated in
 [testing and verification](../../testing/verification/identity-authority.md).
