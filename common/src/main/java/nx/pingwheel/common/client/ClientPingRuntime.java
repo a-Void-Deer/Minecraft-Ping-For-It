@@ -1639,6 +1639,13 @@ public final class ClientPingRuntime {
 		if (selector != null && selector.isPreciseBranchActive() && baselineHeld) preciseRefresh.enter(localTick);
 		else preciseRefresh.leave();
 	}
+
+	/** Prepare the shared HUD selection using the same clock that timed first receipt. */
+	public @NotNull @Unmodifiable List<@NotNull HudGroup> prepareMarkerOverlay(@NotNull WorldRenderContext frame) {
+		return MarkerOverlayState.INSTANCE.prepare(frame, markerStore, nameStore, presentation,
+			this::refreshPresentationDisplay, timeSource);
+	}
+
 	public void prepareInventoryTracking(@Nullable WorldRenderContext frame) {
 		prepareInventoryTracking(frame, null);
 	}

@@ -115,10 +115,17 @@ public final class MarkerOverlayState {
 		prepare(ctx, store, nameStore, presentation, () -> {});
 	}
 
-	/** Returns the same groups for inventory preparation, or none if the whole frame failed. */
+	/** Standalone preparation for stores that use the system clock at receipt. */
 	public @NotNull @Unmodifiable List<@NotNull HudGroup> prepare(@Nullable WorldRenderContext ctx,
 		@Nullable ClientMarkerStore store, @Nullable ClientTargetNameStore nameStore,
 		@Nullable ClientPresentation presentation, @NotNull Runnable refreshNames) {
+		return prepare(ctx, store, nameStore, presentation, refreshNames, InteractionTimeSource.system());
+	}
+
+	/** Returns the same groups for inventory preparation, or none if the whole frame failed. */
+	public @NotNull @Unmodifiable List<@NotNull HudGroup> prepare(@Nullable WorldRenderContext ctx,
+		@Nullable ClientMarkerStore store, @Nullable ClientTargetNameStore nameStore,
+		@Nullable ClientPresentation presentation, @NotNull Runnable refreshNames, @NotNull InteractionTimeSource clock) {
 		invalidateFrame();
 		try {
 			refreshNames.run();
@@ -127,7 +134,7 @@ public final class MarkerOverlayState {
 				clear();
 				return List.of();
 			}
-			return prepareViews(store, nameStore, game.level.registryAccess(), game.level.dimension().location().toString(),
+			return prepareViews(store, nameStore, game.level.registryAccess(), game.level.dimension().location().toString(), clock,
 				(@NotNull MarkerId id, @NotNull MarkerView view) -> {
 					@NotNull PresentationView projection = presentation == null ? PresentationView.empty() : presentation.view(id);
 					view.replacePresentation(projection);
