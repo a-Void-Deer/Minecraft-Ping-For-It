@@ -301,6 +301,22 @@ When you upgrade a config from before `0.5.2-pfi-beta1` to that version or later
   click mode. To keep the whole wheel open after you release Ping, set
   **Wheel Controls** to **Left Click Only**.
 
+## Easter eggs
+
+Sometimes, a ping has something to say.
+
+- Pings now have a small chance to display animated messages above
+  their markers. Some surprises depend on the time of year. (Haven't 
+  introduced many, but will be upgraded!)
+- Everyone who receives the same ping gets the same Easter egg,
+  displayed in their selected language.
+- **Show Easter Eggs** under **Client → Debug** is on by default.
+  Turn it off to hide them without affecting other players.
+- **Easter Eggs** under **Server → Debug** controls how often they
+  appear. The default, **Seldom**, gives each ping a 1 in 10,000
+  chance of triggering one.
+- Easter egg messages don't count toward **Maximum Target Info Lines**.
+
 ## Rendering performance
 
 - The ping wheel now draws guides, pointer trails and borders in batches to
