@@ -53,16 +53,17 @@ A short display duration or early removal can cut the script short. Playback
 stops immediately when the marker loses display eligibility. It can continue
 after `EXPIRED` while the marker remains renderable. Only the owner can cancel
 the marker or [dismiss a retained marker locally](client-state.md#local-retention-is-not-server-cancellation-authority).
-Finishing a script does not remove the marker.
+Finishing a script releases the HUD line without removing the marker.
 
 ### Several Pings on one target
 
 The HUD checks the target's [renderable markers](client-state.md#hud-winner-slot-and-presentation-selection)
 from newest to oldest and shows the first active cue it finds. The cue and
-the primary marker's icon can come from different markers. If no marker has
-an active cue, the HUD draws no Easter egg line. A cue keeps priority even
-when its text is empty or transparent. Changing the winner, primary marker or
-source of the cue never restarts a script.
+the primary marker's icon can come from different markers. A cue keeps priority
+even when its text is empty or transparent. When the script supplying the line
+ends, the HUD shows the newest remaining active cue at its current progress.
+If none remains, the line and its background disappear. Changing the winner,
+primary marker or source of the cue never restarts a script.
 
 For example, Alice pings a chest and gets an Easter egg. Bob pings the same
 chest while Alice's second cue is showing. Both players receive both markers,
@@ -76,11 +77,12 @@ and both markers remain renderable.
 
 ## Script catalogue
 
-A cue is active from its start time until the next cue begins or playback
-ends at 10,000 ms. Times in both tables are milliseconds since the client
-began playback. The client resolves each cue as `easter_egg.pingforit.<cue>`
-in its [selected language](../../../README.md#languages).
-The [HUD line](../rendering/hud_marker.md#easter-egg-line) can sit above the
+A cue is active from its start time until the next cue begins or its script
+ends. Times in both tables are milliseconds since the client began playback.
+The three New Year scripts and `UNDEFINED` end at 10,000 ms. `RICKROLL` ends
+at 8,000 ms. The client resolves each cue as `easter_egg.pingforit.<cue>` in
+its [selected language](../../../README.md#languages). The
+[HUD line](../rendering/hud_marker.md#easter-egg-line) can sit above the
 ordinary rows or temporarily replace them. The New Year and fallback scripts
 leave the ordinary rows visible.
 
@@ -106,18 +108,22 @@ Outside the seasonal windows the server draws from these two scripts:
 | Script | Cue starts (ms) |
 | --- | --- |
 | `UNDEFINED` | 0 `undefined`, 3000 `out_of_ideas` |
-| `RICKROLL` | 0 `rickroll`, 4000 `jukebox` |
+| `RICKROLL` | 0 `rickroll`, 4000 `doing_my_job` |
 
 Every bundled language uses the same English phrase for `rickroll` and a
-localized punchline for `jukebox`. The script adds no sound to the Ping.
+localized reply for `doing_my_job`. The script adds no sound to the Ping.
 
 ## Visual presets
 
 | Preset | Cues | Entry | Hold | Exit |
 | --- | --- | --- | --- | --- |
 | `POP` | `greeting`, `undefined` | The text expands from the center and settles with a small bounce. | The text gently grows and shrinks. | It shrinks and fades out. |
-| `SHIMMER` | `celebration`, `wish`, `rickroll` | The text fades in. | A warm gold highlight repeatedly sweeps left to right. Characters with an explicit color keep it. | The text fades out. |
-| `TYPING` | `early`, `bye`, `right_time`, `late`, `out_of_ideas`, `jukebox` | Characters appear one at a time. | A hollow rectangular cursor blinks after the full text. | Characters disappear one at a time from the end. |
+| `SHIMMER` | `celebration`, `wish`, `rickroll` | The text fades in. The first character lights up as the fade completes. | A warm gold highlight sweeps quickly from left to right, leaving a long fading trail. | The moving highlight fades with the text. |
+| `TYPING` | `early`, `bye`, `right_time`, `late`, `out_of_ideas`, `doing_my_job` | Characters appear one at a time. | A hollow rectangular cursor blinks after the full text. | Characters disappear one at a time from the end. |
+
+The `SHIMMER` trail extends farther behind the peak than the leading edge
+extends ahead of it. Each sweep clears the last character before repeating.
+Characters with an explicit color keep it throughout the sweep.
 
 `TYPING` counts each extended grapheme cluster as one character. For example,
 a letter and its combining accent appear together. Characters arrive at a

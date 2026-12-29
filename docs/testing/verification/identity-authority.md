@@ -43,10 +43,11 @@ carry the same script, arrival tick and expiry tick. An external refresh, a
 baseline read and recipient cleanup preserve the script without another draw.
 
 The [lifetime cases](../../architecture/authority/marker_lifecycle.md#easter-egg-lifetime)
-check that a hit extends a short marker lifetime to the minimum and leaves a
-longer one unchanged. A miss preserves the original expiry. The test also
-checks that expiry saturates at `Long.MAX_VALUE` on overflow and that the
-owner can cancel a marker with an active script.
+use a short base lifetime with each script. They check that the marker is
+still present one tick before the script's minimum deadline and expires on
+that tick boundary. A longer base lifetime and a miss both keep the original
+expiry. The test also checks that expiry saturates at `Long.MAX_VALUE` on
+overflow and that the owner can cancel a marker with an active script.
 
 ## Logical container identity and authority
 

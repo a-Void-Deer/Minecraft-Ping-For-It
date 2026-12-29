@@ -189,14 +189,19 @@ each marker's first acceptance using a controlled millisecond clock.
 - The prepared sources follow server order even when markers arrive in a
   different order. They exclude a marker past its display deadline and include
   a marker with a cue but no property rows. A `NONE` marker has no cue.
-- Refreshing the same marker ID keeps playback on schedule. At ten seconds,
-  the cue ends and ordinary rows remain.
+- Refreshing the same marker ID keeps playback on schedule. When the last
+  active cue ends, ordinary rows remain.
+- `RICKROLL` starts one second after `UNDEFINED` on the same target. Both
+  sources have a cue one millisecond before `RICKROLL` ends. At eight seconds
+  of `RICKROLL` playback, only `UNDEFINED` still supplies a cue. Its second
+  message is already six seconds into its animation.
 
 `EasterEggTest` checks each built-in cue's translation key, preset, duration
 and elapsed time at its start and one millisecond before its end. Only
 `celebration` sets the fireworks flag. No built-in cue replaces ordinary rows.
-The test finds no frame before playback starts, at or after ten seconds, or
-for `NONE`.
+The test finds no frame before playback starts, at the script's own end or
+for `NONE`. For `RICKROLL`, it checks that no frame is present at 8000 ms
+or 9999 ms.
 
 **Text animation.** `EasterEggAnimationTest` samples cues at controlled
 times and records each change to the text prefix. It checks these cases:
@@ -214,9 +219,15 @@ times and records each change to the text prefix. It checks these cases:
 - Sampling earlier times or substituting text of the same length preserves
   the cursor's on and off phases for the tested strings.
 - The static preset keeps the full text. Pop and shimmer are transparent at
-  both ends and fully opaque in the middle. Repeated reads of a shimmering
-  sequence preserve explicit colors and style flags, even after an interrupted
-  read. The original sequence stays unchanged.
+  both ends and fully opaque in the middle.
+- On an uncolored line, the first fully opaque shimmer sample puts the
+  strongest gold on the first character. Earlier samples add no color. As
+  the peak crosses the middle, the trail fades toward the left and extends
+  farther than the leading edge. The test samples until the first character
+  turns gold again, then jumps back to the middle of the first sweep and
+  checks that the same color intensities return.
+- Repeated reads of a shimmering sequence preserve explicit colors and style
+  flags, even after an interrupted read. The original sequence stays unchanged.
 
 **Row placement and color.** `CrosshairIndicatorBatchTest` records text
 transforms for each script other than `NONE`.
