@@ -469,7 +469,7 @@ class CrosshairIndicatorBatchTest {
 		@NotNull Frame hit = Objects.requireNonNull(script.frameAt(switch (script) {
 			case NEW_YEAR_EARLY -> 9_000;
 			case UNDEFINED -> 6_500;
-			case RICKROLL -> 7_000;
+			case RICKROLL -> 6_000;
 			default -> 4_000;
 		}));
 		@NotNull String cue = Component.translatable(hit.translationKey()).getString();

@@ -40,7 +40,7 @@ class EasterEggTest {
 		"UNDEFINED,      0,    3000,  undefined,    false, POP",
 		"UNDEFINED,      3000, 10000, out_of_ideas, false, TYPING",
 		"RICKROLL,       0,    4000,  rickroll,     false, SHIMMER",
-		"RICKROLL,       4000, 10000, jukebox,      false, TYPING"
+		"RICKROLL,       4000, 8000,  doing_my_job, false, TYPING"
 	})
 	void eachCueIsActiveUntilTheNextBoundaryWithoutReplacingInfo(@NotNull EasterEgg script, long start,
 		long end, @NotNull String suffix, boolean fireworks, EasterEgg.@NotNull Animation animation) {
@@ -55,13 +55,16 @@ class EasterEggTest {
 	}
 
 	@Test
-	void noFrameBeforeArrivalAfterTenSecondsOrForAMiss() {
+	void noFrameBeforeArrivalAtTheScriptEndOrForAMiss() {
 		for (@NotNull EasterEgg script : EasterEgg.values()) {
 			assertNull(script.frameAt(-1));
 			assertNull(script.frameAt(10_000));
 			assertNull(script.frameAt(Long.MAX_VALUE));
 		}
+		assertNull(EasterEgg.RICKROLL.frameAt(8_000));
+		assertNull(EasterEgg.RICKROLL.frameAt(9_999));
 		assertNull(EasterEgg.NONE.frameAt(0));
+		assertNull(EasterEgg.NONE.frameAt(8_000));
 		assertNull(EasterEgg.NONE.frameAt(9_999));
 	}
 }

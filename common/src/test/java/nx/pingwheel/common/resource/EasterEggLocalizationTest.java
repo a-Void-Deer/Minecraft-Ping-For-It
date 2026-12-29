@@ -39,7 +39,7 @@ class EasterEggLocalizationTest {
 			for (@NotNull EasterEgg script : EasterEgg.values()) {
 				if (script == EasterEgg.NONE) continue;
 				long elapsed = 0;
-				while (elapsed < EasterEgg.DURATION_MILLIS) {
+				while (elapsed < script.durationMillis()) {
 					EasterEgg.@NotNull Frame frame = Objects.requireNonNull(script.frameAt(elapsed));
 					assertTrue(frame.durationMillis() > 0, "a cue must advance the timeline");
 					elapsed += frame.durationMillis();

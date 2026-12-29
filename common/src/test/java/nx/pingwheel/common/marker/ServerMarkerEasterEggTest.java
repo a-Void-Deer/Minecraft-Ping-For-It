@@ -14,6 +14,8 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Unmodifiable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -55,21 +57,25 @@ class ServerMarkerEasterEggTest {
 		assertEquals(1, draws.get(), "recipient projection and resending must not consume another roll");
 	}
 
-	@Test
-	void hitLifetimeIsAtLeastTwoHundredTicksWithoutShorteningLongerOrMissLifetimes() {
-		@NotNull AtomicInteger shortHitDraws = new AtomicInteger();
-		@NotNull ServerMarkerStore shortHit = storeReturning(shortHitDraws, EasterEgg.NEW_YEAR_LATE);
-		@NotNull MarkerCreation extended = create(shortHit, entityTarget(UUID.randomUUID()), "entity", 100L, 150L,
+	@ParameterizedTest
+	@CsvSource({"NEW_YEAR_EARLY, 200", "NEW_YEAR, 200", "NEW_YEAR_LATE, 200", "UNDEFINED, 200", "RICKROLL, 160"})
+	void shortMarkerExpiresAtTheSelectedScriptsTickDeadline(@NotNull EasterEgg script, long minimumTicks) {
+		@NotNull AtomicInteger draws = new AtomicInteger();
+		@NotNull ServerMarkerStore store = storeReturning(draws, script);
+		@NotNull MarkerCreation extended = create(store, entityTarget(UUID.randomUUID()), "entity", 100L, 150L,
 			List.of(RECIPIENT_A));
-		assertEquals(EasterEgg.NEW_YEAR_LATE, extended.marker().easterEgg());
-		assertEquals(300L, extended.marker().expiresAtTick());
-		assertTrue(shortHit.expire(299L).removals().isEmpty(),
-			"a hit marker stays active until its ten-second script ends");
-		@NotNull MarkerBatchRemoval expired = shortHit.expire(300L);
+		long deadline = 100L + minimumTicks;
+		assertEquals(script, extended.marker().easterEgg());
+		assertEquals(deadline, extended.marker().expiresAtTick());
+		assertTrue(store.expire(deadline - 1).removals().isEmpty());
+		@NotNull MarkerBatchRemoval expired = store.expire(deadline);
 		assertEquals(1, expired.removals().size());
 		assertEquals(MarkerRemovalReason.EXPIRED, expired.removals().getFirst().reason());
-		assertEquals(1, shortHitDraws.get());
+		assertEquals(1, draws.get());
+	}
 
+	@Test
+	void extensionPreservesLongerAndMissLifetimesAndSaturatesOnOverflow() {
 		@NotNull AtomicInteger longerDraws = new AtomicInteger();
 		@NotNull ServerMarkerStore longer = storeReturning(longerDraws, EasterEgg.UNDEFINED);
 		@NotNull MarkerCreation keptLonger = create(longer, entityTarget(UUID.randomUUID()), "entity", 100L, 1000L,
@@ -89,7 +95,7 @@ class ServerMarkerEasterEggTest {
 		@NotNull AtomicInteger maxDraws = new AtomicInteger();
 		@NotNull ServerMarkerStore saturatedStore = storeReturning(maxDraws, EasterEgg.NEW_YEAR);
 		@NotNull MarkerCreation saturated = create(saturatedStore, entityTarget(UUID.randomUUID()), "entity",
-			Long.MAX_VALUE - 1L, Long.MAX_VALUE, List.of(RECIPIENT_A));
+			Long.MAX_VALUE - 100L, Long.MAX_VALUE - 50L, List.of(RECIPIENT_A));
 		assertEquals(EasterEgg.NEW_YEAR, saturated.marker().easterEgg());
 		assertEquals(Long.MAX_VALUE, saturated.marker().expiresAtTick());
 	}

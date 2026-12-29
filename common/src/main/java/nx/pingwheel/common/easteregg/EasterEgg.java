@@ -15,7 +15,7 @@ import org.jetbrains.annotations.Unmodifiable;
 /** Server-selected script identity. Only the stable ID travels on the wire. */
 @NotNullByDefault
 public enum EasterEgg {
-	NONE(0),
+	NONE(0, 0L),
 	NEW_YEAR_EARLY(1,
 		cue(0, "greeting", Animation.POP),
 		cue(3_000, "early", Animation.TYPING),
@@ -31,25 +31,39 @@ public enum EasterEgg {
 	UNDEFINED(4,
 		cue(0, "undefined", Animation.POP),
 		cue(3_000, "out_of_ideas", Animation.TYPING)),
-	RICKROLL(5,
+	RICKROLL(5, 8_000L,
 		cue(0, "rickroll", Animation.SHIMMER),
-		cue(4_000, "jukebox", Animation.TYPING));
+		cue(4_000, "doing_my_job", Animation.TYPING));
 
-	public static final long DURATION_MILLIS = 10_000L;
-	public static final long DURATION_TICKS = DURATION_MILLIS / 50L;
 	private static final @NotNull @Unmodifiable Map<@NotNull Integer, @NotNull EasterEgg> BY_WIRE_ID =
 		Arrays.stream(values()).collect(Collectors.toUnmodifiableMap(EasterEgg::wireId, Function.identity()));
 
 	private final int wireId;
+	private final long durationMillis;
 	private final @NotNull @Unmodifiable List<@NotNull Cue> script;
 
 	EasterEgg(int wireId, @NotNull Cue @NotNull ... script) {
+		this(wireId, 10_000L, script);
+	}
+
+	EasterEgg(int wireId, long durationMillis, @NotNull Cue @NotNull ... script) {
 		this.wireId = wireId;
+		this.durationMillis = durationMillis;
 		this.script = List.of(script);
 	}
 
 	public int wireId() {
 		return wireId;
+	}
+
+	/** Returns the full playback duration of this script in milliseconds. */
+	public long durationMillis() {
+		return durationMillis;
+	}
+
+	/** Minimum marker lifetime in server ticks, including any partial final tick. */
+	public long durationTicks() {
+		return Math.ceilDiv(durationMillis, 50L);
 	}
 
 	public static @NotNull EasterEgg fromWireId(int wireId) {
@@ -60,11 +74,11 @@ public enum EasterEgg {
 
 	/** Returns the active cue snapshot for this instant without advancing or caching playback state. */
 	public @Nullable Frame frameAt(long elapsedMillis) {
-		if (elapsedMillis < 0 || elapsedMillis >= DURATION_MILLIS) return null;
+		if (elapsedMillis < 0 || elapsedMillis >= durationMillis) return null;
 		for (int i = script.size() - 1; i >= 0; i--) {
 			@NotNull Cue cue = script.get(i);
 			if (elapsedMillis < cue.startMillis()) continue;
-			long endMillis = i + 1 < script.size() ? script.get(i + 1).startMillis() : DURATION_MILLIS;
+			long endMillis = i + 1 < script.size() ? script.get(i + 1).startMillis() : durationMillis;
 			return cue.frameAt(elapsedMillis, endMillis);
 		}
 		return null;

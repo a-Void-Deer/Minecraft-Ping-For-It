@@ -114,8 +114,9 @@ public record ServerMarker(
 	/** Applied once to a validated create, before the marker enters the store. */
 	@NotNull ServerMarker withEasterEgg(@NotNull EasterEgg selected) {
 		if (selected == EasterEgg.NONE) return this;
-		long scriptEnd = arrivalTick > Long.MAX_VALUE - EasterEgg.DURATION_TICKS
-			? Long.MAX_VALUE : arrivalTick + EasterEgg.DURATION_TICKS;
+		long durationTicks = selected.durationTicks();
+		long scriptEnd = arrivalTick > Long.MAX_VALUE - durationTicks
+			? Long.MAX_VALUE : arrivalTick + durationTicks;
 		return new ServerMarker(id, owner, target, targetKey, targetType, pingType, anchor, arrivalTick,
 			Math.max(expiresAtTick, scriptEnd), recipients, properties, authorization, selected);
 	}
