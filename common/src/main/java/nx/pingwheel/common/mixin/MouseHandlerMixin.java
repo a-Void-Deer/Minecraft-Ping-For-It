@@ -1,6 +1,7 @@
 package nx.pingwheel.common.mixin;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.MouseHandler;
 import nx.pingwheel.common.CommonClient;
@@ -64,6 +65,11 @@ public abstract class MouseHandlerMixin implements WheelMouseCapture.MouseState 
 		target = "Lcom/mojang/blaze3d/platform/InputConstants;grabOrReleaseMouse(JIDD)V"))
 	private void pingforit$releaseCursor(long window, int mode, double x, double y) {
 		WheelMouseCapture.releaseCursor(window, mode, x, y);
+	}
+	@Redirect(method = "grabMouse()V", at = @At(value = "INVOKE",
+		target = "Lnet/minecraft/client/KeyMapping;setAll()V"))
+	private void pingforit$syncGrabKeys() {
+		WheelMouseCapture.syncGrabKeys(minecraft.getWindow().getWindow(), KeyMapping::setAll);
 	}
 	@Redirect(method = "grabMouse", at = @At(value = "INVOKE",
 		target = "Lcom/mojang/blaze3d/platform/InputConstants;grabOrReleaseMouse(JIDD)V"))

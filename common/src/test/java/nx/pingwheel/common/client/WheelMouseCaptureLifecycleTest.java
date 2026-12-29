@@ -1,15 +1,24 @@
 package nx.pingwheel.common.client;
 
+import com.mojang.blaze3d.platform.InputConstants;
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BooleanSupplier;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.OptionInstance;
+import net.minecraft.client.Options;
+import net.minecraft.client.ToggleKeyMapping;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import nx.pingwheel.common.client.spatial.NativeSelectorInput;
 import nx.pingwheel.common.client.spatial.SpatialController;
 import nx.pingwheel.common.interaction.state.PingInteractionPhase;
+import nx.pingwheel.common.util.WheelClickInput;
 import org.lwjgl.glfw.GLFW;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -28,6 +37,8 @@ class WheelMouseCaptureLifecycleTest {
 		int centerAttempts, reads;
 		@NotNull Runnable duringRead = () -> {};
 		@NotNull Runnable grabHead = () -> {};
+		@Nullable Options options;
+		@NotNull Runnable keySync = () -> {};
 		@Nullable Runnable nextTransition;
 		int vanillaScrolls, resets, positionCallbacks;
 		final List<Boolean> edges = new ArrayList<>();
@@ -43,6 +54,7 @@ class WheelMouseCaptureLifecycleTest {
 		final WheelMouseCapture owner = new WheelMouseCapture((message, args) -> logs.add(message));
 		Runnable releaseHead = () -> {}, released = () -> {}, modeChanged = () -> {};
 		Mouse() { input.open(); }
+		@Override public @Nullable Options options() { return options; }
 		public boolean screenOpen() { return screen; }
 		public boolean grabbed() { return grabbed; }
 		public boolean focused() { return focused; }
@@ -121,6 +133,7 @@ class WheelMouseCaptureLifecycleTest {
 			if (grabbed) return;
 			events.add("grab"); grabHead.run();
 			if (focused && !grabbed) {
+				WheelMouseCapture.syncGrabKeys(window, keySync); // Non-macOS setAll runs before vanilla sets the grab flag.
 				grabbed = true; xpos = width / 2.0; ypos = height / 2.0;
 				if (!WheelMouseCapture.restoreWithoutWarp(window, WheelMouseCapture.CURSOR_MODE_DISABLED))
 					applyCursorMode(WheelMouseCapture.CURSOR_MODE_DISABLED, xpos, ypos);
@@ -168,6 +181,129 @@ class WheelMouseCaptureLifecycleTest {
 		void syncSystem() { owner.sync(PingInteractionPhase.WHEEL_OPEN, this, true); }
 		NativeSelectorInput.@Nullable CursorSample sample() { return input.sampleSystemCursor(frame(), owner.readSystemCursor(this)); }
 		void idle() { owner.sync(PingInteractionPhase.IDLE, this); }
+	}
+
+	// Skip Options I/O and KeyMapping's global registration, not vanilla setDown or the live option suppliers.
+	private static <T> @NotNull T allocate(@NotNull Class<@NotNull T> type) throws ReflectiveOperationException {
+		@NotNull Class<?> unsafe = Class.forName("sun.misc.Unsafe");
+		@NotNull Field field = unsafe.getDeclaredField("theUnsafe");
+		field.setAccessible(true);
+		return type.cast(unsafe.getMethod("allocateInstance", Class.class).invoke(field.get(null), type));
+	}
+
+	private static void setField(@NotNull Object target, @NotNull String name, @NotNull Object value) throws ReflectiveOperationException {
+		@NotNull Field field = target.getClass().getDeclaredField(name);
+		field.setAccessible(true);
+		field.set(target, value);
+	}
+
+	private static @NotNull ToggleKeyMapping toggleKey(int symbol, @NotNull BooleanSupplier enabled) throws ReflectiveOperationException {
+		@NotNull ToggleKeyMapping mapping = allocate(ToggleKeyMapping.class);
+		setField(mapping, "needsToggle", enabled);
+		mapping.setKey(InputConstants.Type.KEYSYM.getOrCreate(symbol));
+		return mapping;
+	}
+
+	private static @NotNull Options movementKeys(@NotNull Mouse mouse, boolean toggleCrouch, boolean toggleSprint)
+		throws ReflectiveOperationException {
+		@NotNull Options options = allocate(Options.class);
+		setField(options, "toggleCrouch", OptionInstance.createBoolean("key.sneak", toggleCrouch));
+		setField(options, "toggleSprint", OptionInstance.createBoolean("key.sprint", toggleSprint));
+		setField(options, "keyShift", toggleKey(GLFW.GLFW_KEY_LEFT_SHIFT, options.toggleCrouch()::get));
+		setField(options, "keySprint", toggleKey(GLFW.GLFW_KEY_LEFT_CONTROL, options.toggleSprint()::get));
+		mouse.options = options;
+		return options;
+	}
+
+	@ParameterizedTest @CsvSource({"virtual,true", "virtual,false", "system,true", "wayland,false"})
+	void escapeClosePreservesBothHeldMovementLatches(@NotNull String cursor, boolean crouchLatched) throws ReflectiveOperationException {
+		@NotNull Mouse mouse = new Mouse();
+		@NotNull Options keys = movementKeys(mouse, true, true);
+		@NotNull KeyMapping shared = allocate(KeyMapping.class);
+		shared.setKey(InputConstants.Type.KEYSYM.getOrCreate(GLFW.GLFW_KEY_LEFT_SHIFT));
+		@NotNull WheelClickInput bridge = new WheelClickInput(new WheelClickInput.Claims(), key -> false, window -> false,
+			window -> { mouse.owner.close(mouse, false); return true; });
+		mouse.keySync = () -> {
+			boolean shift = !bridge.suppressKeyPoll(mouse.window, GLFW.GLFW_KEY_LEFT_SHIFT);
+			boolean control = !bridge.suppressKeyPoll(mouse.window, GLFW.GLFW_KEY_LEFT_CONTROL);
+			assertTrue(shift && control, "Escape claimed neither movement key");
+			WheelMouseCapture.applyGrabKey(keys.keyShift, shift);
+			WheelMouseCapture.applyGrabKey(keys.keySprint, control);
+			WheelMouseCapture.applyGrabKey(shared, shift);
+		};
+
+		// Start one toggle on. Pressing both while the wheel is open turns one off and the other on.
+		@NotNull KeyMapping initiallyOn = crouchLatched ? keys.keySprint : keys.keyShift;
+		initiallyOn.setDown(true); initiallyOn.setDown(false);
+		mouse.wayland = cursor.equals("wayland");
+		if (cursor.equals("virtual")) mouse.open(); else mouse.openSystem();
+		keys.keyShift.setDown(true); keys.keySprint.setDown(true);
+		assertEquals(crouchLatched, keys.keyShift.isDown()); assertEquals(!crouchLatched, keys.keySprint.isDown());
+		assertTrue(bridge.keyboard(mouse.window, GLFW.GLFW_KEY_ESCAPE, 1, GLFW.GLFW_PRESS));
+		assertTrue(mouse.grabbed);
+		assertTrue(shared.isDown(), "the same Shift poll still reaches an ordinary mapping");
+		assertEquals(crouchLatched, keys.keyShift.isDown(), "a re-poll is not another crouch press");
+		assertEquals(!crouchLatched, keys.keySprint.isDown(), "a re-poll is not another sprint press");
+	}
+
+	@ParameterizedTest @ValueSource(booleans = {false, true})
+	void regrabHonorsEachMovementOptionAndReboundMappingIdentity(boolean toggleCrouch) throws ReflectiveOperationException {
+		@NotNull Mouse mouse = new Mouse();
+		@NotNull Options keys = movementKeys(mouse, toggleCrouch, !toggleCrouch);
+		@NotNull KeyMapping toggle = toggleCrouch ? keys.keyShift : keys.keySprint;
+		@NotNull KeyMapping hold = toggleCrouch ? keys.keySprint : keys.keyShift;
+		toggle.setKey(InputConstants.Type.KEYSYM.getOrCreate(GLFW.GLFW_KEY_R));
+		@NotNull ToggleKeyMapping shared = toggleKey(GLFW.GLFW_KEY_R, () -> true);
+		toggle.setDown(true);
+		mouse.open();
+		mouse.keySync = () -> {
+			WheelMouseCapture.applyGrabKey(toggle, true);
+			WheelMouseCapture.applyGrabKey(shared, true);
+			WheelMouseCapture.applyGrabKey(hold, true);
+		};
+		mouse.idle();
+		assertTrue(toggle.isDown(), "rebinding does not change the protected identity");
+		assertTrue(shared.isDown(), "another toggle on the same key still flips");
+		assertTrue(hold.isDown(), "the other movement option is in hold mode");
+
+		mouse.open();
+		mouse.keySync = () -> {
+			WheelMouseCapture.applyGrabKey(toggle, false);
+			WheelMouseCapture.applyGrabKey(hold, false);
+		};
+		mouse.idle();
+		assertTrue(toggle.isDown(), "a vanilla key-up leaves a toggle latched");
+		assertFalse(hold.isDown(), "a vanilla key-up clears a stale hold");
+	}
+
+	@Test void nestedVanillaGrabDuringKeySyncFencesRemainingWheelPolls() throws ReflectiveOperationException {
+		@NotNull Mouse mouse = new Mouse();
+		@NotNull Options keys = movementKeys(mouse, true, true);
+		mouse.open();
+		mouse.keySync = () -> {
+			mouse.keySync = () -> WheelMouseCapture.applyGrabKey(keys.keyShift, true);
+			mouse.externalGrab();
+			WheelMouseCapture.applyGrabKey(keys.keySprint, true);
+		};
+		mouse.idle();
+		assertTrue(mouse.grabbed);
+		assertTrue(keys.keyShift.isDown(), "the nested grab did not inherit the wheel's filter");
+		assertTrue(keys.keySprint.isDown(), "the interrupted sync no longer owns the mouse");
+	}
+
+	@Test void throwingKeySyncCannotSuppressLaterPollsOrVanillaGrabs() throws ReflectiveOperationException {
+		@NotNull Mouse mouse = new Mouse();
+		@NotNull Options keys = movementKeys(mouse, true, true);
+		@NotNull IllegalStateException failure = new IllegalStateException("key sync failed");
+		mouse.open();
+		mouse.keySync = () -> { WheelMouseCapture.applyGrabKey(keys.keySprint, true); throw failure; };
+		assertSame(failure, assertThrows(IllegalStateException.class, mouse::idle));
+		assertFalse(keys.keySprint.isDown());
+		WheelMouseCapture.applyGrabKey(keys.keySprint, true);
+		assertTrue(keys.keySprint.isDown(), "a subsequent setAll outside grabMouse is vanilla");
+		mouse.keySync = () -> WheelMouseCapture.applyGrabKey(keys.keySprint, true);
+		mouse.externalGrab();
+		assertFalse(keys.keySprint.isDown(), "a fresh grab on the same window is vanilla");
 	}
 
 	@Test void onlyAnActuallyOpenSystemWheelReleasesThenCentersAndReclaimsExactlyOnce() {

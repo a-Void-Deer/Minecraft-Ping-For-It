@@ -4,7 +4,9 @@ import java.nio.DoubleBuffer;
 import java.util.Objects;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.Options;
 import nx.pingwheel.common.client.spatial.NativeSelectorInput;
 import nx.pingwheel.common.interaction.state.PingInteractionLogger;
 import nx.pingwheel.common.interaction.state.PingInteractionPhase;
@@ -43,6 +45,7 @@ public final class WheelMouseCapture {
 		default boolean focused() { return true; }
 		void release();
 		void grab();
+		default @Nullable Options options() { return null; }
 		default long window() { return 0L; }
 		default int cursorMode() { return CURSOR_MODE_UNKNOWN; }
 		default void setCursorMode(int mode) {}
@@ -64,6 +67,7 @@ public final class WheelMouseCapture {
 		public boolean focused() { return game.isWindowActive(); }
 		public void release() { game.mouseHandler.releaseMouse(); }
 		public void grab() { game.mouseHandler.grabMouse(); }
+		public @NotNull Options options() { return game.options; }
 		public long window() { return game.getWindow().getWindow(); }
 		public int windowWidth() { return game.getWindow().getScreenWidth(); }
 		public int windowHeight() { return game.getWindow().getScreenHeight(); }
@@ -113,8 +117,19 @@ public final class WheelMouseCapture {
 	private static final @NotNull ThreadLocal<@NotNull Integer> RELEASE_DEPTH = ThreadLocal.withInitial(() -> 0);
 	private record SelectorRelease(@NotNull WheelMouseCapture owner, @NotNull MouseAccess mouse, long window,
 		long version, int depth, boolean systemCursor) {}
-	private static final @NotNull ThreadLocal<@Nullable SelectorRestore> WAYLAND_RESTORE = new ThreadLocal<>();
-	private record SelectorRestore(@NotNull WheelMouseCapture owner, @NotNull MouseAccess mouse, long window, long version) {}
+	private static final @NotNull ThreadLocal<@Nullable SelectorRestore> SELECTOR_RESTORE = new ThreadLocal<>();
+	private record SelectorRestore(@NotNull WheelMouseCapture owner, @NotNull MouseAccess mouse, long window,
+		long version, boolean skipWarp, @Nullable Options syncOptions) {
+		boolean canSyncKeys() {
+			return version == owner.ownershipVersion && owner.expectedCapture == Action.NONE
+				&& mouse.window() == window && mouse.focused() && !mouse.screenOpen() && !mouse.grabbed();
+		}
+		@Nullable SelectorRestore keySync(long targetWindow) {
+			if (targetWindow != window || syncOptions != null || !canSyncKeys()) return null;
+			@Nullable Options options = mouse.options();
+			return options == null ? null : new SelectorRestore(owner, mouse, window, version, skipWarp, options);
+		}
+	}
 
 	public WheelMouseCapture(@NotNull PingInteractionLogger logger) { this.logger = Objects.requireNonNull(logger, "logger"); }
 	public boolean isTransitioning() { return transitionDepth != 0; }
@@ -171,24 +186,42 @@ public final class WheelMouseCapture {
 
 	/** Vanilla would warp the visible cursor before disabling it. Wayland cannot perform that warp. */
 	public static boolean restoreWithoutWarp(long window, int mode) {
-		@Nullable SelectorRestore restore = WAYLAND_RESTORE.get();
-		if (restore == null || mode != CURSOR_MODE_DISABLED || window != restore.window()
+		@Nullable SelectorRestore restore = SELECTOR_RESTORE.get();
+		if (restore == null || !restore.skipWarp() || mode != CURSOR_MODE_DISABLED || window != restore.window()
 			|| restore.version() != restore.owner().ownershipVersion) return false;
 		restore.mouse().setCursorMode(mode);
 		return true;
 	}
 
 	private void restoreGrab(@NotNull MouseAccess mouse, long window, long version, boolean systemCursor) {
-		if (!systemCursor || !mouse.requiresMove()) {
-			vanillaCapture(Action.GRAB, mouse::grab);
-			return;
-		}
-		@Nullable SelectorRestore previous = WAYLAND_RESTORE.get();
-		WAYLAND_RESTORE.set(new SelectorRestore(this, mouse, window, version));
+		@Nullable SelectorRestore previous = SELECTOR_RESTORE.get();
+		SELECTOR_RESTORE.set(new SelectorRestore(this, mouse, window, version, systemCursor && mouse.requiresMove(), null));
 		try { vanillaCapture(Action.GRAB, mouse::grab); }
 		finally {
-			if (previous == null) WAYLAND_RESTORE.remove(); else WAYLAND_RESTORE.set(previous);
+			if (previous == null) SELECTOR_RESTORE.remove(); else SELECTOR_RESTORE.set(previous);
 		}
+	}
+
+	/** Only the expected grab's setAll call can resynchronize held keys on behalf of the selector. */
+	public static void syncGrabKeys(long window, @NotNull Runnable sync) {
+		@Nullable SelectorRestore restore = SELECTOR_RESTORE.get();
+		if (restore == null) { sync.run(); return; }
+		SELECTOR_RESTORE.set(restore.keySync(window));
+		try { sync.run(); }
+		finally { SELECTOR_RESTORE.set(restore); }
+	}
+
+	/** A held key poll is not another physical press for vanilla's toggle mappings. */
+	public static void applyGrabKey(@NotNull KeyMapping mapping, boolean down) {
+		@Nullable SelectorRestore restore = SELECTOR_RESTORE.get();
+		if (restore == null || restore.syncOptions() == null) { mapping.setDown(down); return; }
+		@NotNull Options options = restore.syncOptions();
+		if (down && restore.canSyncKeys() && (mapping == options.keyShift && options.toggleCrouch().get()
+			|| mapping == options.keySprint && options.toggleSprint().get())) return;
+		// A mapping can call setAll itself. That nested sync must not inherit the selector's filter.
+		SELECTOR_RESTORE.set(null);
+		try { mapping.setDown(down); }
+		finally { SELECTOR_RESTORE.set(restore); }
 	}
 
 	/** Nested ordinary vanilla releases must not inherit the outer selector's redirect scope. */

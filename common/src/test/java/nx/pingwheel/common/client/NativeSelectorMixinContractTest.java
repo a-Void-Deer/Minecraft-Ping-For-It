@@ -25,12 +25,14 @@ import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 import org.junit.jupiter.api.Test;
 import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.Handle;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.AnnotationNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldInsnNode;
+import org.objectweb.asm.tree.InvokeDynamicInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.tree.VarInsnNode;
@@ -244,6 +246,60 @@ class NativeSelectorMixinContractTest {
 			&& call.name.equals("suppressKeyPoll") && call.desc.equals("(JI)Z")));
 	}
 
+	@Test void grabKeySyncRedirectMatchesVanillaSetAllCallAndPreservesOriginalDelegation() throws Exception {
+		@NotNull ClassNode vanilla = readClass(MouseHandler.class, "MouseHandler.class");
+		@NotNull MethodNode grab = method(vanilla, "grabMouse");
+		assertEquals("()V", grab.desc);
+		@NotNull String setAllTarget = "Lnet/minecraft/client/KeyMapping;setAll()V";
+		assertEquals(1, calls(grab).stream()
+			.filter(call -> ("L" + call.owner + ";" + call.name + call.desc).equals(setAllTarget)).count(),
+			"vanilla grabMouse refreshes mappings through one setAll call");
+
+		@NotNull ClassNode bridge = readClass(MouseHandlerMixin.class, "MouseHandlerMixin.class");
+		@NotNull MethodNode hook = method(bridge, "pingforit$syncGrabKeys");
+		assertEquals("()V", hook.desc);
+		assertFalse(Modifier.isStatic(hook.access), "the instance redirect can read MouseHandler's game window");
+		@NotNull AnnotationNode redirect = redirect(hook);
+		assertEquals(List.of("grabMouse()V"), value(redirect, "method"));
+		@NotNull AnnotationNode at = (AnnotationNode) value(redirect, "at");
+		assertEquals("INVOKE", value(at, "value"));
+		assertEquals(setAllTarget, value(at, "target"));
+
+		assertTrue(calls(hook).stream().anyMatch(call -> call.owner.equals("nx/pingwheel/common/client/WheelMouseCapture")
+			&& call.name.equals("syncGrabKeys") && call.desc.equals("(JLjava/lang/Runnable;)V")),
+			"the redirect delegates key synchronization to the wheel capture");
+		assertTrue(runnableTargetsSetAll(hook), "the deferred runnable must still invoke vanilla KeyMapping.setAll()V");
+	}
+
+	@Test void setAllKeyRedirectMatchesVanillaPolledSetDownAndDelegatesReceiverAndState() throws Exception {
+		@NotNull ClassNode vanilla = readClass(KeyMapping.class, "KeyMapping.class");
+		@NotNull MethodNode setAll = method(vanilla, "setAll");
+		assertEquals("()V", setAll.desc);
+		@NotNull String setDownTarget = "Lnet/minecraft/client/KeyMapping;setDown(Z)V";
+		@NotNull @Unmodifiable List<@NotNull MethodInsnNode> deliveries = calls(setAll).stream()
+			.filter(call -> ("L" + call.owner + ";" + call.name + call.desc).equals(setDownTarget)).toList();
+		assertEquals(1, deliveries.size(), "vanilla setAll delivers each mapping's polled state through one setDown call");
+		@NotNull @Unmodifiable List<@NotNull MethodInsnNode> polls = calls(setAll).stream()
+			.filter(call -> call.owner.equals("com/mojang/blaze3d/platform/InputConstants")
+				&& call.name.equals("isKeyDown") && call.desc.equals("(JI)Z")).toList();
+		assertEquals(1, polls.size(), "vanilla setAll reads the physical key state");
+		assertTrue(setAll.instructions.indexOf(polls.getFirst()) < setAll.instructions.indexOf(deliveries.getFirst()),
+			"the redirected delivery is the setDown call fed by the physical poll");
+
+		@NotNull ClassNode bridge = readClass(KeyMappingMixin.class, "KeyMappingMixin.class");
+		@NotNull MethodNode hook = method(bridge, "pingforit$applyGrabKey");
+		assertEquals("(Lnet/minecraft/client/KeyMapping;Z)V", hook.desc);
+		assertTrue(Modifier.isStatic(hook.access), "the static handler receives the virtual call's mapping receiver first");
+		@NotNull AnnotationNode redirect = redirect(hook);
+		assertEquals(List.of("setAll()V"), value(redirect, "method"));
+		@NotNull AnnotationNode at = (AnnotationNode) value(redirect, "at");
+		assertEquals("INVOKE", value(at, "value"));
+		assertEquals(setDownTarget, value(at, "target"));
+		assertTrue(calls(hook).stream().anyMatch(call -> call.owner.equals("nx/pingwheel/common/client/WheelMouseCapture")
+			&& call.name.equals("applyGrabKey") && call.desc.equals("(Lnet/minecraft/client/KeyMapping;Z)V")),
+			"the redirect delegates the original mapping and polled state to the wheel capture");
+	}
+
 	@Test void unclaimedPressAndReleaseStillReachPing() throws Exception {
 		@NotNull ClassNode bridge = readClass(KeyMappingMixin.class, "KeyMappingMixin.class");
 		for (@NotNull String hook : List.of("pingforit$onClick", "pingforit$onSet")) {
@@ -399,6 +455,11 @@ class NativeSelectorMixinContractTest {
 			.filter(annotation -> annotation.desc.equals("Lorg/spongepowered/asm/mixin/injection/Inject;"))
 			.findFirst().orElseThrow();
 	}
+	private static @NotNull AnnotationNode redirect(@NotNull MethodNode method) {
+		return annotations(method.visibleAnnotations, method.invisibleAnnotations).stream()
+			.filter(annotation -> annotation.desc.equals("Lorg/spongepowered/asm/mixin/injection/Redirect;"))
+			.findFirst().orElseThrow();
+	}
 	private static String atValue(MethodNode method) {
 		return (String) value((AnnotationNode) ((List<?>) value(inject(method), "at")).getFirst(), "value");
 	}
@@ -406,6 +467,18 @@ class NativeSelectorMixinContractTest {
 		var calls = new ArrayList<MethodInsnNode>();
 		for (var instruction : method.instructions) if (instruction instanceof MethodInsnNode call) calls.add(call);
 		return calls;
+	}
+	private static boolean runnableTargetsSetAll(@NotNull MethodNode method) {
+		for (@NotNull AbstractInsnNode instruction : method.instructions) {
+			if (!(instruction instanceof InvokeDynamicInsnNode dynamic)
+				|| !dynamic.desc.equals("()Ljava/lang/Runnable;") || dynamic.bsmArgs == null) continue;
+			for (@Nullable Object argument : dynamic.bsmArgs) {
+				if (argument instanceof Handle handle && handle.getTag() == Opcodes.H_INVOKESTATIC
+					&& handle.getOwner().equals("net/minecraft/client/KeyMapping")
+					&& handle.getName().equals("setAll") && handle.getDesc().equals("()V")) return true;
+			}
+		}
+		return false;
 	}
 	private static List<FieldInsnNode> fieldReads(MethodNode method) {
 		var reads = new ArrayList<FieldInsnNode>();
