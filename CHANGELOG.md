@@ -84,6 +84,9 @@ Hold Ping to open the wheel. Under **Controls & Gestures**, the new
   to open the submenu. If the rings coincide, there's no space between them
   for the action. Click past the shared ring to open the submenu. Clicking
   the ring itself cancels the wheel.
+- In all three modes, pressing `Esc` at any level closes the entire wheel
+  without confirming a choice or opening the pause menu. **Allow Escape to
+  Cancel the Wheel** is on by default under **Controls & Gestures**.
 
 **Wheel Left Click** defaults to the left mouse button. You can rebind it to
 a key or another mouse button in Minecraft's **Controls**. In either click
@@ -246,6 +249,8 @@ offers a Ping Type menu. Go the same distance past the edge opposite **Back**.
 - Fixed incompatibility issues with [Ixeris](https://github.com/decce6/Ixeris), 
   which used to leave `GLFW` to `GLFW_CURSOR_NORMAL` instead of setting it to
   `GLFW_CURSOR_DISABLED` and give the mouse back to Minecraft.
+- Fixed a bug where holding the **Sneak** or **Sprint** key in **Toggle**
+  mode could toggle that action a second time when the wheel closed.
 
 
 ## Settings dropdowns

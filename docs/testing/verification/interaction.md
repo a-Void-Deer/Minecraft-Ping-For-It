@@ -290,6 +290,32 @@ Danger candidate uses its own capture. Focus, screen, world and player loss
 prevent a later click from committing. Reentrant measurement and validation
 let only the outer click act, with one validation and create.
 
+`ClientPingRuntimeInteractionTest` calls the runtime directly to check
+[Escape cancellation](../../architecture/picking/wheel.md#escape-cancellation).
+These cases bypass GLFW and keyboard dispatch:
+
+- **Opening and window.** The runtime declines Escape while idle, during
+  capture, before the first opening frame and after confirmation. Escape from
+  another window leaves **Danger** focused. Releasing Ping still confirms it.
+- **Ping Key Only.** Escape on **Danger** closes the wheel and Preview without
+  validation, creation or removal. The held Ping cannot start another capture
+  and releasing it does nothing. A fresh tap creates Attention on a new target.
+- **Ping Key + Left Click.** Turning cancellation off during capture still
+  lets Escape close the wheel with **Unping** focused and the marker intact.
+  The next hold starts with cancellation off.
+  The runtime declines Escape even after the setting is turned back on.
+  Releasing Ping on **Unping** then requests removal without creating a marker.
+- **Left Click Only.** The fixture releases Ping, opens the inventory list,
+  selects a row and makes the cursor position unavailable. With both valid
+  and invalid input frames, Escape closes Preview without `SELECT` or another
+  cursor read. The fixture records a restored mouse grab, cleared system
+  cursor state and an unclaimed subsequent click.
+- **Precise.** A successful Location result arriving after Escape cannot
+  restore the wheel. The next frame and release produce no validation or creation.
+- **Virtual hold.** When Escape is the first event past the time slice, it
+  clears the compatibility state and Preview. Only the original tap produces
+  a validation and a creation.
+
 The runtime fixture also checks [virtual holds](../../architecture/input/long-press-compatibility.md#rapid-click-virtual-hold):
 
 - In **Ping Key + Left Click**, a click exactly at the slice boundary can
@@ -324,9 +350,25 @@ Control key is claimed for a same-window macOS Control-left press.
 When the filter clears the Control modifier, the left click does not match a
 right-button binding.
 
+`WheelClickInputTest` supplies the F3 state as a boolean. Only a fresh Escape
+key symbol invokes the callback. A matching scan code alone does nothing.
+With F3 held, the press passes through even if Escape is bound to Wheel Left
+Click. Repeats after F3 comes up cannot start cancellation.
+
+The callback sees Escape masked only in its own window. An accepted press
+consumes repeats and release even after the wheel closes or F3 changes.
+Another window cannot release it. Rejection removes the mask and lets a
+matching binding act once. Acceptance skips that binding. An exception also
+removes the mask. After a reset, the bridge consumes late repeats and release
+but evaluates a new press even if it missed the previous release.
+
 `NativeSelectorMixinContractTest` checks the client hook targets, the
 non-cancellable `KeyMapping` click and state notifications and the cancellable
 `InputConstants.isKeyDown` mask shared by re-grab, modifier and debug checks.
+The keyboard and mouse hooks must call `WheelClickInput.keyboard` and
+`WheelClickInput.mouse`, respectively. Both calls use the five-argument
+`(JIIIZ)Z` descriptor. The bytecode check does not evaluate the F3 state,
+apply a Mixin transformation or observe live vanilla behavior.
 The Common, Forge and NeoForge manifests each register `InputConstantsMixin`,
 `KeyMappingMixin` and `WindowMixin` once on the client side.
 
@@ -334,8 +376,14 @@ The test inspects compiled annotations and instructions. It finds
 non-cancellable hooks at the start of `onEnter` and the end of `onFocus`.
 `WindowMixin` calls the corresponding client handlers without replacing
 the GLFW callbacks. An optional hook targets the second return in `onMove`
-(`ordinal = 1`). The redirect in `grabMouse` targets only the native call
-that can reposition the cursor.
+(`ordinal = 1`). The cursor redirect in `grabMouse` targets only the native
+call that can reposition the cursor.
+
+The bytecode test checks two redirect targets: the single `KeyMapping.setAll()`
+call in `grabMouse()` and the single `KeyMapping.setDown(boolean)` call in
+`setAll()`. It separately checks that the single `InputConstants.isKeyDown`
+poll precedes `setDown`. It also checks the handler signatures, the calls to
+`WheelMouseCapture` and the `KeyMapping::setAll` callback.
 
 The `setIgnoreFirstMove` hook calls `onMouseDisplayResized`. The test finds
 no direct call in that hook to report a capture change or reset the selector's
@@ -353,8 +401,9 @@ entries survive a matching wheel binding. Both `WheelClickMappingTest`
 fixtures check that the wheel mapping declines ordinary native lookup.
 The Forge fixture exercises the inherited matcher only with the patched
 Forge classpath. The NeoForge fixture checks that different modifiers do not
-hide a primary-key conflict. Live modifier input, debug shortcuts and binding
-restoration on restart remain [manual checks](manual-integration.md#wheel-controls).
+hide a primary-key conflict. Live modifier input, debug shortcuts including
+Escape and F3 + Escape, and binding restoration on restart remain
+[manual checks](manual-integration.md#wheel-controls).
 
 The runtime fixture injects wheel measurement and presentation failures. It
 checks release after interruption, replacement of an interaction during a
@@ -367,6 +416,25 @@ the hold and that a new key can still take ownership after a rebind.
 
 Exit animation failure and a local row display fallback exercise the distinction
 between discarding optional work and aborting an active interaction.
+
+### Held keys on mouse re-grab
+
+In `WheelMouseCaptureLifecycleTest`, pressing Sneak and Sprint with the wheel
+open turns one vanilla toggle on and the other off. The test sends Escape
+through `WheelClickInput` with both keys held. Simulated key polls during
+re-grab preserve both states with the virtual pointer and the system cursor,
+including pending and settled system-cursor cases, and simulated Wayland. An
+ordinary mapping sharing Shift still reads as down.
+
+In separate cases, a rebound Sneak or Sprint toggle stays on while another
+toggle on the same key flips. The movement key in Hold mode follows both down
+and up polls. A nested vanilla grab toggles Sneak, and the next poll in the
+interrupted grab toggles Sprint. If synchronization throws, the exception
+propagates. A later poll outside a grab and a fresh vanilla grab each toggle
+Sprint.
+
+These tests do not exercise closing the wheel with Escape in game while
+holding Sneak or Sprint in Toggle mode.
 
 ### Virtual pointer ownership
 
@@ -442,6 +510,65 @@ interrupts the switch in six ways:
 After acquisition, losing focus or handing control to a screen also prevents
 restoration. If another owner interrupts a read, the wheel returns no
 coordinates and does not reclaim the grab.
+
+The test also simulates delayed system cursor activation. It defers the
+`NORMAL` mode write, centering or both in a manual queue. While a request is
+pending, the wheel owns input, consumes an owned scroll, yields no sample and
+publishes no absolute-position cache update. Queue completion alone publishes
+no position. A sync that observes mode completion requests centering once.
+Once centering completes, a sync publishes the actual position. This is the
+center when honored. It is the restored position when ignored. An already
+failed or later exceptional centering request keeps ownership, publishes the
+actual position without retrying and still reclaims the grab. Later movement
+samples at that position with no virtual movement.
+
+Cancelling a queued centering request prevents the late warp and still
+reclaims the grab once. Closing before the queued mode writes drain restores
+gameplay once for the system cursor and the original virtual pointer path,
+whether closed directly or by an idle sync. The system path queues `NORMAL`
+before the reclaim `DISABLED` write. The virtual path writes no `NORMAL`. A
+late `NORMAL` cannot center a closed wheel, and later close or idle calls add
+no mode writes or events. An immediate reopen while a grabbed `NORMAL`
+readback is masked as `DISABLED` queues its `NORMAL` behind the previous
+close's `DISABLED`. When the first release is still queued at reopen, the
+earlier `NORMAL` and `DISABLED` drain first without settling the new release,
+requesting centering or acting as a takeover. Centering waits for the new
+release, and draining in order preserves ownership and movement.
+
+With a delayed `NORMAL` mode write, the test interrupts the pending release
+before restoring favorable focus, screen and window state. The interruptions
+cover focus loss, a screen opening, a window change, screen handoff, hidden or
+captured mode, a vanilla capture change, another owner's grab and a return to
+`DISABLED` after `NORMAL` arrives. After observation, an arrived or restored
+`NORMAL` cannot recover ownership, samples or centering. A window change,
+hidden mode or captured mode cancels the obsolete request before draining,
+leaving the foreign window or cursor mode untouched. A later compatible
+`NORMAL` is not a new opening. The wheel keeps its original release, except
+another owner's grab remains active with release, grab and a `DISABLED` write.
+
+The Wayland case also covers a deferred mode write. Its restored in-window
+position callback arrives before settlement without certifying a cached
+position. Sampling waits for a new movement inside the window. Closing still
+restores `DISABLED` and the grab without centering or cursor resets.
+
+After a deferred mode write or centering request completes silently, or when
+a silent `NORMAL` is already visible before its completion is signalled, a
+keyboard-opened screen handoff publishes only the actual position the wheel
+owns, even without a position callback or presentation frame. The final read
+is checked again for ownership. If another mode takes over during it, the new
+owner's cached coordinates stay unchanged. A completed centering request has
+recorded one request and attempt. A screen handoff after mode completion,
+including visible `NORMAL`, requests no centering. The screen remains
+ungrabbed.
+
+`IxerisCursorDispatchTest` uses a generated API class and a manual queue to
+cover the optional dispatch seam. It checks inline execution when the API is
+absent, when its singleton lacks the dispatch methods, and when it reports
+that no dispatch is needed. For a queued operation, completion arrives only
+after the write. Cancellation before the queue drains prevents the write. A
+queued failure completes the future exceptionally. A dispatch failure after
+enqueue or execution never runs the write twice. The fixture does not run
+real Ixeris initialization, its window event thread or GLFW.
 
 ### System cursor events in the runtime
 
@@ -524,8 +651,9 @@ or apply Mixin transformations. For recorded paint and trail checks, see
 [rendering verification](rendering.md#selector-overlay-layout-and-frame-rendering).
 Configuration and persistence coverage is under
 [configuration verification](configuration-ui.md#inventory-and-spatial-selector-configuration).
-The native arrow, ownership, centering, window exit and focus recovery,
-click alignment, Wayland and high-DPI input on macOS remain
+The native arrow, ownership, centering, Escape cancellation, window exit and
+focus recovery, click alignment, Wayland, live Ixeris event-thread dispatch
+and high-DPI input on macOS remain
 [manual checks](manual-integration.md#system-cursor-in-left-click-only).
 
 ## Inventory list gestures and navigation

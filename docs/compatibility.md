@@ -38,6 +38,11 @@ documented by the Create integration contract.
   previews, transformed frames and their fallback behavior.
 - [Distant Horizons](integrations/distant-horizons.md) describes the optional
   asynchronous terrain trace and its fallback.
+- Ixeris is optional. The client lazily looks up the public Ixeris API for
+  the [wheel's system cursor](architecture/picking/wheel.md#system-cursor).
+  It sends cursor requests through Ixeris only when Ixeris has initialized
+  and handles native window input on a separate event thread. Otherwise, the
+  wheel runs its cursor requests inline.
 
 ## Fixed exclusions and preserved behavior
 

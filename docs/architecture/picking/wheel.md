@@ -6,7 +6,7 @@ move toward a branch and pause at or beyond the outer circle to
 to use it or in the center to exit without acting. To remove a marker,
 choose **Unping** instead.
 
-- [Opening and selection](#opening-and-selection) · [Root choices](#root-choices) · [Releasing Ping](#radial-release-result) · [Clicking a sector](#radial-clicks)
+- [Opening and selection](#opening-and-selection) · [Root choices](#root-choices) · [Releasing Ping](#radial-release-result) · [Clicking a sector](#radial-clicks) · [Escape cancellation](#escape-cancellation)
 - [Entering a submenu](#headless-spatial-menu-model) · [Intent](#intent) · [Precise](#precise) · [Details](#details) · [Target-selection settings](#target-selection-settings)
 - [Inventory list](#inventory-list) · [Back and Intent buttons](#inventory-buttons)
 - [Unping](#cancel-marker-selection) · [Returning with Back](#back-hover-return-state)
@@ -476,6 +476,24 @@ ignores clicks until you move the cursor.
 An ignored click leaves the wheel open. Confirmation uses the same action
 and authorization checks as release, including the [painted version of a
 Precise leaf](#precise).
+
+## Escape cancellation
+
+If **Allow Escape to Cancel the Wheel** was on when capture started, press
+Escape in the focused game window to cancel the entire open wheel without
+pausing. This works in all three modes, even when another component controls
+the native cursor or the cursor position is unreliable.
+
+One press exits from any level, including Precise, the inventory list and
+its item or fluid menus. In **Left Click Only**, this also works after you
+release Ping. Cancellation confirms no choice and removes no marker. Normal
+Preview cleanup runs. Releasing Ping afterward does nothing.
+
+The wheel consumes repeats and the matching Escape release. Each new press
+is independent. If the option is off or no wheel is open, the usual key
+bindings and Minecraft handle Escape. If Minecraft sees F3 as held when you
+press Escape, the combination keeps its vanilla behavior. Opening a screen
+still aborts the interaction.
 
 ## Headless spatial menu model
 
@@ -1240,15 +1258,28 @@ System cursor mode requires **Left Click Only** with
 enabled when capture starts.
 The selector checks whether it can take control when the
 [wheel opens](capture.md#baseline-release-and-actual-wheel-opening).
+With [Ixeris support](../../compatibility.md#optional-content-fails-soft) active,
+the selector queues cursor mode and centering requests on the window event
+thread. The client checks for completion during regular frames.
 
 | Situation at opening | What the selector does |
 | --- | --- |
-| It takes control and the platform supports centering | Tries once to center the cursor. If the request fails, it uses the cursor's actual position without retrying. |
-| It takes control on Wayland | Skips centering. Pointing starts when you move the cursor inside the window. Move it again after re-entry. |
+| It takes control and the platform supports centering | Waits for the window to report `NORMAL` mode, then tries once to center the cursor. If centering fails or is ignored, the selector uses the cursor's actual position, provided it still controls the cursor. It does not retry. |
+| It takes control on Wayland | Never requests a cursor position change, even when restoring the grab. Pointing starts when you move the cursor inside the window. Move it again after re-entry. |
 | Another component holds the cursor in an incompatible mode | Leaves the mode and any mouse grab untouched. It will not take control before the wheel closes, even if the mode changes. |
 
-While the selector controls it, the cursor stays visible and moves freely at
-system speed. It works across [menus and lists](#submenu-centering-and-view-translation),
+While the mode change or centering is pending, the wheel consumes the movement,
+clicks and scrolling it owns. That input cannot change focus or selection or
+earn gesture credit. The wheel never replays it.
+
+Closing normally does not wait for the request to complete before the wheel
+[restores a grab it released](#mouse-ownership). Losing window focus, changing
+windows, opening a screen or another owner taking control invalidates the
+pending request. An unexpected cursor mode change does too. A late completion
+cannot give cursor control back to the wheel.
+
+Once ready, the cursor stays visible and moves freely at system speed.
+It works across [menus and lists](#submenu-centering-and-view-translation),
 including inventory buttons and row menus, even after you release Ping.
 Use the same [wheel controls](#opening-and-selection) with either pointer.
 
