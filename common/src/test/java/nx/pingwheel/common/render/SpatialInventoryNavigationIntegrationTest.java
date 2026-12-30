@@ -371,10 +371,13 @@ class SpatialInventoryNavigationIntegrationTest {
 				row -> { displayProjections++; return new SpatialInventoryView.RowDisplay(Component.literal(row.label())); }, now);
 		}
 		void resize(int width, int height) {
+			resize(width, height, now + 1);
+		}
+		void resize(int width, int height, long time) {
 			nativeFrame = nativeFrame(width, height);
 			input.synchronize(nativeFrame);
 			input.prime(rawX, rawY, nativeFrame);
-			frame(now + 1);
+			frame(time);
 		}
 		void assertWindow(double start) {
 			SpatialSelectorSession.@NotNull Snapshot state = session.snapshot();
@@ -1327,29 +1330,118 @@ class SpatialInventoryNavigationIntegrationTest {
 
 	@Test
 	void freeReturnDoesNotDrawRadialBackTextOverRestoredIntent() throws IOException, ReflectiveOperationException {
-		@NotNull Fixture f = freeChestBeforeBackReturn(SpatialSelectorSettings.DEFAULT_DWELL_MILLIS);
+		assertReturnTitleHandoff(freeChestBeforeBackReturn(SpatialSelectorSettings.DEFAULT_DWELL_MILLIS));
+	}
+
+	@Test
+	void mappedReturnDoesNotDrawRadialBackTextOverRestoredIntent() throws ReflectiveOperationException {
+		RecordingWheelGraphics.bootstrap();
+		assertReturnTitleHandoff(mappedItemBeforeBackReturn(140));
+	}
+
+	private static void assertReturnTitleHandoff(@NotNull Fixture f) throws ReflectiveOperationException {
 		@NotNull String item = f.menu().menuId();
 		long returned = f.now + 1;
-		assertFreeReturnTitles(f, item, -1, false);
+		assertReturnTitles(f, item, -1, false);
 		for (int elapsed : List.of(0, 16, 40, 80, 120, 144, 200)) {
 			f.frame(returned + elapsed);
-			assertFreeReturnTitles(f, item, elapsed, elapsed == 200);
+			assertNull(f.snapshot().inventoryView().retainedRowKey());
+			assertReturnTitles(f, item, elapsed, elapsed >= 144);
 		}
 	}
 
 	@Test
 	void freeIntentRefocusDuringReturnShowsProgressBeforeTheSameRowReopens() throws IOException, ReflectiveOperationException {
-		@NotNull Fixture f = freeChestBeforeBackReturn(50);
+		assertIntentRefocusDuringReturn(freeChestBeforeBackReturn(50));
+	}
+
+	@Test
+	void mappedIntentRefocusDuringReturnShowsProgressBeforeTheSameRowReopens() throws ReflectiveOperationException {
+		RecordingWheelGraphics.bootstrap();
+		assertIntentRefocusDuringReturn(mappedItemBeforeBackReturn(280));
+	}
+
+	@Test
+	void mappedIntentRefocusClearsBothBackTitlesWhenNoListFrameSeparatedTheRowMenus() throws ReflectiveOperationException {
+		RecordingWheelGraphics.bootstrap();
+		@NotNull Fixture f = settledMappedItem(640, true);
+		@NotNull String list = f.retainedParent().menuId();
+		@NotNull var first = f.menu();
+		assertEquals("k0", f.session.snapshot().inventoryView().retainedRowKey());
+		assertReturnTitles(f, first.menuId(), -1, false);
+
+		// Retrace to the row anchor itself. Scroll and move again before the next interaction frame,
+		// whose tick completes Entry Dwell before the painter sees the list.
+		f.moveTo(first.parentOrigin().x(), first.parentOrigin().y(), f.now + 1);
+		assertEquals(list, f.menu().menuId());
+		f.scroll(1);
+		f.assertSnapshotSelection(1);
+		f.side(1, f.settings.stroke() + 1);
+		assertEquals(new SpatialController.DwellWindow(SpatialInventoryLayout.INTENT, f.now, 50),
+			f.session.snapshot().inventoryView().mapping().intentDwell());
+		f.frame(f.now + 50);
+		@NotNull var second = f.menu();
+		assertEquals("k1", f.session.snapshot().inventoryView().retainedRowKey());
+		assertNotEquals(first.menuId(), second.menuId());
+
+		f.moveTo(second.parentOrigin().x(), second.parentOrigin().y(), f.now + 17);
+		long returned = f.now;
+		f.frame(returned);
+		assertEquals(list, f.menu().menuId());
+		f.side(1, f.settings.stroke() + 1);
+		long focused = f.now;
+		f.frame(focused + 40);
+		assertEquals(new SpatialController.DwellWindow(SpatialInventoryLayout.INTENT, focused, 50),
+			f.session.snapshot().inventoryView().mapping().intentDwell());
+		int elapsed = (int) (f.now - returned);
+		assertAll("each departing row must yield to the restored Intent",
+			() -> assertReturnTitles(f, first.menuId(), elapsed, true),
+			() -> assertReturnTitles(f, second.menuId(), elapsed, true));
+	}
+
+	@Test
+	void withdrawingMappedIntentDuringReturnKeepsItsTitleWithoutRevivingBack() throws ReflectiveOperationException {
+		RecordingWheelGraphics.bootstrap();
+		@NotNull Fixture f = mappedItemBeforeBackReturn(280);
 		@NotNull String item = f.menu().menuId();
 		long returned = f.now + 1;
 		f.frame(returned);
-		f.side(1, f.settings.stroke() / 2.0);
+		assertReturnTitles(f, item, 0, false);
+		f.side(1, f.settings.stroke() + 1);
+		f.frame(returned + 25);
+		@NotNull var focused = f.snapshot();
+		assertTrue(focused.inventoryView().mapping().intentFocused());
+		assertNotNull(focused.inventoryView().mapping().intentDwell());
+		assertReturnTitles(f, item, 25, true);
+
+		f.moveTo(focused.inventory().axisX(), focused.radial().pointer().y(), f.now + 1);
+		// Sample withdrawal and then the expired 50 ms dwell, both before the ordinary title handoff.
+		for (int elapsed : List.of(26, 60)) {
+			f.frame(returned + elapsed);
+			@NotNull var mapping = f.snapshot().inventoryView().mapping();
+			assertFalse(mapping.intentFocused());
+			assertNull(mapping.intentDwell());
+			assertTrue(f.menu().menuId().endsWith(":inventory"));
+			assertTrue(inventoryLayer(f.painter, SpatialOverlayRenderer.PanelPaint.class).alpha() > 0);
+			assertReturnTitles(f, item, elapsed, true);
+		}
+	}
+
+	private static void assertIntentRefocusDuringReturn(@NotNull Fixture f) throws ReflectiveOperationException {
+		@NotNull String item = f.menu().menuId();
+		long returned = f.now + 1;
+		f.frame(returned);
+		boolean free = f.settings.inventoryInteractionMode() == InventoryInteractionMode.FREE;
+		f.side(1, free ? f.settings.stroke() / 2.0 : f.settings.stroke() + 1);
 		long focused = f.now;
 		double previous = .40; // Two resting ends, each one fifth of the title width.
 		for (int elapsed : List.of(25, 50)) {
 			f.frame(returned + elapsed);
-			assertNotNull(f.snapshot().inventoryView().buttons().intentDwell(), "the row has a live Entry Dwell");
-			assertFreeReturnTitles(f, item, elapsed, true);
+			@NotNull SpatialInventoryView list = f.snapshot().inventoryView();
+			if (free) assertNotNull(list.buttons());
+			assertEquals(new SpatialController.DwellWindow(SpatialInventoryLayout.INTENT, focused, 50),
+				free ? list.buttons().intentDwell() : list.mapping().intentDwell(), "the current row keeps its short Entry Dwell");
+			assertReturnTitles(f, item, elapsed, true);
 			@NotNull var title = (SpatialOverlayRenderer.InventoryIntentPaint) inventoryLayer(f.painter,
 				SpatialOverlayRenderer.InventoryIntentPaint.class).data();
 			assertTrue(title.focused());
@@ -1360,7 +1452,7 @@ class SpatialInventoryNavigationIntegrationTest {
 		assertEquals(item, f.menu().menuId());
 	}
 
-	private static void assertFreeReturnTitles(@NotNull Fixture f, @NotNull String item, int elapsed, boolean requireIntent)
+	private static void assertReturnTitles(@NotNull Fixture f, @NotNull String item, int elapsed, boolean requireIntent)
 		throws ReflectiveOperationException {
 		@Nullable Bounds back = null;
 		@Nullable Bounds intent = null;
@@ -1372,12 +1464,12 @@ class SpatialInventoryNavigationIntegrationTest {
 				intent = submittedTitle(f, draw, title.label(), title.frame());
 			}
 		}
-		if (elapsed < 0) assertNotNull(back, "the item Back label must be visible before return");
+		if (elapsed <= 0) assertNotNull(back, "the item Back label must be visible through the first return frame");
 		if (requireIntent) assertNotNull(intent, "the restored row must show its Intent label at +" + elapsed + " ms");
 		if (back != null && intent != null) {
 			assertTrue(back.right() <= intent.left() || intent.right() <= back.left()
 				|| back.bottom() <= intent.top() || intent.bottom() <= back.top(),
-				"overlapping text at +" + elapsed + " ms: Back " + back + ", Intent " + intent);
+				"overlapping text at +" + elapsed + " ms: " + item + " Back " + back + ", Intent " + intent);
 		}
 	}
 
@@ -2220,13 +2312,15 @@ class SpatialInventoryNavigationIntegrationTest {
 		return mappedItemBeforeBackReturn(640, backTravel);
 	}
 
-	private static @NotNull Fixture mappedItemBeforeBackReturn(int width, int backTravel) {
-		@NotNull Fixture f = new Fixture(width, 480, false, 0, 18, true, true, 0.3, 0.7, (@NotNull SpatialSelectorSettings settings) -> {
+	private static @NotNull Fixture settledMappedItem(int width, boolean backGestures) {
+		@NotNull Fixture f = new Fixture(width, 480, false, 0, 18, !backGestures, true, 0.3, 0.7, (@NotNull SpatialSelectorSettings settings) -> {
 			settings.setStroke(64);
 			settings.setSubmenuRadiusScale(new BigDecimal("1.5"));
 			settings.setDwellMillis(50);
 			settings.setHoverMillis(300);
-			settings.setGestureAwarenessEnabled(false);
+			settings.setGestureAwarenessEnabled(backGestures);
+			settings.setShowTrail(true);
+			settings.setTrailOpacity(50);
 		});
 		f.painter.localizedInventoryLabels = true;
 		publishLongNames(f);
@@ -2234,6 +2328,11 @@ class SpatialInventoryNavigationIntegrationTest {
 		f.side(1, f.settings.stroke() + 1);
 		f.awaitIntentEntry();
 		f.settle();
+		return f;
+	}
+
+	private static @NotNull Fixture mappedItemBeforeBackReturn(int width, int backTravel) {
+		@NotNull Fixture f = settledMappedItem(width, false);
 		@NotNull String item = f.menu().menuId();
 		f.move(-backTravel, 0, f.now + 1);
 		long returned = f.now + f.settings.effectiveBackDwellMillis();
@@ -2247,6 +2346,102 @@ class SpatialInventoryNavigationIntegrationTest {
 		return f.painter.draws.stream().filter((@NotNull Draw draw) -> item.equals(draw.state().key().owner())
 			&& draw.state().data() instanceof SpatialOverlayRenderer.@NotNull NodePaint node && node.choice().back()
 			&& draw.state().alpha() > 0).findFirst().orElseThrow();
+	}
+
+	private static @NotNull Draw departingItemGuide(@NotNull Fixture f, @NotNull String item) {
+		return f.painter.draws.stream().filter((@NotNull Draw draw) -> item.equals(draw.state().key().owner())
+			&& !draw.state().present() && draw.state().data() instanceof SpatialOverlayRenderer.GuidePaint
+			&& draw.state().alpha() > 0).findFirst().orElseThrow();
+	}
+
+	private static @NotNull Draw departingItemAction(@NotNull Fixture f, @NotNull String item) {
+		return f.painter.draws.stream().filter((@NotNull Draw draw) -> item.equals(draw.state().key().owner())
+			&& !draw.state().present() && draw.state().alpha() > 0
+			&& draw.state().data() instanceof SpatialOverlayRenderer.@NotNull NodePaint node
+			&& !node.choice().back() && node.choice().action() != null
+			&& SpatialOverlayRenderer.titleFrameIntersectsViewport(draw.state(), draw.layout(), f.nativeFrame.guiWidth(), f.nativeFrame.guiHeight()))
+			.findFirst().orElseThrow(() -> new AssertionError("missing visible departing item action in " + item));
+	}
+
+	private static double mappedFollowerXFromCenter(@NotNull Fixture f, @NotNull String action) {
+		assertTrue(f.paint.paintedChoiceIds().contains(action), "the focused row action must be visible");
+		@NotNull Draw follower = f.painter.draws.stream().filter((@NotNull Draw draw) -> draw.state().present()
+			&& draw.state().data() instanceof SpatialOverlayRenderer.@NotNull NodePaint node
+			&& action.equals(node.choice().id()) && node.follower() != null).findFirst().orElseThrow();
+		return follower.state().x() - f.nativeFrame.guiWidth() / 2.0;
+	}
+
+	@Test
+	void resizingDuringMappedFollowerTakeoverDoesNotMoveTheTitleOrTrailRelativeToTheViewportCenter() {
+		@NotNull Fixture f = settledMappedItem(1000, false);
+		@NotNull String action = f.menu().choices().stream().filter((SpatialController.@NotNull ChoiceView choice) ->
+			choice.action() != null).findFirst().orElseThrow().id();
+		f.move(160, 0, f.now + 1);
+		f.frame(f.now);
+		double start = mappedFollowerXFromCenter(f, action);
+		f.frame(f.now + 80);
+		@NotNull var before = f.session.snapshot();
+		assertEquals(action, before.radial().focusId());
+		double title = mappedFollowerXFromCenter(f, action);
+		double trail = before.viewport().viewX() + f.paint.trailPoints().getLast().x();
+		assertTrue(start < title && title < before.viewport().viewX() + before.radial().pointer().x(),
+			"the visible title is still moving from rest toward the pointer");
+		assertTrue(0 < trail && trail < title, "the trail is partway through its own handoff");
+		double width = f.geometry.width();
+
+		// The menu is relaid out, but neither the pointer nor the takeover clock advances.
+		f.resize(640, 480, f.now);
+		@NotNull var after = f.session.snapshot();
+		assertTrue(f.geometry.width() < width);
+		assertEquals(before.radial().pointer(), after.radial().pointer(), "no viewport clipping");
+		assertEquals(action, after.radial().focusId());
+		assertTrue(inventoryLayer(f.painter, SpatialOverlayRenderer.TrailPaint.class).alpha() > 0);
+		assertAll("same-clock resize during follower takeover",
+			() -> assertEquals(title, mappedFollowerXFromCenter(f, action), 1e-8, "painted action title"),
+			() -> assertEquals(trail, after.viewport().viewX() + f.paint.trailPoints().getLast().x(), 1e-8, "committed trail tip"));
+	}
+
+	@ParameterizedTest @CsvSource({"640, 1000", "1000, 640"})
+	void mappedReturnResizeKeepsDepartingGuideSectorsAndBackTogether(int width, int resizedWidth) {
+		@NotNull Fixture f = mappedItemBeforeBackReturn(width, 140);
+		@NotNull String item = f.menu().menuId();
+		long returned = f.now + 1;
+		f.frame(returned);
+		f.frame(returned + 40);
+		@NotNull var oldPanel = inventoryLayer(f.painter, SpatialOverlayRenderer.PanelPaint.class);
+		double oldWidth = ((SpatialOverlayRenderer.PanelPaint) oldPanel.data()).width();
+		@NotNull var oldGuide = departingItemGuide(f, item).state();
+		@NotNull var oldBack = visibleItemBack(f, item).state();
+		@NotNull var oldAction = departingItemAction(f, item).state();
+		double oldRight = oldPanel.x() + oldWidth * oldPanel.scale() / 2;
+
+		// Keep the exit clock and the shorter viewport dimension fixed. Back can withdraw over time,
+		// but a width-only relayout must carry the whole departing menu with the panel's right edge.
+		f.resize(resizedWidth, f.nativeFrame.guiHeight(), f.now);
+		@NotNull var panel = inventoryLayer(f.painter, SpatialOverlayRenderer.PanelPaint.class);
+		double newWidth = ((SpatialOverlayRenderer.PanelPaint) panel.data()).width();
+		assertNotEquals(oldWidth, newWidth, "the painted panel must resize, not just move with the viewport");
+		double right = panel.x() + newWidth * panel.scale() / 2;
+		@NotNull var guide = departingItemGuide(f, item).state();
+		@NotNull var back = visibleItemBack(f, item).state();
+		@NotNull var action = departingItemAction(f, item).state();
+		assertFalse(back.present());
+		@NotNull @Unmodifiable List<@NotNull Draw> sectors = f.painter.draws.stream().filter((@NotNull Draw draw) ->
+			item.equals(draw.state().key().owner()) && !draw.state().present()
+				&& draw.state().data() instanceof SpatialOverlayRenderer.SectorPaint).toList();
+		assertEquals(2, sectors.size(), "both the item action and Back must still paint their sectors");
+		assertAll("departing row menu after resize",
+			() -> assertEquals(oldGuide.x() - oldRight, guide.x() - right, 1e-8, "guide clearance from the panel"),
+			() -> assertEquals(panel.y(), guide.y(), 1e-8, "guide at the fixed selection height"),
+			() -> assertEquals(oldBack.x() - oldGuide.x(), back.x() - guide.x(), 1e-8, "Back offset from the guide"),
+			() -> assertEquals(guide.y(), back.y(), 1e-8, "Back faces left"),
+			() -> assertEquals(oldAction.x() - oldRight, action.x() - right, 1e-8, "item action offset from the panel"),
+			() -> {
+				for (@NotNull Draw sector : sectors) {
+					assertEquals(guide.x(), sector.state().x(), 1e-8, "sector center X");
+					assertEquals(guide.y(), sector.state().y(), 1e-8, "sector center Y");
+				}
+			});
 	}
 
 	@Test

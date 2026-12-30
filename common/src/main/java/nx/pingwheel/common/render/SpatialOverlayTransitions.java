@@ -8,7 +8,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.BiPredicate;
+import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -85,6 +87,7 @@ public final class SpatialOverlayTransitions<K, V> {
 		long began;
 		boolean present = true;
 		@Nullable K successor;
+		boolean handedOff;
 		boolean painted = !requireVisiblePaint;
 		boolean returningFromRay;
 		double entryX;
@@ -333,6 +336,7 @@ public final class SpatialOverlayTransitions<K, V> {
 				node.retarget(target, now, reduceMotion);
 				node.present = true;
 				node.successor = null;
+				node.handedOff = false;
 			}
 			if (synchronizeGeometry) node.synchronizePosition();
 		}
@@ -381,23 +385,41 @@ public final class SpatialOverlayTransitions<K, V> {
 
 	/** Two titles sharing space exchange coverage within one exit, without retiming their geometry. */
 	void handoffExit(@NotNull K successor, @NotNull BiPredicate<@NotNull K, @NotNull V> outgoing) {
+		handoffExit(successor, outgoing, null);
+	}
+
+	void handoffExit(@NotNull K successor, @NotNull BiPredicate<@NotNull K, @NotNull V> outgoing,
+		@Nullable UnaryOperator<@NotNull V> unboundExit) {
 		for (Map.@NotNull Entry<@NotNull K, @NotNull Node> entry : nodes.entrySet()) {
 			@NotNull Node node = entry.getValue();
-			if (node.present && outgoing.test(entry.getKey(), node.data)) node.successor = successor;
+			if (node.present) {
+				if (outgoing.test(entry.getKey(), node.data)) node.successor = successor;
+			} else if (node.successor == null && unboundExit != null) {
+				// Binding a successor mid-exit would switch an already departing frame's fade curve.
+				node.data = unboundExit.apply(node.data);
+			}
 		}
 	}
 
 	/** Sample before update: a still-present predecessor starts its exit on this frame. */
-	double handoffCoverage(@NotNull K successor, long nowNanos, boolean focused) {
+	double handoffCoverage(@NotNull K successor, long nowNanos, boolean focused,
+		@NotNull Function<@NotNull V, @Nullable V> remainder) {
 		if (focused) {
-			// The new control needs its own dwell feedback now. Retire only its
-			// predecessor so withdrawing focus cannot bring the old title back.
-			nodes.values().removeIf((@NotNull Node node) -> successor.equals(node.successor));
+			// Yield once to live dwell feedback. A retained frame keeps its original
+			// exit fade and pose, but cannot reclaim the title when focus withdraws.
+			nodes.values().removeIf((@NotNull Node node) -> {
+				if (node.handedOff || !successor.equals(node.successor)) return false;
+				@Nullable V frame = remainder.apply(node.data);
+				if (frame == null) return true;
+				node.data = frame;
+				node.handedOff = true;
+				return false;
+			});
 			return 1.0;
 		}
 		double coverage = 1.0;
 		for (@NotNull Node node : nodes.values()) {
-			if (!successor.equals(node.successor)) continue;
+			if (node.handedOff || !successor.equals(node.successor)) continue;
 			if (node.present) return 0.0;
 			coverage = Math.min(coverage, handoffFraction(Math.max(lastTime, nowNanos), node.began, 1.0));
 		}
@@ -406,6 +428,12 @@ public final class SpatialOverlayTransitions<K, V> {
 
 	private double handoffFraction(long now, long began, double phase) {
 		return smoothstep(Math.clamp(2.0 * elapsed(now, began) / durationNanos - phase, 0.0, 1.0));
+	}
+
+	/** Rebase a retained target only. A reappearing key still inherits its panel-local exit pose. */
+	void translatePresentGeometry(@NotNull K key, double deltaX, double deltaY) {
+		@Nullable Node node = nodes.get(key);
+		if (node != null && node.present) node.translateGeometry(deltaX, deltaY);
 	}
 
 	/** A shared GUI-center rebase, including detached paint, with no animation/input time or channel change. */
