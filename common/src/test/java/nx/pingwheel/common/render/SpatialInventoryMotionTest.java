@@ -314,7 +314,7 @@ class SpatialInventoryMotionTest {
 
 	@ParameterizedTest @CsvSource({"100, 200, 0.20", "400, 100, 0.30"})
 	@ResourceLock("minecraft.language")
-	void oneSlotMappedFooterKeepsDistinctEnglishHintsClearOfTheSubmittedRuler(int optionPercent, int targetPercent, double widthCap)
+	void oneSlotMappedFooterKeepsDistinctEnglishHintsClearOfTheSubmittedCursors(int optionPercent, int targetPercent, double widthCap)
 		throws IOException, ReflectiveOperationException {
 		@NotNull English english = new English();
 		assertTrue(english.has("pingforit.spatial.inventory.scroll_hint") && english.has("pingforit.spatial.inventory.mouse_hint"));
@@ -350,7 +350,7 @@ class SpatialInventoryMotionTest {
 			}
 			for (@NotNull Ink icon : icons) {
 				assertTrue(icon.left() >= 0 && icon.right() <= SMALL.width() && icon.top() >= 0 && icon.bottom() <= SMALL.height());
-				assertTrue(rail.stream().noneMatch(q -> q.overlaps(icon)), () -> "ruler overlaps hint icon " + icon);
+				assertTrue(rail.stream().noneMatch(q -> q.overlaps(icon)), () -> "cursor overlaps hint icon " + icon);
 			}
 			@NotNull @Unmodifiable List<RecordingWheelGraphics.@NotNull Clip> hints = graphics.batches().stream()
 				.filter(batch -> batch.type() == RecordingWheelGraphics.foreignType())
@@ -374,7 +374,7 @@ class SpatialInventoryMotionTest {
 	}
 
 	@ParameterizedTest @CsvSource({"70,18", "100,22", "105,23"})
-	void bothRulersStayOnTheOriginalFrameEdgesAsTheStripGrowsAndScrolls(int fontPercent, int rowHeight)
+	void bothCursorsStayOnTheOriginalFrameEdgesAsTheStripGrowsAndScrolls(int fontPercent, int rowHeight)
 		throws ReflectiveOperationException {
 		@NotNull Painter painter = new Painter();
 		@NotNull Style style = Style.fromLegacyFontSizes(100, 100, 100, fontPercent, 60, 1, false, true, 8, 100, 0.8, 0.95);
@@ -388,7 +388,7 @@ class SpatialInventoryMotionTest {
 			@NotNull var frame = painter.state(InventorySelectionPaint.class);
 			assertEquals(rowHeight, ((InventorySelectionPaint) frame.data()).height(), "exercise the requested frame height");
 			if (Double.isNaN(frameY)) frameY = frame.y();
-			assertEquals(frameY, frame.y(), 1e-4, "adding slots cannot move the rulers toward the footer");
+			assertEquals(frameY, frame.y(), 1e-4, "adding slots cannot move the cursors toward the footer");
 			assertTrue(painter.state(FooterPaint.class).y() > previousFooter, "the taller strip actually moved the footer");
 			previousFooter = painter.state(FooterPaint.class).y();
 			@NotNull @Unmodifiable List<@NotNull Ink> rail = submittedInk(painter, InventoryRailPaint.class, style);
@@ -397,35 +397,37 @@ class SpatialInventoryMotionTest {
 			@NotNull @Unmodifiable List<@NotNull Ink> border = submittedInk(painter, InventorySelectionPaint.class, style).stream()
 				.filter(q -> q.rgb() == annotation && q.left() < frame.x() && q.right() > frame.x()).toList();
 			assertEquals(2, border.size(), "direct release still has both horizontal annotation edges");
-			for (@NotNull Ink edge : border) assertTrue(rail.stream().anyMatch(q -> q.gold() && q.top() == edge.top() && q.bottom() == edge.bottom()),
-				() -> "the gold bar belongs on the actual submitted edge " + edge);
+			for (@NotNull Ink edge : border) assertTrue(rail.stream().anyMatch(q -> q.mint()
+				&& q.top() <= edge.top() + 1e-4 && q.bottom() >= edge.bottom() - 1e-4
+				&& q.left() <= frame.x() && q.right() >= frame.x()),
+				() -> "the mint cursor belongs on the actual submitted edge " + edge);
 
 			painter.draw(mapped(view.withWindow(start + 0.375, capacity), 15.375), style, time++);
 			assertTrue(rowState(painter, "r15").y() < frame.y() && rowState(painter, "r15").scale() < frame.scale());
 			assertEquals(Set.copyOf(rail), Set.copyOf(submittedInk(painter, InventoryRailPaint.class, style)),
-				"vertical scrolling must not translate or shrink either ruler with the moving row");
+				"vertical scrolling must not translate or shrink either cursor with the moving row");
 		}
 	}
 
 	@ParameterizedTest @CsvSource({"2,70,0.35", "3,70,0.40", "3,100,0.50"})
-	void restingNeighborIconAndTextStayClearOfTheRuler(int slots, int fontPercent, double heightCap)
+	void restingNeighborIconAndTextStayClearOfTheCursors(int slots, int fontPercent, double heightCap)
 		throws ReflectiveOperationException {
 		@NotNull Style style = Style.fromLegacyFontSizes(100, 100, 100, fontPercent, 60, 1, false, true, 8, 100, 0.30, heightCap);
 		@NotNull Painter painter = new Painter();
-		// At 18 high the old baseline crossed the icon; at 22 it still reached the text clip.
+		// The protruding cursor must still clear the neighboring icon and text clips.
 		@NotNull SpatialInventoryView list = new SpatialInventoryView("icons", true, iconRows(InventoryResourceKind.ITEM, 2),
 			1, slots == 2 ? 0.5 : 0, slots, true, Status.READY, 0, 0);
 		painter.draw(mapped(list, 1), style, 0, SMALL);
 		@NotNull @Unmodifiable List<@NotNull Ink> rail = submittedInk(painter, InventoryRailPaint.class, style);
 		@NotNull RecordingWheelGraphics graphics = drawIconBatches(rowState(painter, "icon"), 0, 0, 0, style);
 		@NotNull IconQuad icon = submittedIcon(graphics);
-		assertFalse(rail.isEmpty());
+		assertTrue(rail.stream().anyMatch(Ink::mint), "the cursors draw");
 		assertTrue(graphics.batches().stream().anyMatch(b -> b.type() == RecordingWheelGraphics.foreignType()), "the name line must draw");
 		assertTrue(icon.clip().bottom() > icon.top(), "the neighbor's icon is visible");
 		for (@NotNull var batch : graphics.batches()) {
 			@NotNull var clip = assertInstanceOf(RecordingWheelGraphics.Clip.class, batch.clip());
 			@NotNull Ink slot = new Ink(clip.left(), clip.top(), clip.right(), clip.bottom(), 0);
-			assertTrue(rail.stream().noneMatch(q -> q.overlaps(slot)), () -> "ruler intrudes on the next icon or text: " + clip);
+			assertTrue(rail.stream().noneMatch(q -> q.overlaps(slot)), () -> "cursor intrudes on the next icon or text: " + clip);
 		}
 	}
 
@@ -452,7 +454,7 @@ class SpatialInventoryMotionTest {
 	}
 
 	@ParameterizedTest @CsvSource({"true,1", "false,1", "true,7", "false,7"})
-	void recordedMarksTraverseThePanelAndBothMirroredSideSegments(boolean backLeft, int capacity) throws ReflectiveOperationException {
+	void recordedCursorsTraverseThePanelAndBothMirroredSideSegments(boolean backLeft, int capacity) throws ReflectiveOperationException {
 		@NotNull Painter painter = new Painter();
 		@NotNull Style style = Style.fromLegacyFontSizes(100, 100, 400, 70, 60, 1, false, true, 8, 100, 0.30, 0.80);
 		@NotNull SpatialInventoryView list = new SpatialInventoryView("sides", true, view(2, 0, 0, capacity).rows(),
@@ -470,15 +472,16 @@ class SpatialInventoryMotionTest {
 			assertTrue(sign * (side.x() - panel.x()) > half);
 			painter.draw(list.withMapping(new SpatialInventoryView.Mapping(0, sign * 0.375 / half, 0, false, null)), style, time++);
 			assertEquals(panel.x() + sign * 0.375, recordedMarkX(painter, submittedInk(painter, InventoryRailPaint.class, style)),
-				1e-4, "even subpixel movement reaches both marks");
+				1e-4, "even subpixel movement reaches both cursors");
 			for (double progress : List.of(0.0, 0.5, 1.0)) {
 				painter.draw(list.withMapping(new SpatialInventoryView.Mapping(0, sign, sign * progress, intent && progress > 0, null))
 					.withBackAffordance(!intent && progress > 0), style, time++);
 				@NotNull @Unmodifiable List<@NotNull Ink> rail = submittedInk(painter, InventoryRailPaint.class, style);
 				double edge = panel.x() + sign * half;
-				assertEquals(edge + progress * (side.x() - edge), recordedMarkX(painter, rail), 1e-4,
+				double cursorX = recordedMarkX(painter, rail);
+				assertEquals(edge + progress * (side.x() - edge), cursorX, 1e-4,
 					"horizontal travel runs from the panel edge to the title center");
-				if (progress > 0) assertSideRails(painter, style, side.data().getClass(), rail);
+				if (progress > 0) assertSideRails(painter, style, side.data().getClass(), rail, cursorX);
 			}
 		}
 		@NotNull SpatialInventoryView locked = list.withNavigation(null, false, false);
@@ -492,34 +495,65 @@ class SpatialInventoryMotionTest {
 		assertNull(((InventorySelectionPaint) painter.state(InventorySelectionPaint.class).data()).outlineColor());
 		int annotation = assertInstanceOf(Integer.class, list.rows().getFirst().outlineColor());
 		assertTrue(disabled.stream().noneMatch(q -> q.rgb() == annotation || q.left() < panel.x() - half / 2 && q.right() > panel.x() + half / 2),
-			"without permission the ticks must not close into a solid selection border");
+			"without permission the cursor must not close into a solid selection border");
 		assertTrue(submittedInk(painter, InventorySelectionPaint.class, style).stream().noneMatch(q -> q.rgb() == annotation),
-			"navigation ticks cannot advertise an unavailable direct release");
+			"navigation cursors cannot advertise an unavailable direct release");
 		painter.draw(list.withInteraction(InventoryInteractionMode.FREE), style, time);
 		assertTrue(painter.states.stream().noneMatch(s -> s.data() instanceof InventoryRailPaint));
 	}
 
 	@Test
-	void emptyMappedListKeepsOneRulerClearOfThePanelWithoutASelectionFrame() throws ReflectiveOperationException {
+	void emptyMappedListKeepsThinBaselineAndOneMintCursorBelowThePanelWithoutASelectionFrame() throws ReflectiveOperationException {
 		@NotNull Painter painter = new Painter();
 		painter.draw(mapped(view(0, -1, 0, 3), 0), REDUCED, 0);
 		assertTrue(painter.states.stream().noneMatch(s -> s.data() instanceof InventorySelectionPaint));
 		@NotNull var panel = painter.state(PanelPaint.class);
-		double bottom = panel.y() + ((PanelPaint) panel.data()).height() / 2;
+		double width = ((PanelPaint) panel.data()).width(), bottom = panel.y() + ((PanelPaint) panel.data()).height() / 2;
+		double unit = panel.scale();
 		@NotNull @Unmodifiable List<@NotNull Ink> rail = submittedInk(painter, InventoryRailPaint.class, REDUCED);
-		@NotNull @Unmodifiable List<@NotNull Ink> marks = rail.stream().filter(Ink::gold).toList();
-		assertEquals(1, marks.size());
-		assertEquals(panel.x(), marks.getFirst().centerX(), 1e-4);
-		double middle = (marks.getFirst().top() + marks.getFirst().bottom()) / 2;
-		assertTrue(rail.stream().allMatch(q -> q.top() >= bottom && q.top() < middle && middle < q.bottom()),
-			"without a row band all ticks share a single baseline below the footer");
+		@NotNull @Unmodifiable List<@NotNull Ink> baseline = rail.stream().filter(q -> !q.mint()).toList();
+		assertFalse(baseline.isEmpty(), "the empty list keeps one thin baseline below the panel");
+		int tone = baseline.getFirst().rgb();
+		int red = tone >> 16 & 255, green = tone >> 8 & 255, blue = tone & 255;
+		assertTrue(red == green && green == blue, "the baseline is the neutral thin line");
+		double baselineTop = baseline.stream().mapToDouble(Ink::top).min().orElseThrow();
+		double baselineBottom = baseline.stream().mapToDouble(Ink::bottom).max().orElseThrow();
+		assertTrue(baseline.stream().allMatch(q -> q.rgb() == tone && q.top() == baselineTop && q.bottom() == baselineBottom),
+			"fixed ticks, midpoint and endpoints must not remain on the baseline");
+		assertTrue(baselineBottom - baselineTop <= unit + 1e-4, "the baseline stays one pixel thin");
+		double baselineLeft = baseline.stream().mapToDouble(Ink::left).min().orElseThrow();
+		double baselineRight = baseline.stream().mapToDouble(Ink::right).max().orElseThrow();
+		assertTrue(baselineLeft <= panel.x() - width / 2 + 1 && baselineRight >= panel.x() + width / 2 - 1,
+			"the baseline spans the panel underside");
+		@NotNull @Unmodifiable List<@NotNull Ink> cursor = rail.stream().filter(Ink::mint).toList();
+		assertFalse(cursor.isEmpty(), "the empty list keeps one mint cursor");
+		assertTrue(cursor.stream().allMatch(q -> q.rgb() == cursor.getFirst().rgb()),
+			"the empty cursor shares one soft mint body without a brighter core");
+		double left = cursor.stream().mapToDouble(Ink::left).min().orElseThrow();
+		double right = cursor.stream().mapToDouble(Ink::right).max().orElseThrow();
+		double top = cursor.stream().mapToDouble(Ink::top).min().orElseThrow();
+		double cursorBottom = cursor.stream().mapToDouble(Ink::bottom).max().orElseThrow();
+		double inset = (right - left) / 2 - 0.5 * unit, centerY = (baselineTop + baselineBottom) / 2;
+		assertEquals(panel.x(), (left + right) / 2, 1e-4, "the cursor stays at the current horizontal mapping position");
+		assertEquals(centerY, (top + cursorBottom) / 2, 1e-4, "the cursor sits centered on the thin baseline");
+		assertTrue(top < baselineTop && cursorBottom > baselineBottom, "the cursor straddles the baseline");
+		for (double y : List.of(top + 0.5 * unit, cursorBottom - 0.5 * unit)) {
+			assertTrue(covers(cursor, panel.x(), y), "outer row draws");
+			assertFalse(covers(cursor, panel.x() - inset, y) || covers(cursor, panel.x() + inset, y),
+				"all four corners are cut symmetrically narrower than the body");
+		}
+		assertTrue(covers(cursor, panel.x() - inset, centerY) && covers(cursor, panel.x() + inset, centerY),
+			"the middle row keeps the cursor body width");
+		assertTrue(rail.stream().allMatch(q -> q.top() >= bottom), "all rail ink stays below the panel");
 	}
 
 	private static void assertSideRails(@NotNull Painter painter, @NotNull Style style, @NotNull Class<? extends Paint> type,
-		@NotNull @Unmodifiable List<@NotNull Ink> rail) throws ReflectiveOperationException {
+		@NotNull @Unmodifiable List<@NotNull Ink> rail, double markX) throws ReflectiveOperationException {
 		@NotNull var side = painter.state(type);
 		@NotNull InventorySidePaint title = (InventorySidePaint) side.data();
-		assertTrue(title.height() > ((InventorySelectionPaint) painter.state(InventorySelectionPaint.class).data()).height(),
+		@NotNull var selection = painter.state(InventorySelectionPaint.class);
+		double unit = selection.scale();
+		assertTrue(title.height() > ((InventorySelectionPaint) selection.data()).height(),
 			"large side buttons force a height change outside the panel");
 		@NotNull RecordingWheelGraphics graphics = new RecordingWheelGraphics();
 		@NotNull TextHost host = new TextHost();
@@ -536,21 +570,29 @@ class SpatialInventoryMotionTest {
 		@NotNull Ink label = new Ink(origin.x(), origin.y(), origin.x() + scale * font.width(title.label()), origin.y() + scale * font.lineHeight, 0);
 		assertTrue(rail.stream().noneMatch(q -> q.overlaps(label)), () -> "external track crosses the painted title " + label);
 		// Intent's rear frame can make one side taller. The symmetric pair must still meet the painted silhouette.
-		assertTrue(rail.stream().anyMatch(q -> q.gold() && (q.top() <= top && q.bottom() >= top || q.top() <= bottom && q.bottom() >= bottom)),
-			"the exterior bars must reach the button edges, not float above or below them");
-		for (@NotNull Ink bar : rail) if (bar.gold()) {
-			assertTrue(rail.stream().anyMatch(q -> !q.gold() && q.top() == bar.top() && q.bottom() == bar.bottom()
-				&& q.left() <= side.x() + 0.5 && q.right() >= side.x() - 0.5), "both exterior tracks reach the title center");
-		}
+		assertTrue(rail.stream().anyMatch(q -> q.mint() && (q.top() <= top && q.bottom() >= top || q.top() <= bottom && q.bottom() >= bottom)),
+			"the exterior cursors must reach the button edges, not float above or below them");
+		@NotNull @Unmodifiable List<@NotNull Ink> tracks = rail.stream().filter(q -> !q.mint()
+			&& q.left() <= side.x() + 0.5 && q.right() >= side.x() - 0.5).toList();
+		@NotNull @Unmodifiable List<@NotNull Ink> upperTracks = tracks.stream().filter(q -> q.bottom() <= side.y() + 1e-4).toList();
+		@NotNull @Unmodifiable List<@NotNull Ink> lowerTracks = tracks.stream().filter(q -> q.top() >= side.y() - 1e-4).toList();
+		assertFalse(upperTracks.isEmpty(), "upper exterior track reaches the title center");
+		assertFalse(lowerTracks.isEmpty(), "lower exterior track reaches the title center");
+		@NotNull @Unmodifiable List<@NotNull Ink> mint = rail.stream().filter(Ink::mint).toList();
+		@NotNull @Unmodifiable List<@NotNull Ink> upperCursor = mint.stream().filter(q -> q.bottom() <= side.y() + 1e-4).toList();
+		@NotNull @Unmodifiable List<@NotNull Ink> lowerCursor = mint.stream().filter(q -> q.top() >= side.y() - 1e-4).toList();
+		assertEquals(mint.size(), upperCursor.size() + lowerCursor.size(), "no cursor ink may straddle the side center");
+		assertCursorShape(upperCursor, markX, upperTracks.stream().mapToDouble(Ink::top).min().orElseThrow(), -1, unit);
+		assertCursorShape(lowerCursor, markX, lowerTracks.stream().mapToDouble(Ink::bottom).max().orElseThrow(), 1, unit);
 	}
 
 	@NotNullByDefault
 	private record Ink(double left, double top, double right, double bottom, int rgb) {
 		double centerX() { return (left + right) / 2; }
-		boolean gold() {
-			// Saturated gold body, not its pale highlight, dark surround or a neutral tick.
+		boolean mint() {
+			// Soft cool green relative to its own channels, not a pinned RGB value or a near-white core.
 			int r = rgb >> 16, g = (rgb >> 8) & 255, b = rgb & 255;
-			return r > g && g > 127 && b < g * 0.75;
+			return g > b && b > r && g - r < g * 2 / 3;
 		}
 		boolean overlaps(@NotNull Ink other) {
 			return left < other.right && other.left < right && top < other.bottom && other.top < bottom;
@@ -585,39 +627,62 @@ class SpatialInventoryMotionTest {
 		return solidInk(graphics);
 	}
 
-	/** Measure the two gold bodies and the ticks independently of the planned marker and row transforms. */
+	/** Measure the two mint cursors independently of the planned marker and row transforms. */
 	private static double recordedMarkX(@NotNull Painter painter, @NotNull @Unmodifiable List<@NotNull Ink> rail) {
 		@NotNull var selection = painter.state(InventorySelectionPaint.class);
 		@NotNull InventorySelectionPaint frame = (InventorySelectionPaint) selection.data();
 		assertTrue(painter.states.indexOf(selection) < painter.states.indexOf(painter.state(InventoryRailPaint.class)),
-			"the annotation border must not cover the rulers");
+			"the annotation border must not cover the cursors");
 		double unit = selection.scale(), half = (frame.width() / 2 - 1) * unit;
-		double top = selection.y() - frame.height() * unit / 2, bottom = selection.y() + frame.height() * unit / 2;
-		@NotNull Set<@NotNull Double> above = new HashSet<>(), below = new HashSet<>();
-		for (@NotNull Ink q : rail) {
-			if (q.right() <= selection.x() - half || q.left() >= selection.x() + half) continue;
-			boolean upper = q.top() >= top - 1e-4 && q.bottom() <= top + unit + 1e-4;
-			boolean lower = q.top() >= bottom - unit - 1e-4 && q.bottom() <= bottom + 1e-4;
-			assertTrue(upper || lower, () -> "ruler must stay on the original frame edges at " + top + " and " + bottom + ": " + q);
-			if (q.right() - q.left() < half && Math.abs(q.centerX() - selection.x()) < half && !q.gold())
-				(upper ? above : below).add(q.centerX());
+		double left = selection.x() - half, right = selection.x() + half;
+		@NotNull @Unmodifiable List<@NotNull Ink> track = rail.stream().filter(q -> !q.mint()).toList();
+		if (!track.isEmpty()) {
+			int tone = track.getFirst().rgb();
+			int red = tone >> 16 & 255, green = tone >> 8 & 255, blue = tone & 255;
+			assertTrue(red == green && green == blue, "the exterior guide is the existing neutral thin polyline");
+			assertTrue(track.stream().allMatch(q -> q.rgb() == tone),
+				"the exterior guide keeps one tone, with no residual ticks or endpoint highlights");
+			assertTrue(track.stream().allMatch(q -> q.right() <= left + 1e-4 || q.left() >= right - 1e-4),
+				"fixed ticks and midpoint marks must be gone inside the frame width");
 		}
-		assertTrue(above.size() > 3, "intermediate ticks must actually paint");
-		assertEquals(above, below, "corresponding ticks share their horizontal position");
-		@NotNull @Unmodifiable List<@NotNull Ink> gold = rail.stream().filter(Ink::gold).toList();
-		assertEquals(2, gold.size(), "both gold marks must draw");
-		@NotNull Ink upper = gold.stream().filter(q -> q.bottom() < selection.y()).findFirst().orElseThrow();
-		@NotNull Ink lower = gold.stream().filter(q -> q.top() > selection.y()).findFirst().orElseThrow();
-		assertEquals(upper.left(), lower.left(), 1e-4);
-		assertEquals(upper.right(), lower.right(), 1e-4);
-		assertEquals(2 * selection.y(), upper.top() + lower.bottom(), 1e-4);
-		assertEquals(2 * selection.y(), upper.bottom() + lower.top(), 1e-4);
-		for (@NotNull Ink bar : gold) {
-			assertTrue(rail.stream().skip(rail.indexOf(bar) + 1L).anyMatch(q -> q.top() == bar.top() && q.bottom() == bar.bottom()
-				&& q.left() > bar.left() && q.right() < bar.right() && Math.abs(q.centerX() - bar.centerX()) < 1e-4
-				&& (q.rgb() & 255) > (bar.rgb() & 255)), "a lighter core must paint over the center of each gold bar");
+		@NotNull @Unmodifiable List<@NotNull Ink> mint = rail.stream().filter(Ink::mint).toList();
+		assertFalse(mint.isEmpty(), "both mint cursors must draw");
+		double markX = (mint.stream().mapToDouble(Ink::left).min().orElseThrow()
+			+ mint.stream().mapToDouble(Ink::right).max().orElseThrow()) / 2;
+		if (Math.abs(markX - selection.x()) <= frame.width() * unit / 2 + 1e-4) {
+			@NotNull @Unmodifiable List<@NotNull Ink> upper = mint.stream().filter(q -> q.bottom() <= selection.y()).toList();
+			@NotNull @Unmodifiable List<@NotNull Ink> lower = mint.stream().filter(q -> q.top() >= selection.y()).toList();
+			assertEquals(mint.size(), upper.size() + lower.size(), "no cursor ink may straddle the center");
+			assertCursorShape(upper, markX, selection.y() - frame.height() * unit / 2, -1, unit);
+			assertCursorShape(lower, markX, selection.y() + frame.height() * unit / 2, 1, unit);
 		}
-		return upper.centerX();
+		return markX;
+	}
+
+	/** A single-tone cursor sits on its edge or track, protrudes two scaled pixels and has a symmetric chamfered tip. */
+	private static void assertCursorShape(@NotNull @Unmodifiable List<@NotNull Ink> cursor,
+		double markX, double edge, int sign, double unit) {
+		assertFalse(cursor.isEmpty(), "cursor must draw");
+		assertTrue(cursor.stream().allMatch(q -> q.rgb() == cursor.getFirst().rgb()), "cursor uses one soft mint body, not a brighter core");
+		double left = cursor.stream().mapToDouble(Ink::left).min().orElseThrow();
+		double right = cursor.stream().mapToDouble(Ink::right).max().orElseThrow();
+		double top = cursor.stream().mapToDouble(Ink::top).min().orElseThrow();
+		double bottom = cursor.stream().mapToDouble(Ink::bottom).max().orElseThrow();
+		double inset = (right - left) / 2 - 0.5 * unit;
+		assertEquals(markX, (left + right) / 2, 1e-4, "cursor is symmetric about its horizontal position");
+		assertEquals(edge + sign * 2 * unit, sign < 0 ? top : bottom, 1e-4, "cursor protrudes outward by two scaled pixels");
+		assertEquals(edge - sign * unit, sign < 0 ? bottom : top, 1e-4, "cursor anchors on the frame edge or exterior track");
+		assertTrue(covers(cursor, markX, edge - sign * 0.5 * unit), "cursor covers its border or track row");
+		double outerY = edge + sign * 1.5 * unit, bodyY = edge + sign * 0.5 * unit;
+		assertTrue(covers(cursor, markX, outerY), "outer row draws");
+		assertFalse(covers(cursor, markX - inset, outerY) || covers(cursor, markX + inset, outerY),
+			"outer row cuts both corners symmetrically narrower than the body");
+		assertTrue(covers(cursor, markX - inset, bodyY) && covers(cursor, markX + inset, bodyY),
+			"body row keeps the cursor width");
+	}
+
+	private static boolean covers(@NotNull @Unmodifiable List<@NotNull Ink> ink, double x, double y) {
+		return ink.stream().anyMatch(q -> x > q.left() && x < q.right() && y > q.top() && y < q.bottom());
 	}
 
 	@Test void aFractionalWindowAndThumbReverseTogetherAndRemainStillWithoutAnotherInput() {
@@ -638,7 +703,7 @@ class SpatialInventoryMotionTest {
 	}
 
 	@Test
-	void mappedRulerReturnsWithTheSideControlsRatherThanTheAlreadyOpaquePanel() throws ReflectiveOperationException {
+	void mappedCursorsReturnWithTheSideControlsRatherThanTheAlreadyOpaquePanel() throws ReflectiveOperationException {
 		@NotNull Painter painter = new Painter();
 		@NotNull SpatialInventoryView list = mapped(view(9, 4, 2, 5), 4);
 		@NotNull SpatialInventoryView child = list.withNavigation("r4", false, false);
