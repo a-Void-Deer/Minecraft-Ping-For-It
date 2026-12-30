@@ -2498,19 +2498,23 @@ class FreeInventorySessionIntegrationTest {
 	private static @NotNull Stream<@NotNull Arguments> rowRetraceSplits() {
 		return Stream.of(
 			Arguments.of("one batched retrace", new int @NotNull @Unmodifiable [] {-150},
-				new boolean @NotNull @Unmodifiable [] {false}),
+				new boolean @NotNull @Unmodifiable [] {false}, 0L),
 			Arguments.of("split outside the Back arc", new int @NotNull @Unmodifiable [] {-141, -9},
-				new boolean @NotNull @Unmodifiable [] {false, false}),
+				new boolean @NotNull @Unmodifiable [] {false, false}, 0L),
 			Arguments.of("split after entering the Back arc", new int @NotNull @Unmodifiable [] {-110, -35, -5},
-				new boolean @NotNull @Unmodifiable [] {true, false, false}),
+				new boolean @NotNull @Unmodifiable [] {true, false, false}, 0L),
 			Arguments.of("split while the first move remains in the panel", new int @NotNull @Unmodifiable [] {-40, -101, -9},
-				new boolean @NotNull @Unmodifiable [] {false, false, false}));
+				new boolean @NotNull @Unmodifiable [] {false, false, false}, 0L),
+			// Reversing past the Back-turn timing window must not reuse the blocked retrace as a new turn.
+			Arguments.of("batched retrace paused outside the arc", new int @NotNull @Unmodifiable [] {-150},
+				new boolean @NotNull @Unmodifiable [] {false}, 60L));
 	}
 
 	@ParameterizedTest(name = "{0}")
 	@MethodSource("rowRetraceSplits")
 	void continuingTheRowRetraceBeyondTheListArcCannotPopTwoLevels(@NotNull String description,
-		int @NotNull @Unmodifiable [] steps, boolean @NotNull @Unmodifiable [] focusedAfterStep) {
+		int @NotNull @Unmodifiable [] steps, boolean @NotNull @Unmodifiable [] focusedAfterStep,
+		long reverseDelayMillis) {
 		@NotNull SpatialSelectorSession<@NotNull String> session = listAfterRowMenuReturnWithBackGestures();
 		long now = 402;
 		for (int i = 0; i < steps.length; i++) {
@@ -2521,6 +2525,7 @@ class FreeInventorySessionIntegrationTest {
 				at + ": hover follows the arc, not accumulated travel");
 			assertNull(session.radialSnapshot().dwellWindow(), at + ": no Back timer may start or survive");
 		}
+		now += reverseDelayMillis;
 		session.moveGui(150, 0, now++);
 		assertRow(session, 2, 0, "k2");
 		session.moveGui(-150, 0, now);

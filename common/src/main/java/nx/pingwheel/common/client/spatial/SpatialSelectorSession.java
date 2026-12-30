@@ -741,7 +741,8 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 				&& (freeList ? moved : movedX);
 			// Free can leave Back vertically. Raw overshoot at a screen edge cannot release the shared lock.
 			boolean returned = updateListBack(canRearmBack, backHit, nowMillis);
-			if (blockedBack && !radial.externalBackBlocked()) gesture.resetBackEvidence();
+			// A rejected blocked gesture is spent now; a later reverse sample must not reuse it as a turn or retrace.
+			if (blockedBack && (backHit || !radial.externalBackBlocked())) gesture.resetBackEvidence();
 			if (!returned) {
 				if (!freeList) {
 					mappingMillis = nowMillis;
