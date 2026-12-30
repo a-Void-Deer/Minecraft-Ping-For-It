@@ -735,8 +735,14 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 			double parentDistance = Math.hypot(menu.parentOrigin().x() - menu.origin().x(), menu.parentOrigin().y() - menu.origin().y());
 			boolean backHit = !wheelClick && gesture.sampleBack(before, after, requestedDx, backDy, wasBackFocused, navigation,
 				left, right, panel.centerY(), parentDistance, currentViewport, nowMillis);
+			boolean blockedBack = freeList && gesture.backGesturesEnabled() && radial.externalBackBlocked();
+			// Leaving the Back semicircle ends hover, but continuous outward travel cannot unlock the held return.
+			boolean canRearmBack = !(blockedBack && gesture.movesTowardBack(after.x() - before.x()))
+				&& (freeList ? moved : movedX);
 			// Free can leave Back vertically. Raw overshoot at a screen edge cannot release the shared lock.
-			if (!updateListBack(freeList ? moved : movedX, backHit, nowMillis)) {
+			boolean returned = updateListBack(canRearmBack, backHit, nowMillis);
+			if (blockedBack && !radial.externalBackBlocked()) gesture.resetBackEvidence();
+			if (!returned) {
 				if (!freeList) {
 					mappingMillis = nowMillis;
 					if (!Objects.equals(previousKey, list.selectedKey())) resetForward();

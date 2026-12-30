@@ -126,13 +126,23 @@ public final class InventoryGesture {
 		resetForwardEvidence();
 	}
 
-	/** A system displacement cannot continue a physical approach or pending turn. */
+	/** System displacement and a released blocked gesture cannot continue a physical approach, timing or turn. */
 	void resetBackEvidence() {
 		physicalBackTravel = 0;
 		backDirectionY = Double.NaN;
+		backFocusedAt = 0;
 		backApproach = null;
 		backCorner = null;
 		backClippedY = 0;
+	}
+
+	/** Whether an effective horizontal displacement continues toward the Back side. */
+	boolean movesTowardBack(double deltaX) {
+		return backSign * deltaX > 0;
+	}
+
+	boolean backGesturesEnabled() {
+		return backGesturesEnabled;
 	}
 
 	void resetForwardEvidence() {

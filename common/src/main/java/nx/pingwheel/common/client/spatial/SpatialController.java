@@ -830,6 +830,11 @@ public final class SpatialController {
 		return updateBack(nowMillis, physicalMovement, gestureHit);
 	}
 
+	/** Read-only view of the shared held Back return lock. */
+	boolean externalBackBlocked() {
+		return backHover.isBlocked();
+	}
+
 	/** User navigation aligns the returned parent with the unchanged pointer and arms a fresh stroke. */
 	public boolean back(long nowMillis) {
 		return active && pop(nowMillis);

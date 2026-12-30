@@ -9,6 +9,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.NotNull;
@@ -17,8 +18,10 @@ import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import nx.pingwheel.common.client.spatial.NativeSelectorInput.CursorRead;
@@ -2480,7 +2483,7 @@ class FreeInventorySessionIntegrationTest {
 		assertEquals(1, session.radialSnapshot().menus().size());
 	}
 
-	@Test void continuingTheRowRetraceBeyondTheListArcCannotPopTwoLevels() {
+	private static @NotNull SpatialSelectorSession<@NotNull String> listAfterRowMenuReturnWithBackGestures() {
 		@NotNull SpatialSelectorSettings settings = preferences();
 		settings.setGestureAwarenessEnabled(true);
 		@NotNull SpatialSelectorSession<@NotNull String> session = open(12, settings, PANEL, VIEW);
@@ -2488,12 +2491,63 @@ class FreeInventorySessionIntegrationTest {
 		session.moveGui(-70, 0, 401);
 		assertTrue(menu(session).menuId().endsWith(":inventory"));
 		assertRow(session, 2, 0, "k2");
-		session.moveGui(-150, 0, 402); // A complete list retrace, but still the same held Back.
-		assertTrue(menu(session).menuId().endsWith(":inventory"));
-		session.moveGui(150, 0, 403);
+		return session;
+	}
+
+	/** The same -150 list retrace split across callbacks; flags record steps still inside the Back arc. */
+	private static @NotNull Stream<@NotNull Arguments> rowRetraceSplits() {
+		return Stream.of(
+			Arguments.of("one batched retrace", new int @NotNull @Unmodifiable [] {-150},
+				new boolean @NotNull @Unmodifiable [] {false}),
+			Arguments.of("split outside the Back arc", new int @NotNull @Unmodifiable [] {-141, -9},
+				new boolean @NotNull @Unmodifiable [] {false, false}),
+			Arguments.of("split after entering the Back arc", new int @NotNull @Unmodifiable [] {-110, -35, -5},
+				new boolean @NotNull @Unmodifiable [] {true, false, false}),
+			Arguments.of("split while the first move remains in the panel", new int @NotNull @Unmodifiable [] {-40, -101, -9},
+				new boolean @NotNull @Unmodifiable [] {false, false, false}));
+	}
+
+	@ParameterizedTest(name = "{0}")
+	@MethodSource("rowRetraceSplits")
+	void continuingTheRowRetraceBeyondTheListArcCannotPopTwoLevels(@NotNull String description,
+		int @NotNull @Unmodifiable [] steps, boolean @NotNull @Unmodifiable [] focusedAfterStep) {
+		@NotNull SpatialSelectorSession<@NotNull String> session = listAfterRowMenuReturnWithBackGestures();
+		long now = 402;
+		for (int i = 0; i < steps.length; i++) {
+			session.moveGui(steps[i], 0, now++);
+			@NotNull String at = description + " step " + (i + 1) + " (" + steps[i] + ")";
+			assertTrue(menu(session).menuId().endsWith(":inventory"), at + ": split retrace stays on the list");
+			assertEquals(focusedAfterStep[i], session.snapshot().inventoryView().backAffordance().focused(),
+				at + ": hover follows the arc, not accumulated travel");
+			assertNull(session.radialSnapshot().dwellWindow(), at + ": no Back timer may start or survive");
+		}
+		session.moveGui(150, 0, now++);
 		assertRow(session, 2, 0, "k2");
-		session.moveGui(-150, 0, 404);
-		assertTrue(menu(session).menuId().endsWith(":content"));
+		session.moveGui(-150, 0, now);
+		assertTrue(menu(session).menuId().endsWith(":content"),
+			description + ": returning to the panel rearms a fresh complete Back gesture");
+	}
+
+	@Test
+	void reverseOutsideTheBackArcCannotLendPriorTravelToAShortRetrace() {
+		@NotNull SpatialSelectorSession<@NotNull String> session = listAfterRowMenuReturnWithBackGestures();
+		// -145 leaves the 60-pixel arc but stays inside the 68-pixel list retrace threshold.
+		session.moveGui(-145, 0, 402);
+		assertTrue(menu(session).menuId().endsWith(":inventory"), "outside the arc but short of retrace");
+		assertFalse(session.snapshot().inventoryView().backAffordance().focused());
+		assertNull(session.radialSnapshot().dwellWindow());
+		session.moveGui(1, 0, 403); // Reverse outside the arc; earlier exterior travel must not carry over.
+		assertTrue(menu(session).menuId().endsWith(":inventory"), "an inward sample cannot complete a retrace");
+		assertFalse(session.snapshot().inventoryView().backAffordance().focused());
+		assertNull(session.radialSnapshot().dwellWindow());
+		session.moveGui(-6, 0, 404); // Only six fresh exterior pixels, far short of the retrace threshold.
+		assertTrue(menu(session).menuId().endsWith(":inventory"), "a short fresh left move cannot borrow prior travel");
+		assertFalse(session.snapshot().inventoryView().backAffordance().focused());
+		assertNull(session.radialSnapshot().dwellWindow());
+		session.moveGui(150, 0, 405);
+		assertRow(session, 2, 0, "k2");
+		session.moveGui(-150, 0, 406);
+		assertTrue(menu(session).menuId().endsWith(":content"), "a fresh complete gesture still unlocks one return");
 	}
 
 	@ParameterizedTest @ValueSource(booleans = {false, true})

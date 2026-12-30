@@ -84,4 +84,9 @@ public final class BackHoverController {
 	public boolean isActive() {
 		return active;
 	}
+
+	/** Read-only view of the shared held return lock. */
+	boolean isBlocked() {
+		return blocked;
+	}
 }
