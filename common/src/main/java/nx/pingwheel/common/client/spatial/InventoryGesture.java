@@ -298,7 +298,8 @@ public final class InventoryGesture {
 			return false;
 		}
 		boolean focused = isBackSideFocused();
-		if (!wasBackFocused) backFocusedAt = nowMillis;
+		// Wheel input and pointer corrections can clear the approach while retaining side focus.
+		if (!wasBackFocused || backApproach == null) backFocusedAt = nowMillis;
 
 		double edge = backSign < 0 ? panelLeft : panelRight;
 		double beforeExterior = Math.max(0, backSign * (before.x() - edge));
@@ -320,8 +321,9 @@ public final class InventoryGesture {
 		if (backApproach == null && physicalBackTravel > beforeTravel) {
 			// Interpolate the actual approach at the panel crossing. Off-centre
 			// strokes have their own inbound bearing; re-entry can start exterior.
-			double intoExterior = Math.clamp(1 - (afterExterior - beforeExterior) / outward, 0, 1);
-			backApproach = new Point(beforeTravel, Math.fma(intoExterior, afterY - beforeY, beforeY));
+			double crossingY = free ? freeCrossingY(before, edge, afterY, requestedDx, requestedDy, viewport)
+				: Math.fma(Math.clamp(1 - (afterExterior - beforeExterior) / outward, 0, 1), afterY - beforeY, beforeY);
+			backApproach = new Point(beforeTravel, crossingY);
 		}
 		boolean turn = false;
 		if (wasBackFocused && beforeTravel >= stroke && nowMillis - backFocusedAt >= SpatialController.ENTRY_MIN_ELAPSED_MILLIS
@@ -383,10 +385,7 @@ public final class InventoryGesture {
 			fromX = backSign < 0 ? Math.max(fromX, panelRight) : Math.min(fromX, panelLeft);
 			if (-backSign * (after.x() - fromX) <= 0) return null;
 			forwardStartX = fromX;
-			if (free) {
-				double crossing = (fromX - before.x()) / (after.x() - before.x());
-				forwardStartY = Math.fma(crossing, tipY - before.y(), before.y());
-			}
+			if (free) forwardStartY = freeCrossingY(before, fromX, tipY, requestedDx, requestedDy, viewport);
 			forwardFocusedAt = nowMillis;
 		}
 		if (!free && !wasForwardFocused) forwardFocusedAt = nowMillis;
@@ -441,6 +440,15 @@ public final class InventoryGesture {
 		double dx = corner.x() - forwardStartX, dy = corner.y() - forwardStartY;
 		double sign = dx * outbound.x() + dy * bearingY < 0 ? 1 : -1;
 		return SpatialController.turns(new Point(sign * dx, sign * dy), ZERO, new Point(outbound.x(), bearingY));
+	}
+
+	/** Project before clipping: Y may have reached the screen edge before X crossed the panel edge. */
+	private static double freeCrossingY(@NotNull Point before, double edgeX, double tipY, double requestedDx,
+		double requestedDy, @Nullable Viewport viewport) {
+		if (requestedDx == 0) return before.y();
+		double fraction = Math.clamp((edgeX - before.x()) / requestedDx, 0, 1);
+		double y = confinedY(Math.fma(fraction, requestedDy, before.y()), viewport);
+		return Math.clamp(y, Math.min(before.y(), tipY), Math.max(before.y(), tipY));
 	}
 
 	/**

@@ -18,6 +18,10 @@ public final class NativeSelectorInput {
 		default void moveGui(double deltaX, double deltaY, @Nullable VerticalMotion vertical, long nowMillis) {
 			moveGui(deltaX, deltaY, nowMillis);
 		}
+		default void moveGui(double deltaX, double deltaY, @Nullable HorizontalMotion horizontal, @Nullable VerticalMotion vertical,
+			long nowMillis) {
+			moveGui(deltaX, deltaY, vertical, nowMillis);
+		}
 		void scrollRows(double rows, long nowMillis);
 		/** Discard motion derived from the previous pointer baseline, not wheel input or selection. */
 		default void resetPointerInput() {}
@@ -29,6 +33,16 @@ public final class NativeSelectorInput {
 		default long pageGeneration() { return 0; }
 		/** Forget any provisional departure without pausing absolute hit testing. */
 		default void discardSystemCursorMotion() {}
+	}
+
+	@NotNullByDefault
+	public record HorizontalMotion(double previous, double current, @NotNull Frame frame) {
+		double guiDelta() { return (current - previous) * frame.guiWidth() / frame.windowWidth(); }
+
+		/** Exact signed contribution before division by the window width. Filtered samples contribute nothing. */
+		@NotNull BigDecimal guiNumerator() {
+			return new BigDecimal(current).subtract(new BigDecimal(previous)).multiply(BigDecimal.valueOf(frame.guiWidth()));
+		}
 	}
 
 	public record VerticalMotion(double previous, double current, @NotNull Frame frame) {
@@ -255,11 +269,12 @@ public final class NativeSelectorInput {
 		}
 		if (!Double.isFinite(x) || !Double.isFinite(y)) { rePrime(); return true; }
 		if (!primed) { lastX = x; lastY = y; primed = true; return true; }
-		double dx = (x - lastX) * current.guiWidth() / current.windowWidth();
+		@Nullable HorizontalMotion horizontal = x == lastX ? null : new HorizontalMotion(lastX, x, current);
 		@Nullable VerticalMotion vertical = y == lastY ? null : new VerticalMotion(lastY, y, current);
+		double dx = horizontal == null ? 0 : horizontal.guiDelta();
 		double dy = vertical == null ? 0 : vertical.guiFrom(lastY);
 		lastX = x; lastY = y;
-		if (dx != 0.0 || dy != 0.0) sink.moveGui(dx, dy, vertical, nowMillis);
+		if (dx != 0.0 || dy != 0.0) sink.moveGui(dx, dy, horizontal, vertical, nowMillis);
 		return true;
 	}
 

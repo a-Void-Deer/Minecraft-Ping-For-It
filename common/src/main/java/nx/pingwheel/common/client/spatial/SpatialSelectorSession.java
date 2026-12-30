@@ -3,6 +3,7 @@ package nx.pingwheel.common.client.spatial;
 import net.minecraft.network.chat.Component;
 
 import java.math.BigDecimal;
+import java.math.MathContext;
 import java.util.ArrayList;
 import nx.pingwheel.common.presentation.inventory.InventoryFailureReason;
 import nx.pingwheel.common.presentation.inventory.InventoryResourceKind;
@@ -373,6 +374,9 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		}
 	}
 
+	/** Free virtual X relative to the panel, in GUI pixels times the native window width. */
+	private @Nullable BigDecimal listXNumerator;
+
 	/** Logical Y or replay position, plus the exact starting row for native Full Mapping spans. */
 	@NotNullByDefault
 	private record ListYOrigin(double nativeY, double position, boolean nativeInput,
@@ -522,6 +526,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		if (corrected) resetSideEvidence();
 		if (freeList) {
 			if (corrected || resized) {
+				if (resized || viewport.confine(pointer).x() != pointer.x()) listXNumerator = null;
 				resetListYInput();
 				settleWheelReveal();
 			}
@@ -600,6 +605,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 		@NotNull Point confined = viewport.confine(new Point(x, y));
 		if (pendingInitialX && confined.x() == x) {
 			pendingInitialX = false;
+			listXNumerator = null;
 			gesture.resetSideProgress();
 		}
 		if (confined.y() == y) pendingListY = Double.NaN;
@@ -635,6 +641,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 	@Override
 	public void beginPointerInput() {
 		discardSystemCursorMotion();
+		listXNumerator = null;
 		resetListYInput();
 		settleWheelReveal();
 		gesture.cancelEdge();
@@ -654,8 +661,15 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 
 	@Override
 	public void moveGui(double deltaX, double deltaY, NativeSelectorInput.@Nullable VerticalMotion vertical, long nowMillis) {
+		moveGui(deltaX, deltaY, null, vertical, nowMillis);
+	}
+
+	@Override
+	public void moveGui(double deltaX, double deltaY, NativeSelectorInput.@Nullable HorizontalMotion horizontal,
+		NativeSelectorInput.@Nullable VerticalMotion vertical, long nowMillis) {
 		if (systemCursor) return;
 		if (!active || !Double.isFinite(deltaX) || !Double.isFinite(deltaY)) {
+			listXNumerator = null;
 			listYOrigin = null;
 			return;
 		}
@@ -675,11 +689,22 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 			if (!freeList && !settings.contentIntentEnabled())
 				pointerDx = Math.min(requestedDx, Math.max(0, right - before.x()));
 			@Nullable Viewport currentViewport = viewport;
-			@NotNull Point effective = radial.moveExternalPointerWithoutTrail(pointerDx,
-				freeList && currentViewport == null ? requestedDy : 0, nowMillis);
+			if (freeList && !wheelClick && horizontal != null && rawDx != 0) {
+				double x = nativeFreeX(horizontal, before.x(), panel);
+				@NotNull Point moved = radial.moveExternalPointerToWithoutTrail(x,
+					currentViewport == null ? before.y() + requestedDy : before.y(), nowMillis);
+				// Discard overshoot, including a fraction rounded onto the last visible pixel.
+				if (currentViewport != null && (moved.x() <= -currentViewport.centerX() - currentViewport.viewX()
+					|| moved.x() >= currentViewport.width() - 1.0 - currentViewport.centerX() - currentViewport.viewX()))
+					listXNumerator = null;
+			} else {
+				if (rawDx != 0) listXNumerator = null; // GUI replay has no native endpoints.
+				radial.moveExternalPointerWithoutTrail(pointerDx, freeList && currentViewport == null ? requestedDy : 0, nowMillis);
+			}
 			SpatialController.@NotNull Snapshot state = radial.snapshot();
 			@NotNull Point after = Objects.requireNonNull(state.pointer());
-			InventoryGesture.@NotNull Action navigation = wheelClick || (freeList && effective.x() == 0) ? InventoryGesture.Action.NONE
+			boolean movedX = before.x() != after.x();
+			InventoryGesture.@NotNull Action navigation = wheelClick || (freeList && !movedX) ? InventoryGesture.Action.NONE
 				: gesture.moveHorizontal(rawDx, pointerDx, before.x(), after.x(), left, right, currentViewport, pointerSensitivity);
 			double backDy = requestedDy;
 			if (currentViewport != null) {
@@ -692,7 +717,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 				// Free projects the requested diagonal onto the visible path. Mapping must exclude selection gain.
 				if (!freeList && !gesture.sideIntent()) backDy = useSpeedFloor ? scalePointerDelta(admitted) : after.y() - before.y();
 			}
-			boolean moved = effective.x() != 0 || before.y() != after.y();
+			boolean moved = movedX || before.y() != after.y();
 			if (freeList) {
 				// A pinned raw sample is neither gesture travel nor a stationary interaction frame.
 				if (!wheelClick && !moved) return;
@@ -711,7 +736,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 			boolean backHit = !wheelClick && gesture.sampleBack(before, after, requestedDx, backDy, wasBackFocused, navigation,
 				left, right, panel.centerY(), parentDistance, currentViewport, nowMillis);
 			// Free can leave Back vertically. Raw overshoot at a screen edge cannot release the shared lock.
-			if (!updateListBack(freeList ? moved : effective.x() != 0, backHit, nowMillis)) {
+			if (!updateListBack(freeList ? moved : movedX, backHit, nowMillis)) {
 				if (!freeList) {
 					mappingMillis = nowMillis;
 					if (!Objects.equals(previousKey, list.selectedKey())) resetForward();
@@ -761,6 +786,7 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 	}
 
 	private void resetMapping() {
+		listXNumerator = null;
 		resetForward();
 		pendingBrowseKind = null;
 		mappingMotion.reset();
@@ -768,6 +794,24 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 
 	private int mappingCapacity() {
 		return SpatialInventoryLayout.fullMappingCapacity(geometry.visibleRows(), list.size());
+	}
+
+	/** Sum only admitted native differences, so callback splits cancel exactly without replaying filtered X. */
+	private double nativeFreeX(NativeSelectorInput.@NotNull HorizontalMotion motion, double beforeX,
+		@NotNull SpatialInventoryLayout panel) {
+		@NotNull BigDecimal units = BigDecimal.valueOf(motion.frame().windowWidth());
+		@NotNull BigDecimal center = new BigDecimal(panel.centerX());
+		@NotNull BigDecimal start = listXNumerator == null ? new BigDecimal(beforeX).subtract(center).multiply(units) : listXNumerator;
+		@NotNull BigDecimal offset = start.add(motion.guiNumerator().multiply(settings.virtualPointerSensitivity()));
+		listXNumerator = offset;
+		double x = Math.clamp(center.add(offset.divide(units, MathContext.DECIMAL128)).doubleValue(), -Double.MAX_VALUE, Double.MAX_VALUE);
+
+		// Rounding onto the diameter or axial stroke must not erase a real step to either side of it.
+		double mark = Math.copySign(panel.width() / 2, x - panel.centerX());
+		if (x != panel.centerX() + mark) mark += Math.copySign(settings.stroke(), mark);
+		if (x != panel.centerX() + mark) return x;
+		int side = offset.compareTo(new BigDecimal(mark).multiply(units));
+		return side < 0 ? Math.nextDown(x) : side > 0 ? Math.nextUp(x) : x;
 	}
 
 	private @NotNull ListYOrigin travelOrigin(NativeSelectorInput.@Nullable VerticalMotion vertical, double start) {
@@ -930,7 +974,8 @@ public final class SpatialSelectorSession<R> implements NativeSelectorInput.Sink
 
 	/** A clipped row remains selectable, but cannot offer, acquire or open Intent during its reveal. */
 	private int freeIntentIndex(@NotNull SpatialInventoryLayout panel, @Nullable String key) {
-		if (key == null || reveal != null || !settings.contentIntentEnabled() || !list.isOpen() || allowedFor(key).isEmpty()) return -1;
+		if (key == null || (reveal != null && reveal.key().equals(key)) || !settings.contentIntentEnabled()
+			|| !list.isOpen() || allowedFor(key).isEmpty()) return -1;
 		int index = list.indexOf(key);
 		return Double.isFinite(panel.intentCenterY(index)) ? index : -1;
 	}

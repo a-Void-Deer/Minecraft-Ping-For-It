@@ -783,11 +783,15 @@ public final class SpatialController {
 		return moveExternalPointer(deltaX, deltaY, nowMillis, false);
 	}
 
-	/** Physical list input at a resolved height. A delta round trip can lose the endpoint across zero. */
 	@NotNull Point moveExternalPointerToYWithoutTrail(double y, long nowMillis) {
-		if (!active || !activeMenu().surface || !Double.isFinite(y)) return pointer;
-		@NotNull Point next = confined(new Point(pointer.x(), y));
-		if (next.y() != pointer.y()) {
+		return moveExternalPointerToWithoutTrail(pointer.x(), y, nowMillis);
+	}
+
+	/** Physical list input at a resolved position. A delta round trip can lose the endpoint on either axis. */
+	@NotNull Point moveExternalPointerToWithoutTrail(double x, double y, long nowMillis) {
+		if (!active || !activeMenu().surface || !Double.isFinite(x) || !Double.isFinite(y)) return pointer;
+		@NotNull Point next = confined(new Point(x, y));
+		if (next.x() != pointer.x() || next.y() != pointer.y()) {
 			pointer = next;
 			activeMenu().lastMovement = nowMillis;
 		}

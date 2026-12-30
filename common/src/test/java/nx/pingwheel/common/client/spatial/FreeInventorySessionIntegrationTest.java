@@ -978,6 +978,36 @@ class FreeInventorySessionIntegrationTest {
 		assertWindow(session, 0);
 	}
 
+	@ParameterizedTest @EnumSource(value = WheelControlMode.class, names = {"PING_KEY_AND_LEFT_CLICK", "LEFT_CLICK_ONLY"})
+	void intentPressKeepsItsRowWhenRefreshStartsRevealingADifferentRow(@NotNull WheelControlMode mode) {
+		@NotNull SpatialSelectorSession<@NotNull String> session = buttons(12, mode, false, true);
+		SpatialInventoryLayout.@NotNull ButtonSizes sizes = new SpatialInventoryLayout.ButtonSizes(32, 44, 20, 1);
+		@NotNull ListGeometry initial = new ListGeometry(5, 200, 23, 19, 14, 60, sizes);
+		@NotNull ListGeometry wider = new ListGeometry(5, 320, 23, 19, 14, 60, sizes);
+		session.prepareInventoryGeometry((@NotNull SpatialInventoryView view) -> view.rows().size() > 12 ? wider : initial,
+			(SpatialInventoryView.@NotNull Row row) -> null, 29);
+		session.scrollRows(0.5, 30);
+		// The strip starts at -43. k1 spans [-33.5, -14.5), but its 20-pixel button starts at -34.
+		session.moveGui(0, -24, 31);
+		assertRow(session, 1, 0.5, "k1");
+		session.moveGui(120, 0, 32);
+		session.moveGui(0, -10, 33);
+		assertEquals(new Point(360, -34), session.radialSnapshot().pointer());
+		assertEquals(1, buttons(session).intentIndex());
+		assertTrue(buttons(session).intentFocused());
+		SpatialSelectorSession.@NotNull InventoryInput press = Objects.requireNonNull(session.previewInventoryInput());
+
+		assertTrue(session.updateContent(batch(2, false, List.of(item("tail", 1))), 34));
+		assertRow(session, 0, 0.5, "k0");
+		assertNoIntent(session); // The newly pointed k0 is only half visible and must reveal first.
+		@NotNull SpatialInventoryView refreshed = session.snapshot().inventoryView();
+		assertTrue(refreshed.selectedRowCommittable());
+		assertEquals("k1", refreshed.rows().get(1).key());
+		assertEquals(1, wider.layout(refreshed).visibleFraction(1));
+		assertEquals(PrimaryPress.NAVIGATED, session.pressPrimary(34, press));
+		assertRowMenu(session, "k1", 460, -24);
+	}
+
 	@ParameterizedTest @ValueSource(booleans = {false, true})
 	void clickingATypeRevalidatesThatChoiceRatherThanTheLeafUnderThePointerAfterRefresh(boolean revoke) {
 		@NotNull SpatialSelectorSession<@NotNull String> session = buttons(12, WheelControlMode.LEFT_CLICK_ONLY, true, true);
@@ -1963,6 +1993,40 @@ class FreeInventorySessionIntegrationTest {
 		assertRow(session, 7, 3, "k7");
 	}
 
+	@ParameterizedTest @CsvSource({
+		"240,-1,false", "240,0,false", "240,1,true", "420,-1,true", "420,0,true", "420,1,false",
+		"-240,1,false", "-240,0,false", "-240,-1,true", "-420,1,true", "-420,0,true", "-420,-1,false"})
+	void nativeScaleThreeKeepsBothSemicircleBoundariesAcrossEqualSplits(int boundary, int nudge, boolean focused) {
+		NativeSelectorInput.@NotNull Frame frame = new NativeSelectorInput.Frame(7, 3600, 1800, 1200, 600, true, false);
+		// From the panel center, 80 GUI pixels reach the excluded diameter and 140 reach the included arc.
+		// One ULP at the rightmost endpoint is a real, representable GUI displacement at all four boundaries.
+		double nativeX = boundary + nudge * 3 * Math.ulp(380.0);
+		boolean back = boundary < 0;
+		for (int pieces : List.of(1, back ? 6 : 3)) {
+			@NotNull SpatialSelectorSession<@NotNull String> session = open(12);
+			if (!back) session.moveGui(0, 5, 275);
+			assertEquals(new Point(240, back ? 0 : 5), session.radialSnapshot().pointer());
+			@NotNull NativeSelectorInput input = new NativeSelectorInput(session);
+			input.open();
+			input.prime(0, 0, frame);
+			for (int i = 1; i < pieces; i++) assertTrue(input.onMove(7, nativeX * i / pieces, 0, frame, 280));
+			assertTrue(input.onMove(7, nativeX, 0, frame, 280));
+			if (!back) assertEquals(2, buttons(session).intentIndex());
+			assertEquals(focused, back ? session.snapshot().inventoryView().backAffordance().focused()
+				: buttons(session).intentFocused(), "native callbacks: " + pieces);
+			SpatialController.@Nullable DwellWindow dwell = back
+				? session.radialSnapshot().dwellWindow() : buttons(session).intentDwell();
+			assertEquals(focused, dwell != null);
+			long deadline = back ? 530 : 400;
+			session.tick(deadline - 1);
+			assertTrue(menu(session).menuId().endsWith(":inventory"));
+			session.tick(deadline);
+			if (!focused) assertTrue(menu(session).menuId().endsWith(":inventory"));
+			else if (back) assertTrue(menu(session).menuId().endsWith(":content"));
+			else assertRowMenu(session, "k2", 380, 5);
+		}
+	}
+
 	@Test void nativeScaleThreeSplitsLandOnTheSameArcAndWaitForDwell() {
 		NativeSelectorInput.@NotNull Frame frame = new NativeSelectorInput.Frame(7, 3600, 1800, 1200, 600, true, false);
 		// Absolute native x positions: 420, or 38 then 420 (deltas 38 and 382).
@@ -2245,6 +2309,31 @@ class FreeInventorySessionIntegrationTest {
 		}
 	}
 
+	@ParameterizedTest @CsvSource({"1,1,false", "1,1,true", "1,-1,false", "1,-1,true",
+		"-1,1,false", "-1,1,true", "-1,-1,false", "-1,-1,true"})
+	void aDiagonalClippedBeforeThePanelEdgeCannotFakeAnIntentOrBackTurn(int side, int vertical, boolean split) {
+		@NotNull SpatialSelectorSettings settings = preferences();
+		settings.setGestureAwarenessEnabled(true);
+		@NotNull SpatialSelectorSession<@NotNull String> session = open(5, settings, PANEL, new Viewport(640, 240, -240, 0));
+		// The 1:2 diagonal hits the screen after at most 60 horizontal pixels, before the panel edge at 80.
+		if (split) {
+			session.moveGui(side * 80, vertical * 160, 300);
+			session.moveGui(side * 60, vertical * 120, 300);
+		} else session.moveGui(side * 140, vertical * 280, 300);
+		session.tick(320);
+		int edgeY = vertical > 0 ? 119 : -120;
+		assertEquals(new Point(240 + side * 140, edgeY), session.radialSnapshot().pointer());
+		if (side > 0) assertEquals(2, buttons(session).intentIndex());
+		// The entire exterior approach was horizontal. Two pixels back from the edge are not a turn.
+		session.moveGui(side * 24, -vertical * 2, 335);
+		@NotNull MenuView active = menu(session);
+		@NotNull Point endpoint = Objects.requireNonNull(session.radialSnapshot().pointer());
+		@NotNull SelectorIntent<@NotNull String> result = session.releaseIntent(336);
+		assertAll(() -> assertTrue(active.menuId().endsWith(":inventory")),
+			() -> assertEquals(new Point(240 + side * 164, edgeY - vertical * 2), endpoint),
+			() -> assertInstanceOf(SelectorIntent.None.class, result));
+	}
+
 	@ParameterizedTest @CsvSource({"1,1", "1,8", "-1,1", "-1,8"})
 	void aStraightDiagonalClippedAtTheBottomCannotNavigateEitherSide(int side, int samples) {
 		@NotNull SpatialSelectorSettings settings = preferences();
@@ -2331,6 +2420,28 @@ class FreeInventorySessionIntegrationTest {
 			cross.moveGui(-110, 0, 444);
 			assertRelease(cross, 445, "ref:k0", ATTENTION);
 		}
+	}
+
+	@ParameterizedTest @CsvSource({"1,1", "-1,0"})
+	void wheelInputEvenAtTheLimitPreventsABackTurnFromBorrowingEarlierFocus(int rows, int start) {
+		@NotNull SpatialSelectorSettings settings = preferences();
+		settings.setGestureAwarenessEnabled(true);
+		@NotNull SpatialSelectorSession<@NotNull String> session = open(12, settings, PANEL, VIEW);
+		session.moveGui(0, 45, 280);
+		session.moveGui(-150, 0, 281); // Outside Back hover and the midline retrace corridor.
+		assertFalse(session.snapshot().inventoryView().backAffordance().focused());
+		session.scrollRows(rows, 332);
+		assertWindow(session, start);
+		session.moveGui(-60, 0, 333);
+		session.moveGui(0, -8, 334); // Full stroke and perpendicular departure, but only 1 ms of fresh focus.
+		assertTrue(menu(session).menuId().endsWith(":inventory"));
+		assertNoHit(session);
+
+		session.moveGui(210, 8, 335);
+		assertRow(session, start + 4, start, "k" + (start + 4));
+		session.moveGui(-150, 0, 336);
+		session.moveGui(0, -8, 376);
+		assertTrue(menu(session).menuId().endsWith(":content"), "a fresh, sustained Back approach still turns");
 	}
 
 	@Test void backFromRowTranslatesOnceKeepsTheWindowAndHeldLatchButResetsLocalGestureState() {
