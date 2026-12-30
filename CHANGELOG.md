@@ -27,14 +27,16 @@ Changes since `0.5.1-pfi-beta2` (`128ff2ae`)
 
 ## Off-screen target pointers
 
-- **Off-Screen Target Pointer Position** replaces the old on/off switch.
+- **Off-Screen Target Pointer Position** replaces the old on/off switch and
+  defaults to **Crosshair**.
   - **Crosshair** lets you set the arrow radius to 20–500 GUI pixels
     (default: 100). Arrows move inward near the screen edge as needed.
-  - **Screen Edge** (default) keeps the arrows along the edges of the screen.
-    You can now adjust all four margins separately.
+  - **Screen Edge** keeps the arrows along the edges of the screen. You can
+    now adjust all four margins separately.
   - **Off** hides the arrows.
-- If you had arrows enabled, they stay on with **Screen Edge**. If you had them
-  disabled, they stay off.
+- Upgrading keeps your saved position, including **Screen Edge**. If you
+  only had the old switch, **On** becomes **Crosshair** and **Off** stays
+  **Off**.
 - Fixed arrows pointing the wrong way for targets exactly to the side of the
   camera.
 
@@ -114,9 +116,9 @@ won't take control of it, even if the mode changes before you close the wheel.
 
 ### Hover and gestures
 
-- When hover is available, pause at or beyond the outer ring to open a submenu
-  or go **Back**. If **Center Deadzone** and **Entry Stroke Length** are equal,
-  move just past the shared ring.
+- On radial menus with hover enabled, pause at or beyond the outer ring to
+  open a submenu or go **Back**. If **Center Deadzone** and **Entry Stroke
+  Length** are equal, move just past the shared ring.
 - **Entry Dwell** now defaults to 450 ms. In **Ping Key Only**, turn on
   **Gesture Awareness** to skip the wait with a sharp turn. This setting is
   off by default.
@@ -148,18 +150,25 @@ won't take control of it, even if the mode changes before you close the wheel.
 
 ## Selecting items and fluids
 
-Open **Details → Inventory** to select an item or fluid. In **Ping Key Only**
-or **Ping Key + Left Click**, release Ping to confirm the selected row. In
-**Left Click Only**, click the row to confirm.
+**Inventory** now favors the lower-right spot in **Details**. **Back** stays
+on the left of the list, whichever direction you entered from.
+
+With **Enable Intent Selection for Content** on, a stacked **Intent** frame
+appears on the right when the selected item or fluid offers a Ping Type menu.
+The menu opens directly to the right of the selected row, at the same height.
+
+To confirm a row directly, release Ping in **Ping Key Only** or **Ping Key +
+Left Click**. In **Left Click Only**, click the row.
 
 In **Ping Key Only**, choose how to browse the list under
-**Controls & Gestures → Inventory Page Interaction**:
+**Controls & Gestures → Inventory Page Interaction**. New and reset
+configurations use **Full Mapping**. Upgrading also selects **Full Mapping**
+if you have no saved choice. If you've saved **Free**, you keep it.
 
-- **Free** is the new default, including when you upgrade. The pointer starts
+- **Free** lets you point at an item or fluid to select it. The pointer starts
   at the center of the visible panel, or on the nearest row if that point is
-  outside the rows. Point at an item or fluid to select it. The mouse wheel
-  scrolls the list under the pointer. Releasing Ping outside the rows while
-  browsing the list sends nothing.
+  outside the rows. The mouse wheel scrolls the list under the pointer.
+  Releasing Ping outside the rows while browsing the list sends nothing.
 - **Full Mapping** starts with the first row in a fixed selection frame. Move
   the mouse up or down or use the scroll wheel to change rows. When you stop,
   the selected row settles into the center. Gold bars show how far you've
@@ -174,10 +183,9 @@ Both click modes switch the list to **Free** and replace sideways gestures
 with buttons. Switching back to **Ping Key Only** does not restore
 **Full Mapping**.
 
-- Click **Back** on the left of the list to return to **Details**.
-- With **Enable Intent Selection for Content** on, point at a row that offers
-  a Ping Type menu. Move across the scrollbar and click **Intent** to the
-  right of the row to open its menu.
+- Click **Back** to return to **Details**.
+- Move straight from a row across the scrollbar and click **Intent** to open
+  that row's Ping Type menu.
 - In **Ping Key + Left Click**, **Allow Hover to Open Submenus** also applies
   to these buttons. **Back** uses **Back-Hover Dwell** and **Intent** uses
   **Entry Dwell**.
@@ -187,6 +195,9 @@ with buttons. Switching back to **Ping Key Only** does not restore
 
 ### Scrolling in Free mode
 
+- Point at a partly visible row and the list scrolls just enough to show it
+  in full. You can confirm the row right away. If **Intent** is available
+  for that row, it appears once the scroll finishes.
 - **Inventory Edge Scroll Rate** controls how fast the list scrolls when you
   move above or below the rows. Scrolling speeds up as the pointer approaches
   the top or bottom of the screen.
@@ -198,18 +209,22 @@ with buttons. Switching back to **Ping Key Only** does not restore
 
 ### Side gestures in Ping Key Only
 
-Move one **Entry Stroke Length** past the **Back** edge of the panel to start
-the return timer. If **Center Deadzone** equals **Entry Stroke Length**, move
-a little farther on either side of the panel.
+- In **Free**, hover inside the semicircle on the left to go **Back**, or
+  move right from a row into its **Intent** semicircle to open its menu.
+  **Entry Stroke Length** sets the radius. You can move up and down on either
+  side. The progress line keeps filling while you're inside the semicircle.
+  If you overshoot, move back inside to start a fresh hover.
+- In **Full Mapping**, move one **Entry Stroke Length** past the left or right
+  edge of the panel, then pause. If **Center Deadzone** equals **Entry Stroke
+  Length**, move a little farther. With content intent off, moving to the
+  right edge no longer stops you from moving up and down the list.
+- In either list mode, turn on **Gesture Awareness** to open **Intent** early.
+  Move a full **Entry Stroke Length** past the right edge, then turn sharply
+  up or down. The turn carries into the menu so you can keep moving toward
+  your choice.
 
-With **Enable Intent Selection for Content** on, move sideways from a row that
-offers a Ping Type menu. Go the same distance past the edge opposite **Back**.
-
-- In **Free**, the menu opens immediately. If the row or Ping Type you chose
-  becomes unavailable as you release Ping in the menu, nothing is sent.
-- In **Full Mapping**, hold still until the line under **Intent** fills.
-  With **Gesture Awareness** on, you can skip the wait by turning sharply
-  up or down after reaching the entry distance.
+In **Free**, if the row or Ping Type you chose becomes unavailable as you
+release Ping in the menu, nothing is sent.
 
 ## Wheel animations
 
@@ -312,9 +327,9 @@ Sometimes, a ping has something to say.
   displayed in their selected language.
 - **Show Easter Eggs** under **Client → Debug** is on by default.
   Turn it off to hide them without affecting other players.
-- **Easter Eggs** under **Server → Debug** controls how often they
-  appear. The default, **Seldom**, gives each ping a 1 in 10,000
-  chance of triggering one.
+- **Easter Eggs** under **Server → Debug** controls how often they appear.
+  The default, **Seldom**, gives each ping a 1 in 10,000 chance of triggering
+  one. **More Often** raises the chance to 0.75% per ping.
 - Easter egg messages don't count toward **Maximum Target Info Lines**.
 
 ## Rendering performance

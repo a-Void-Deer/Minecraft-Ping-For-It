@@ -5,7 +5,7 @@
 
 ## Build, source-set and artifact verification
 
-Use the [repository README](../../../README.md#install-build-and-verify) for
+Use the [repository README](../../../README.md#build-and-verify) for
 wrapper commands and JDK requirements.
 
 | Task | What it checks or produces |

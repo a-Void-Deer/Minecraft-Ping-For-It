@@ -318,7 +318,9 @@ and Minimum Gesture Hold are independent of Wheel Controls.
 
 Virtual Pointer Sensitivity controls how fast the virtual pointer moves in
 menus and lists. Hiding the slider preserves its value. In Ping Key Only,
-inventory side gestures also use Center Deadzone and Entry Stroke Length.
+[inventory side hover](../architecture/picking/wheel.md#moving-toward-back-or-forward)
+uses Center Deadzone and Entry Stroke Length in Full Mapping. In Free, Entry
+Stroke Length sets the hover radius.
 There is no separate inventory-only pointer or vertical mouse-sensitivity
 control. The sensitivity row uses the shared
 [client slider display and editing](#client-slider-display-and-editing) rule.

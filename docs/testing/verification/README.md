@@ -10,7 +10,7 @@ lint, static-analysis, format, type and compile checks. Build every affected
 Fabric, Forge and NeoForge source set, and run `verifyModIdentity` when loader
 packaging, artifact identity or the complete shippable artifact set is in scope.
 Use the public commands in the
-[repository README](../../../README.md#install-build-and-verify).
+[repository README](../../../README.md#build-and-verify).
 
 For documentation alone, check local links, heading anchors, fenced blocks and
 the affected coverage claims. See [documentation tools](build-checks.md#documentation-tooling-coverage).
