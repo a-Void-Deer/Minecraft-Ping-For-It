@@ -171,8 +171,10 @@ if you have no saved choice. If you've saved **Free**, you keep it.
   Releasing Ping outside the rows while browsing the list sends nothing.
 - **Full Mapping** starts with the first row in a fixed selection frame. Move
   the mouse up or down or use the scroll wheel to change rows. When you stop,
-  the selected row settles into the center. Gold bars show how far you've
-  moved toward **Back** or **Intent**.
+  the selected row settles into the center. Two mint-green bars show how far
+  you've moved left toward **Back** or right toward **Intent**. The bars have
+  chamfered outer corners and extend 2 GUI pixels above and below the frame.
+  An empty list shows a single bar below the panel. Neither view has tick marks.
 
 Both list modes let you scroll by fractions of a row with a trackpad or
 high-resolution mouse wheel.
