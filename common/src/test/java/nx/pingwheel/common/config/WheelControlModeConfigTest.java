@@ -127,14 +127,14 @@ class WheelControlModeConfigTest {
 			Objects.requireNonNull(reenabled.getConfig().getSpatialSelector());
 		assertEquals(WheelControlMode.PING_KEY_ONLY, reset.getWheelControlMode());
 		assertTrue(reset.isSubmenuHoverEnabled());
-		assertEquals(InventoryInteractionMode.FREE, reset.getInventoryInteractionMode());
+		assertEquals(InventoryInteractionMode.FULL_MAPPING, reset.getInventoryInteractionMode());
 		assertTrue(reset.snapshot().hoverAllowed());
 		@NotNull JsonObject persistedReset = JsonParser.parseString(Files.readString(path)).getAsJsonObject()
 			.getAsJsonObject("spatialSelector");
 		assertEquals(WheelControlMode.PING_KEY_ONLY.name(),
 			persistedReset.get("wheelControlMode").getAsString());
 		assertTrue(persistedReset.get("submenuHoverEnabled").getAsBoolean());
-		assertEquals(InventoryInteractionMode.FREE.name(),
+		assertEquals(InventoryInteractionMode.FULL_MAPPING.name(),
 			persistedReset.get("inventoryInteractionMode").getAsString());
 
 		@NotNull ConfigHandler<ClientConfig> afterReset = new ConfigHandler<>(ClientConfig.class, path, VERSION);
@@ -144,6 +144,7 @@ class WheelControlModeConfigTest {
 		assertEquals(WheelControlMode.PING_KEY_ONLY, resetSnapshot.wheelControlMode());
 		assertTrue(resetSnapshot.submenuHoverEnabled());
 		assertTrue(resetSnapshot.hoverAllowed());
+		assertEquals(InventoryInteractionMode.FULL_MAPPING, resetSnapshot.inventoryInteractionMode());
 	}
 
 	@Test

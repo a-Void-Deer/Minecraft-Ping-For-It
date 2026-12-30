@@ -1000,15 +1000,29 @@ class FreeInventorySessionIntegrationTest {
 	}
 
 	@ParameterizedTest @CsvSource({"1, 0", "4, 1", "5, 2", "6, 2", "300, 2"})
-	void defaultHoldReleasesTheActualRowUnderThePanelCenter(int count, int expected) {
-		@NotNull SpatialSelectorSettings live = preferences(); // No mode override: this is the first-release policy.
-		@NotNull SpatialSelectorSession<@NotNull String> session = enter(count, live, PANEL, VIEW);
+	void explicitFreeHoldReleasesTheActualRowUnderThePanelCenter(int count, int expected) {
+		@NotNull SpatialSelectorSettings live = preferences();
+		@NotNull SpatialSelectorSession<@NotNull String> session = open(count, live, PANEL, VIEW);
 		live.setInventoryInteractionMode(InventoryInteractionMode.FULL_MAPPING);
+		assertEquals(InventoryInteractionMode.FULL_MAPPING, live.getInventoryInteractionMode());
 		assertEquals(InventoryInteractionMode.FREE, session.snapshot().inventoryView().interactionMode());
 		assertEquals(new Point(240, 0), session.snapshot().radial().pointer());
 		assertRow(session, expected, 0, "k" + expected);
 		assertTrue(session.snapshot().inventoryView().selectedRowCommittable());
 		assertRelease(session, 271, "ref:k" + expected, REQUEST);
+	}
+
+	@Test void defaultPingKeyOnlyHoldUsesFullMappingFirstRowAndFreezesTheMode() {
+		@NotNull SpatialSelectorSettings live = preferences();
+		@NotNull SpatialSelectorSession<@NotNull String> session = enter(6, live, PANEL, VIEW);
+		live.setInventoryInteractionMode(InventoryInteractionMode.FREE);
+		assertEquals(InventoryInteractionMode.FREE, live.getInventoryInteractionMode());
+		assertEquals(InventoryInteractionMode.FULL_MAPPING, session.snapshot().inventoryView().interactionMode());
+		assertEquals(new Point(240, -VIEW.centerY() - VIEW.viewY()), session.snapshot().radial().pointer(),
+			"Full Mapping starts its hidden pointer at the top of the screen");
+		assertRow(session, 0, 0, "k0");
+		assertTrue(session.snapshot().inventoryView().selectedRowCommittable());
+		assertRelease(session, 271, "ref:k0", REQUEST);
 	}
 
 	@Test void emptyListCannotSubmitOrEnterARow() {

@@ -1,6 +1,7 @@
 package nx.pingwheel.common.config;
 
 import com.google.gson.JsonParser;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
@@ -170,7 +171,8 @@ class ConfigHandlerPersistenceTest {
 	}
 
 	@Test
-	void clientInventoryInteractionModeDefaultsFreeAndSurvivesLoadAndSave(@TempDir Path directory) throws IOException {
+	void missingInventoryModeUsesFullMappingAndExplicitFreeSurvivesReload(@TempDir @NotNull Path directory)
+		throws IOException {
 		Path path = directory.resolve("client-inventory-interaction.json");
 		byte @Unmodifiable [] original = """
 			{"pingforit-version":"%s","spatialSelector":{}}
@@ -180,23 +182,23 @@ class ConfigHandlerPersistenceTest {
 		handler.load();
 		var selector = Objects.requireNonNull(handler.getConfig().getSpatialSelector());
 
-		assertEquals(InventoryInteractionMode.FREE, selector.getInventoryInteractionMode(),
-			"a document without the additive member uses the free default");
+		assertEquals(InventoryInteractionMode.FULL_MAPPING, selector.getInventoryInteractionMode(),
+			"a document without the additive member uses the full-mapping default");
 		assertArrayEquals(original, Files.readAllBytes(path),
 			"a same-version load must not rewrite an absent additive member");
 
-		selector.setInventoryInteractionMode(InventoryInteractionMode.FULL_MAPPING);
+		selector.setInventoryInteractionMode(InventoryInteractionMode.FREE);
 		assertTrue(handler.saveSafely());
 		var persistedSelector = JsonParser.parseString(Files.readString(path, StandardCharsets.UTF_8))
 			.getAsJsonObject().getAsJsonObject("spatialSelector");
-		assertEquals("FULL_MAPPING", persistedSelector.get("inventoryInteractionMode").getAsString(),
-			"the persisted spelling uses the uppercase enum name");
+		assertEquals("FREE", persistedSelector.get("inventoryInteractionMode").getAsString(),
+			"an explicit Free choice is persisted under the uppercase enum name");
 
 		var reloaded = new ConfigHandler<>(ClientConfig.class, path, VERSION);
 		reloaded.load();
-		assertEquals(InventoryInteractionMode.FULL_MAPPING,
+		assertEquals(InventoryInteractionMode.FREE,
 			Objects.requireNonNull(reloaded.getConfig().getSpatialSelector()).getInventoryInteractionMode(),
-			"the stored choice must survive a reload");
+			"the stored Free choice must survive a reload");
 	}
 
 	@Test

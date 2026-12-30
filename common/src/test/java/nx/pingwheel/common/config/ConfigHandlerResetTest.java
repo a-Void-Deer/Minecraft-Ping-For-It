@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -120,26 +121,26 @@ class ConfigHandlerResetTest {
 	}
 
 	@Test
-	void resetFromFullMappingRestoresFreeInventoryInteractionModeAfterReload(@TempDir Path tempDir) throws IOException {
+	void resetFromFreeRestoresFullMappingAfterReload(@TempDir @NotNull Path tempDir) throws IOException {
 		Path configPath = tempDir.resolve("client.json");
 		ConfigHandler<ClientConfig> handler = new ConfigHandler<>(ClientConfig.class, configPath, CURRENT_VERSION);
-		handler.getConfig().getSpatialSelector().setInventoryInteractionMode(InventoryInteractionMode.FULL_MAPPING);
+		handler.getConfig().getSpatialSelector().setInventoryInteractionMode(InventoryInteractionMode.FREE);
 		assertTrue(handler.saveSafely());
-		assertEquals("FULL_MAPPING", persistedInventoryInteractionMode(configPath),
-			"the pre-reset file must carry the explicit full-mapping choice");
+		assertEquals("FREE", persistedInventoryInteractionMode(configPath),
+			"the pre-reset file must carry the explicit free choice");
 
 		handler.resetToDefaults();
-		assertEquals(InventoryInteractionMode.FREE,
+		assertEquals(InventoryInteractionMode.FULL_MAPPING,
 			handler.getConfig().getSpatialSelector().getInventoryInteractionMode(),
-			"reset must restore the free interaction default in memory");
-		assertEquals("FREE", persistedInventoryInteractionMode(configPath),
-			"reset must persist the free interaction default");
+			"reset must restore the full-mapping interaction default in memory");
+		assertEquals("FULL_MAPPING", persistedInventoryInteractionMode(configPath),
+			"reset must persist the full-mapping interaction default");
 
 		ConfigHandler<ClientConfig> reloaded = new ConfigHandler<>(ClientConfig.class, configPath, CURRENT_VERSION);
 		reloaded.load();
-		assertEquals(InventoryInteractionMode.FREE,
+		assertEquals(InventoryInteractionMode.FULL_MAPPING,
 			reloaded.getConfig().getSpatialSelector().getInventoryInteractionMode(),
-			"the reset configuration must reload with the free interaction default");
+			"the reset configuration must reload with the full-mapping interaction default");
 	}
 
 	@Test

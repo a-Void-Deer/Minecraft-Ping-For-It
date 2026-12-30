@@ -521,9 +521,24 @@ class SpatialViewOffsetProjectionTest {
 			face ? Optional.of(BlockFace.NORTH) : Optional.empty(), Optional.of(new WorldVector(1, 2, 3)));
 	}
 
-	private static SpatialSelectorSettings.Snapshot settings() {
-		return new SpatialSelectorSettings.Snapshot(30, 90, 120, 140, false, 250, true, false,
-			1, new BigDecimal("1.5"), 130, 50, true);
+	private static SpatialSelectorSettings.@NotNull Snapshot settings() {
+		@NotNull SpatialSelectorSettings preferences = new SpatialSelectorSettings();
+		preferences.setStroke(90);
+		preferences.setDeadzone(30);
+		preferences.setDwellMillis(120);
+		preferences.setRootDistance(140);
+		preferences.setBackGestureAwarenessDisabled(false);
+		preferences.setHoverMillis(250);
+		preferences.setShowTrail(true);
+		preferences.setReduceMotion(false);
+		preferences.setPreciseCapturePeriodTicks(1);
+		preferences.setSubmenuRadiusScale(new BigDecimal("1.5"));
+		preferences.setTrailLength(130);
+		preferences.setTrailOpacity(50);
+		preferences.setContentIntentEnabled(true);
+		// In Free, a half stroke enters the Intent hover area.
+		preferences.setInventoryInteractionMode(InventoryInteractionMode.FREE);
+		return preferences.snapshot();
 	}
 
 	private static SpatialSelectorSession.ContentFence fence(SpatialSelectorSession.CapturedTarget target) {
