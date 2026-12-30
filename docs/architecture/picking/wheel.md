@@ -396,7 +396,9 @@ displayed position determines how far the virtual pointer can travel before
 reaching a screen edge. Opening the same row or another during the pan
 continues the motion without a jump. The menu's guides, sectors and input
 share one center at the height of the fixed selection frame. The menu keeps
-its clearance from the panel.
+its clearance from the panel. If the window width changes during the pan,
+the departing menu follows the panel's right edge. Its sectors stay centered
+on the guide circle, and Back and the action titles move with them.
 
 Even zero translation counts as a user return. Relative placement, the
 choice that opened each level, and the list's selected key, window, order,
@@ -936,6 +938,10 @@ Back from a row menu returns to the list. If the row disappears or loses
 its last available choice but the list remains accessible, the wheel returns
 to the list automatically.
 
+In **Ping Key Only**, both list modes hide the departing Back label before
+showing Intent in the same space. If you focus Intent during the return,
+its label takes priority and shows the progress of any new Entry Dwell.
+
 Leaving the inventory path clears the list's rows and selection. When you
 choose Back from the list, you return to Details. The logical pointer stays
 put and the [radial pattern moves](#returning-one-level) to bring the
@@ -1414,6 +1420,12 @@ Entry Dwell from the same snapshot.
    outward input that produces zero travel. Leave and re-enter deliberately
    for one more return. Ending the interaction clears both timer and block,
    so the next session starts unblocked.
+
+In **Ping Key Only** with **Free** and Back gestures enabled, a left swipe
+that returns you to the list cannot take you on to Details. Continuing left
+past the Back semicircle ends hover but keeps the block, even when the swipe
+spans several input events. To return to Details, move back to the row and
+swipe left again. The blocked movement does not count toward the new gesture.
 
 ### Accidental-return protection
 

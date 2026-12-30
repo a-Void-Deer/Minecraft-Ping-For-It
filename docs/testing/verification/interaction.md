@@ -990,6 +990,13 @@ exercises both sides of the panel:
   inside the semicircle and a fresh interval after leaving and returning.
   Overshooting and coming back works even after horizontal progress saturates.
   Back retains its shared block across scrolling and returns from row menus.
+- **Continuous Back gesture.** With Back gestures enabled, the tests continue
+  left after returning from a row menu. They compare one mouse event with
+  three ways of splitting the same movement. Each leaves the list open.
+  Hover follows the semicircle and no Back timer starts. A short reversal
+  beyond the arc followed by a short left move also leaves the list open.
+  Moving back to the row allows a fresh full swipe to reach Details, even
+  after a pause beyond the arc long enough to qualify for a turn.
 - **Movement.** `NativeSelectorInputTest` checks that vertical input at 3× GUI
   scale moves the pointer on both sides, preserves focus while inside the arc
   and causes no jump when the pointer returns to the rows.

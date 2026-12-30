@@ -808,6 +808,12 @@ entry into a row menu:
   return and during re-entry, the complete Back frame and child sectors clear
   every present or detached panel. The sectors stay level with the painted
   row and Back faces due left.
+- During the return, the tests compare frames at the same timestamp before
+  and after widening or narrowing the window. The painted panel changes width
+  in both cases. The departing guide circle and action title keep their
+  horizontal distances from the panel's right edge. Both sectors share the
+  guide's center. Back keeps its horizontal offset from the guide, and both
+  stay level with the panel center.
 
 The navigation tests also send mouse input through the native adapter and
 compare the session's selection with the renderer's drawing commands:
@@ -871,12 +877,23 @@ compare the session's selection with the renderer's drawing commands:
   panel. The list's own Back frame and semicircle stay at the midpoint of the
   left panel edge. Closing mid-transition fades the panel without bringing
   either part of Back into view again.
-- During a Free return, the tests replay the item Back and list Intent titles
-  through the native painter with a recording font. When a sample records
-  both titles, the tests check that their bounds do not overlap. One case
-  records Back before return and Intent 200 ms after return. In another,
-  refocusing Intent starts Entry Dwell during the return. The focused
-  title's progress grows across samples before the same row reopens.
+- In **Ping Key Only**, the tests replay the row menu's Back label and the
+  list's Intent label through the native painter with a recording font. In
+  both Free and Full Mapping, the font records Back through the first return
+  frame and Intent on later frames. If a sample records both labels, their
+  bounds must not overlap. When Intent regains focus during the return, the
+  tests repeat the overlap check during a new Entry Dwell. The same samples
+  show the progress line growing before the row's menu reopens.
+- In one Full Mapping case, Intent loses focus during Entry Dwell. The timer
+  stops, but the recording font still captures the Intent label. Another case
+  opens a different row's menu before the list draws a frame. On returning
+  from that menu, the tests check the refocused Intent label against the Back
+  labels from both menus.
+- In an open Full Mapping row menu, the tests narrow the window as an action
+  title starts following the pointer. They compare samples at the same time
+  with the same pointer position and focus. The panel narrows, but the
+  painted title and the recorded trail tip keep their horizontal positions
+  relative to the viewport center.
 
 `SpatialOverlayRendererFollowerTest`, `SpatialVisualTrailTest` and
 `SpatialOverlayRendererTrailTest` compare the drawing commands with the
