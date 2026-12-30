@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.BiPredicate;
 import java.util.function.Predicate;
 
 import org.jetbrains.annotations.NotNull;
@@ -83,6 +84,7 @@ public final class SpatialOverlayTransitions<K, V> {
 		@NotNull Pose to;
 		long began;
 		boolean present = true;
+		@Nullable K successor;
 		boolean painted = !requireVisiblePaint;
 		boolean returningFromRay;
 		double entryX;
@@ -117,9 +119,10 @@ public final class SpatialOverlayTransitions<K, V> {
 
 		@NotNull Pose visualAt(long now) {
 			double eased = easedFraction(now, began);
+			double fade = !present && successor != null ? handoffFraction(now, began, 0.0) : eased;
 			return new Pose(lerp(from.x(), to.x(), eased), lerp(from.y(), to.y(), eased),
-				lerp(from.scale(), to.scale(), eased), lerp(from.alpha(), to.alpha(), eased),
-				lerp(from.backgroundAlpha(), to.backgroundAlpha(), eased));
+				lerp(from.scale(), to.scale(), eased), lerp(from.alpha(), to.alpha(), fade),
+				lerp(from.backgroundAlpha(), to.backgroundAlpha(), fade));
 		}
 
 		@NotNull Pose sample(long now) {
@@ -329,6 +332,7 @@ public final class SpatialOverlayTransitions<K, V> {
 			} else {
 				node.retarget(target, now, reduceMotion);
 				node.present = true;
+				node.successor = null;
 			}
 			if (synchronizeGeometry) node.synchronizePosition();
 		}
@@ -375,6 +379,35 @@ public final class SpatialOverlayTransitions<K, V> {
 		if (node != null && !node.present) nodes.remove(key);
 	}
 
+	/** Two titles sharing space exchange coverage within one exit, without retiming their geometry. */
+	void handoffExit(@NotNull K successor, @NotNull BiPredicate<@NotNull K, @NotNull V> outgoing) {
+		for (Map.@NotNull Entry<@NotNull K, @NotNull Node> entry : nodes.entrySet()) {
+			@NotNull Node node = entry.getValue();
+			if (node.present && outgoing.test(entry.getKey(), node.data)) node.successor = successor;
+		}
+	}
+
+	/** Sample before update: a still-present predecessor starts its exit on this frame. */
+	double handoffCoverage(@NotNull K successor, long nowNanos, boolean focused) {
+		if (focused) {
+			// The new control needs its own dwell feedback now. Retire only its
+			// predecessor so withdrawing focus cannot bring the old title back.
+			nodes.values().removeIf((@NotNull Node node) -> successor.equals(node.successor));
+			return 1.0;
+		}
+		double coverage = 1.0;
+		for (@NotNull Node node : nodes.values()) {
+			if (!successor.equals(node.successor)) continue;
+			if (node.present) return 0.0;
+			coverage = Math.min(coverage, handoffFraction(Math.max(lastTime, nowNanos), node.began, 1.0));
+		}
+		return coverage;
+	}
+
+	private double handoffFraction(long now, long began, double phase) {
+		return smoothstep(Math.clamp(2.0 * elapsed(now, began) / durationNanos - phase, 0.0, 1.0));
+	}
+
 	/** A shared GUI-center rebase, including detached paint, with no animation/input time or channel change. */
 	void translateGeometry(double deltaX, double deltaY) {
 		translateGeometry(deltaX, deltaY, (@NotNull K key) -> true);
@@ -382,9 +415,13 @@ public final class SpatialOverlayTransitions<K, V> {
 
 	/** Rebase only the poses and exit anchors that share the moving coordinate system. */
 	void translateGeometry(double deltaX, double deltaY, @NotNull Predicate<@NotNull K> matches) {
+		translateGeometry(deltaX, deltaY, (@NotNull K key, @NotNull V data) -> matches.test(key));
+	}
+
+	void translateGeometry(double deltaX, double deltaY, @NotNull BiPredicate<@NotNull K, @NotNull V> matches) {
 		if (!Double.isFinite(deltaX) || !Double.isFinite(deltaY)) throw new IllegalArgumentException("invalid geometry translation");
 		for (Map.@NotNull Entry<@NotNull K, @NotNull Node> entry : nodes.entrySet()) {
-			if (matches.test(entry.getKey())) entry.getValue().translateGeometry(deltaX, deltaY);
+			if (matches.test(entry.getKey(), entry.getValue().data)) entry.getValue().translateGeometry(deltaX, deltaY);
 		}
 	}
 

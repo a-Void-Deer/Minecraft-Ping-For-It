@@ -1439,7 +1439,10 @@ public final class ClientPingRuntime {
 
 	private boolean constrainPreparedSelector(@NotNull NativeSelectorInput.Frame frame, long nowMillis) {
 		return prepareWheel(baselineToken, Stage.VIEWPORT, () -> {
-			selector.constrainPointer(selectorPaint.lastViewport(frame.guiWidth(), frame.guiHeight()), nowMillis);
+			SpatialController.@NotNull Viewport viewport = selectorPaint.hasMappedProjection() && selectorStyle != null
+				? selectorPaint.inputViewport(selector.radialSnapshot(), frame.guiWidth(), frame.guiHeight(), selectorStyle)
+				: selectorPaint.lastViewport(frame.guiWidth(), frame.guiHeight());
+			selector.constrainPointer(viewport, nowMillis);
 			return true;
 		}) != null;
 	}

@@ -3077,6 +3077,67 @@ class ClientPingRuntimeInteractionTest {
 		assertTrue(f.runtime.selectorSnapshot().isEmpty());
 	}
 
+	private static @NotNull Fixture mappedItemBeforeBackReturn() throws ReflectiveOperationException {
+		@NotNull SpatialSelectorSettings settings = ClientConfig.HANDLER.getConfig().getSpatialSelector();
+		settings.setInventoryInteractionMode(InventoryInteractionMode.FULL_MAPPING);
+		settings.setContentIntentEnabled(true);
+		settings.setStroke(64);
+		settings.setDeadzone(20);
+		settings.setReduceMotion(false);
+		@NotNull Fixture f = new Fixture();
+		@NotNull RecordingWheelGraphics graphics = new RecordingWheelGraphics();
+		@NotNull Font font = RecordingWheelGraphics.markerFont();
+		f.access.font = () -> font;
+		int width = graphics.guiWidth(), height = graphics.guiHeight();
+		f.access.frame = new NativeSelectorInput.Frame(1, 2 * width, 2 * height, width, height, true, true);
+		f.openListRows(stoneRows(3));
+		// Give the headless input port the same panel width as the real painter.
+		SpatialOverlayRenderer.@NotNull Style style = f.access.selectorStyle;
+		f.access.panelWidth = (int) SpatialInventoryLayout.measureForInput(f.snapshot().inventoryView(), width, height,
+			font.lineHeight, style.inventoryTextScale(), style.inventoryMaxWidthFraction(), style.inventoryMaxHeightFraction(), font::width).width();
+		f.frame(f.now + 250, true);
+		f.scroll(-1, f.now + 1);
+		f.move(f.access.panelWidth / 2.0 + settings.getStroke() + 1, 0, f.now + 1);
+		f.frame(f.now + FIXTURE_DWELL_MILLIS, true);
+		f.runtime.drawSelector(graphics);
+		f.frame(f.now + 250, true);
+		// From the centered item menu, hold Back 40 pixels from the left edge.
+		f.move(40 - width / 2.0, 0, f.now + 1);
+		f.frame(f.now + FIXTURE_BACK_DWELL_MILLIS - 1, true);
+		f.runtime.drawSelector(graphics);
+		return f;
+	}
+
+	private static double projectedListAxisX(SpatialSelectorSession.@NotNull Snapshot state) {
+		SpatialController.@NotNull Viewport view = java.util.Objects.requireNonNull(state.viewport());
+		return view.centerX() + view.viewX() + state.inventory().axisX();
+	}
+
+	@Test void fullMappingMotionImmediatelyAfterBackUsesThePaintedListAxis() throws ReflectiveOperationException {
+		@NotNull Fixture f = mappedItemBeforeBackReturn();
+		long request = f.request();
+		SpatialSelectorSession.@NotNull Snapshot painted = f.snapshot();
+		assertEquals("ITEM:row1", painted.inventoryView().retainedRowKey());
+		assertNotNull(painted.radial().dwellWindow());
+		double panelX = projectedListAxisX(painted);
+		double travel = 65;
+		assertTrue(travel < panelX && travel < f.access.panelWidth / 2.0, "the whole movement fits inside the visible panel");
+
+		// The first callback completes Back. No frame or snapshot may repair its viewport before the second.
+		long due = f.now + 1;
+		f.move(-1, 0, due);
+		f.move(-travel, 0, due);
+		SpatialSelectorSession.@NotNull Snapshot returned = f.snapshot();
+		f.release(due);
+		double pointerX = java.util.Objects.requireNonNull(returned.radial().pointer()).x();
+		assertAll(
+			() -> assertEquals(panelX, projectedListAxisX(returned), 1e-8, "no frame has advanced the return pan"),
+			() -> assertEquals(-travel, pointerX - returned.inventory().axisX(), 1e-8, "the old viewport must not clip list motion"),
+			() -> assertEquals(0.0, returned.inventoryView().mapping().sideProgress(), 1e-8, "no exterior travel"),
+			() -> assertFalse(returned.inventoryView().backAffordance().focused()),
+			() -> f.assertInventoryExit(request, "row1"));
+	}
+
 	@ParameterizedTest @ValueSource(booleans = {false, true})
 	void fullMappingReleaseAtForwardUsesTheNewRowUntilTheRestartedDwellOpensItsMenu(boolean completeDwell) {
 		@NotNull SpatialSelectorSettings settings = ClientConfig.HANDLER.getConfig().getSpatialSelector();

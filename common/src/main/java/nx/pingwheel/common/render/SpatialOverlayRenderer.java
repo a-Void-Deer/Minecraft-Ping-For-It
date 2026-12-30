@@ -384,7 +384,10 @@ public final class SpatialOverlayRenderer {
 	record VisualKey(String kind, String owner, String entry) {}
 	sealed interface Paint permits NodePaint, PanelPaint, RowPaint, HeaderPaint, FooterPaint, ChromePaint,
 		SectorPaint, InventorySidePaint, InventoryBackSectorPaint, InventorySelectionPaint, InventoryRailPaint,
-		GuidePaint, TrailPaint, LinkPaint, IceShards {}
+		GuidePaint, TrailPaint, LinkPaint, IceShards, MappedLayer {}
+	/** Transition-only: the local pose travels with this panel's painted forward edge, even during exit. */
+	@NotNullByDefault
+	private record MappedLayer(@NotNull String listKey, double edgeOffset, @NotNull Paint paint) implements Paint {}
 	/** Frame-only decorations: neither the cover nor its burst is a transition target. */
 	record IceCover(SpatialController.BackFreeze freeze, double melt) {}
 	record IceShards(NodeLayout frame, long ageMillis) implements Paint {}
@@ -458,7 +461,7 @@ public final class SpatialOverlayRenderer {
 	/** Logical source retained with exit paint so a resize can remeasure, not scale, its content box. */
 	record InventoryGeometry(@NotNull SpatialInventoryView view, @NotNull SpatialInventoryLayout layout,
 		boolean listActive, SpatialInventoryMotion.@NotNull Frame motion, SpatialInventoryLayout.@NotNull ButtonSizes sizes,
-		double restingProgress) {}
+		double restingProgress, double intentHandoff) {}
 	record PanelPaint(double width, double height, double headerHeight, @Nullable InventoryGeometry geometry) implements Paint {
 		PanelPaint(double width, double height, double headerHeight) { this(width, height, headerHeight, null); }
 	}
@@ -899,16 +902,34 @@ public final class SpatialOverlayRenderer {
 		/** Branch owner centers share the same GUI-center rebases as the transition poses. */
 		private double geometryShiftX, geometryShiftY;
 		private GuideStrokeRaster.@Nullable Cache centerGuideStrokes;
-		private SpatialController.Viewport publishedViewport;
+		private SpatialController.@Nullable Viewport publishedViewport;
 		/** A row menu can temporarily constrain the pan used for paint, not its input sample. */
 		private SpatialController.@Nullable Viewport paintedItemViewport;
 		/** One prior geometry sample, not a second animation/history or an input baseline. */
 		private @Nullable FrameGeometry frameGeometry;
+		/** Viewport publication can precede the corresponding paint or happen twice in one frame. */
+		private @Nullable MappedBasis projectedBasis;
 
 		private record FreeListAnchor(@NotNull String owner, double forwardX, double baseY) {}
+		private record MappedReturn(double dx, double dy, double displayedX, double displayedY) {}
+		private record MappedBasis(@NotNull String menu, SpatialController.@NotNull Point origin, boolean item) {
+			static @Nullable MappedBasis from(SpatialController.@Nullable Snapshot radial, @Nullable MappedBasis previous) {
+				if (radial == null || !radial.active() || radial.menus().isEmpty()) return null;
+				int index = radial.menus().size() - 1;
+				boolean item = !radial.menus().get(index).choices().isEmpty();
+				if (item) index--;
+				if (index < 0) return null;
+				SpatialController.@NotNull MenuView list = radial.menus().get(index);
+				if (!list.choices().isEmpty()) return null;
+				if (previous != null && previous.item == item && previous.menu.equals(list.menuId())
+					&& previous.origin.equals(list.origin())) return previous;
+				return new MappedBasis(list.menuId(), list.origin(), item);
+			}
+		}
 
 		private record FrameGeometry(double width, double height, @Nullable String itemMenu, SpatialController.@Nullable Point itemOrigin,
-			SpatialInventoryLayout.@NotNull Metrics inventoryMetrics, @Nullable FreeListAnchor freeList, double retainedPanelY) {
+			SpatialInventoryLayout.@NotNull Metrics inventoryMetrics, @Nullable FreeListAnchor freeList,
+			@Nullable MappedBasis mappedBasis, double retainedPanelY) {
 			boolean relayoutFrom(@Nullable FrameGeometry previous) {
 				return previous != null && (width != previous.width || height != previous.height
 					|| !inventoryMetrics.equals(previous.inventoryMetrics)
@@ -917,27 +938,85 @@ public final class SpatialOverlayRenderer {
 			}
 		}
 
+		/** Only a painted inventory view establishes that this is a mapped list, not Free. */
+		private void prepareMappedReturn(SpatialController.@Nullable Snapshot radial, boolean reduceMotion) {
+			if (projectedBasis == null) return;
+			@Nullable MappedBasis next = MappedBasis.from(radial, projectedBasis);
+			publishBasis(next != null && next.menu().equals(projectedBasis.menu()) ? next : null, reduceMotion);
+		}
+
+		private boolean publishBasis(@Nullable MappedBasis next, boolean reduceMotion) {
+			@Nullable MappedReturn change = mappedReturn(next);
+			projectedBasis = next;
+			if (change == null) return false;
+			if (!reduceMotion) viewOffset.rebase(change.dx(), change.dy(), change.displayedX(), change.displayedY());
+			return true;
+		}
+
+		/** Compute the same change of coordinates for native reads and publication without advancing the pan. */
+		private @Nullable MappedReturn mappedReturn(@Nullable MappedBasis next) {
+			@Nullable MappedBasis previous = projectedBasis;
+			if (previous == null || next == null || previous == next || !previous.menu().equals(next.menu())) return null;
+			// Even a zero-translation return can leave a constrained item landing.
+			if (previous.origin().equals(next.origin()) && !(previous.item() && !next.item())) return null;
+			double x = viewOffset.x(), y = viewOffset.y();
+			if (previous.item() && paintedItemViewport != null && frameGeometry != null && previous == frameGeometry.mappedBasis()
+				&& frameGeometry.itemOrigin() != null) {
+				// A paint-only entry can precede the pan's first aim at the child. Use its actual
+				// center, keeping any newer sample that has already passed the constrained landing.
+				x = landingSample(x, paintedItemViewport.viewX(), frameGeometry.itemOrigin().x());
+				y = landingSample(y, paintedItemViewport.viewY(), frameGeometry.itemOrigin().y());
+			}
+			return new MappedReturn(next.origin().x() - previous.origin().x(), next.origin().y() - previous.origin().y(), x, y);
+		}
+
+		private static double landingSample(double raw, double displayed, double origin) {
+			return Math.clamp(raw, Math.min(displayed, -origin), Math.max(displayed, -origin));
+		}
+
 		/** Interaction-frame preparation only: sample the pan once, then paint this immutable projection. */
-		public SpatialController.Viewport prepareViewport(SpatialController.Snapshot radial, int width, int height,
-			Style style, long nowNanos) {
+		public SpatialController.@NotNull Viewport prepareViewport(SpatialController.@Nullable Snapshot radial, int width, int height,
+			@NotNull Style style, long nowNanos) {
+			prepareMappedReturn(radial, style.reduceMotion());
 			sampleViewOffset(viewOffset, activeOrigin(radial), nowNanos, style.reduceMotion());
 			publishedViewport = new SpatialController.Viewport(width, height, viewOffset.x(), viewOffset.y());
 			return publishedViewport;
 		}
 
 		/** Navigation in that frame re-aims from the sample, without sampling the pan twice. */
-		public SpatialController.Viewport retargetViewport(SpatialController.Snapshot radial, Style style, long nowNanos) {
-			var origin = activeOrigin(radial);
+		public SpatialController.@NotNull Viewport retargetViewport(SpatialController.@Nullable Snapshot radial, @NotNull Style style, long nowNanos) {
+			SpatialController.@NotNull Viewport prepared = java.util.Objects.requireNonNull(publishedViewport);
+			prepareMappedReturn(radial, style.reduceMotion());
+			SpatialController.@Nullable Point origin = activeOrigin(radial);
 			if (origin != null) viewOffset.centerOn(origin.x(), origin.y(), nowNanos, style.reduceMotion());
-			publishedViewport = new SpatialController.Viewport(publishedViewport.width(), publishedViewport.height(), viewOffset.x(), viewOffset.y());
+			publishedViewport = new SpatialController.Viewport(prepared.width(), prepared.height(), viewOffset.x(), viewOffset.y());
 			return publishedViewport;
 		}
 
 		/** Resize/move/release do not advance the animation clock. */
-		public SpatialController.Viewport lastViewport(int width, int height) {
+		public SpatialController.@NotNull Viewport lastViewport(int width, int height) {
+			if (publishedViewport != null && publishedViewport.width() == width && publishedViewport.height() == height)
+				return publishedViewport;
 			return new SpatialController.Viewport(width, height,
 				publishedViewport == null ? viewOffset.x() : publishedViewport.viewX(),
 				publishedViewport == null ? viewOffset.y() : publishedViewport.viewY());
+		}
+
+		/** Avoid building a radial snapshot on unrelated native callbacks. */
+		public boolean hasMappedProjection() { return projectedBasis != null; }
+
+		/** A physical return can precede the next presenting frame. Read, but do not consume, its change of basis. */
+		public SpatialController.@NotNull Viewport inputViewport(SpatialController.@NotNull Snapshot radial, int width, int height,
+			@NotNull Style style) {
+			if (projectedBasis == null) return lastViewport(width, height);
+			@Nullable MappedReturn change = mappedReturn(MappedBasis.from(radial, projectedBasis));
+			if (change == null) return lastViewport(width, height);
+			if (style.reduceMotion()) {
+				SpatialController.@NotNull Point origin = radial.menus().getLast().origin();
+				return new SpatialController.Viewport(width, height, 0.0 - origin.x(), 0.0 - origin.y());
+			}
+			return new SpatialController.Viewport(width, height,
+				change.displayedX() - change.dx(), change.displayedY() - change.dy());
 		}
 
 		/** Freeze the displayed offset for the detached exit while taking dimensions from the current window. */
@@ -964,6 +1043,7 @@ public final class SpatialOverlayRenderer {
 			publishedViewport = null;
 			paintedItemViewport = null;
 			frameGeometry = null;
+			projectedBasis = null;
 			paintedChoiceIds = Set.of();
 			paintedActiveFrame = false;
 		}
@@ -1067,32 +1147,62 @@ public final class SpatialOverlayRenderer {
 			// Same-width discovery can change the occupied height or move the retained
 			// key to another index without changing capacity or the menu's origin.
 			boolean retaining = inventory != null && inventory.open() && inventory.retainedRowKey() != null;
+			@Nullable MappedBasis mappedBasis = (mappedList || retaining && !inventory.free())
+				? MappedBasis.from(radial, projectedBasis) : null;
 			@NotNull FrameGeometry geometry = new FrameGeometry(guiWidth, guiHeight, retaining ? activeMenu : null, origin, metrics,
-				freeList, inventory == null || !inventory.open() || inventory.free() ? Double.NaN
+				freeList, mappedBasis, inventory == null || !inventory.open() || inventory.free() ? Double.NaN
 					: retaining ? metrics.layout(inventory, 0, 0).centerY() : inventory.glideBaseY());
 			if (owner != generation) return RowLayout.NONE;
 			attempt.plan(Stage.FRAME);
 			boolean relayout = geometry.relayoutFrom(frameGeometry);
 			if (frameGeometry != null && (guiWidth != frameGeometry.width() || guiHeight != frameGeometry.height())
 				&& (origin != null || inventory != null && inventory.open())) {
-				// Every cached pose is absolute GUI space. Rebase that entire pattern,
-				// including detached stream/mode tails, before retargeting to the new
-				// GUI center; otherwise an old panel/sector can use a different center.
+				// Rebase absolute poses, including detached tails. Panel-local poses
+				// receive the new GUI center once, through the panel itself.
 				double dx = (guiWidth - frameGeometry.width()) / 2.0;
 				double dy = (guiHeight - frameGeometry.height()) / 2.0;
-				transitions.translateGeometry(dx, dy);
+				transitions.translateGeometry(dx, dy, (@NotNull VisualKey key, @NotNull Paint data) -> !(data instanceof MappedLayer));
 				geometryShiftX += dx;
 				geometryShiftY += dy;
 			}
+			if (publishBasis(mappedBasis, style.reduceMotion()) && viewport != null && origin != null) {
+				// A paint-only callback may be the first publication after physical Back.
+				// Normalize the raw sample once, without sampling the pan or storing a constrained landing as input.
+				viewOffset.centerOn(origin.x(), origin.y(), nowNanos, style.reduceMotion());
+				publishedViewport = new SpatialController.Viewport(viewport.width(), viewport.height(), viewOffset.x(), viewOffset.y());
+			}
+			@Nullable MappedBasis paintedBasis = frameGeometry == null ? null : frameGeometry.mappedBasis();
+			if (mappedBasis != null && paintedBasis != null && mappedBasis.menu().equals(paintedBasis.menu())
+				&& !mappedBasis.origin().equals(paintedBasis.origin()) && inventory.listKey().equals(lastInventoryKey)) {
+				// Pair the inverse viewport shift with the same controller-space rebase
+				// at paint time. An exit before this paint keeps the previous displayed basis.
+				double dx = mappedBasis.origin().x() - paintedBasis.origin().x();
+				double dy = mappedBasis.origin().y() - paintedBasis.origin().y();
+				transitions.translateGeometry(dx, dy, (@NotNull VisualKey key, @NotNull Paint data) ->
+					data instanceof NodePaint || data instanceof SectorPaint || data instanceof GuidePaint
+						|| key.owner().equals(inventory.listKey()));
+				geometryShiftX += dx;
+				geometryShiftY += dy;
+			}
+			@Nullable String listOwner = listActive && inventory.retainedRowKey() == null ? inventory.listKey() : null;
+			SpatialInventoryView.@Nullable Buttons buttons = listOwner == null || !inventory.free() ? null : inventory.buttons();
+			boolean clickButtons = buttons != null && inventory.clickButtons();
+			@Nullable VisualKey freeIntent = buttons != null && !clickButtons && !style.reduceMotion()
+				? inventoryIntentKey(inventory.listKey()) : null;
 			if (listActive && freeList != null && frameGeometry != null && frameGeometry.itemMenu() != null
 				&& !frameGeometry.itemMenu().equals(activeMenu)) {
 				// Free restores the panel immediately. Carry only its departing row menu
 				// with the forward edge, leaving the shared pan and exit fade untouched.
 				@Nullable FreeListAnchor previous = frameGeometry.freeList();
 				@NotNull String departing = frameGeometry.itemMenu();
-				if (previous != null && previous.owner().equals(freeList.owner()) && !previous.equals(freeList)) {
-					transitions.translateGeometry(freeList.forwardX() - previous.forwardX(), freeList.baseY() - previous.baseY(),
-						(@NotNull VisualKey key) -> departing.equals(key.owner()));
+				if (previous != null && previous.owner().equals(freeList.owner())) {
+					if (!previous.equals(freeList)) {
+						transitions.translateGeometry(freeList.forwardX() - previous.forwardX(), freeList.baseY() - previous.baseY(),
+							(@NotNull VisualKey key) -> departing.equals(key.owner()));
+					}
+					// Radial Back and the restored hover Intent occupy the same strip beside the row.
+					if (freeIntent != null) transitions.handoffExit(freeIntent, (@NotNull VisualKey key, @NotNull Paint data) ->
+						departing.equals(key.owner()) && data instanceof @NotNull NodePaint node && node.choice().back());
 				}
 			}
 			frameGeometry = origin == null && (inventory == null || !inventory.open()) ? null : geometry;
@@ -1101,9 +1211,7 @@ public final class SpatialOverlayRenderer {
 			double viewY = viewport == null ? viewOffset.y() : viewport.viewY();
 			double ownerOffsetX = geometryShiftX + viewX;
 			double ownerOffsetY = geometryShiftY + viewY;
-			@Nullable String listOwner = listActive && inventory.retainedRowKey() == null ? inventory.listKey() : null;
 			@Nullable String listBackId = listOwner == null ? null : activeMenu + ":back";
-			SpatialInventoryView.@Nullable Buttons buttons = listOwner == null || !inventory.free() ? null : inventory.buttons();
 			boolean intentFocused = listOwner != null && !inventory.backAffordance().focused()
 				&& (buttons != null ? buttons.intentIndex() >= 0 && buttons.intentFocused()
 					: mappedList && inventory.forwardAvailable() && inventory.mapping().intentFocused());
@@ -1113,9 +1221,11 @@ public final class SpatialOverlayRenderer {
 			SpatialController.@Nullable DwellWindow dwell = intentFocused ? (buttons == null ? inventory.mapping().intentDwell() : buttons.intentDwell())
 				: radial == null ? null : radial.dwellWindow();
 			boolean hoverAllowed = radial == null || radial.hoverAllowed();
-			// In either Free mode Intent can change rows between paints. Never carry withdrawn ink to another row.
-			branchProgress.begin(hoverAllowed ? radial : null, listOwner, dwellFocus, dwell, relayout, nowNanos,
-				style.reduceMotion() || buttons != null);
+			int intentIndex = buttons != null && !clickButtons ? buttons.intentIndex() : -1;
+			SpatialInventoryView.@Nullable Row intentRow = intentIndex >= 0 && intentIndex < inventory.rows().size()
+				? inventory.rows().get(intentIndex) : null;
+			branchProgress.begin(hoverAllowed ? radial : null, listOwner, intentRow, dwellFocus, dwell, relayout, nowNanos,
+				style.reduceMotion() || clickButtons);
 			if (radial != null && radial.active()) {
 				attempt.plan(Stage.NODE_LAYOUT);
 				addRadial(targets, radial, labels == null ? TRANSLATION_KEY_LABELS : labels, details,
@@ -1125,7 +1235,8 @@ public final class SpatialOverlayRenderer {
 			if (inventory != null && inventory.open()) {
 				attempt.plan(Stage.INVENTORY_LAYOUT);
 				addInventory(targets, inventory, geometry.inventoryMetrics(), painter, style, centerX, centerY,
-					listActive, intentFocused, hoverAllowed, inventoryMotion, nowNanos);
+					listActive, intentFocused, hoverAllowed, inventoryMotion, nowNanos,
+					freeIntent == null ? 1.0 : transitions.handoffCoverage(freeIntent, nowNanos, intentFocused));
 			} else {
 				inventoryMotion.clear();
 			}
@@ -1133,6 +1244,11 @@ public final class SpatialOverlayRenderer {
 			avoidLabels(targets, radial, inventory, centerX, centerY, style, painter);
 			if (owner != generation) return RowLayout.NONE; // do not repopulate cleared animation history
 			attempt.plan(Stage.FRAME);
+			if (retaining && !inventory.free() && activeMenu != null && Double.isFinite(inventory.selectedRowCenterY())) {
+				double radius = nodeRadius(radial.menus().size() - 1, orbitFor(Math.min(guiWidth, guiHeight)), style.rootDistance(),
+					style.submenuRadiusScale(), radial.entryStroke(), false);
+				attachMappedLayers(targets, activeMenu, inventory, metrics.width(), centerX, centerY, origin, radius);
+			}
 			@Nullable VisualKey desiredOwner = targets.stream().filter(target -> target.data() instanceof NodePaint node && node.follower() != null)
 				.map(SpatialOverlayTransitions.Target::key).findFirst().orElse(null);
 			List<SpatialOverlayTransitions.State<VisualKey, Paint>> states = new ArrayList<>(
@@ -2041,16 +2157,21 @@ public final class SpatialOverlayRenderer {
 			&& state.data() instanceof NodePaint node && node.selected() ? 5 : paintRank(state.data());
 	}
 
+	private static @NotNull VisualKey inventoryIntentKey(@NotNull String owner) {
+		return new VisualKey("inventory-intent", owner, INVENTORY_INTENT);
+	}
+
 	private static void addInventory(@NotNull List<SpatialOverlayTransitions.@NotNull Target<@NotNull VisualKey, @NotNull Paint>> targets,
 		@NotNull SpatialInventoryView view, SpatialInventoryLayout.@NotNull Metrics metrics, @NotNull FramePainter painter,
 		@NotNull Style style, double centerX, double centerY, boolean listActive, boolean intentFocused, boolean hoverAllowed,
-		@NotNull SpatialInventoryMotion motion, long now) {
+		@NotNull SpatialInventoryMotion motion, long now, double intentHandoff) {
 		view = metrics.window(view);
 		@NotNull SpatialInventoryLayout layout = metrics.layout(view, centerX, centerY);
 		@NotNull SpatialInventoryLayout relative = metrics.layout(view, 0, 0);
 		double coverage = backgroundCoverage(BOX_BACKGROUND_PERCENT, selectedRowGain(view, listActive), 1.0);
 		@NotNull InventoryGeometry source = new InventoryGeometry(view, relative, listActive,
-			motion.sample(view, relative, coverage, now, style.reduceMotion()), metrics.buttons(), hoverAllowed ? WheelBranchProgress.REST : 0);
+			motion.sample(view, relative, coverage, now, style.reduceMotion()), metrics.buttons(), hoverAllowed ? WheelBranchProgress.REST : 0,
+			intentHandoff);
 		double y = layout.centerY();
 		@NotNull String owner = view.listKey();
 		// An empty active list still emphasizes its panel and header; under an item
@@ -2083,11 +2204,36 @@ public final class SpatialOverlayRenderer {
 				@NotNull Component label = Component.translatable(INVENTORY_INTENT);
 				@NotNull NodeLayout frame = nodeLayout(painter.width(label), painter.lineHeight(), style.optionTextScale());
 				double x = layout.centerX() + sideOffset(layout, frame, !view.backLeft());
-				add(targets, new VisualKey("inventory-intent", owner, INVENTORY_INTENT), x, y, 1.0, 1.0,
+				add(targets, inventoryIntentKey(owner), x, y, 1.0, 1.0,
 					backgroundCoverage(BOX_BACKGROUND_PERCENT, intentFocused ? BOX_FOCUSED_GAIN : 1.0, 1.0), x, y,
 					new InventoryIntentPaint(label, frame, intentFocused, source.restingProgress(),
 						WheelBranchTitle.awayFrom(x, y, layout.centerX(), y), source));
 			}
+		}
+	}
+
+	/**
+	 * Only the mapped panel animates its own position on Back. Keep the sector centers
+	 * and Back's push/withdrawal local to it so a different focus clock cannot shear
+	 * their clearance. The measured orbit and edge offset belong to the current layout,
+	 * not to an old exit that might resume after the viewport or content width changed.
+	 */
+	private static void attachMappedLayers(@NotNull List<SpatialOverlayTransitions.@NotNull Target<@NotNull VisualKey, @NotNull Paint>> targets,
+		@NotNull String menu, @NotNull SpatialInventoryView view, double width, double centerX, double centerY,
+		SpatialController.@NotNull Point origin, double radius) {
+		double direction = view.backLeft() ? 1 : -1;
+		double edge = view.axisX() + direction * width / 2;
+		double y = centerY + origin.y();
+		for (int i = 0; i < targets.size(); i++) {
+			SpatialOverlayTransitions.@NotNull Target<@NotNull VisualKey, @NotNull Paint> target = targets.get(i);
+			if (!target.key().owner().equals(menu)) continue;
+			boolean back = target.data() instanceof @NotNull NodePaint node && node.choice().back();
+			if (!back && !(target.data() instanceof SectorPaint)) continue;
+			double anchor = origin.x() - (back ? direction * radius : 0);
+			double x = centerX + anchor;
+			targets.set(i, new SpatialOverlayTransitions.Target<>(target.key(), target.x() - x, target.y() - y,
+				target.scale(), target.alpha(), target.entryX() - x, target.entryY() - y,
+				new MappedLayer(view.listKey(), anchor - edge, target.data()), null, target.backgroundAlpha()));
 		}
 	}
 
@@ -2107,6 +2253,18 @@ public final class SpatialOverlayRenderer {
 			if (!(state.data() instanceof PanelPaint panel) || panel.geometry() == null) continue;
 			@NotNull InventoryGeometry source = panel.geometry();
 			@NotNull SpatialInventoryLayout layout = source.layout();
+			double rowY = state.y();
+			if (!source.view().free() && state.present() && source.view().retainedRowKey() != null
+				&& Double.isFinite(source.view().selectedRowCenterY())) {
+				// Keep the row level with its menu even if discovery changes the first menu frame.
+				double anchor = source.view().selectedRowCenterY();
+				rowY = height / 2 + anchor;
+				double y = rowY + (layout.centerY() - anchor) * state.scale();
+				state = new SpatialOverlayTransitions.State<>(state.key(), state.x(), y, state.scale(), state.alpha(), true, panel,
+					state.backgroundAlpha());
+				states.set(i, state);
+			}
+			if (!source.view().free()) projectMappedLayers(states, state, source, rowY);
 			if (!source.view().listKey().equals(lastInventoryKey)) {
 				// A prior Full Mapping panel keeps its bounded background exit, not its rows.
 				if (source.view().free()) states.remove(i);
@@ -2116,13 +2274,6 @@ public final class SpatialOverlayRenderer {
 				state = new SpatialOverlayTransitions.State<>(state.key(), state.x() + layout.centerX(), state.y() + layout.centerY(),
 					1.0, state.alpha(), state.present(), panel, state.backgroundAlpha());
 				states.set(i, state);
-			} else if (state.present() && source.view().retainedRowKey() != null && Double.isFinite(source.view().selectedRowCenterY())) {
-				// Keep the row level with its menu even if discovery changes the first menu frame.
-				double anchor = source.view().selectedRowCenterY();
-				double y = height / 2 + anchor + (layout.centerY() - anchor) * state.scale();
-				state = new SpatialOverlayTransitions.State<>(state.key(), state.x(), y, state.scale(), state.alpha(), true, panel,
-					state.backgroundAlpha());
-				states.set(i, state);
 			}
 			addInventoryContents(states, source, state);
 			SpatialInventoryView.@Nullable Buttons buttons = source.view().buttons();
@@ -2130,6 +2281,20 @@ public final class SpatialOverlayRenderer {
 				attempt.plan(Stage.INVENTORY_LAYOUT);
 				addFreeSides(states, state, source, buttons, painter, style);
 			}
+		}
+		// At capacity a detached panel may have yielded its slot first.
+		states.removeIf((SpatialOverlayTransitions.@NotNull State<@NotNull VisualKey, @NotNull Paint> state) -> state.data() instanceof MappedLayer);
+	}
+
+	private static void projectMappedLayers(@NotNull List<SpatialOverlayTransitions.@NotNull State<@NotNull VisualKey, @NotNull Paint>> states,
+		SpatialOverlayTransitions.@NotNull State<@NotNull VisualKey, @NotNull Paint> panel, @NotNull InventoryGeometry source, double rowY) {
+		// The unscaled edge reserves full clearance even while the panel itself is shrinking.
+		double edge = panel.x() + (source.view().backLeft() ? 1 : -1) * source.layout().width() / 2;
+		for (int i = 0; i < states.size(); i++) {
+			SpatialOverlayTransitions.@NotNull State<@NotNull VisualKey, @NotNull Paint> child = states.get(i);
+			if (!(child.data() instanceof @NotNull MappedLayer layer) || !layer.listKey().equals(panel.key().owner())) continue;
+			states.set(i, new SpatialOverlayTransitions.State<>(child.key(), edge + layer.edgeOffset() + child.x(),
+				rowY + child.y(), child.scale(), child.alpha(), child.present(), layer.paint(), child.backgroundAlpha()));
 		}
 	}
 
@@ -2204,9 +2369,10 @@ public final class SpatialOverlayRenderer {
 		boolean focused = source.listActive() && buttons.intentFocused() && !view.backAffordance().focused();
 		@NotNull InventoryIntentPaint intent = new InventoryIntentPaint(label, frame, focused, source.restingProgress(),
 			WheelBranchTitle.UP_RIGHT, source);
-		states.add(new SpatialOverlayTransitions.State<>(new VisualKey("inventory-intent", view.listKey(), INVENTORY_INTENT),
-			panel.x() + sideOffset(layout, frame, false), dy + zone.centerY(), back.scale(), back.alpha(), panel.present(), intent,
-			backgroundCoverage(BOX_BACKGROUND_PERCENT, focused ? BOX_FOCUSED_GAIN : 1.0, back.alpha())));
+		double alpha = back.alpha() * source.intentHandoff();
+		states.add(new SpatialOverlayTransitions.State<>(inventoryIntentKey(view.listKey()),
+			panel.x() + sideOffset(layout, frame, false), dy + zone.centerY(), back.scale(), alpha, panel.present(), intent,
+			backgroundCoverage(BOX_BACKGROUND_PERCENT, focused ? BOX_FOCUSED_GAIN : 1.0, alpha)));
 	}
 
 	private static void addSideArc(@NotNull List<SpatialOverlayTransitions.@NotNull State<@NotNull VisualKey, @NotNull Paint>> states,
@@ -2325,7 +2491,7 @@ public final class SpatialOverlayRenderer {
 				style.inventoryMaxWidthFraction(), style.inventoryMaxHeightFraction(), inventoryWidths(value.view(), painter::width),
 				attempt);
 			return new InventoryGeometry(value.view(), metrics.layout(value.view(), 0, 0), value.listActive(), value.motion(),
-				metrics.buttons(), value.restingProgress());
+				metrics.buttons(), value.restingProgress(), value.intentHandoff());
 		});
 		@NotNull SpatialInventoryLayout next = resized.layout();
 		@NotNull SpatialInventoryLayout previous = source.layout();

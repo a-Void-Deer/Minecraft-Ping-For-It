@@ -7,6 +7,7 @@ import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 
 import nx.pingwheel.common.client.spatial.SpatialController;
+import nx.pingwheel.common.presentation.inventory.InventoryResourceKind;
 
 /** One live dwell window and bounded, paint-only returns for the active surface. */
 @NotNullByDefault
@@ -19,6 +20,8 @@ final class WheelBranchProgress {
 	private @Nullable String menuId;
 	private @Nullable String menuEntry;
 	private @Nullable String listOwner;
+	private @Nullable String intentKey;
+	private @Nullable InventoryResourceKind intentKind;
 	private int depth;
 	private long trailEpoch;
 	private SpatialController.@Nullable DwellWindow window;
@@ -32,7 +35,8 @@ final class WheelBranchProgress {
 		this.capacity = capacity;
 	}
 
-	void begin(SpatialController.@Nullable Snapshot snapshot, @Nullable String listOwner, @Nullable String focusId,
+	void begin(SpatialController.@Nullable Snapshot snapshot, @Nullable String listOwner,
+		SpatialInventoryView.@Nullable Row intentRow, @Nullable String focusId,
 		SpatialController.@Nullable DwellWindow next, boolean relayout, long nowNanos, boolean reduceMotion) {
 		pendingVisibleLive = REST;
 		paintFrame++;
@@ -57,6 +61,16 @@ final class WheelBranchProgress {
 			nowMillis = frameMillis;
 		} else {
 			nowMillis = Math.max(nowMillis, frameMillis);
+		}
+		// Intent uses a single choice ID, but its ink belongs to one resource row.
+		// A different candidate must not inherit either live ink or an ongoing return.
+		@Nullable String nextKey = intentRow == null ? null : intentRow.key();
+		@Nullable InventoryResourceKind nextKind = intentRow == null ? null : intentRow.resourceKind();
+		if (nextKind != intentKind || !Objects.equals(nextKey, intentKey)) {
+			intentKey = nextKey;
+			intentKind = nextKind;
+			retreats.remove(SpatialInventoryLayout.INTENT);
+			if (window != null && window.choiceId().equals(SpatialInventoryLayout.INTENT)) lastVisibleLive = REST;
 		}
 		if (reduceMotion) retreats.clear();
 		if (relayout) {
@@ -109,6 +123,8 @@ final class WheelBranchProgress {
 		menuId = null;
 		menuEntry = null;
 		listOwner = null;
+		intentKey = null;
+		intentKind = null;
 		depth = 0;
 		trailEpoch = 0;
 		window = null;
