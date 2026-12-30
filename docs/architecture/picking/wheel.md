@@ -821,8 +821,9 @@ so clearance holds from the first frame through the entire transition.
   by its frozen key rather than the current index. In Free, the scrollbar and
   footer hints are hidden while the row menu is open. Exterior controls and
   their backgrounds and guide arcs disappear with the other rows. In Full
-  Mapping, the ticks and gold bars disappear as well. Returning restores them
-  and the other visible rows through the usual transitions.
+  Mapping, the selection cursor and thin side guide lines disappear as well.
+  Returning restores them and the other visible rows through the usual
+  transitions.
 
 Filtering leaves the row model, order, selection, visible window and panel
 layout intact. With content intent off there is no row menu, so all ordinary
@@ -910,12 +911,19 @@ rows appear on screen. If that would hide the selected row or leave the
 display too far behind the input, the list catches up first.
 
 The footer shows the wheel hint and the mouse up/down hint together. The
-active list hides the crosshair. Fixed ticks line the top and bottom edges
-of the selection frame. Two short gold bars, one on each edge, move
-together as you move the mouse horizontally. Beyond the frame, they follow
-the ticks along the top and bottom of the Back or Intent button, clear of
-its label. An empty list has no selection frame and shows a single row of
-ticks below the panel.
+active list hides the crosshair. Two short mint-green bars form the selection
+cursor. Each extends 2 GUI pixels beyond the fixed selection frame, one above
+the top edge and one below the bottom edge. Their outer corners are chamfered.
+In compact rows, the tips can overlap the edge of a neighboring icon or the
+second line of text. The row contents stay in place as the cursor passes.
+
+The bars move together as you move the mouse horizontally. Beyond the frame,
+they follow thin guide lines along the top and bottom of the Back or Intent
+button, clear of its label. If a button is unavailable, the bars stop at that
+panel edge and no guide line extends past it. There are no fixed ticks.
+
+An empty list has no selection frame. A single chamfered mint-green bar
+follows horizontal mouse movement along a thin line below the panel.
 
 Intent appears only when the selected row has a menu. It sits at the right
 edge, aligned with the fixed selection frame's center. The control uses the

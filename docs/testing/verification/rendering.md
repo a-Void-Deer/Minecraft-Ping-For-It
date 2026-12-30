@@ -439,8 +439,8 @@ mesh can carry text from several rows in both modes. The tests read back
 vertices to check color, fade, lighting and the order of overlapping glyphs
 from different font textures. Wide digits and an ellipsis test whether
 clipping a column cuts the correct part of each glyph. The selection stays
-behind the text, the pointer or frame-edge ruler stays above it, and an
-oversized icon stays inside its slot.
+behind the text. The pointer in Free and the selection cursor in Full Mapping
+stay above the text. An oversized icon stays inside its slot.
 
 One test switches font textures on every other character and counts how
 often the whole GUI flushes. Another checks every glyph in long labels as
@@ -551,12 +551,12 @@ placement. Intent uses the ordinary overlapping branch rear frame and progress
 line, and the line grows through Entry Dwell. Before the stroke the line stays
 at rest, and the Intent clock does not fill the list Back line. A disabled
 Intent paints no title or cue. With content intent off, the navigation test
-checks that the disabled side has no exterior ruler segment. Wheel selection
+checks that the disabled side has no exterior guide segment. Wheel selection
 restarts the drawn progress, and revoking the row's last type removes the title
 and cue. When raw screen-edge travel completes the stroke, the navigation test
 checks the focused Intent title, its outward rear frame, its half-dwell
-progress and the gold bars at that side's endpoint while the pointer remains
-clamped.
+progress and the selection cursor at that side's endpoint while the pointer
+remains clamped.
 
 `SpatialOverlayRendererBranchCueTest` supplies Free views with **Back** and
 **Intent** controls and varies the snapshot's hover permission. With hover
@@ -703,15 +703,21 @@ both modes:
   narrow. In a narrow one-slot strip, clipped hints may share an arrow or omit
   text, so the two operations must remain distinguishable, using different
   icons when the text does not distinguish them. Their clips stay clear of the
-  frame-edge rulers. The tests check the footer with all rows visible, with no
-  rows and with no row selected.
-- **Ticks and gold bars.** In Full Mapping the tests compare the ticks with
-  the top and bottom edges of the selection frame. Both bars follow subpixel
-  movement from the center to either button, clear of its label. With Intent
-  disabled, the ticks and bars stop at the panel edge. Scrolling and adding
-  rows leave the ticks in place. At rest they clear the neighboring icons,
-  text and single-slot footer hints. They fade back in with the side controls.
-  Empty lists keep one ruler below the panel. Free has none.
+  frame-edge cursor and guide lines. The tests check the footer with all rows
+  visible, with no rows and with no row selected.
+- **Selection cursor and guide lines.** In Full Mapping the tests read recorded
+  vertices to check the [cursor's color, reach and corners](../../architecture/picking/wheel.md#full-mapping-presentation)
+  and the absence of fixed ticks. Both bars track subpixel movement across the
+  frame. Beyond it, they follow the guide lines to either button, clear of its
+  label. With Intent disabled, the cursor stops at the panel edge on that side.
+  No guide line extends past that edge. Scrolling and adding rows keep the bars
+  aligned with the frame. At rest the centered bars clear the adjacent row's
+  icon and text clips and the single-slot footer hints. This check does not
+  cover the [possible overlap](manual-integration.md#inventory-page-interaction)
+  when the bars move over an icon or a second line of text in a compact list.
+  The cursor fades back in with the side controls. An empty list shows a
+  single chamfered bar on a thin line below the panel. Free has neither the
+  bars nor the guide lines.
 - **Free hover arcs.** In Ping Key Only with Free, recorded guide vertices
   trace semicircles with the held entry stroke as their radius. Their centers
   are the midpoint of the panel's left edge and the point on its right edge
@@ -719,14 +725,15 @@ both modes:
   arcs follow the panel through pan and candidate changes and paint only on the
   exterior side. A right arc and Intent frame appear only for an available whole
   candidate. A clipped or absent candidate drops them without disturbing the
-  Back gradient or leaving a Full Mapping rail. Clickable frames paint no hover
-  arcs.
+  Back gradient or leaving any Full Mapping cursor or side guide lines behind.
+  Clickable frames paint no hover arcs.
 - **Free with inventory buttons.** Sampled views with **Back** and **Intent**
-  paint only those two side controls, with no side sectors, Full Mapping rails
-  or row outlines. Their recorded frames match the layout hit bounds through
-  viewport pan, scale and partial-row changes. A partial candidate paints no
-  Intent frame while Back remains present. The footer keeps the wheel hint
-  even with Back focused. The row menu leaves no stale control behind.
+  paint only those two side controls, with no side sectors, row outlines,
+  Full Mapping cursor or side guide lines. Their recorded frames match the layout
+  hit bounds through viewport pan, scale and partial-row changes. A partial
+  candidate paints no Intent frame while Back remains present. The footer keeps
+  the wheel hint even with Back focused. The row menu leaves no stale control
+  behind.
 - **Header.** During a scan in Free with no status message, the recorded
   label shortens from `123/300+` to `300+` to `+` as the header narrows.
   With a status message, a separate check confirms that `123/300+` keeps
@@ -743,8 +750,8 @@ space as it closes. The middle row stays centered at the panel's scale.
 The two outer rows shrink and fade equally for the new panel size.
 `SpatialInventoryClearanceTest`
 checks that an active child keeps only the retained row at the panel's scale
-without shrinking toward a row end and paints no list Intent title or
-frame-edge rulers.
+without shrinking toward a row end and paints no list Intent title, selection
+cursor or side guide lines.
 `SpatialOverlayRendererAncestorBreadcrumbTest`
 checks that hiding the ancestor's Back, sectors and dividers preserves the logical
 menu stack, breadcrumb and deadzone circle. It also checks the active child's

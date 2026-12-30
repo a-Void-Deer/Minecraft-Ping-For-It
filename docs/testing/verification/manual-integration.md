@@ -93,9 +93,9 @@ with **Back** and **Intent** controls and are covered under
   without rebounding. If the row's center is a quarter of that height or more
   from the frame center, it should swing past center once or twice, less each
   time, before stopping. In each case, the selected row, release target and
-  gold bars in the frame borders should stay unchanged. Move the mouse or
-  turn the wheel during the settle and check that the display continues from
-  its current position.
+  selection cursor should stay unchanged. Move the mouse or turn the wheel
+  during the settle and check that the display continues from its current
+  position.
   Turn on reduced motion and repeat: the display should follow directly and
   snap after the same wait without a rebound.
 - [x] In Full Mapping, start on the first row and move down to the last.
@@ -106,11 +106,16 @@ with **Back** and **Intent** controls and are covered under
   wheel and mouse up/down hints together, on one line when wide and separate
   without overlap when narrow. Check that no crosshair, trail or native mouse
   cursor appears.
-- [x] Move horizontally across the frame toward each button. Check that the
-  ticks stay fixed on the frame's top and bottom borders. The two gold bars
-  should move together and follow the button edges without covering the labels.
-  On a small panel, check that the ticks leave the neighboring rows clear
-  when scrolling stops.
+- [x] In Full Mapping, select a row with Intent available. Compare the color,
+  outward reach and corners of both bars with the
+  [selection cursor](../../architecture/picking/wheel.md#full-mapping-presentation).
+  Move horizontally across the frame toward each button. The bars should move
+  together and follow the button edges without covering the labels. Use compact
+  rows with a neighboring row's icon and second line of text visible. Wait for
+  the rows to settle, then move the bars horizontally past both. Check that the
+  row contents stay in place even if the tips overlap their edges.
+  Try an empty list and check for a single moving bar below the panel. Neither
+  list should show fixed ticks.
 - [x] In Full Mapping, check the
   [minimum mouse speed](../../architecture/picking/wheel.md#selecting-rows-with-the-mouse-and-scroll-wheel)
   on a list of four items. At 1× sensitivity, move down by two unscaled row
@@ -143,21 +148,21 @@ list for each check.
      at 135°. Move into the Inventory half and pause. In the list, Back should
      be on the left and Intent on the right.
   2. Enter Details the same way, then move about 10° left of straight up and
-     pause. Back, Intent, their progress lines and the ticks should stay on
-     the same sides even though the list opened left of its parent. Only
-     Intent should have a rear frame.
+     pause. Back, Intent, their progress lines and the thin side guide lines
+     should stay on the same sides even though the list opened left of its
+     parent. Only Intent should have a rear frame.
   3. Restore the original policy. Try a container with several properties or
      groups. Inventory should take the slot containing 135° or, if that is
      Back, the nearest other slot. Check that the other choices keep their
      relative order and a disabled inventory choice keeps its slot. On an
      empty list, check for Back on the left and no Intent.
 - [x] Turn off content intent and reopen the list. Push diagonally against
-  the right panel edge. The gold bars should stop at the panel edge while the
-  selection moves between rows. Intent should be absent. Reverse horizontally
-  and check that the bars respond immediately. After a wheel step, slight
-  vertical drift should leave the selection unchanged. Keep moving vertically
-  in one direction to regain control. Turn content intent back on and reopen
-  the list. Check that Intent returns.
+  the right panel edge. Both bars should stop at the panel edge while the
+  selection moves between rows. Intent should be absent. Reverse
+  horizontally and check that the bars respond immediately. After a wheel step,
+  slight vertical drift should leave the selection unchanged. Keep moving
+  vertically in one direction to regain control. Turn content intent back on
+  and reopen the list. Check that Intent returns.
 - [x] Move toward Back until you reach the entry stroke. Hold still for
   **Back-Hover Dwell** and check that you return to Details.
 - [x] Check when the Intent timer starts:
@@ -178,11 +183,12 @@ list for each check.
   as you moved down from the corner.
   On separate visits, continue straight on the same slope or reverse along
   a horizontal path. Neither movement should open the menu early.
-- [ ] Open the row menu. Check that the list's Intent title, tick rows and
-  gold bars disappear and the radial menu follows the usual pointer and
-  follower hiding rules. Check that the row menu opens directly right of the
-  fixed selection frame at the same height. Go Back and check that the list
-  hides the pointer again and restores the same window, selection and frame.
+- [ ] Open the row menu. Check that the list's Intent title, selection cursor
+  and side guide lines disappear and the radial menu follows the usual pointer
+  and follower hiding rules. Check that the row menu opens directly right of
+  the fixed selection frame at the same height. Go Back and check that the list
+  hides the pointer again and restores the same window, selection, frame,
+  cursor and guide lines.
 
 **Free in Ping Key Only**
 
