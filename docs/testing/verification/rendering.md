@@ -775,6 +775,33 @@ submenu it checks the list Back's exit and loss of progress, the resource menu's
 own Back, the retained row and panel furniture. On return it checks that the
 list Back reappears with the same window and selection.
 
+Other Full Mapping cases check the transition back to the list and rapid
+entry into a row menu:
+
+- When Back moves the logical list axis, the panel and departing item Back
+  keep their previous painted positions on the first list frame. A second
+  case returns with the axis unchanged while the row menu is still pinned to
+  the right screen edge. On the first list frame, the panel is drawn at the
+  same horizontal position as just before Back.
+- To check motion as the menu reopens, the tests compare the horizontal
+  positions of the panel and item Back with a second session whose Entry Dwell
+  ends one millisecond later. The positions match just before and on the first
+  session's reopening frame.
+- During the return, the projected list axis matches the painted panel center.
+  The pointer can reverse immediately at the right screen edge. As the panel
+  moves, confinement preserves side progress and row selection without starting
+  Entry Dwell. Sampling twice at the same time leaves the panel in place and
+  keeps the original deadline for centering it.
+- When the player reopens the same row or scrolls to the next one first, the
+  recorded guide and both sectors share the menu center projected through the
+  input viewport. Back stays to the left of that center.
+- With long item names, the tests check that the original menu and retained
+  row return together. One case widens the viewport and checks that the panel
+  grows before the menu reopens. At sampled frames with item paint before
+  return and during re-entry, the complete Back frame and child sectors clear
+  every present or detached panel. The sectors stay level with the painted
+  row and Back faces due left.
+
 The navigation tests also send mouse input through the native adapter and
 compare the session's selection with the renderer's drawing commands:
 
@@ -794,7 +821,10 @@ compare the session's selection with the renderer's drawing commands:
   menu closed. Moving back inside starts dwell for the same row, even after
   vertical movement. With content intent off at the start of the hold, the
   recording contains no right arc. Revoking the row's last allowed Ping Type
-  removes the arc during the hold.
+  removes the arc during the hold. Leaving Back focus halfway through its dwell
+  clears the timer. With reduced motion, the recorded progress line returns to
+  its resting length in that frame. Otherwise it keeps its length in that frame
+  and shortens toward rest in later samples.
 - In Free, placing the pointer beside the footer, including beyond the panel
   width, starts scrolling on the first frame without highlighting or outlining
   a row or advertising a release.
@@ -834,6 +864,12 @@ compare the session's selection with the renderer's drawing commands:
   panel. The list's own Back frame and semicircle stay at the midpoint of the
   left panel edge. Closing mid-transition fades the panel without bringing
   either part of Back into view again.
+- During a Free return, the tests replay the item Back and list Intent titles
+  through the native painter with a recording font. When a sample records
+  both titles, the tests check that their bounds do not overlap. One case
+  records Back before return and Intent 200 ms after return. In another,
+  refocusing Intent starts Entry Dwell during the return. The focused
+  title's progress grows across samples before the same row reopens.
 
 `SpatialOverlayRendererFollowerTest`, `SpatialVisualTrailTest` and
 `SpatialOverlayRendererTrailTest` compare the drawing commands with the

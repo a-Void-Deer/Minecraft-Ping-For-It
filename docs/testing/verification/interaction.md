@@ -843,6 +843,11 @@ cover its semicircles and separate turn timing.
 - **Release.** `ClientPingRuntimeInteractionTest` changes rows during a
   dwell. Releasing Ping before the new deadline selects the new row. Once the
   menu opens, releasing in its deadzone selects nothing.
+- **Back between frames.** The runtime test draws the row menu, then sends
+  two mouse movements without an intervening frame. The first completes Back
+  dwell. The second travels its full distance inside the panel, with no side
+  progress or Back focus. The projected list axis stays in place. Releasing
+  Ping records one selection for the original row before the list closes.
 - **Content intent off.** Intent is disabled. Horizontal movement stops at
   the right panel edge and discards overshoot. Vertical selection, wheel unlock
   and immediate reversal still work.
@@ -964,8 +969,11 @@ pointer, enters row menus and checks what the session sends on release:
   return to Details cannot select a parent choice while the intended pointer
   position is off screen. At 3× GUI scale, split and batched horizontal
   movements land on the same Intent arc and wait for Entry Dwell before the
-  row menu opens. A turn keeps its signed outbound offset, and an offset
-  inside the row menu deadzone selects nothing on release.
+  row menu opens. On the Back and Intent sides, single moves and equal splits
+  also produce the same focus, dwell window and deadline result at the panel
+  edge and arc, including just inside and just outside each boundary. A turn
+  keeps its signed outbound offset, and an offset inside the row menu deadzone
+  selects nothing on release.
 
 The session tests also move the pointer above and below the rows at different
 horizontal positions. Scrolling works over the header and footer and beyond
@@ -1001,11 +1009,18 @@ exercises both sides of the panel:
   can finish outside the arc or at the gutter. Its full signed displacement
   becomes the pointer offset. Leaving the arc clears dwell while preserving the
   corner. Returning to the rows or losing the candidate clears both. Zero or
-  non-finite wheel input leaves a partial turn intact.
+  non-finite wheel input leaves a partial turn intact. A valid nonzero wheel
+  input clears earlier Back-turn timing even at a scroll limit. A fresh,
+  sustained approach can still trigger a Back turn.
 - **Screen edges.** Neither approach nor departure can use missing travel
   beyond the screen. One diagonal move and eight smaller ones clipped at the
-  bottom both leave the list open on either side. Back turns and retraces
-  use the actual pointer height and respect the held-Back block.
+  bottom both leave the list open on either side. A diagonal clipped at the
+  top or bottom before either panel edge cannot fake an Intent or Back turn,
+  whether it arrives in one move or two. The right-side Intent candidate
+  survives clipping. After the horizontal approach along the screen edge,
+  continuing outward while moving two pixels vertically away from that edge
+  leaves the list open. Back turns and retraces use the actual pointer height
+  and respect the held-Back block.
 
 ### Free with inventory buttons
 
@@ -1024,7 +1039,9 @@ panel during a click or release.
   row's latest authorized reference and annotation. A clicked Ping Type choice
   keeps that click's choice through a refresh and relayout. The later result
   uses the clicked choice when it is still allowed or submits nothing when
-  revoked, regardless of a different leaf now under the pointer.
+  revoked, regardless of a different leaf now under the pointer. A press
+  captured on Intent keeps its row when a refresh starts revealing a different
+  partial row under the pointer.
 - **Back and Intent.** Back sits outside the left panel edge and returns one
   level, including from an empty list whose parent is on the right. With
   content intent enabled, Intent sits right of a whole pointed or departed

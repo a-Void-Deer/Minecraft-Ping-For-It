@@ -390,6 +390,14 @@ pointer jumping to the parent:
    returning to a menu surface, clear the list's Back-side focus but preserve
    the shared block against repeated Back returns.
 
+In Full Mapping, using Back from a row menu pans the view to the list.
+The panel, other menu layers and input share the same offset. The panel's
+displayed position determines how far the virtual pointer can travel before
+reaching a screen edge. Opening the same row or another during the pan
+continues the motion without a jump. The menu's guides, sectors and input
+share one center at the height of the fixed selection frame. The menu keeps
+its clearance from the panel.
+
 Even zero translation counts as a user return. Relative placement, the
 choice that opened each level, and the list's selected key, window, order,
 discovery state and side orientation stay intact. On a radial parent, the
