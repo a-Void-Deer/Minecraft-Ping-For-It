@@ -23,6 +23,7 @@ import nx.pingwheel.common.client.spatial.NativeSelectorInput.CursorSample;
 import nx.pingwheel.common.client.spatial.NativeSelectorInput.Frame;
 import nx.pingwheel.common.config.InventoryInteractionMode;
 import nx.pingwheel.common.config.SpatialSelectorSettings;
+import nx.pingwheel.common.config.WheelControlMode;
 import nx.pingwheel.common.domain.BlockFace;
 import nx.pingwheel.common.domain.PingType;
 import nx.pingwheel.common.domain.PingTypeCatalog;
@@ -586,9 +587,11 @@ class NativeSelectorInputTest {
 		SpatialSelectorSession.@NotNull ContentProjection<@NotNull String> initial = mappedProjection(rows, 1);
 		SpatialSelectorSession.@NotNull ContentFence fence = initial.fence();
 		@NotNull SpatialSelectorSettings preferences = navigationPreferences();
+		preferences.setWheelControlMode(WheelControlMode.PING_KEY_ONLY);
 		preferences.setInventoryInteractionMode(mode);
 		preferences.setVirtualPointerSensitivity(sensitivity);
 		preferences.setGestureAwarenessEnabled(false);
+		preferences.setContentIntentEnabled(true);
 		if (mode == InventoryInteractionMode.FULL_MAPPING) preferences.setReduceMotion(true); // No wheel glide over the logical center.
 		@NotNull SpatialSelectorSession<@NotNull String> session = new SpatialSelectorSession<>(target, Map.of(), preferences.snapshot(), fence,
 			(ignored, requestedFence) -> initial, geometry);
@@ -834,20 +837,27 @@ class NativeSelectorInputTest {
 		}
 	}
 
-	@Test
-	void freeSideIntentDoesNotBankSuppressedNativeHeight() {
+	@ParameterizedTest @ValueSource(ints = {-1, 1})
+	void nativeHeightFollowsEitherFreeSideWithoutFreezingOrReplayingOnReentry(int side) {
 		@NotNull SpatialSelectorSession<@NotNull String> session = openFreeListAtScaleThree(BigDecimal.ONE, 9, -128);
 		NativeSelectorInput.@NotNull Frame frame = new NativeSelectorInput.Frame(7, 1920, 1080, 640, 360, true, false);
 		@NotNull NativeSelectorInput input = new NativeSelectorInput(session);
 		input.open();
 		input.prime(960, 540, frame);
-		input.onMove(7, 960, 543, frame, 280);
-		input.onMove(7, 1260, 543, frame, 281); // 20 GUI pixels outside the right edge, past the deadzone but short of Forward.
-		input.onMove(7, 1260, 663, frame, 282);
-		assertEquals(-127.0, session.snapshot().radial().pointer().y());
-		input.onMove(7, 960, 663, frame, 283);
-		input.onMove(7, 960, 666, frame, 284);
-		assertEquals(-126.0, session.snapshot().radial().pointer().y());
+		int x = 960 + side * 300; // 20 GUI pixels beyond the panel, inside either radius-50 semicircle.
+		assertTrue(input.onMove(7, x, 543, frame, 280));
+		assertEquals(new SpatialController.Point(240 + side * 100, -127), session.radialSnapshot().pointer());
+		assertTrue(input.onMove(7, x, 663, frame, 281));
+		assertEquals(-87, session.radialSnapshot().pointer().y());
+		assertEquals(side < 0, session.snapshot().inventoryView().backAffordance().focused());
+		assertEquals(side > 0, java.util.Objects.requireNonNull(session.snapshot().inventoryView().buttons()).intentFocused());
+		assertNull(session.snapshot().inventory().selectedKey());
+		assertTrue(input.onMove(7, 960, 663, frame, 282));
+		assertEquals(-87, session.radialSnapshot().pointer().y());
+		assertEquals("k5", session.snapshot().inventory().selectedKey());
+		assertTrue(input.onMove(7, 960, 669, frame, 283));
+		assertEquals(-85, session.radialSnapshot().pointer().y()); // Exact upper edge of k6.
+		assertEquals("ref:k6", assertInstanceOf(SelectorIntent.SelectInventory.class, session.releaseIntent(284)).reference());
 	}
 
 	@Test

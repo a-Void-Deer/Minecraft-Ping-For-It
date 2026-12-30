@@ -263,14 +263,16 @@ class InventoryEdgeScrollTest {
 	}
 
 	@Test void backRejectsManualWheelButTheSameExteriorYStillScrolls() {
-		@NotNull Fixture f = new Fixture(100);
-		f.move(0, 100, 0);
+		// One visible row leaves room below the row area and inside the 50-pixel Back semicircle.
+		@NotNull Fixture f = new Fixture(1, 100, 1, SCREEN, BigDecimal.ONE);
+		f.move(0, 25, 0);
 		f.move(-75, 0, 10);
-		assertTrue(f.gesture.isBackSideFocused());
+		assertTrue(f.panel().backZone(50).contains(f.pointer().x(), f.pointer().y()));
 		f.list.setBackHoverFocused(true);
-		assertFalse(f.gesture.wheelRows(1, 20));
+		assertEquals(0, f.list.wheel(1));
+		assertEquals(0, f.list.windowStart());
 		assertTrue(f.tick(50));
-		assertEquals(1, f.list.windowStart());
+		assertEquals(0.15, f.list.windowStart(), EPS, "15 of 90 pixels is in the three-rows-per-second band");
 	}
 
 	@Test void reentryAndDirectionChangesStartANewIntervalWithoutSpendingTimeOnInput() {

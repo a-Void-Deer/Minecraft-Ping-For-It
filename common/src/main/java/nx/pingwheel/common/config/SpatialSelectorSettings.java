@@ -80,7 +80,7 @@ public final class SpatialSelectorSettings {
 	/** Content property/item intent menus are opt-in and disabled by default. */
 	public static final boolean DEFAULT_CONTENT_INTENT_ENABLED = ConfigDefaults.Client.SpatialSelector.CONTENT_INTENT_ENABLED;
 
-	/** New configurations and unrecognized modes use Free. */
+	/** New configurations and unrecognized modes use the shared default. */
 	public static final @NotNull InventoryInteractionMode DEFAULT_INVENTORY_INTERACTION_MODE =
 		ConfigDefaults.Client.SpatialSelector.INVENTORY_INTERACTION_MODE;
 
@@ -264,8 +264,8 @@ public final class SpatialSelectorSettings {
 	}
 
 	/**
-	 * Returns {@link InventoryInteractionMode#FREE} for a missing, null or unknown
-	 * mode, and always in a left-click wheel mode.
+	 * Returns the shared default for a missing, null or unknown mode, and always
+	 * {@link InventoryInteractionMode#FREE} in a left-click wheel mode.
 	 */
 	public @NotNull InventoryInteractionMode getInventoryInteractionMode() {
 		if (getWheelControlMode().usesWheelClick()) return InventoryInteractionMode.FREE;
@@ -512,8 +512,9 @@ public final class SpatialSelectorSettings {
 		}
 
 		/**
-		 * Uses Free with the default inventory scrolling settings and the
-		 * default Ping-only wheel control with mixed-mode hover enabled.
+		 * Uses the shared default inventory interaction mode with the default
+		 * inventory scrolling settings and the default Ping-only wheel control with
+		 * mixed-mode hover enabled.
 		 */
 		public Snapshot(int deadzone, int stroke, int dwellMillis, int rootDistance,
 			boolean backGestureAwarenessDisabled, int hoverMillis,

@@ -39,10 +39,11 @@ shortcut applies. Replay and later virtual pointer movement use the sensitivity
 captured for the hold once per sample. Resetting the starting position adds no
 travel. A new hold tests fractional movement with a different multiplier.
 
-A replayed trajectory can reach a Full Mapping inventory list and its Forward
+A replayed trajectory can reach a Full Mapping inventory list and its Intent
 stroke. `ClientPingRuntimeInteractionTest` checks that the first native
-baseline capture preserves the turn corner, while a later baseline loss
-discards the corner so the next sample does not complete the turn.
+baseline capture preserves the turn corner and Intent dwell, while a later
+baseline loss discards the corner so the next sample does not complete the
+turn.
 
 In **Left Click Only** with **Use System Cursor** on, the runtime test moves
 the mouse left to open the wheel early. The simulated cursor reports the
@@ -168,7 +169,13 @@ frame.
 
 `SpatialControllerTest` and `SpatialPreferredBearingTest` cover the radial model,
 viewport handling, programmatic placement and return, preferred bearing, and
-relayout. `SpatialControllerTest` also covers display eligibility at the exact
+relayout. `SpatialPreferredBearingTest` checks that a preferred bearing falling
+inside Back selects the closer neighbor on either side while 135° still focuses
+Back. `SpatialSelectorSessionTest` checks the Details placement across property
+and group counts: equal sector widths, Back facing the parent, the slot
+containing 135° or its nearest non-Back neighbor, shared-boundary ownership,
+preserved property and group order, and a disabled inventory entry keeping its
+slot. `SpatialControllerTest` also covers display eligibility at the exact
 stroke boundary, an action release outside the deadzone but short of the stroke
 distance, and a relayout that changes eligibility. After that relayout, the
 fresh-stroke requirement needs further physical movement while accumulated real
@@ -636,9 +643,9 @@ the wheel open.
   the old selection intact. The click sends `SELECT` for the replacement
   with the new baseline and revision.
 - **Row menu.** A horizontal scroll applies a narrower layout that moves
-  Attention under the old menu center. A click there selects nothing until
-  the new layout is drawn. In a separate case, clicking Attention triggers
-  a wider layout but still sends Attention with the updated row reference.
+  Danger under the old menu center. A click there selects nothing until the
+  new layout is drawn. In a separate case, a widened layout still sends the
+  clicked Attention choice with its updated row reference.
 - **Removed row.** A scroll that applies the removal closes the row menu
   without scrolling the list. Clicks and scrolls have no effect on the list
   until it is drawn.
@@ -660,25 +667,29 @@ and high-DPI input on macOS remain
 
 `InventoryGestureTest`, `InventoryListModelTest` and
 `SpatialSelectorSessionTest` cover the gesture helper, row model and production
-session. Shared-threshold cases distinguish an exact equality landing from a
-further actual outward crossing. At equality, the inclusive deadzone applies
-with no side intent, and an ordinary row releases. The further crossing
-establishes side intent and can enter the selected item's menu on the Forward
-side. Overshoot is still discarded on reversal.
+session. `SpatialSelectorSessionTest` checks that the list keeps Back on the
+left and Intent on the right even when it opens left of its parent.
+`FreeInventorySessionIntegrationTest` also covers an empty list whose parent
+is on the right. `InventoryListModelTest` checks the explicit bearing helper
+used in mirrored gesture fixtures. Full Mapping cases keep the shared
+deadzone and stroke thresholds on both sides: an exact equality landing has no
+side intent and an ordinary row releases, the next actual outward crossing
+admits dwell or turn, and overshoot is discarded on reversal.
 
 `InventoryGestureTest` compares split and batched fractional approaches to the
-Back stroke in both orientations. It distinguishes a physical landing from an
-equal endpoint after alignment, panel movement or discarded overshoot, and checks
-withdrawal on reversal. The same fixture covers the list Back retrace corridor at
-the logical midpoint of the Back-side panel edge in both orientations. It covers
-the list Back turn's own approach, corner and outbound evidence, including split
-outbound samples, net direction, and rejection of screen-edge or raw overshoot
-that does not produce a real Back stroke.
+side stroke in both helper directions. It distinguishes a physical landing from
+an equal endpoint after alignment, panel movement or discarded overshoot, and
+checks withdrawal on reversal. The same fixture covers the list Back retrace
+corridor at the logical midpoint of the panel edge and the list Back turn's own
+approach, corner and outbound evidence, including split outbound samples, net
+direction, and rejection of screen-edge or raw overshoot that does not produce
+a real Back stroke.
 
-In Free, the tests place Forward on each side of the panel. One movement and
-two unequal movements both reach the entry stroke, even when it ends at the
-screen edge. Stopping just short focuses Forward without opening the menu.
-The vertical gesture filter keeps a steep diagonal from adding sideways travel.
+In Free, `InventoryGestureTest` checks that the pointer can move vertically on
+either side. It compares single and split diagonal strokes at the top and
+bottom of the screen. Clipping a straight path cannot create a turn. A real
+reversal can move away from the edge immediately. A separate case checks that
+sliding along a horizontal limit cannot supply missing turn distance.
 
 `SpatialControllerTest` covers the row-anchored radial item or fluid submenu
 retrace toward its row and its parent-row anchor. Its retrace-travel cases also
@@ -718,9 +729,22 @@ native-input streams on both sides and at 1×/1.2× sensitivity.
 The following tests cover the two [inventory interaction modes](../../architecture/picking/wheel.md#interaction-modes).
 See [client configuration](../../config/client.md#spatial-selector-interaction)
 for the saved choice and default. In **Ping Key + Left Click** and
-**Left Click Only**, the list uses **Free** with
-[Back and Intent buttons](../../architecture/picking/wheel.md#inventory-buttons).
-**Ping Key Only** keeps both list modes and their side gestures.
+**Left Click Only**, the list uses **Free** with clickable
+[Back and Intent controls](../../architecture/picking/wheel.md#inventory-buttons).
+**Ping Key Only** keeps both list modes and its side controls.
+
+`FreeInventorySessionIntegrationTest` opens the same six-row list in two
+**Ping Key Only** sessions. The panel fits five rows. After the list opens,
+the test switches the live setting to the other mode and releases Ping
+without moving the pointer. Release selects the first row when the session
+starts in **Full Mapping** and the third row when it starts in **Free**.
+
+Session and runtime cases check that a row menu opens directly right of the
+selected row's center at the same height, using the horizontal clearance, and
+that Back points left and returns to that row. Full Mapping uses the fixed
+selection frame's center. `SpatialSelectorSessionTest`,
+`FreeInventorySessionIntegrationTest`, `ClientPingRuntimeInteractionTest` and
+`NativeSelectorContentTest` cover entry, relayout and return.
 
 ### Full Mapping
 
@@ -782,43 +806,51 @@ for the comparison between one and five visible slots.
 
 #### Opening the selected row's menu
 
-The [Forward gesture examples](../../architecture/picking/wheel.md#moving-toward-back-or-forward)
-show how to measure a turn from the path across the panel edge.
+The [turn examples](../../architecture/picking/wheel.md#moving-toward-back-or-forward)
+show how to measure a turn from the path across the panel edge. These tests
+exercise **Full Mapping**. The [Free tests](#selecting-and-releasing-in-free)
+cover its semicircles and separate turn timing.
 
-- **Dwell.** Between the deadzone and the stroke, Intent has focus but the
-  timer stays idle. With Intent on either side of the panel, reaching the
-  stroke starts Entry Dwell. The menu opens at that deadline even when
-  Back-Hover Dwell is longer. The pointer lands at the center of the menu.
+- **Dwell.** Between the deadzone and the stroke, Intent has focus on the right
+  side but the timer stays idle. Reaching the stroke starts Entry Dwell. The
+  menu opens at that deadline even when Back-Hover Dwell is longer. The pointer
+  lands at the center of the menu.
 - **Early entry.** With Gesture Awareness on, `SpatialSelectorSessionTest`
   checks how long Intent must stay focused and how far the mouse must move
   from the corner to open the menu early. A diagonal move that first reaches
   the stroke leaves the list open. The turn must come afterward.
 - **Direction.** Neither continuing on the same slope nor reversing
-  horizontally opens the menu early. With Intent on
-  either side, `InventoryGestureTest` accepts the 120° turn and rejects the
-  160° turn. The session also rejects a shallow turn of about 39°.
+  horizontally opens the menu early. `InventoryGestureTest` accepts the 120°
+  turn and rejects the 160° turn in both helper directions. The session also
+  rejects a shallow turn of about 39°.
 - **Split movement.** Several short movements can complete a turn. A short
   inward move keeps the corner while Intent stays focused. The pointer's offset
   from the menu center matches the full movement since the corner.
-- **Screen edge.** Moving the mouse farther when the pointer stops at the
-  edge can complete the stroke for dwell. It cannot supply a missing corner
-  or the part of a diagonal beyond the edge. `InventoryGestureTest` checks
-  that clipping cannot make a straight path or a horizontal move count as a turn.
+- **Screen edge.** In Full Mapping, moving the mouse farther when the pointer
+  stops at the edge can complete the stroke for dwell. It cannot supply a
+  missing corner or the part of a diagonal beyond the edge.
+  `InventoryGestureTest` checks that clipping cannot make a straight path or a
+  horizontal move count as a turn.
 - **Interruptions.** If the mouse input baseline resets, the selected row
   changes or the panel layout resets, the player must start a new gesture.
   Revoking the row's last allowed Ping Type removes the Intent title and
   release border. Restoring permission requires a new turn or dwell.
-- **Scrolling.** While Intent has focus, scrolling to a different
-  position cancels the turn. A full dwell restarts only at or beyond the
-  stroke. `NativeSelectorInputTest` checks both effects for a fractional step
+- **Scrolling.** In Full Mapping, while Intent has focus, scrolling to a
+  different position cancels the turn. A full dwell restarts only at or beyond
+  the stroke. `NativeSelectorInputTest` checks both effects for a fractional step
   within one row, even without a viewport. A quantity change alone leaves the
   timer running.
 - **Release.** `ClientPingRuntimeInteractionTest` changes rows during a
-  dwell. Releasing Ping before the new deadline selects the new row. Once
-  the menu opens, releasing in its deadzone selects nothing.
-- **Content intent off.** Forward is disabled. Horizontal movement stops at
-  the panel edge and discards overshoot. Vertical selection, wheel unlock and
-  immediate reversal still work.
+  dwell. Releasing Ping before the new deadline selects the new row. Once the
+  menu opens, releasing in its deadzone selects nothing.
+- **Back between frames.** The runtime test draws the row menu, then sends
+  two mouse movements without an intervening frame. The first completes Back
+  dwell. The second travels its full distance inside the panel, with no side
+  progress or Back focus. The projected list axis stays in place. Releasing
+  Ping records one selection for the original row before the list closes.
+- **Content intent off.** Intent is disabled. Horizontal movement stops at
+  the right panel edge and discards overshoot. Vertical selection, wheel unlock
+  and immediate reversal still work.
 
 ### Scrolling and row order in Free
 
@@ -851,9 +883,11 @@ input reaches the limit after scaling without distorting later steps.
 
 `InventoryGestureTest` compares lists with and without hidden rows. The wheel
 moves the list under the pointer, which can still move freely in both axes.
-Back focus suppresses wheel input but preserves the recent scroll history.
-Repositioning the pointer for a new origin or reopening the list clears that
-history. The tests reverse at each end after a large step and check that
+In Free, horizontal travel alone does not block wheel input or reset the
+burst. Repositioning the pointer for a new origin or reopening the list clears
+that history. In Ping Key Only, `InventoryEdgeScrollTest` checks that Back
+focus blocks manual scrolling while automatic edge scrolling at the same
+height continues. The tests reverse at each end after a large step and check that
 non-finite inputs leave no movement for a later frame.
 
 `InventoryEdgeScrollTest` compares list positions at known times:
@@ -886,7 +920,8 @@ pointer, enters row menus and checks what the session sends on release:
 
 - **Entry.** An empty list offers no target or row menu. When rows arrive,
   the pointer starts at the center of the measured panel or on the nearest
-  row. Earlier movement toward either side cannot complete a new gesture.
+  row. Earlier side movement does not leave side focus or an Intent dwell for
+  the new row. A fresh move can start it.
 - **Position.** The row below a boundary wins even when the mouse reports
   several smaller movements or the GUI scale changes. The tests follow the
   pointer's position within the row through growth, panning and resizing.
@@ -904,16 +939,21 @@ pointer, enters row menus and checks what the session sends on release:
   of a boundary or reach it exactly. One crosses it with a tiny wheel movement.
 - **Outside a row.** Releasing over the header, footer, either side or the
   strip reserved for the scrollbar sends nothing. Entering that strip from
-  the header or scrolling while over it cannot select a row. A sideways
-  gesture from a row can cross the strip to open its menu. Crossing the strip
-  adds no distance to the Forward gesture.
+  the header or scrolling while over it cannot select a row. A departure from
+  a row can cross the strip and keep that row as its Intent candidate.
+  Vertical movement on the right side does not switch the candidate. The
+  strip adds no exterior focus time, and returning to the rows selects the row
+  under the pointer again.
 - **Partial rows.** Releasing Ping before the first animation frame lets the
   session submit the partly visible row. With the pointer still, the row
   comes fully into view in 200 ms. A release after the reveal selects the same
-  row. Moving off it stops the motion. Turning
-  the wheel makes the session check the new position. Opening a menu finishes
-  the movement so the menu can use the row's final center. The tests also
-  complete Forward at the screen edge, where the pointer cannot move farther.
+  row. Moving off it or turning the wheel interrupts the motion. With all three
+  control modes, the session withholds Intent until the whole row is visible
+  and the reveal finishes.
+  Moving off the partial row cannot open its menu at the old deadline. Raw
+  travel at the screen edge cannot finish the reveal or replace the physical
+  departure. See the [recorded frames](rendering.md#selector-overlay-layout-and-frame-rendering)
+  for the final row and menu positions.
 - **Reduced motion.** Showing the whole row immediately gives the same
   selection whether a wheel step arrives all at once or in pieces. Appending
   a row below the visible window between those pieces gives the same result.
@@ -927,9 +967,13 @@ pointer, enters row menus and checks what the session sends on release:
   Other cases change the row order, permissions or reference. Removing a
   menu and restoring the same key cannot revive an old action. An automatic
   return to Details cannot select a parent choice while the intended pointer
-  position is off screen. At 3× GUI scale, moving toward Forward in one
-  mouse event or two opens the same row's menu. Stopping just short leaves
-  the pointer outside the rows, so releasing Ping selects nothing.
+  position is off screen. At 3× GUI scale, split and batched horizontal
+  movements land on the same Intent arc and wait for Entry Dwell before the
+  row menu opens. On the Back and Intent sides, single moves and equal splits
+  also produce the same focus, dwell window and deadline result at the panel
+  edge and arc, including just inside and just outside each boundary. A turn
+  keeps its signed outbound offset, and an offset inside the row menu deadzone
+  selects nothing on release.
 
 The session tests also move the pointer above and below the rows at different
 horizontal positions. Scrolling works over the header and footer and beyond
@@ -938,11 +982,60 @@ Another case starts with automatic scrolling for the same length of time at
 three frame rates. One wheel step then lands on the same boundary in all
 three runs, and releasing Ping selects the same row.
 
+**Side navigation in Ping Key Only.** `FreeInventorySessionIntegrationTest`
+exercises both sides of the panel:
+
+- **Hover.** The pointer lands on the panel edge, just outside it, on the arc
+  and just beyond it. The tests check each control's own deadline, movement
+  inside the semicircle and a fresh interval after leaving and returning.
+  Overshooting and coming back works even after horizontal progress saturates.
+  Back retains its shared block across scrolling and returns from row menus.
+- **Continuous Back gesture.** With Back gestures enabled, the tests continue
+  left after returning from a row menu. They compare one mouse event with
+  three ways of splitting the same movement. Each leaves the list open.
+  Hover follows the semicircle and no Back timer starts. A short reversal
+  beyond the arc followed by a short left move also leaves the list open.
+  Moving back to the row allows a fresh full swipe to reach Details, even
+  after a pause beyond the arc long enough to qualify for a turn.
+- **Movement.** `NativeSelectorInputTest` checks that vertical input at 3× GUI
+  scale moves the pointer on both sides, preserves focus while inside the arc
+  and causes no jump when the pointer returns to the rows.
+- **Relayout and clipping.** Changing panel width or clipping the pointer can
+  preserve an existing dwell inside the same semicircle. A new hit needs fresh
+  physical movement to start a timer. A movement callback with the pointer
+  pinned at the screen edge cannot finish a dwell. An interaction frame at the
+  same timestamp can. Clipping also clears pending turns.
+- **Candidate lifetime.** Passing other rows outside the arc keeps the original
+  candidate. A reference update or an attempted edge scroll at the list limit
+  preserves the deadline. Actual edge scrolling, loss of permission, row removal
+  or nonzero wheel input even at a limit requires fresh row contact. Returning
+  to the old height outside the panel cannot restore the candidate.
+- **Turning.** With Gesture Awareness on, a full stroke alone leaves the list
+  open. The tests measure focus time from crossing the right panel edge and
+  reject a short approach, an early or shallow turn and a near reversal. A turn
+  can finish outside the arc or at the gutter. Its full signed displacement
+  becomes the pointer offset. Leaving the arc clears dwell while preserving the
+  corner. Returning to the rows or losing the candidate clears both. Zero or
+  non-finite wheel input leaves a partial turn intact. A valid nonzero wheel
+  input clears earlier Back-turn timing even at a scroll limit. A fresh,
+  sustained approach can still trigger a Back turn.
+- **Screen edges.** Neither approach nor departure can use missing travel
+  beyond the screen. One diagonal move and eight smaller ones clipped at the
+  bottom both leave the list open on either side. A diagonal clipped at the
+  top or bottom before either panel edge cannot fake an Intent or Back turn,
+  whether it arrives in one move or two. The right-side Intent candidate
+  survives clipping. After the horizontal approach along the screen edge,
+  continuing outward while moving two pixels vertically away from that edge
+  leaves the list open. Back turns and retraces use the actual pointer height
+  and respect the held-Back block.
+
 ### Free with inventory buttons
 
 `FreeInventorySessionIntegrationTest` covers **Ping Key + Left Click** and
-**Left Click Only**, which both use **Free** with **Back** and **Intent**
-buttons. Both modes put Back on the left and support click navigation. The
+**Left Click Only**, which both use **Free** with clickable **Back** and
+**Intent** controls. Both modes put Back on the left and support click
+navigation. The session reports these click frames with no hover radius, so
+they use measured rectangles rather than the Ping Key Only hover arcs. The
 [runtime tests](#preview-updates-and-input-ownership) cover changes to the
 panel during a click or release.
 
@@ -953,31 +1046,34 @@ panel during a click or release.
   row's latest authorized reference and annotation. A clicked Ping Type choice
   keeps that click's choice through a refresh and relayout. The later result
   uses the clicked choice when it is still allowed or submits nothing when
-  revoked, regardless of a different leaf now under the pointer.
+  revoked, regardless of a different leaf now under the pointer. A press
+  captured on Intent keeps its row when a refresh starts revealing a different
+  partial row under the pointer.
 - **Back and Intent.** Back sits outside the left panel edge and returns one
   level, including from an empty list whose parent is on the right. With
-  content intent enabled, Intent sits right of the exposed part of a pointed
-  or departed row. A direct move or a move across the gutter reaches it without
-  hitting the row or gutter. Clicking either button navigates once, and a row
-  menu return keeps the same row.
+  content intent enabled, Intent sits right of a whole pointed or departed
+  row, aligned with that row's center. A direct move or a move across the
+  gutter reaches it without hitting the row or gutter. Clicking either control
+  navigates once, and a row menu return keeps the same row.
 - **Hover and freshness.** In **Ping Key + Left Click** with **Allow Hover to
   Open Submenus** on, Back and Intent use their own dwell windows. Wheel input
-  restarts the Back dwell. Automatic edge scrolling over Back clears its dwell
-  progress while keeping Back focused, so the old deadline does not complete
-  during scrolling. When the pointer leaves the edge-scroll band but stays on
-  Back, a fresh dwell returns one level after its full interval. In **Left
-  Click Only**, or in **Ping Key + Left Click** with the switch off, dwell
-  does not enter or return. Intent needs fresh row contact. Scrolling,
-  including automatic edge scrolling under a clipped Intent button, clears
-  the Intent candidate and its dwell. Revocation clears it too, hover does
-  not transfer to a replacement row, and restoring permission does not revive
-  the cleared hover. Without content intent, Intent is absent and row
-  confirmation uses only the authorized Attention annotation.
-- **Partial rows and side movement.** A clipped row's button opens at its
-  exposed anchor without selecting an adjacent row, and the row menu keeps its
-  window and parent anchor. Crossing either panel edge starts no side gesture,
-  turn or wheel lock. Wheel input remains active over buttons and clears the
-  prior Intent candidate.
+  restarts the Back dwell while keeping Back focused. Automatic edge scrolling
+  over Back clears its dwell progress while keeping Back focused, so the old
+  deadline does not complete during scrolling. When the pointer leaves the
+  edge-scroll band but stays on Back, a fresh dwell returns one level after its
+  full interval. In **Left Click Only**, or in **Ping Key + Left Click** with
+  the switch off, dwell does not enter or return. Intent needs fresh row
+  contact. Wheel input and automatic edge scrolling clear the Intent candidate
+  and its dwell. Revocation clears it too, hover does not transfer to a
+  replacement row, and restoring permission does not revive the cleared hover.
+  Without content intent, Intent is absent and row confirmation uses only the
+  authorized Attention annotation.
+- **Partial rows and side movement.** A clipped row can still be confirmed by
+  releasing Ping in **Ping Key + Left Click** or clicking in **Left Click Only**.
+  It offers no Intent frame or hit target until its reveal finishes. Leaving
+  early cannot open Intent at the old deadline. Crossing a panel edge does not
+  start a side gesture, freeze vertical movement or engage the wheel lock.
+  Wheel input remains active over the controls.
 
 ### Preview updates and input ownership
 
@@ -1028,9 +1124,10 @@ check that a settings snapshot keeps the chosen interaction mode after an edit.
   list click leaves selection and validation to Ping release. A released
   **Left Click Only** wheel keeps the same Preview, content fence, input
   ownership and preview channel. Scrolling changes the selected row, and a
-  click submits its latest refreshed reference before closing once. Clicking a
-  row menu whose row disappeared during refresh cannot select the underlying
-  list row.
+  click submits its latest refreshed reference before closing once. In another
+  **Left Click Only** case, the player releases Ping, opens a row menu and
+  clicks a choice. Preview removes that row during the click. The list returns
+  without submitting the row under the pointer.
 - **Long-press compatibility.** Automatic scrolling continues when a virtual
   hold absorbs a physical press or release. With Inventory focused in
   **Ping Key + Left Click**, a click that first detects expiry cannot enter

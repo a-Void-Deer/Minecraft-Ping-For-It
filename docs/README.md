@@ -155,7 +155,7 @@ touches them.
 
 | Task | Start with | Also consult when relevant |
 | --- | --- | --- |
-| Change build logic, source-set wiring, loader packaging or how artifact identity is verified | [Testing and verification](testing/verification/build-checks.md#build-source-set-and-artifact-verification) | [Repository build instructions](../README.md#install-build-and-verify), compatibility and the affected loader build file |
+| Change build logic, source-set wiring, loader packaging or how artifact identity is verified | [Testing and verification](testing/verification/build-checks.md#build-source-set-and-artifact-verification) | [Repository build instructions](../README.md#build-and-verify), compatibility and the affected loader build file |
 | Assess coverage or plan validation | [Testing and verification](testing/verification/README.md) | The changed topic and applicable decision |
 
 The task table and decision index lead to every topic document.

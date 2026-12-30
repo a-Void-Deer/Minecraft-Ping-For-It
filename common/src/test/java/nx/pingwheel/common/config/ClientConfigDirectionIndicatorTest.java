@@ -24,10 +24,10 @@ class ClientConfigDirectionIndicatorTest {
 	private final Gson gson = new Gson();
 
 	@Test
-	void positionDefaultsToScreenEdgeAndRoundTripsByItsPersistedName() {
+	void positionDefaultsToCrosshairAndRoundTripsByItsPersistedName() {
 		ClientConfig config = new ClientConfig();
 
-		assertEquals(DirectionIndicatorPosition.SCREEN_EDGE, config.getDirectionIndicatorPosition());
+		assertEquals(DirectionIndicatorPosition.CROSSHAIR, config.getDirectionIndicatorPosition());
 
 		for (DirectionIndicatorPosition position : POSITIONS) {
 			config.setDirectionIndicatorPosition(position);
@@ -47,18 +47,18 @@ class ClientConfigDirectionIndicatorTest {
 	void missingNullOrUnknownPositionsRecoverToTheDefault() {
 		ClientConfig missing = gson.fromJson("{\"pingVolume\":42}", ClientConfig.class);
 		missing.validate((key, suppliedValue, effectiveValue) -> {});
-		assertEquals(DirectionIndicatorPosition.SCREEN_EDGE, missing.getDirectionIndicatorPosition());
+		assertEquals(DirectionIndicatorPosition.CROSSHAIR, missing.getDirectionIndicatorPosition());
 
 		for (String json : List.of(
 			"{\"directionIndicatorPosition\":null}",
 			"{\"directionIndicatorPosition\":\"not_a_position\"}")) {
 			ClientConfig config = gson.fromJson(json, ClientConfig.class);
 
-			assertEquals(DirectionIndicatorPosition.SCREEN_EDGE, config.getDirectionIndicatorPosition(),
+			assertEquals(DirectionIndicatorPosition.CROSSHAIR, config.getDirectionIndicatorPosition(),
 				"the runtime getter must be safe before validation: " + json);
 			config.validate((key, suppliedValue, effectiveValue) -> {});
-			assertEquals(DirectionIndicatorPosition.SCREEN_EDGE, config.getDirectionIndicatorPosition(), json);
-			assertTrue(gson.toJson(config).contains("\"directionIndicatorPosition\":\"SCREEN_EDGE\""), json);
+			assertEquals(DirectionIndicatorPosition.CROSSHAIR, config.getDirectionIndicatorPosition(), json);
+			assertTrue(gson.toJson(config).contains("\"directionIndicatorPosition\":\"CROSSHAIR\""), json);
 		}
 	}
 
@@ -69,7 +69,7 @@ class ClientConfigDirectionIndicatorTest {
 		config.setDirectionIndicatorPosition(DirectionIndicatorPosition.OFF);
 		config.setDirectionIndicatorPosition(null);
 
-		assertEquals(DirectionIndicatorPosition.SCREEN_EDGE, config.getDirectionIndicatorPosition());
+		assertEquals(DirectionIndicatorPosition.CROSSHAIR, config.getDirectionIndicatorPosition());
 	}
 
 	@ResourceLock(Resources.LOCALE)

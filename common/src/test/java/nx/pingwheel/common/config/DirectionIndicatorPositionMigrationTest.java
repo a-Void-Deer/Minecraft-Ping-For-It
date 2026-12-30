@@ -34,11 +34,11 @@ class DirectionIndicatorPositionMigrationTest {
 		int index = 0;
 		for (LegacyCase probe : List.of(
 			new LegacyCase(CURRENT_VERSION, "false", DirectionIndicatorPosition.OFF),
-			new LegacyCase(CURRENT_VERSION, "true", DirectionIndicatorPosition.SCREEN_EDGE),
-			new LegacyCase(CURRENT_VERSION, "null", DirectionIndicatorPosition.SCREEN_EDGE),
-			new LegacyCase(CURRENT_VERSION, "\"TrUe\"", DirectionIndicatorPosition.SCREEN_EDGE),
+			new LegacyCase(CURRENT_VERSION, "true", DirectionIndicatorPosition.CROSSHAIR),
+			new LegacyCase(CURRENT_VERSION, "null", DirectionIndicatorPosition.CROSSHAIR),
+			new LegacyCase(CURRENT_VERSION, "\"TrUe\"", DirectionIndicatorPosition.CROSSHAIR),
 			new LegacyCase(OLDER_VERSION, "false", DirectionIndicatorPosition.OFF),
-			new LegacyCase(OLDER_VERSION, "true", DirectionIndicatorPosition.SCREEN_EDGE))) {
+			new LegacyCase(OLDER_VERSION, "true", DirectionIndicatorPosition.CROSSHAIR))) {
 			Path path = directory.resolve("legacy-" + index++ + ".json");
 			Files.writeString(path,
 				root(probe.version(), legacy(probe.literal())).toString(),
@@ -58,8 +58,9 @@ class DirectionIndicatorPositionMigrationTest {
 		for (BothKeysCase probe : List.of(
 			new BothKeysCase("\"OFF\"", "true", DirectionIndicatorPosition.OFF),
 			new BothKeysCase("\"CROSSHAIR\"", "{}", DirectionIndicatorPosition.CROSSHAIR),
-			new BothKeysCase("null", "false", DirectionIndicatorPosition.SCREEN_EDGE),
-			new BothKeysCase("\"SIDEWAYS\"", "{}", DirectionIndicatorPosition.SCREEN_EDGE))) {
+			new BothKeysCase("\"SCREEN_EDGE\"", "false", DirectionIndicatorPosition.SCREEN_EDGE),
+			new BothKeysCase("null", "false", DirectionIndicatorPosition.CROSSHAIR),
+			new BothKeysCase("\"SIDEWAYS\"", "{}", DirectionIndicatorPosition.CROSSHAIR))) {
 			Path path = directory.resolve("both-" + index++ + ".json");
 			Files.writeString(path,
 				root(CURRENT_VERSION, bothKeyFields(probe)).toString(),
@@ -77,8 +78,9 @@ class DirectionIndicatorPositionMigrationTest {
 	void sameVersionWithoutLegacyKeyDoesNotRewrite(@TempDir Path directory) throws IOException {
 		int index = 0;
 		for (NoLegacyCase probe : List.of(
-			new NoLegacyCase("", DirectionIndicatorPosition.SCREEN_EDGE),
-			new NoLegacyCase(position("\"OFF\""), DirectionIndicatorPosition.OFF))) {
+			new NoLegacyCase("", DirectionIndicatorPosition.CROSSHAIR),
+			new NoLegacyCase(position("\"OFF\""), DirectionIndicatorPosition.OFF),
+			new NoLegacyCase(position("\"SCREEN_EDGE\""), DirectionIndicatorPosition.SCREEN_EDGE))) {
 			Path path = directory.resolve("no-legacy-" + index++ + ".json");
 			byte[] original = clampedSafeZoneSource(probe.fields());
 			Files.write(path, original);

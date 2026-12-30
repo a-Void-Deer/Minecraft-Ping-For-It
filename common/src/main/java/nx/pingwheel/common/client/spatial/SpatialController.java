@@ -450,7 +450,7 @@ public final class SpatialController {
 		return constrainPointer(viewport, nowMillis, false);
 	}
 
-	/** Free-list Back is qualified by earned side progress, not by the corrected pointer coordinates. */
+	/** Free rechecks Back against the panel after correcting the pointer, preserving dwell while it stays inside. */
 	boolean constrainPointer(@NotNull Viewport viewport, long nowMillis, boolean retainListDwell) {
 		this.viewport = Objects.requireNonNull(viewport);
 		if (pendingReturn != null && confined(pendingReturn.target()).equals(pendingReturn.target())) {
@@ -783,11 +783,15 @@ public final class SpatialController {
 		return moveExternalPointer(deltaX, deltaY, nowMillis, false);
 	}
 
-	/** Physical list input at a resolved height. A delta round trip can lose the endpoint across zero. */
 	@NotNull Point moveExternalPointerToYWithoutTrail(double y, long nowMillis) {
-		if (!active || !activeMenu().surface || !Double.isFinite(y)) return pointer;
-		@NotNull Point next = confined(new Point(pointer.x(), y));
-		if (next.y() != pointer.y()) {
+		return moveExternalPointerToWithoutTrail(pointer.x(), y, nowMillis);
+	}
+
+	/** Physical list input at a resolved position. A delta round trip can lose the endpoint on either axis. */
+	@NotNull Point moveExternalPointerToWithoutTrail(double x, double y, long nowMillis) {
+		if (!active || !activeMenu().surface || !Double.isFinite(x) || !Double.isFinite(y)) return pointer;
+		@NotNull Point next = confined(new Point(x, y));
+		if (next.x() != pointer.x() || next.y() != pointer.y()) {
 			pointer = next;
 			activeMenu().lastMovement = nowMillis;
 		}
@@ -824,6 +828,11 @@ public final class SpatialController {
 		if (!active || !activeMenu().surface) return false;
 		alignExternalBack(focused, strokeReached);
 		return updateBack(nowMillis, physicalMovement, gestureHit);
+	}
+
+	/** Read-only view of the shared held Back return lock. */
+	boolean externalBackBlocked() {
+		return backHover.isBlocked();
 	}
 
 	/** User navigation aligns the returned parent with the unchanged pointer and arms a fresh stroke. */

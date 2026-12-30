@@ -42,7 +42,7 @@ class SpatialInventoryLocalizationTest {
 		"pingforit.inventory.group.contents",
 		"pingforit.spatial.inventory.updating",
 		"pingforit.spatial.inventory.back",
-		"pingforit.spatial.inventory.forward");
+		"pingforit.spatial.intent");
 	/** Distinct inventory states the native projection presents. */
 	private static final @NotNull @Unmodifiable List<@NotNull String> STATUS_KEYS = List.of(
 		"pingforit.spatial.inventory.updating",

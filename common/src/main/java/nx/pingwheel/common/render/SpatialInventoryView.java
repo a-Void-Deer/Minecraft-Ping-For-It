@@ -29,9 +29,19 @@ public record SpatialInventoryView(@NotNull String listKey, boolean open, @NotNu
 	@Nullable String retainedRowKey, boolean forwardAvailable, boolean selectedRowCommittable,
 	@NotNull @Unmodifiable List<@NotNull ResourceGroup> resourceGroups, @Nullable Component statusMessage,
 	@NotNull InventoryInteractionMode interactionMode, @NotNull Mapping mapping, @Nullable Buttons buttons) {
-	/** Free click navigation. Intent can still own a row across the gutter after direct selection ends. */
+	/** Free navigation. A zero radius denotes clickable frames, a positive radius denotes hover semicircles. */
 	@NotNullByDefault
-	public record Buttons(int intentIndex, boolean intentFocused, SpatialController.@Nullable DwellWindow intentDwell) {}
+	public record Buttons(int intentIndex, boolean intentFocused, SpatialController.@Nullable DwellWindow intentDwell,
+		double hoverRadius) {
+		public Buttons(int intentIndex, boolean intentFocused, SpatialController.@Nullable DwellWindow intentDwell) {
+			this(intentIndex, intentFocused, intentDwell, 0.0);
+		}
+
+		public Buttons {
+			if (!Double.isFinite(hoverRadius) || hoverRadius < 0.0)
+				throw new IllegalArgumentException("invalid inventory hover radius");
+		}
+	}
 
 	/** Session sample: a continuous row center and two signed, normalized horizontal positions. */
 	@NotNullByDefault
@@ -54,7 +64,7 @@ public record SpatialInventoryView(@NotNull String listKey, boolean open, @NotNu
 			return message == null ? label : label.append(": ").append(message);
 		}
 	}
-	/** A projection without explicit buttons keeps the original side gestures. */
+	/** Standalone projections can omit Free navigation data. */
 	public SpatialInventoryView(@NotNull String listKey, boolean open, @NotNull List<@NotNull Row> rows,
 		int selectedIndex, double windowStart, int visibleRows, boolean backLeft, @NotNull Status status,
 		double axisX, double glideBaseY, double selectedRowCenterY, @NotNull BackAffordance backAffordance,
@@ -152,11 +162,19 @@ public record SpatialInventoryView(@NotNull String listKey, boolean open, @NotNu
 	/** A negative index leaves only Back. The session owns availability, focus and the dwell clock. */
 	public @NotNull SpatialInventoryView withButtons(int intentIndex, boolean intentFocused,
 		SpatialController.@Nullable DwellWindow intentDwell) {
+		return withFreeSides(intentIndex, intentFocused, intentDwell, 0.0);
+	}
+
+	/** The session supplies the frozen entry stroke for gestures or zero for clickable frames. */
+	public @NotNull SpatialInventoryView withFreeSides(int intentIndex, boolean intentFocused,
+		SpatialController.@Nullable DwellWindow intentDwell, double hoverRadius) {
 		return new SpatialInventoryView(listKey, open, rows, selectedIndex, windowStart, visibleRows,
 			backLeft, status, axisX, glideBaseY, selectedRowCenterY, backAffordance,
 			retainedRowKey, forwardAvailable, selectedRowCommittable, resourceGroups, statusMessage, interactionMode, mapping,
-			new Buttons(intentIndex, intentFocused, intentDwell));
+			new Buttons(intentIndex, intentFocused, intentDwell, hoverRadius));
 	}
+
+	boolean clickButtons() { return free() && buttons != null && buttons.hoverRadius() == 0.0; }
 
 	public @NotNull SpatialInventoryView withInteraction(@NotNull InventoryInteractionMode mode) {
 		return new SpatialInventoryView(listKey, open, rows, selectedIndex, windowStart, visibleRows,

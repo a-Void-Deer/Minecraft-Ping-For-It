@@ -909,14 +909,12 @@ class SpatialSelectorSettingsTest {
 		assertTrue(panelLimits.contentIntentEnabled());
 		assertTrue(panelLimits.gestureSkipHoldEnabled());
 		assertEquals(100, panelLimits.gestureSkipHoldMillis());
-		assertEquals(InventoryInteractionMode.FREE, panelLimits.inventoryInteractionMode());
 	}
 
 	@Test
-	void inventoryInteractionModeDefaultsToFreeForFreshMissingNullAndUnknownValues() {
-		assertEquals(InventoryInteractionMode.FREE, SpatialSelectorSettings.DEFAULT_INVENTORY_INTERACTION_MODE);
-		assertEquals(InventoryInteractionMode.FREE, new SpatialSelectorSettings().getInventoryInteractionMode());
-		assertEquals(InventoryInteractionMode.FREE,
+	void inventoryInteractionModeDefaultsToFullMappingForFreshMissingNullAndUnknownValues() {
+		assertEquals(InventoryInteractionMode.FULL_MAPPING, new SpatialSelectorSettings().getInventoryInteractionMode());
+		assertEquals(InventoryInteractionMode.FULL_MAPPING,
 			new SpatialSelectorSettings().snapshot().inventoryInteractionMode());
 
 		for (String json : List.of(
@@ -924,18 +922,20 @@ class SpatialSelectorSettingsTest {
 			"{\"inventoryInteractionMode\":null}",
 			"{\"inventoryInteractionMode\":\"unknown\"}")) {
 			SpatialSelectorSettings settings = new Gson().fromJson(json, SpatialSelectorSettings.class);
-			assertEquals(InventoryInteractionMode.FREE, settings.getInventoryInteractionMode(), json);
-			assertEquals(InventoryInteractionMode.FREE, settings.snapshot().inventoryInteractionMode(), json);
+			assertEquals(InventoryInteractionMode.FULL_MAPPING, settings.getInventoryInteractionMode(), json);
+			assertEquals(InventoryInteractionMode.FULL_MAPPING, settings.snapshot().inventoryInteractionMode(), json);
 			settings.validate();
-			assertEquals(InventoryInteractionMode.FREE, settings.getInventoryInteractionMode(), json);
-			assertEquals(InventoryInteractionMode.FREE, settings.snapshot().inventoryInteractionMode(), json);
+			assertEquals(InventoryInteractionMode.FULL_MAPPING, settings.getInventoryInteractionMode(), json);
+			assertEquals(InventoryInteractionMode.FULL_MAPPING, settings.snapshot().inventoryInteractionMode(), json);
 		}
 
 		var settings = new SpatialSelectorSettings();
-		settings.setInventoryInteractionMode(InventoryInteractionMode.FULL_MAPPING);
-		settings.setInventoryInteractionMode(null);
+		settings.setInventoryInteractionMode(InventoryInteractionMode.FREE);
 		assertEquals(InventoryInteractionMode.FREE, settings.getInventoryInteractionMode());
 		assertEquals(InventoryInteractionMode.FREE, settings.snapshot().inventoryInteractionMode());
+		settings.setInventoryInteractionMode(null);
+		assertEquals(InventoryInteractionMode.FULL_MAPPING, settings.getInventoryInteractionMode());
+		assertEquals(InventoryInteractionMode.FULL_MAPPING, settings.snapshot().inventoryInteractionMode());
 		assertEquals("full_mapping", InventoryInteractionMode.FULL_MAPPING.toString());
 		assertEquals("free", InventoryInteractionMode.FREE.toString());
 	}
@@ -961,23 +961,24 @@ class SpatialSelectorSettingsTest {
 	}
 
 	@Test
-	void previousSnapshotConstructorFormsDefaultInventoryInteractionModeFree() {
+	void previousSnapshotConstructorsDefaultToFullMappingAndExplicitFreeIsPreserved() {
 		SpatialSelectorSettings.Snapshot previousFull = new SpatialSelectorSettings.Snapshot(18, 50, 180, 55,
 			false, 500, true, false, 25, new BigDecimal("2"), 64, 25, true, true, 100,
 			new BigDecimal("0.475"), new BigDecimal("0.825"));
-		assertEquals(InventoryInteractionMode.FREE, previousFull.inventoryInteractionMode());
+		assertEquals(InventoryInteractionMode.FULL_MAPPING, previousFull.inventoryInteractionMode());
 
 		SpatialSelectorSettings.Snapshot previousEight = new SpatialSelectorSettings.Snapshot(18, 50, 180, 55,
 			false, 500, true, false);
-		assertEquals(InventoryInteractionMode.FREE, previousEight.inventoryInteractionMode());
+		assertEquals(InventoryInteractionMode.FULL_MAPPING, previousEight.inventoryInteractionMode());
 
 		SpatialSelectorSettings.Snapshot canonical = new SpatialSelectorSettings.Snapshot(18, 50, 180, 55,
 			false, 500, true, false, 25, new BigDecimal("2"), 64, 25, true, true, 100,
 			new BigDecimal("0.475"), new BigDecimal("0.825"), new BigDecimal("0.63"),
-			true, true, InventoryInteractionMode.FULL_MAPPING, BigDecimal.ONE,
+			true, true, InventoryInteractionMode.FREE, BigDecimal.ONE,
 			BigDecimal.ONE, new BigDecimal("100"),
 			WheelControlMode.PING_KEY_ONLY, true);
-		assertEquals(InventoryInteractionMode.FULL_MAPPING, canonical.inventoryInteractionMode());
+		assertEquals(InventoryInteractionMode.FREE, canonical.inventoryInteractionMode(),
+			"a canonical snapshot carries its explicit FREE interaction mode");
 	}
 
 	private static SpatialSelectorSettings explicitSettings() {

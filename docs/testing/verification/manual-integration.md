@@ -24,8 +24,8 @@ Throughout these scenarios, **Ping** means the **Ping Location** key binding.
 
 ### Selector readability
 
-- [ ] Repeat for every [bundled locale](../../../README.md#languages) except
-  English (US) and Simplified Chinese:
+- [ ] Repeat for every bundled locale except English (US) and Simplified
+  Chinese:
   1. Switch Minecraft to the locale. Hold the ping key and open the root
      wheel and populated submenus.
   2. Move focus between entries. Look for clipped or unreadable titles,
@@ -42,30 +42,31 @@ For the inventory checks below, set **Wheel Controls** to **Ping Key Only**
 under **Controls & Gestures** → **Spatial selector gestures**. **Inventory Page
 Interaction** is under **Controls & Gestures** → **Content & inventory
 selection**. **Ping Key + Left Click** and **Left Click Only** use **Free**
-with **Back** and **Intent** buttons and are covered under
+with **Back** and **Intent** controls and are covered under
 [wheel controls](#wheel-controls).
 
 **Settings in Ping Key Only**
 
-- [x] Remove `spatialSelector.inventoryInteractionMode` from a client file
+- [ ] Remove `spatialSelector.inventoryInteractionMode` from a client file
   for this version. Launch the game. Under **Controls & Gestures** →
   **Content & inventory selection**, check that **Inventory Page Interaction**
-  shows **Free**. Read the help for the setting and both choices. Check that
-  the file still omits the key before editing or closing the screen. Closing
-  the screen can save the settings.
-- [x] Choose **Full Mapping**. Check that **Enable Intent Selection for
-  Content** retains its value. Click **Done** and check that the file contains
-  `FULL_MAPPING`. Restart and check that the dropdown shows **Full Mapping**.
-  Reset the client settings. Check for `FREE` in the file and **Free** in the
+  shows **Full Mapping**. Read the help for the setting and both choices. Check
+  that the file still omits the key before editing or closing the screen.
+  Closing the screen can save the settings.
+- [ ] Choose **Free**. Check that **Enable Intent Selection for Content**
+  retains its value. Click **Done** and check that the file contains `FREE`.
+  Restart and check that the dropdown shows **Free**. Reset the client
+  settings. Check for `FULL_MAPPING` in the file and **Full Mapping** in the
   dropdown after another restart.
-- [x] Set the three scrolling preferences to distinct values between stops in
+- [ ] Set the three scrolling preferences to distinct values between stops in
   the [client file](../../config/client.md#spatial-selector-interaction) and
-  restart. In Free, check that each caption shows the exact value and that
-  each handle rests on the nearest stop. Switch to Full Mapping and back.
+  restart. Choose **Free**. Check that each caption shows the exact value and
+  that each handle rests on the nearest stop. Switch to Full Mapping and back.
   All three sliders should disappear and return with their values intact.
-- [x] Edit each slider separately. Check Off and the midpoint of Wheel
+- [ ] Edit each slider separately. Check Off and the midpoint of Wheel
   Acceleration. Close with Done and compare the saved values with the settings
-  on the next launch. Reset the client settings and check the defaults.
+  on the next launch. Reset the client settings, then choose **Free** again
+  to check the three slider defaults.
 - [x] In another bundled language, read the mode descriptions, slider labels,
   values and help. Check that they fit. In a narrow panel, check the wheel
   hint and the number of rows found while the scan is running.
@@ -92,9 +93,9 @@ with **Back** and **Intent** buttons and are covered under
   without rebounding. If the row's center is a quarter of that height or more
   from the frame center, it should swing past center once or twice, less each
   time, before stopping. In each case, the selected row, release target and
-  gold bars in the frame borders should stay unchanged. Move the mouse or
-  turn the wheel during the settle and check that the display continues from
-  its current position.
+  selection cursor should stay unchanged. Move the mouse or turn the wheel
+  during the settle and check that the display continues from its current
+  position.
   Turn on reduced motion and repeat: the display should follow directly and
   snap after the same wait without a rebound.
 - [x] In Full Mapping, start on the first row and move down to the last.
@@ -105,11 +106,16 @@ with **Back** and **Intent** buttons and are covered under
   wheel and mouse up/down hints together, on one line when wide and separate
   without overlap when narrow. Check that no crosshair, trail or native mouse
   cursor appears.
-- [x] Move horizontally across the frame toward each button. Check that the
-  ticks stay fixed on the frame's top and bottom borders. The two gold bars
-  should move together and follow the button edges without covering the labels.
-  On a small panel, check that the ticks leave the neighboring rows clear
-  when scrolling stops.
+- [x] In Full Mapping, select a row with Intent available. Compare the color,
+  outward reach and corners of both bars with the
+  [selection cursor](../../architecture/picking/wheel.md#full-mapping-presentation).
+  Move horizontally across the frame toward each button. The bars should move
+  together and follow the button edges without covering the labels. Use compact
+  rows with a neighboring row's icon and second line of text visible. Wait for
+  the rows to settle, then move the bars horizontally past both. Check that the
+  row contents stay in place even if the tips overlap their edges.
+  Try an empty list and check for a single moving bar below the panel. Neither
+  list should show fixed ticks.
 - [x] In Full Mapping, check the
   [minimum mouse speed](../../architecture/picking/wheel.md#selecting-rows-with-the-mouse-and-scroll-wheel)
   on a list of four items. At 1× sensitivity, move down by two unscaled row
@@ -133,26 +139,33 @@ After resetting the settings, open **Controls & Gestures**:
 Use a container with several rows that offer Ping Type menus. Reopen the
 list for each check.
 
-- [x] Use a chest whose Details menu shows only Inventory and Back. To set
+- [ ] Use a chest whose Details menu shows only Inventory and Back. To set
   this up on a test server, open [Server Policy](../../UI/settings-screen.md#server-presentation-category)
   → **Entity block policy**. Turn on **Whitelist only** and allow only
-  **Inventory items**. Restore the original policy after checking both layouts.
-  1. Move diagonally up and right to enter Details. Move right and pause to
-     open Inventory. Back should be on the left and Intent on the right.
-  2. Enter Details the same way on a new visit. This time move about 10° left
-     of straight up and pause. Back and Intent should swap sides, along with
-     their progress lines and the tick rows extending to them. Only Intent
-     should have an overlapping rear frame.
+  **Inventory items**.
+  1. Enter Details at 45° (upper right). Check that Inventory and Back split
+     the circle equally. Back should face the parent menu and own the boundary
+     at 135°. Move into the Inventory half and pause. In the list, Back should
+     be on the left and Intent on the right.
+  2. Enter Details the same way, then move about 10° left of straight up and
+     pause. Back, Intent, their progress lines and the thin side guide lines
+     should stay on the same sides even though the list opened left of its
+     parent. Only Intent should have a rear frame.
+  3. Restore the original policy. Try a container with several properties or
+     groups. Inventory should take the slot containing 135° or, if that is
+     Back, the nearest other slot. Check that the other choices keep their
+     relative order and a disabled inventory choice keeps its slot. On an
+     empty list, check for Back on the left and no Intent.
 - [x] Turn off content intent and reopen the list. Push diagonally against
-  the Forward edge. The gold bars should stop at the panel edge while the
-  selection moves between rows. Intent should be absent. Reverse horizontally
-  and check that the bars respond immediately. After a wheel step, slight
-  vertical drift should leave the selection unchanged. Keep moving vertically
-  in one direction to regain control. Turn content intent back on and reopen
-  the list. Check that Intent returns.
+  the right panel edge. Both bars should stop at the panel edge while the
+  selection moves between rows. Intent should be absent. Reverse
+  horizontally and check that the bars respond immediately. After a wheel step,
+  slight vertical drift should leave the selection unchanged. Keep moving
+  vertically in one direction to regain control. Turn content intent back on
+  and reopen the list. Check that Intent returns.
 - [x] Move toward Back until you reach the entry stroke. Hold still for
   **Back-Hover Dwell** and check that you return to Details.
-- [x] Check when the Forward timer starts:
+- [x] Check when the Intent timer starts:
   1. Move toward Intent. Stop just beyond the deadzone, short of the entry
      stroke. Intent should gain focus. Wait for a full **Entry Dwell**. Both
      progress lines should stay at rest and the row menu should stay closed.
@@ -160,23 +173,34 @@ list for each check.
      line should grow. After **Entry Dwell**, the row menu should open with
      the pointer at its center.
 - [x] Release Ping directly on the selected row. Check that the row is marked.
-- [x] Reach the Forward stroke and use the wheel to select another row with
+- [x] Reach the Intent stroke and use the wheel to select another row with
   a menu during the dwell. Check that the progress line resets and the menu
   opens only after another full **Entry Dwell**.
-- [x] Turn on **Gesture Awareness**. Move horizontally to the Forward stroke
+- [x] Turn on **Gesture Awareness**. Move horizontally to the Intent stroke
   and wait for the minimum focus interval. Before **Entry Dwell** finishes,
   [turn straight down](../../architecture/picking/wheel.md#moving-toward-back-or-forward).
   The menu should open early. The pointer should be as far below the center
   as you moved down from the corner.
   On separate visits, continue straight on the same slope or reverse along
   a horizontal path. Neither movement should open the menu early.
-- [x] Open the row menu. Check that the list's Intent title, tick rows and
-  gold bars disappear and the radial menu follows the usual pointer and
-  follower hiding rules. Go Back and check that the list hides the pointer
-  again and restores the same window, selection and frame.
+- [ ] Open the row menu. Check that the list's Intent title, selection cursor
+  and side guide lines disappear and the radial menu follows the usual pointer
+  and follower hiding rules. Check that the row menu opens directly right of
+  the fixed selection frame at the same height. Go Back and check that the list
+  hides the pointer again and restores the same window, selection, frame,
+  cursor and guide lines.
 
 **Free in Ping Key Only**
 
+Switch **Inventory Page Interaction** to **Free**. Keep **Gesture Awareness**
+off for the hover checks.
+
+- [ ] With content intent off, move beyond each panel edge and then up and
+  down. Repeat with one fast diagonal move. The pointer should follow the
+  vertical movement in both cases. Approach the middle of Back directly,
+  then on another visit move far beyond its arc and come back to the same
+  point. Both approaches should return after the same time inside the arc.
+  Check that the right side has no Intent title or arc.
 - [x] Check that the pointer moves with the opening panel and starts in the
   middle. Release immediately and check that the highlighted item or fluid
   was marked. Repeat with a single row. The pointer should land on that row
@@ -186,19 +210,60 @@ list for each check.
   with every row visible. This time the wheel should leave the target alone.
   On another visit, turn the wheel and immediately move the pointer vertically
   before releasing Ping. Check that the highlight follows the pointer.
-- [x] With content intent enabled, move sideways from an item to open its
-  menu. Repeat with a fluid. On separate visits, release just outside the
-  panel before the menu opens, above the rows, below them and over Back.
-  Check that none of those releases creates a Ping. Back focus should also
-  suppress manual wheel input.
-- [x] Release over the scrollbar. Repeat over the same narrow strip when all
-  rows fit. Neither release should create a Ping. When Forward is on the
-  right, move from a row across the scrollbar and into that row's menu.
-- [x] Point to a partly visible row. Repeat by scrolling until part of a row
-  reaches the stationary pointer. In both cases the list should move just far
-  enough to show the entire row in 200 ms. Release halfway through and check
-  that the row was marked. On separate visits, move away or turn the wheel
-  again to interrupt the motion. Opening the row menu should finish it.
+- [ ] With content intent enabled, point at a whole row with a menu and move
+  right off it, across the scrollbar and past the right panel edge. The row
+  should remain the Intent candidate and show its Intent frame. Check that
+  moving just beyond the panel edge inside the outward semicircle starts Entry
+  Dwell without a deadzone step, that a corner outside the curved arc does not
+  focus, and that the panel edge itself holds no focus. Moving vertically on
+  the right should keep the same candidate and keep vertical movement free.
+  Leaving the arc should reset the dwell. Return to the arc and complete a
+  fresh Entry Dwell. Check that the row menu opens with the pointer at its
+  center. Repeat with a fluid.
+- [ ] At the upper scroll limit, move from the first row into its Intent arc
+  and up above the rows. Stay inside the arc. Dwell should continue while the
+  list cannot move. Repeat at the lower limit with the last row. On separate
+  visits, check that actual edge scrolling and manual wheel input each clear
+  the candidate and dwell.
+- [ ] On separate visits, release Ping inside the Intent semicircle before the
+  menu opens, above or below the rows, over Back or elsewhere outside the panel.
+  None of these releases should create a Ping.
+- [ ] Move toward the left panel edge at its midpoint height. Just outside the
+  edge inside the outward semicircle, Back should focus and show its title
+  frame, dwell line and emphasized semicircle background without a deadzone
+  step. The panel edge and inward side should not. Moving vertically inside
+  the arc should keep the dwell running. Leaving should reset it, and
+  re-entering should require a fresh full dwell. Check that Back focus
+  suppresses manual wheel input. Complete the dwell and check that the wheel
+  returns one level to Details without moving the pointer.
+- [ ] Start a dwell and resize the window. If the pointer stays in the same
+  semicircle, check that the original deadline holds. On a fresh visit, start
+  outside the semicircle and resize until it covers the pointer. The dwell
+  should start only after you move the pointer. At the screen edge, check that
+  the pointer can stay still and complete an existing dwell.
+- [ ] Turn on **Gesture Awareness** with a row's Intent available on the right.
+  Move horizontally past the right arc. Entry Dwell should clear. Once the
+  minimum focus interval from crossing the panel edge has elapsed, turn up or
+  down far enough to open the menu. It should carry the full movement since the corner as the
+  pointer's offset from the menu center. Continuing straight or reversing
+  slightly should not open it early. Clipped travel at the screen edge should
+  not complete a missing approach or turn distance. Move diagonally down to
+  the screen edge in one motion or small steps. Continue in the same direction.
+  Neither side should treat that straight movement as a turn.
+- [ ] Release over the scrollbar. Repeat over the same narrow strip when all
+  rows fit. Neither release should create a Ping. Move from a row across the
+  scrollbar into the Intent semicircle and hold for Entry Dwell: the same row
+  should open its menu.
+- [ ] Turn **Reduce Selector Motion** off. Point to a partly visible row.
+  Repeat by scrolling until part of a row reaches the stationary pointer.
+  Use separate visits for these checks:
+  1. Release Ping halfway through the reveal. Check that the row is marked.
+  2. Move off the row or turn the wheel to interrupt the motion. Leaving early
+     should not open Intent even after the old reveal deadline.
+  3. Stay on the row. The list should move just far enough to show the entire
+     row in 200 ms. Intent should have no arc, frame or progress until then.
+     Check that it appears beside the whole row and opens the menu at the
+     row's final height.
 - [x] Turn on reduced motion. A partly visible row should come fully into view
   immediately. Try scrolling slowly with a touchpad near the first and last
   visible rows. Compare the selection with a mouse wheel over the same distance.
@@ -227,10 +292,15 @@ list for each check.
 - [x] Open the menu for the last visible row. Shrink the window so one fewer
   row fits, then go Back. The pointer should return to the same entry. Leave
   it still and check that the list stays put.
+- [ ] Open a row's Ping Type menu from Free, then repeat with a fluid. Check
+  that the menu opens directly right of the selected row at the same height
+  with the usual horizontal clearance, that Back points left and returns to
+  that row, and that the row stays level through resizing. Back in a scrollable
+  list, check that the footer shows only the wheel hint and dims it over Back.
 
 ### Wheel controls
 
-Use a development client. None of these scenarios has been exercised yet.
+Use a development client.
 The control rules live under [Wheel Controls](../../architecture/picking/wheel.md#opening-and-selection),
 [radial clicks](../../architecture/picking/wheel.md#radial-clicks) and
 [inventory buttons](../../architecture/picking/wheel.md#inventory-buttons).
@@ -397,32 +467,46 @@ The control rules live under [Wheel Controls](../../architecture/picking/wheel.m
   Back-Hover Dwell, and show Back and Intent progress in the inventory. With
   that switch off, and always in **Left Click Only**, dwell should neither
   enter nor return. Check that no progress lines appear, including resting ends
-  and the lines on Back, breadcrumbs, departing frames or inventory buttons. Enterable
-  choices and the Intent button should keep their rear frame. Clicks should
-  still navigate in both **Ping Key + Left Click** and **Left Click Only**,
-  while only **Left Click Only** confirms from a click.
+  and the lines on Back, breadcrumbs, departing frames or inventory controls.
+  Enterable choices and the Intent button should keep their rear frame. Clicks
+  should still navigate in both **Ping Key + Left Click** and **Left Click
+  Only**, while only **Left Click Only** confirms from a click.
 - [x] In **Ping Key + Left Click** and **Left Click Only**, open **Details**
   and enter the inventory list. Inventory Page Interaction should be **Free**
   and Back should sit outside the midpoint of the left panel edge. Check it on
   an empty list and when Details is on the right. Clicking a row should confirm
   only in **Left Click Only**. In **Ping Key + Left Click**, clicking a row
   should not mark it and releasing Ping should mark it. With **Enable Intent Selection
-  for Content** on, point at a row with a menu. Intent should sit outside the
-  right edge beside that row. Move straight from the row across the scrollbar
-  to Intent and check that the same row remains its target. Click Back and
-  Intent and check that each moves one level. A button, the gap beside a row,
-  the header and the footer should not submit a row. In **Ping Key + Left
-  Click**, releasing Ping over one of those places should close without a
-  mark. In **Left Click Only**, clicking empty space should leave the list
-  open.
-- [x] In **Ping Key + Left Click** with **Allow Hover to Open Submenus** on,
+  for Content** on, point at a row with a menu. Intent should sit outside
+  the right edge beside that row. Move straight from the row
+  across the scrollbar to Intent and check that the same row remains its
+  target. Click Back and Intent and check that each moves one level. A button,
+  the gap beside a row, the header and the footer should not submit a row. In
+  **Ping Key + Left Click**, releasing Ping over one of those places should
+  close without a mark. In **Left Click Only**, clicking empty space should
+  leave the list open.
+- [ ] In both click modes, turn **Reduce Selector Motion** off and point at a
+  partly visible row with an available menu. Repeat on separate visits:
+  1. Confirm halfway through the reveal. Release Ping in **Ping Key + Left
+     Click** or click the row in **Left Click Only**.
+  2. Move away before the reveal finishes. Intent should remain unavailable
+     even after the old deadline.
+  3. Wait on the row until the reveal finishes. Only then should Intent appear
+     and accept clicks. Check that its frame is centered on the whole row and
+     only Intent has a rear frame. The scrollable list's footer should show
+     only the wheel hint.
+- [ ] In **Ping Key + Left Click** with **Allow Hover to Open Submenus** on,
   let Back and Intent complete their dwell on separate visits. Both should
-  show progress and trigger. On fresh visits, scroll over each button before
-  its dwell completes. In a list with more rows to show, the list should scroll, and
-  the Intent candidate and button progress should clear. Point at a row and
-  then at its Intent button to restore them. Repeat over a partly visible row,
-  including automatic edge scrolling while over its Intent button, and after
-  revoking a row's last allowed Ping Type. No stale row or hover should act.
+  show progress and trigger. On fresh visits, scroll over Intent before its
+  dwell completes. The Intent candidate and progress should clear and require
+  fresh row contact. Scroll over Back: it should stay focused and start a
+  fresh dwell, while automatic edge scrolling over Back should clear its
+  progress and keep focus until a full dwell after scrolling stops. Scroll
+  down until at least one row is hidden above the first fully visible row.
+  If that row's Intent button extends above the rows, start edge scrolling there.
+  The first scroll should clear that candidate even if the pointer still lies
+  over its former button. Revoke a row's last allowed Ping Type while hovering
+  over Intent, then restore it. Check that you must point at the row again.
 - [x] Now turn **Allow Hover to Open Submenus** off in **Ping Key + Left
   Click**, and also check **Left Click Only**. No progress line or resting
   ends should be present. Resting on Back or Intent should not automatically
@@ -600,10 +684,13 @@ available, cover Windows, macOS with high DPI, and Linux on X11 and Wayland.
 
 ### Wheel Back progress and ice
 
-- [x] Compare radial and inventory-list Back before and after the entry
-  stroke. Check that Back stays in place and its two-ended line grows only
-  after the stroke, then withdraws smoothly on moving back inside. List Back
-  never freezes. See
+- [ ] Compare radial and inventory-list Back. In radial menus and Full
+  Mapping, check that Back stays in place and its two-ended line grows only
+  after the entry stroke, then withdraws smoothly on moving back inside. In
+  Ping Key Only Free, check that Back focuses just outside the left panel edge
+  inside its outward semicircle, grows its line through Back-Hover Dwell,
+  keeps the timer running during movement inside the arc and resets when
+  leaving. List Back never freezes. See
   [Back-hover return state](../../architecture/picking/wheel.md#back-hover-return-state).
 - [x] Turn into a child wheel. Within the protection window, first approach
   Back outside its centerline safe band but inside its sector. Watch the ice
@@ -1083,7 +1170,7 @@ After each server duration or frequency change, return to the overview, press
 - [x] Use the [Sable refresh setup](#sable-sampling-and-refresh) to refresh an
   external marker. The refresh should add no line. Leave this check pending
   if no external provider is available.
-- [x] Set the clients to different [languages](../../../README.md#languages).
+- [x] Set the clients to different bundled languages.
   Send a fresh ping in each [New Year window](../../architecture/markers/easter-eggs.md#new-year)
   and repeat pings outside those windows until both
   [fallback](../../architecture/markers/easter-eggs.md#fallback) scripts have
@@ -1220,6 +1307,11 @@ modes and sizes.
 
 #### Modes, bearings and help
 
+- [ ] Check that **Off-Screen Target Pointer Position** shows `Crosshair`
+  and that the radius slider is visible. Repeat after upgrading from the
+  [old switch](../../config/client.md#direction-indicator-safe-area): close
+  the client, remove `directionIndicatorPosition` from `pingforit.json`, set
+  `directionIndicatorVisible` to `true` and restart.
 - [x] Set **Off-Screen Target Pointer Position** to `Off`, `Crosshair`, and
   `Screen Edge` with both mouse and keyboard focus. Check that the controls
   below the position row expose no slider for `Off`, the radius for

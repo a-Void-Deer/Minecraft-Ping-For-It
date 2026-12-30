@@ -96,8 +96,8 @@ class EasterEggSelectorTest {
 		"OFF,                 0,    NONE",
 		"SELDOM,              0,    NEW_YEAR_LATE",
 		"SELDOM,              1,    NONE",
-		"MORE_OFTEN,          24,   NEW_YEAR_LATE",
-		"MORE_OFTEN,          25,   NONE",
+		"MORE_OFTEN,          74,   NEW_YEAR_LATE",
+		"MORE_OFTEN,          75,   NONE",
 		"REALLY,              1499, NEW_YEAR_LATE",
 		"REALLY,              1500, NONE",
 		"_DEBUG_FORCE_ALWAYS, 9999, NEW_YEAR_LATE"

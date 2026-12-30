@@ -26,7 +26,6 @@ public record SpatialInventoryLayout(double windowStart, int count, double cente
 	static final int SCROLL_GUTTER = 6;
 	static final @NotNull String SCROLL_HINT = "pingforit.spatial.inventory.scroll_hint";
 	static final @NotNull String MOUSE_HINT = "pingforit.spatial.inventory.mouse_hint";
-	static final @NotNull String FORWARD = "pingforit.spatial.inventory.forward";
 	static final @NotNull String BACK = "pingforit.spatial.inventory.back";
 	static final @NotNull String INTENT = "pingforit.spatial.intent";
 	private static final double BUTTON_GAP = SpatialOverlayRenderer.NODE_TEXT_INSET;
@@ -88,13 +87,31 @@ public record SpatialInventoryLayout(double windowStart, int count, double cente
 			sizes.backWidth(), sizes.height());
 	}
 
-	/** Center on the exposed part of the global row. A missing row has no hittable rectangle. */
+	/** An incomplete Free row has no Intent center, even when its opacity rounds to one. */
+	public double intentCenterY(int rowIndex) {
+		return rowIndex >= windowStart && rowIndex + 1.0 - count <= windowStart ? rowCenterY(rowIndex) : Double.NaN;
+	}
+
 	public @NotNull Button intentButton(@NotNull ButtonSizes sizes, int rowIndex) {
-		double y = rowCenterY(rowIndex);
-		double half = rowHeight * rowScale(rowIndex) / 2;
-		double visibleCenter = (Math.max(rowsTop(), y - half) + Math.min(rowsBottom(), y + half)) / 2;
-		return new Button(centerX + (width + sizes.intentWidth()) / 2 + BUTTON_GAP, visibleCenter,
+		return new Button(centerX + (width + sizes.intentWidth()) / 2 + BUTTON_GAP, intentCenterY(rowIndex),
 			sizes.intentWidth(), sizes.height());
+	}
+
+	/** Free hover starts strictly outside the panel. The arc belongs to the zone, the diameter does not. */
+	@NotNullByDefault
+	public record SideZone(double centerX, double centerY, double radius, boolean left) {
+		public boolean contains(double x, double y) {
+			return (left ? x < centerX : x > centerX) && Double.isFinite(radius)
+				&& Math.hypot(x - centerX, y - centerY) <= radius;
+		}
+	}
+
+	public @NotNull SideZone backZone(double radius) {
+		return new SideZone(centerX - width / 2.0, centerY, radius, true);
+	}
+
+	public @NotNull SideZone intentZone(int rowIndex, double radius) {
+		return new SideZone(centerX + width / 2.0, intentCenterY(rowIndex), radius, false);
 	}
 
 	/** Shared unanimated metrics for input, row capacity and paint, in scaled GUI pixels. */
@@ -156,7 +173,7 @@ public record SpatialInventoryLayout(double windowStart, int count, double cente
 	 * Measure all bounded discovered rows, not the moving window or selection.
 	 * Prepared display text/icon metadata is detached once by the presentation
 	 * owner; this pass only reads it and font widths, never item/world providers.
-	 * Reserving the largest position label and both footer slots keeps scrolling,
+	 * Reserving the largest position label and the mode's footer hints keeps scrolling,
 	 * Back focus and item retention from changing the panel's width.
 	 */
 	public static @NotNull Metrics measure(@NotNull SpatialInventoryView view, double guiWidth, double guiHeight,
@@ -191,7 +208,6 @@ public record SpatialInventoryLayout(double windowStart, int count, double cente
 		if (attempt != null) attempt.plan(WheelRenderAttempt.Stage.INVENTORY_LAYOUT);
 		double naturalWidth = 0.0;
 		int gutter = reservedGutter(view);
-		boolean buttonMode = view != null && view.buttons() != null;
 		if (view != null) {
 			if (!view.resourceGroups().isEmpty()) naturalWidth = widths.applyAsInt(view.groupSummary()) * textScale + 80;
 			int total = view.rows().size();
@@ -201,10 +217,9 @@ public record SpatialInventoryLayout(double windowStart, int count, double cente
 				naturalWidth = Math.max(naturalWidth, 8.0 + widths.applyAsInt(view.statusMessage()) * textScale);
 			else if (statusKey != null)
 				naturalWidth = Math.max(naturalWidth, 8.0 + widths.applyAsInt(Component.translatable(statusKey)) * textScale);
-			// Click navigation has no side-stroke hint, even before the first row arrives.
-			int action = buttonMode ? 0 : widths.applyAsInt(Component.translatable(view.free() ? FORWARD : MOUSE_HINT));
-			int hint = widths.applyAsInt(Component.translatable(SCROLL_HINT));
-			naturalWidth = Math.max(naturalWidth, (buttonMode ? 8.0 : 12.0) + (action + (double) hint) * textScale);
+			int mouse = view.free() ? 0 : widths.applyAsInt(Component.translatable(MOUSE_HINT));
+			int wheel = widths.applyAsInt(Component.translatable(SCROLL_HINT));
+			naturalWidth = Math.max(naturalWidth, (view.free() ? 8.0 : 12.0) + (mouse + (double) wheel) * textScale);
 			if (discovering)
 				naturalWidth = Math.max(naturalWidth, 8.0 + widths.applyAsInt(position(-1, total, true)) * textScale);
 			for (int index = 0; index < total; index++) {
@@ -228,7 +243,7 @@ public record SpatialInventoryLayout(double windowStart, int count, double cente
 		}
 		int groupLines = view == null || view.resourceGroups().isEmpty() ? 2 : 1 + view.resourceGroups().size();
 		return measure(guiWidth, guiHeight, fontLineHeight, textScale, maxWidthFraction, maxHeightFraction, naturalWidth,
-			Math.max(2, groupLines), gutter, view != null && !view.free(), buttonMode ? widths : null);
+			Math.max(2, groupLines), gutter, view != null && !view.free(), view != null && view.clickButtons() ? widths : null);
 	}
 
 	static @NotNull Component position(int index, int total, boolean discovering) {

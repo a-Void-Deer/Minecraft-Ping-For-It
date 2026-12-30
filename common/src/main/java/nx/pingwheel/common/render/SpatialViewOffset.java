@@ -40,6 +40,26 @@ public final class SpatialViewOffset {
 	}
 
 	/**
+	 * Change controller coordinates, not screen position, before aiming at the
+	 * returned parent. Keep a live pan intact unless its raw sample was displaced
+	 * by a constrained landing. In that case re-aim from the actual displayed point
+	 * even if the old target was already the list (a paint-only item visit).
+	 */
+	void rebase(double dx, double dy, double displayedX, double displayedY) {
+		if (!hasValue || currentX != displayedX || currentY != displayedY) {
+			fromX = toX = displayedX;
+			fromY = toY = displayedY;
+			hasValue = true;
+		}
+		currentX = displayedX - dx;
+		currentY = displayedY - dy;
+		fromX -= dx;
+		fromY -= dy;
+		toX -= dx;
+		toY -= dy;
+	}
+
+	/**
 	 * Aims so the given controller-space origin projects onto the GUI center.
 	 * The first aim and reduced motion snap; any later aim starts from the
 	 * currently displayed translation.

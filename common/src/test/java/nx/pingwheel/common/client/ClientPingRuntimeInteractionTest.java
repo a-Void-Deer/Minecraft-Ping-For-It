@@ -601,6 +601,9 @@ class ClientPingRuntimeInteractionTest {
 
 	private static @NotNull Fixture openSystemCursorItemMenu() {
 		@NotNull Fixture f = openSystemCursorList();
+		SpatialInventoryView.@Nullable Buttons buttons = f.snapshot().inventoryView().buttons();
+		assertNotNull(buttons);
+		assertEquals(0.0, buttons.hoverRadius(), "system cursor clicks use the button frame");
 		SpatialInventoryLayout.@NotNull Button intent = f.listPanel().intentButton(SpatialInventoryLayout.ButtonSizes.DEFAULT, 2);
 		f.pointSystemCursor(f.snapshot().viewport(), intent.centerX(), intent.centerY());
 		NativeSelectorInput.@NotNull CursorRead position = java.util.Objects.requireNonNull(f.access.cursor);
@@ -623,21 +626,29 @@ class ClientPingRuntimeInteractionTest {
 		return rows;
 	}
 
-	private static @NotNull Fixture openFreeK2ItemMenu(long time) {
-		return openFreeK2ItemMenu(freeEdgeFixture(), time);
+	private static @NotNull Fixture openFreeK2ItemMenu() {
+		return openFreeK2ItemMenu(freeEdgeFixture());
 	}
 
-	/** Opens the centered k2 row menu from its Forward side. */
-	private static @NotNull Fixture openFreeK2ItemMenu(@NotNull Fixture f, long time) {
+	/** Dwell just outside the right edge at the selected row's height, not the panel midpoint. */
+	private static @NotNull Fixture openFreeK2ItemMenu(@NotNull Fixture f) {
 		f.openListRows(itemMenuRowsWithK2());
 		assertEquals("ITEM:k2", f.snapshot().inventory().selectedKey());
 		@NotNull SpatialInventoryLayout panel = f.listPanel();
-		double forward = f.snapshot().inventoryView().backLeft() ? 1 : -1;
-		f.move(forward * (panel.width() / 2 + 1), 0, time);
+		double rowY = panel.rowCenterY(f.snapshot().inventory().selectedIndex());
+		long time = f.now + 50;
+		f.moveToListY(rowY, time);
+		double x = panel.centerX() + panel.width() / 2 + f.snapshot().settings().stroke() / 2.0;
+		f.move((x - java.util.Objects.requireNonNull(f.snapshot().radial().pointer()).x()) / f.sensitivity(), 0, time);
 		assertFalse(f.snapshot().inventoryView().selectedRowCommittable());
-		f.move(forward * f.snapshot().settings().stroke(), 0, time + 10);
+		SpatialInventoryView.@Nullable Buttons buttons = f.snapshot().inventoryView().buttons();
+		assertNotNull(buttons);
+		assertEquals(f.snapshot().settings().stroke(), buttons.hoverRadius());
+		assertTrue(buttons.intentFocused());
+		f.frame(time + f.snapshot().settings().dwellMillis(), true);
 		assertTrue(f.snapshot().radial().menus().getLast().menuId().contains(":item:"));
 		assertEquals("ITEM:k2", f.snapshot().inventoryView().retainedRowKey());
+		assertEquals(rowY, f.menu().origin().y(), 1e-9);
 		return f;
 	}
 
@@ -2422,12 +2433,13 @@ class ClientPingRuntimeInteractionTest {
 		f.inventoryUpdate(320, 10, 2, 2, itemMenuRowsWithK2());
 		assertTrue(f.runtime.onMouseScroll(1, 1, 0));
 		assertNotEquals(center, f.menu().origin(), "the refreshed panel shifted the retained row menu");
-		assertItemFocus(f, "attention");
+		// The old center lies due right of the new one. With Back at 270°, Danger starts at 90°.
+		assertItemFocus(f, "danger");
 		f.click(330);
 		assertTrue(f.selects().isEmpty()); assertTrue(f.validations.isEmpty());
 		assertEquals("ITEM:k2", f.snapshot().inventoryView().retainedRowKey());
 		f.paint(); f.click(340);
-		assertRefreshedItem(f, "attention");
+		assertRefreshedItem(f, "danger");
 	}
 
 	@Test void unconsumedListMovementCannotRearmDetailsOnTheFrameThatRevokesInventory() {
@@ -2755,11 +2767,11 @@ class ClientPingRuntimeInteractionTest {
 
 	@Test void freeRemovedItemMenuReleaseClosesWithoutSubmittingTheListRowUnderThePointer() {
 		ClientConfig.HANDLER.getConfig().getSpatialSelector().setContentIntentEnabled(true);
-		@NotNull Fixture f = openFreeK2ItemMenu(690);
+		@NotNull Fixture f = openFreeK2ItemMenu();
 		long request = f.request();
-		holdFreeItemMenuBack(f, 710);
-		f.inventoryUpdate(800, 10, 2, 2, itemMenuRowsWithoutK2());
-		f.release(800);
+		holdFreeItemMenuBack(f, f.now + 20);
+		f.inventoryUpdate(f.now + 90, 10, 2, 2, itemMenuRowsWithoutK2());
+		f.release(f.now);
 		assertTrue(f.selects().isEmpty(), "the release cannot submit k3 after its k2 row menu disappeared");
 		f.assertInventoryExit(request, null);
 		assertTrue(f.creates().isEmpty());
@@ -2767,23 +2779,23 @@ class ClientPingRuntimeInteractionTest {
 
 	@Test void freeItemMenuBackReleaseStillCancelsAndLeafReleaseStillSubmitsAfterRefresh() {
 		ClientConfig.HANDLER.getConfig().getSpatialSelector().setContentIntentEnabled(true);
-		@NotNull Fixture back = openFreeK2ItemMenu(690);
+		@NotNull Fixture back = openFreeK2ItemMenu();
 		long backRequest = back.request();
-		holdFreeItemMenuBack(back, 710);
-		back.release(800);
+		holdFreeItemMenuBack(back, back.now + 20);
+		back.release(back.now + 90);
 		back.assertInventoryExit(backRequest, null);
 		assertTrue(back.creates().isEmpty());
 
-		@NotNull Fixture leaf = openFreeK2ItemMenu(690);
+		@NotNull Fixture leaf = openFreeK2ItemMenu();
 		long leafRequest = leaf.request();
 		@NotNull String action = leaf.menu().choices().stream()
 			.filter(choice -> !choice.back() && !choice.disabled()).findFirst().orElseThrow().id();
-		leaf.focus(action, 710);
+		leaf.focus(action, leaf.now + 20);
 		assertEquals(action, leaf.menu().focusId());
 		@NotNull List<InventoryS2CPacket.@NotNull Entry> refreshed = new ArrayList<>(itemMenuRowsWithK2());
 		refreshed.set(2, row("k2", 777));
-		leaf.inventoryUpdate(800, 10, 2, 2, refreshed);
-		leaf.release(800);
+		leaf.inventoryUpdate(leaf.now + 90, 10, 2, 2, refreshed);
+		leaf.release(leaf.now);
 		leaf.assertInventoryExit(leafRequest, "k2");
 		assertTrue(leaf.creates().isEmpty());
 	}
@@ -2815,12 +2827,13 @@ class ClientPingRuntimeInteractionTest {
 			settings.setDeadzone(20);
 			@NotNull Fixture f = freeEdgeFixture();
 			f.access.panelWidth = initialWidth;
-			openFreeK2ItemMenu(f, 690);
+			openFreeK2ItemMenu(f);
 			long request = f.request();
+			long refreshAt = f.now + 110;
 			assertEquals(f.menu().origin(), f.snapshot().radial().pointer());
 			assertNull(f.menu().focusId());
 			if (dx != 0 || dy != 0) {
-				f.move(dx, dy, 710);
+				f.move(dx, dy, f.now + 20);
 				assertItemFocus(f, "request");
 			}
 
@@ -2831,16 +2844,16 @@ class ClientPingRuntimeInteractionTest {
 				if (view.rows().stream().anyMatch((SpatialInventoryView.@NotNull Row row) -> "ITEM:replacement".equals(row.key())))
 					f.access.panelWidth = refreshedWidth;
 			};
-			f.inventoryUpdate(800, 10, 2, 2, refreshed);
+			f.inventoryUpdate(refreshAt, 10, 2, 2, refreshed);
 			assertTrue(f.inventory.selectable(request).contains(new ClientInventory.PreviewEntryReference(request, 10, 2, "k2")),
 				"the same item remains selectable under its new reference");
 			if (before == BeforeItemRelease.INTERACTION_FRAME) {
-				f.frame(800, true);
+				f.frame(refreshAt, true);
 				assertItemFocus(f, "attention");
 			} else if (before == BeforeItemRelease.REVOKE_REQUEST) {
 				bind.invoke(chest, original); // Keep the row and Attention, but remove the chest-only annotations.
 			}
-			f.release(801);
+			f.release(refreshAt + 1);
 			assertEquals(request, f.request());
 			return f;
 		} finally {
@@ -2868,17 +2881,18 @@ class ClientPingRuntimeInteractionTest {
 
 	@Test @ResourceLock(Resources.GLOBAL)
 	void freeItemMenuReleaseOnRequestCannotChangeAnnotationWhenPreviewWidens() throws ReflectiveOperationException {
-		assertRefreshedItem(releaseFreeChestMenu(160, 220, 50, -20, BeforeItemRelease.NO_FRAME), "request");
+		// Widening shifts the origin 30 right: (50, -30) in Request becomes (20, -30) in Attention.
+		assertRefreshedItem(releaseFreeChestMenu(160, 220, 50, -30, BeforeItemRelease.NO_FRAME), "request");
 	}
 
 	@Test @ResourceLock(Resources.GLOBAL)
 	void freeItemMenuReleaseUsesTheNewFocusAfterAnEarlierFrameWidensPreview() throws ReflectiveOperationException {
-		assertRefreshedItem(releaseFreeChestMenu(160, 220, 50, -20, BeforeItemRelease.INTERACTION_FRAME), "attention");
+		assertRefreshedItem(releaseFreeChestMenu(160, 220, 50, -30, BeforeItemRelease.INTERACTION_FRAME), "attention");
 	}
 
 	@Test @ResourceLock(Resources.GLOBAL)
 	void freeItemMenuReleaseCannotSubstituteAnotherAnnotationWhenRequestIsRevoked() throws ReflectiveOperationException {
-		@NotNull Fixture f = releaseFreeChestMenu(160, 220, 50, -20, BeforeItemRelease.REVOKE_REQUEST);
+		@NotNull Fixture f = releaseFreeChestMenu(160, 220, 50, -30, BeforeItemRelease.REVOKE_REQUEST);
 		f.assertInventoryExit(f.request(), null);
 		assertTrue(f.creates().isEmpty());
 	}
@@ -3063,6 +3077,67 @@ class ClientPingRuntimeInteractionTest {
 		assertTrue(f.runtime.selectorSnapshot().isEmpty());
 	}
 
+	private static @NotNull Fixture mappedItemBeforeBackReturn() throws ReflectiveOperationException {
+		@NotNull SpatialSelectorSettings settings = ClientConfig.HANDLER.getConfig().getSpatialSelector();
+		settings.setInventoryInteractionMode(InventoryInteractionMode.FULL_MAPPING);
+		settings.setContentIntentEnabled(true);
+		settings.setStroke(64);
+		settings.setDeadzone(20);
+		settings.setReduceMotion(false);
+		@NotNull Fixture f = new Fixture();
+		@NotNull RecordingWheelGraphics graphics = new RecordingWheelGraphics();
+		@NotNull Font font = RecordingWheelGraphics.markerFont();
+		f.access.font = () -> font;
+		int width = graphics.guiWidth(), height = graphics.guiHeight();
+		f.access.frame = new NativeSelectorInput.Frame(1, 2 * width, 2 * height, width, height, true, true);
+		f.openListRows(stoneRows(3));
+		// Give the headless input port the same panel width as the real painter.
+		SpatialOverlayRenderer.@NotNull Style style = f.access.selectorStyle;
+		f.access.panelWidth = (int) SpatialInventoryLayout.measureForInput(f.snapshot().inventoryView(), width, height,
+			font.lineHeight, style.inventoryTextScale(), style.inventoryMaxWidthFraction(), style.inventoryMaxHeightFraction(), font::width).width();
+		f.frame(f.now + 250, true);
+		f.scroll(-1, f.now + 1);
+		f.move(f.access.panelWidth / 2.0 + settings.getStroke() + 1, 0, f.now + 1);
+		f.frame(f.now + FIXTURE_DWELL_MILLIS, true);
+		f.runtime.drawSelector(graphics);
+		f.frame(f.now + 250, true);
+		// From the centered item menu, hold Back 40 pixels from the left edge.
+		f.move(40 - width / 2.0, 0, f.now + 1);
+		f.frame(f.now + FIXTURE_BACK_DWELL_MILLIS - 1, true);
+		f.runtime.drawSelector(graphics);
+		return f;
+	}
+
+	private static double projectedListAxisX(SpatialSelectorSession.@NotNull Snapshot state) {
+		SpatialController.@NotNull Viewport view = java.util.Objects.requireNonNull(state.viewport());
+		return view.centerX() + view.viewX() + state.inventory().axisX();
+	}
+
+	@Test void fullMappingMotionImmediatelyAfterBackUsesThePaintedListAxis() throws ReflectiveOperationException {
+		@NotNull Fixture f = mappedItemBeforeBackReturn();
+		long request = f.request();
+		SpatialSelectorSession.@NotNull Snapshot painted = f.snapshot();
+		assertEquals("ITEM:row1", painted.inventoryView().retainedRowKey());
+		assertNotNull(painted.radial().dwellWindow());
+		double panelX = projectedListAxisX(painted);
+		double travel = 65;
+		assertTrue(travel < panelX && travel < f.access.panelWidth / 2.0, "the whole movement fits inside the visible panel");
+
+		// The first callback completes Back. No frame or snapshot may repair its viewport before the second.
+		long due = f.now + 1;
+		f.move(-1, 0, due);
+		f.move(-travel, 0, due);
+		SpatialSelectorSession.@NotNull Snapshot returned = f.snapshot();
+		f.release(due);
+		double pointerX = java.util.Objects.requireNonNull(returned.radial().pointer()).x();
+		assertAll(
+			() -> assertEquals(panelX, projectedListAxisX(returned), 1e-8, "no frame has advanced the return pan"),
+			() -> assertEquals(-travel, pointerX - returned.inventory().axisX(), 1e-8, "the old viewport must not clip list motion"),
+			() -> assertEquals(0.0, returned.inventoryView().mapping().sideProgress(), 1e-8, "no exterior travel"),
+			() -> assertFalse(returned.inventoryView().backAffordance().focused()),
+			() -> f.assertInventoryExit(request, "row1"));
+	}
+
 	@ParameterizedTest @ValueSource(booleans = {false, true})
 	void fullMappingReleaseAtForwardUsesTheNewRowUntilTheRestartedDwellOpensItsMenu(boolean completeDwell) {
 		@NotNull SpatialSelectorSettings settings = ClientConfig.HANDLER.getConfig().getSpatialSelector();
@@ -3075,8 +3150,7 @@ class ClientPingRuntimeInteractionTest {
 		f.openListRows(stoneRows(3));
 		long request = f.request();
 		assertEquals("ITEM:row0", f.snapshot().inventory().selectedKey());
-		double forward = f.snapshot().inventoryView().backLeft() ? 1 : -1;
-		f.move(forward * (f.listPanel().width() / 2 + f.snapshot().settings().stroke() + 1), 0, 700);
+		f.move(f.listPanel().width() / 2 + f.snapshot().settings().stroke() + 1, 0, 700);
 		assertNotNull(f.snapshot().inventoryView().mapping().intentDwell());
 		f.scroll(-0.5, 800);
 		assertEquals("ITEM:row1", f.snapshot().inventory().selectedKey(), "the half step immediately selects the lower row");
@@ -3129,7 +3203,7 @@ class ClientPingRuntimeInteractionTest {
 		f.openList(30);
 		@NotNull SpatialInventoryLayout panel = f.listPanel();
 		f.moveToListY(panel.rowsBottom() + 10, 700);
-		f.move(side * (panel.width() / 2 + 30), 0, 700); // Side intent, short of the navigation stroke.
+		f.move(side * (panel.width() / 2 + 30), 0, 700); // Below the rows and outside the Back semicircle.
 		f.frame(750, true);
 		f.assertWindow(0.3); // The entire 50 ms counts at 3 rows/s times the held 2x rate.
 		f.frames(800, 1450, true);

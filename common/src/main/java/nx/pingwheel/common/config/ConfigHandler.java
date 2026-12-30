@@ -728,11 +728,11 @@ public class ConfigHandler <T extends IConfig> {
 			return "obsolete directionIndicatorVisible removed; directionIndicatorPosition retained";
 		}
 
-		// The old default was visible, so an absent/null value becomes SCREEN_EDGE.
+		// A null legacy switch used the old visible default.
 		@Nullable Boolean visible = gson.fromJson(legacy, Boolean.class);
-		DirectionIndicatorPosition position = Boolean.FALSE.equals(visible)
+		@NotNull DirectionIndicatorPosition position = Boolean.FALSE.equals(visible)
 			? DirectionIndicatorPosition.OFF
-			: DirectionIndicatorPosition.SCREEN_EDGE;
+			: DirectionIndicatorPosition.CROSSHAIR;
 		root.addProperty(DIRECTION_INDICATOR_POSITION_KEY, position.name());
 		root.remove(LEGACY_DIRECTION_INDICATOR_VISIBLE_KEY);
 		return "directionIndicatorVisible migrated to directionIndicatorPosition";

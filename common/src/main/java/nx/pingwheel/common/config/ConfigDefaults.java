@@ -43,8 +43,8 @@ public final class ConfigDefaults {
 		/** Zero hides target info lines; positive values cap the displayed rows. */
 		public static final int MAX_TARGET_INFO_LINES = 3;
 		/** Default direction-indicator placement; the indicator stays visible. */
-		public static final DirectionIndicatorPosition DIRECTION_INDICATOR_POSITION =
-			DirectionIndicatorPosition.SCREEN_EDGE;
+		public static final @NotNull DirectionIndicatorPosition DIRECTION_INDICATOR_POSITION =
+			DirectionIndicatorPosition.CROSSHAIR;
 		/** Direction-indicator radius in GUI-scaled pixels. */
 		public static final int DIRECTION_INDICATOR_RADIUS = 100;
 		public static final boolean MARK_TRANSPARENT_BLOCKS = true;
@@ -108,9 +108,9 @@ public final class ConfigDefaults {
 			public static final boolean HIGH_CONTRAST_ENABLED = false;
 			public static final int PRECISE_CAPTURE_PERIOD_TICKS = 1;
 			public static final boolean CONTENT_INTENT_ENABLED = false;
-			/** By default, players select the row under the pointer. */
+			/** By default, the screen spans the inventory list from the first row to the last. */
 			public static final @NotNull InventoryInteractionMode INVENTORY_INTERACTION_MODE =
-				InventoryInteractionMode.FREE;
+				InventoryInteractionMode.FULL_MAPPING;
 			/** Ping-only preserves all existing wheel operations by default. */
 			public static final @NotNull WheelControlMode WHEEL_CONTROL_MODE = WheelControlMode.PING_KEY_ONLY;
 			/** Optional system cursor in Left Click Only; stored choice is retained in other modes. */

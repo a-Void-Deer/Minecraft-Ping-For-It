@@ -72,7 +72,7 @@ transaction is owned by
 | --- | --- |
 | `OFF` | 0% |
 | `SELDOM` | 0.01% (default) |
-| `MORE_OFTEN` | 0.25% |
+| `MORE_OFTEN` | 0.75% |
 | `REALLY` | 15% |
 | `_DEBUG_FORCE_ALWAYS` | 100% |
 

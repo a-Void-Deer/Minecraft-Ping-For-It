@@ -161,7 +161,7 @@ class SpatialOverlayRendererStyleTest {
 			new SpatialOverlayRenderer.HeaderPaint(20.0, 6.0, "1 / 1",
 				SpatialInventoryView.Status.READY), 1.0, style));
 		assertFalse(SpatialOverlayRenderer.renders(
-			new SpatialOverlayRenderer.FooterPaint(20.0, 6.0, true, true, null), 1.0, style));
+			new SpatialOverlayRenderer.FooterPaint(20.0, 6.0, true, null), 1.0, style));
 		assertFalse(SpatialOverlayRenderer.renders(chrome, 0.0, style),
 			"the chrome still fades with its own transition");
 	}

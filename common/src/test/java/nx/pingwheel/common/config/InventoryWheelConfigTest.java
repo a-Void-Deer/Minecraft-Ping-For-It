@@ -133,7 +133,6 @@ class InventoryWheelConfigTest {
 			previousFull.virtualPointerSensitivity());
 		assertEquals(SpatialSelectorSettings.DEFAULT_INVENTORY_EDGE_SCROLL_RATE,
 			previousFull.inventoryEdgeScrollRate());
-		assertEquals(InventoryInteractionMode.FREE, previousFull.inventoryInteractionMode());
 		assertEquals(WheelControlMode.PING_KEY_ONLY, previousFull.wheelControlMode());
 		assertTrue(previousFull.hoverAllowed());
 

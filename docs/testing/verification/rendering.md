@@ -439,8 +439,8 @@ mesh can carry text from several rows in both modes. The tests read back
 vertices to check color, fade, lighting and the order of overlapping glyphs
 from different font textures. Wide digits and an ellipsis test whether
 clipping a column cuts the correct part of each glyph. The selection stays
-behind the text, the pointer or frame-edge ruler stays above it, and an
-oversized icon stays inside its slot.
+behind the text. The pointer in Free and the selection cursor in Full Mapping
+stay above the text. An oversized icon stays inside its slot.
 
 One test switches font textures on every other character and counts how
 often the whole GUI flushes. Another checks every glyph in long labels as
@@ -515,7 +515,10 @@ the mapped selection's identity, border and emphasis. Changing the selected key
 leaves no overlay on the old row and does not restart the frame's fade. Back
 focus fades the frame's emphasis to its resting coverage without changing RGB.
 An empty mapped list removes the selection frame, and an item submenu keeps
-only the entered row at resting coverage.
+only the entered row at resting coverage. It also checks that the inventory
+Back half keeps its gradient route for mapped, explicitly mirrored and Free
+list projections while the panel, header, row and Back title stay off the
+radial route.
 `SpatialOverlayTransitionsBackgroundTest` and
 `RadialGradientTest` cover background interpolation and radial fill, including
 per-vertex saturation after a boosted falloff.
@@ -526,7 +529,11 @@ inspects CPU-recorded GUI vertices.
 - The four quadrant and four exact-axis cases expect the rear frame to sit away from its owning menu origin. They check the exposed segments on all four edges against the painted title position. They compare the submitted translucent front-frame colour with the undecorated control and confirm that exposed rear geometry stays within the rear frame's bounds and never intrudes into the front frame. Those submissions are composited with a CPU oracle.
 - The dwell case checks the two-ended progress line's growth along the easing curve, the return from the drawn length and a rearmed dwell that does not reuse the old deadline. A cue band clipped entirely outside the viewport carries no length into the visible exit or the next dwell. A partially visible front still acknowledges its choice. A detached following title reorients its rear after crossing the menu axis.
 - Identical content with zero, one and six branch cues is checked for unchanged flush and non-empty submission counts from the zero-cue baseline in managed and unmanaged modes, while the recorded cue geometry grows. The centred breadcrumb checks both axis ties together.
-- A full-stroke radial Back and the list's exterior Back both use that same title line. Their lower-edge progress grows with the ordinary easing and full-width basis, paints no rear frame or perimeter ink, tracks the list's snapshot dwell, and returns to rest after release without seeding a retreat from offscreen ink.
+- Radial Back and the list's exterior Back both use that same title line.
+  Their lower-edge progress grows with the ordinary easing and full-width
+  basis, paints no rear frame or perimeter ink, tracks the list's snapshot
+  dwell, and returns to rest after release without seeding a retreat from
+  offscreen ink.
 
 `SpatialOverlayRendererBranchCueTest` compares recorded GUI vertices with and
 without ice. It checks the measured Back frame, declining ice coverage, stable
@@ -538,24 +545,29 @@ does not sample rasterized glyphs or GPU pixels.
 
 `SpatialOverlayRendererBranchCueTest` and
 `SpatialInventoryNavigationIntegrationTest` cover the Full Mapping Intent
-control. It uses the ordinary overlapping branch rear frame and progress line,
-mirrored opposite Back, with the line growing through Entry Dwell. Before the
-stroke the line stays at rest, and the Intent clock does not fill the list
-Back line. A disabled Forward paints no Intent title or cue. With content
-intent off, the navigation test checks that the disabled side has no exterior
-ruler segment. Wheel selection restarts the drawn progress, and revoking the
-row's last type removes the title and cue. When raw screen-edge travel
-completes the stroke, the navigation test checks the focused Intent title, its
-outward rear frame, its half-dwell progress and the gold bars at that side's
-endpoint while the pointer remains clamped.
+control. The production session supplies Back on the left and Intent on the
+right. The low-level overlay fixture also keeps checking explicit mirrored
+placement. Intent uses the ordinary overlapping branch rear frame and progress
+line, and the line grows through Entry Dwell. Before the stroke the line stays
+at rest, and the Intent clock does not fill the list Back line. A disabled
+Intent paints no title or cue. With content intent off, the navigation test
+checks that the disabled side has no exterior guide segment. Wheel selection
+restarts the drawn progress, and revoking the row's last type removes the title
+and cue. When raw screen-edge travel completes the stroke, the navigation test
+checks the focused Intent title, its outward rear frame, its half-dwell
+progress and the selection cursor at that side's endpoint while the pointer
+remains clamped.
 
 `SpatialOverlayRendererBranchCueTest` supplies Free views with **Back** and
-**Intent** buttons and varies the snapshot's hover permission. With hover
-allowed, each button uses its own dwell interval and returns to resting marks
-on exit. Without hover, neither button paints short ends or a filled line.
-In a separate snapshot with hover disabled, radial branches and breadcrumbs
-keep their rear frames and Back has none. None of these titles shows a
-progress line in the active or exit frames.
+**Intent** controls and varies the snapshot's hover permission. With hover
+allowed, clickable controls use their own dwell clocks and return to resting
+marks on exit. Without hover, clickable buttons paint neither short ends nor a
+filled line. Only Intent paints a rear frame in clickable and Ping Key Only
+views. In Ping Key Only, Back and Intent keep independent progress lines.
+Withdrawing Intent removes its title and rear frame. The one-row case adds
+exactly one text label for Intent. In a separate hover-disabled radial snapshot, branches and
+breadcrumbs keep their rear frames and Back has none. None of those titles
+shows a progress line in the active or exit frames.
 
 `SpatialOverlayRendererHighContrastTest` records native GUI submissions for child
 and ancestor composition. It checks the light-core/dark-rim guides against the
@@ -588,16 +600,22 @@ both modes:
   seams. They distinguish finding the nearest row from checking whether the
   pointer is actually over a row.
 - In Free, the right-hand strip is outside every row, even when the scrollbar
-  is hidden or Back is on the right. The panel edges stay put. Without that
-  strip, the right edge belongs to the row. Full Mapping has no scrollbar
-  gutter, and its outer right edge belongs to the row.
+  is hidden. The panel edges stay put. Without that strip, the right edge
+  belongs to the row. Full Mapping has no scrollbar gutter, and its outer
+  right edge belongs to the row.
 - **Exterior buttons.** In the supplied Free layout with buttons, Back sits
   outside the left panel edge and Intent outside the right edge, aligned with
-  the exposed part of its global row, including a clipped row. Their hit
-  bounds exclude the scrollbar gutter and never select a row. A row outside
-  the visible window has no hittable rectangle. Localized frame widths fit
-  each label and do not change when the Intent candidate disappears. Narrow
-  viewports keep both controls reachable beside a wide panel.
+  a whole visible global row. A partial row has no Intent button or hover zone,
+  and a row outside the visible window has no hittable rectangle. Their hit
+  bounds exclude the scrollbar gutter and never select a row. Localized frame
+  widths fit each label and do not change when the Intent candidate disappears.
+  Narrow viewports keep both controls reachable beside a wide panel.
+- **Free side zones.** `SpatialInventoryLayoutTest` also checks the Ping Key
+  Only outward semicircles with a supplied radius. Back is centered on the
+  left panel-edge midpoint and Intent on the right edge at a whole row's
+  center. Both exclude the panel edge and inward side, include the first
+  exterior point and the outer arc, and reject corners outside the arc rather
+  than behaving like rectangles. A partial row has no zone.
 - In Full Mapping the layout includes only rows that reach the visible area.
   The tests compare the outer rows in panels with two through thirteen
   slots, including the change in curve between nine and ten slots. They
@@ -619,8 +637,9 @@ both modes:
 - The width checks cover the first row that makes a scrollbar necessary, the
   space reserved for that bar in Free and the widest translation of the scanning
   title with or without a selection. Symmetric header and footer bands share
-  the height budget even for short lists, and Full Mapping reserves the wheel
-  and mouse hint widths instead of the Free Forward label.
+  the height budget even for short lists. Full Mapping reserves the wheel and
+  mouse hint widths, while Free reserves only the wheel hint and neither the
+  mouse hint nor a Forward label, for side zones and click buttons alike.
 
 `SpatialInventoryMotionTest` records drawing commands and clipping calls:
 
@@ -633,9 +652,9 @@ both modes:
   closes. Their opacity depends on the panel fade and the portion of each
   row in view. Full Mapping also scales the panel. Reordering leaves only the
   current rows. Only the selected row can have an outline. A row menu keeps
-  just its own row, without an outline, and hides the footer hints and list
-  Back. Closing at this point fades that row alone. Reopening restores the
-  current window.
+  just its own row, without an outline, and hides the footer hints, list Back
+  and any side controls or arcs. Closing at this point fades that row alone.
+  Reopening restores the current window.
 - **Returning to the list in Free.** The tests let a row menu settle, then
   record the first frame back on the list, the middle of the fade and its
   end. The menu's row stays visible while the other rows fade in at their
@@ -676,27 +695,45 @@ both modes:
   failures while drawing or submitting glyphs. They check that the renderer
   restores color and depth settings without retrying incomplete text. The
   next full row, header and footer use the ordinary font mode.
-- **Footer.** In Free without buttons, the wheel hint and Forward fit on opposite sides. The
-  wheel hint shrinks when space is tight and dims when Back has focus. In Full
-  Mapping, the wheel and mouse hints appear together, share one line when wide
-  and stay separate without overlap when narrow. In a narrow one-slot strip,
-  clipped hints may share an arrow or omit text, so the two operations must
-  remain distinguishable, using different icons when the text does not
-  distinguish them. Their clips stay clear of the frame-edge rulers. The
-  tests check the footer with all rows visible, with no rows and with no row
-  selected.
-- **Ticks and gold bars.** In Full Mapping the tests compare the ticks with
-  the top and bottom edges of the selection frame. Both bars follow subpixel
-  movement from the center to either button, clear of its label. With Intent
-  disabled, the ticks and bars stop at the panel edge. Scrolling and adding
-  rows leave the ticks in place. At rest they clear the neighboring icons,
-  text and single-slot footer hints. They fade back in with the side controls.
-  Empty lists keep one ruler below the panel. Free has none.
-- **Free with inventory buttons.** Sampled views with **Back** and **Intent** paint
-  only those two side controls, with no side sectors, Full Mapping rails or
-  row outlines. Their recorded frames match the layout hit bounds through
-  viewport pan, scale and partial-row changes. The footer keeps the wheel hint
-  even with Back focused. The row menu leaves no stale button behind.
+- **Footer.** In Free, the footer shows only the wheel hint when there are more
+  rows than fit. It shrinks to an arrow when space is tight and dims over Back
+  only in Ping Key Only. If all rows fit, the footer has no hint.
+  In Full Mapping, the wheel and mouse hints appear
+  together, share one line when wide and stay separate without overlap when
+  narrow. In a narrow one-slot strip, clipped hints may share an arrow or omit
+  text, so the two operations must remain distinguishable, using different
+  icons when the text does not distinguish them. Their clips stay clear of the
+  frame-edge cursor and guide lines. The tests check the footer with all rows
+  visible, with no rows and with no row selected.
+- **Selection cursor and guide lines.** In Full Mapping the tests read recorded
+  vertices to check the [cursor's color, reach and corners](../../architecture/picking/wheel.md#full-mapping-presentation)
+  and the absence of fixed ticks. Both bars track subpixel movement across the
+  frame. Beyond it, they follow the guide lines to either button, clear of its
+  label. With Intent disabled, the cursor stops at the panel edge on that side.
+  No guide line extends past that edge. Scrolling and adding rows keep the bars
+  aligned with the frame. At rest the centered bars clear the adjacent row's
+  icon and text clips and the single-slot footer hints. This check does not
+  cover the [possible overlap](manual-integration.md#inventory-page-interaction)
+  when the bars move over an icon or a second line of text in a compact list.
+  The cursor fades back in with the side controls. An empty list shows a
+  single chamfered bar on a thin line below the panel. Free has neither the
+  bars nor the guide lines.
+- **Free hover arcs.** In Ping Key Only with Free, recorded guide vertices
+  trace semicircles with the held entry stroke as their radius. Their centers
+  are the midpoint of the panel's left edge and the point on its right edge
+  level with the center of the fully visible candidate row. The
+  arcs follow the panel through pan and candidate changes and paint only on the
+  exterior side. A right arc and Intent frame appear only for an available whole
+  candidate. A clipped or absent candidate drops them without disturbing the
+  Back gradient or leaving any Full Mapping cursor or side guide lines behind.
+  Clickable frames paint no hover arcs.
+- **Free with inventory buttons.** Sampled views with **Back** and **Intent**
+  paint only those two side controls, with no side sectors, row outlines,
+  Full Mapping cursor or side guide lines. Their recorded frames match the layout
+  hit bounds through viewport pan, scale and partial-row changes. A partial
+  candidate paints no Intent frame while Back remains present. The footer keeps
+  the wheel hint even with Back focused. The row menu leaves no stale control
+  behind.
 - **Header.** During a scan in Free with no status message, the recorded
   label shortens from `123/300+` to `300+` to `+` as the header narrows.
   With a status message, a separate check confirms that `123/300+` keeps
@@ -705,14 +742,16 @@ both modes:
 
 `SpatialInventoryBackTest`, `SpatialInventoryClearanceTest` and
 `SpatialInventoryNavigationIntegrationTest` cover Back navigation, clearance
-geometry and native-normalized list input. After a resize,
+geometry and native-normalized list input. Standalone Full Mapping views keep
+an explicitly supplied mirrored side unchanged, while production session cases
+fix Back on the left and Intent on the right. After a resize,
 `SpatialInventoryBackTest` checks that the detached list fits the available
 space as it closes. The middle row stays centered at the panel's scale.
 The two outer rows shrink and fade equally for the new panel size.
 `SpatialInventoryClearanceTest`
 checks that an active child keeps only the retained row at the panel's scale
-without shrinking toward a row end and paints no list Intent title or
-frame-edge rulers.
+without shrinking toward a row end and paints no list Intent title, selection
+cursor or side guide lines.
 `SpatialOverlayRendererAncestorBreadcrumbTest`
 checks that hiding the ancestor's Back, sectors and dividers preserves the logical
 menu stack, breadcrumb and deadzone circle. It also checks the active child's
@@ -726,19 +765,55 @@ standalone list projection without a radial snapshot.
 records the headless session frame path to check the item submenu's clearance
 under the
 [inventory list's clearance contract](../../architecture/picking/wheel.md#inventory-list)
-at both orientations, with long Back labels, a selected Back frame and both resize
-directions under the held selector preferences. It also covers the inactive
-Details radial Back remaining absent under an open inventory list or item
-submenu, and the active list's separate Back title while the list is the active
-surface.
+from either Details entry side, with long Back labels, a selected Back frame
+and both resize directions under the held selector preferences. It also covers
+the inactive Details radial Back remaining absent under an open inventory list
+or item submenu, and the active list's separate Back title while the list is
+the active surface. Other cases check that the Details inventory choice is
+selected, followed and painted at the preferred 135° slot with equal sector
+widths and Back still facing the parent. In the two-slot case entered at 45°,
+Back owns the 135° boundary and Inventory occupies the other half.
 `SpatialInventoryNavigationIntegrationTest#itemOrFluidMenuHidesListBackWithoutLosingTheRetainedWindow`
-drives item and fluid rows with and without reduced motion. It checks that
+drives Full Mapping item and fluid rows with and without reduced motion. It checks that
 below-stroke list Back focus paints no progress and admits no dwell, that full
-stroke starts visible list progress before Forward entry, and that the resource
+stroke starts visible list progress before Intent entry, and that the resource
 Back likewise starts its own progress only after full stroke. In the resource
 submenu it checks the list Back's exit and loss of progress, the resource menu's
 own Back, the retained row and panel furniture. On return it checks that the
 list Back reappears with the same window and selection.
+
+Other Full Mapping cases check the transition back to the list and rapid
+entry into a row menu:
+
+- When Back moves the logical list axis, the panel and departing item Back
+  keep their previous painted positions on the first list frame. A second
+  case returns with the axis unchanged while the row menu is still pinned to
+  the right screen edge. On the first list frame, the panel is drawn at the
+  same horizontal position as just before Back.
+- To check motion as the menu reopens, the tests compare the horizontal
+  positions of the panel and item Back with a second session whose Entry Dwell
+  ends one millisecond later. The positions match just before and on the first
+  session's reopening frame.
+- During the return, the projected list axis matches the painted panel center.
+  The pointer can reverse immediately at the right screen edge. As the panel
+  moves, confinement preserves side progress and row selection without starting
+  Entry Dwell. Sampling twice at the same time leaves the panel in place and
+  keeps the original deadline for centering it.
+- When the player reopens the same row or scrolls to the next one first, the
+  recorded guide and both sectors share the menu center projected through the
+  input viewport. Back stays to the left of that center.
+- With long item names, the tests check that the original menu and retained
+  row return together. One case widens the viewport and checks that the panel
+  grows before the menu reopens. At sampled frames with item paint before
+  return and during re-entry, the complete Back frame and child sectors clear
+  every present or detached panel. The sectors stay level with the painted
+  row and Back faces due left.
+- During the return, the tests compare frames at the same timestamp before
+  and after widening or narrowing the window. The painted panel changes width
+  in both cases. The departing guide circle and action title keep their
+  horizontal distances from the panel's right edge. Both sectors share the
+  guide's center. Back keeps its horizontal offset from the guide, and both
+  stay level with the panel center.
 
 The navigation tests also send mouse input through the native adapter and
 compare the session's selection with the renderer's drawing commands:
@@ -747,13 +822,25 @@ compare the session's selection with the renderer's drawing commands:
   exposes another row at the bottom. Moving across a boundary between rows
   changes the highlight and release target together. A replacement row under
   a stationary pointer uses its own permissions and reference.
-- Releasing Ping can select a partly visible row immediately. With the pointer
-  still, the row comes fully into view after 200 ms, or immediately with
-  reduced motion. Once the pointer leaves the row on its way to Forward,
-  releasing before the menu opens selects nothing. Completing the gesture
-  brings the row fully into view and uses its final center as the menu anchor.
-- In Free, placing the pointer beside the footer starts scrolling on the first
-  frame without selecting a row.
+- Releasing Ping selects the same row on arrival and after the reveal. At
+  199 ms the row still has its direct-selection border. With the pointer still,
+  the row comes fully into view at 200 ms, or immediately with reduced motion.
+  Intent offers no arc, frame or action until that reveal finishes, and
+  leaving a partial row cannot expose or open it even after the old deadline.
+  The completed reveal anchors the row menu to the whole row's final center.
+- In Ping Key Only with Free, Back starts its own dwell just outside the
+  midpoint of the left edge. The gradient remains visible. Intent appears
+  level with the candidate row. Moving past the arc and pausing leaves the
+  menu closed. Moving back inside starts dwell for the same row, even after
+  vertical movement. With content intent off at the start of the hold, the
+  recording contains no right arc. Revoking the row's last allowed Ping Type
+  removes the arc during the hold. Leaving Back focus halfway through its dwell
+  clears the timer. With reduced motion, the recorded progress line returns to
+  its resting length in that frame. Otherwise it keeps its length in that frame
+  and shortens toward rest in later samples.
+- In Free, placing the pointer beside the footer, including beyond the panel
+  width, starts scrolling on the first frame without highlighting or outlining
+  a row or advertising a release.
 - In Free, opening the bottom row's menu puts the pointer at its center.
   Releasing there selects nothing before or after the first frame, with or
   without reduced motion. Before the first menu frame, the recorded exit
@@ -788,8 +875,25 @@ compare the session's selection with the renderer's drawing commands:
 - Returning from a row menu either soon after entry or after it settles
   restores the original window. The departing menu's Back stays clear of the
   panel. The list's own Back frame and semicircle stay at the midpoint of the
-  same side. Closing mid-transition fades the panel without bringing either
-  part of Back into view again.
+  left panel edge. Closing mid-transition fades the panel without bringing
+  either part of Back into view again.
+- In **Ping Key Only**, the tests replay the row menu's Back label and the
+  list's Intent label through the native painter with a recording font. In
+  both Free and Full Mapping, the font records Back through the first return
+  frame and Intent on later frames. If a sample records both labels, their
+  bounds must not overlap. When Intent regains focus during the return, the
+  tests repeat the overlap check during a new Entry Dwell. The same samples
+  show the progress line growing before the row's menu reopens.
+- In one Full Mapping case, Intent loses focus during Entry Dwell. The timer
+  stops, but the recording font still captures the Intent label. Another case
+  opens a different row's menu before the list draws a frame. On returning
+  from that menu, the tests check the refocused Intent label against the Back
+  labels from both menus.
+- In an open Full Mapping row menu, the tests narrow the window as an action
+  title starts following the pointer. They compare samples at the same time
+  with the same pointer position and focus. The panel narrows, but the
+  painted title and the recorded trail tip keep their horizontal positions
+  relative to the viewport center.
 
 `SpatialOverlayRendererFollowerTest`, `SpatialVisualTrailTest` and
 `SpatialOverlayRendererTrailTest` compare the drawing commands with the
@@ -880,7 +984,9 @@ the resting frame.
 `SpatialViewOffsetTest` and `SpatialViewOffsetProjectionTest` check how the
 overlay moves as a unit. If an item menu in Full Mapping closes immediately,
 the exit animation uses the last drawn view offset. Resizing preserves that
-offset. With the system cursor, the menu moves toward the center as the
+offset. The projection fixture also checks that the opened item submenu stays
+level with the logical selected row while keeping the horizontal panel
+clearance. With the system cursor, the menu moves toward the center as the
 test prepares successive views. Drawing the same view again at a later time
 keeps the overlay and submenu guide at the original offset.
 

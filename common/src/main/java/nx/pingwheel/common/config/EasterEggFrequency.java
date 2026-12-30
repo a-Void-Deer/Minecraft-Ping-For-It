@@ -6,7 +6,7 @@ import org.jetbrains.annotations.NotNullByDefault;
 public enum EasterEggFrequency {
 	OFF(0),
 	SELDOM(1),
-	MORE_OFTEN(25),
+	MORE_OFTEN(75),
 	REALLY(1_500),
 	_DEBUG_FORCE_ALWAYS(10_000);
 

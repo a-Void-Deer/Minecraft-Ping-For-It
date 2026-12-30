@@ -3,7 +3,10 @@ package nx.pingwheel.common.client.spatial;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -98,6 +101,21 @@ class SpatialPreferredBearingTest {
 		assertEquals(List.of("b", "back", "a", "preferred"),
 			forwardsAcrossBack.choices().stream().map(SpatialController.ChoiceView::id).toList(),
 			"moving forward across Back also preserves every other non-Back choice's relative order");
+	}
+
+	@ParameterizedTest @CsvSource({"-100, -50, 0", "-50, -100, 2"})
+	void diagonalInsideBackUsesTheCloserNeighbourOnEitherSide(int x, int y, int nearest) {
+		@NotNull SpatialMenu child = new SpatialMenu("child", entries(2)).withPreferredBearing("sibling:1", 135);
+		@NotNull SpatialController controller = new SpatialController(SpatialMenu.of("root"),
+			new SpatialController.Tuning(10, 40, 100, false, 500));
+		controller.start(0);
+		controller.enterExternal(child, x, y, 10);
+		controller.movePhysical(80, 80, 20);
+		SpatialController.@NotNull MenuView menu = controller.snapshot().menus().getLast();
+		// Back at ~117° favours its clockwise neighbour (~207°), Back at ~153° the other (~63°).
+		assertTrue(menu.choices().getLast().back());
+		assertEquals(menu.choices().getLast().id(), menu.focusId(), "135° must still hit Back");
+		assertEquals("sibling:1", menu.choices().get(nearest).id());
 	}
 
 	@Test

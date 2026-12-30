@@ -46,10 +46,12 @@ roundtrip, missing, null and unknown recovery, the 100 GUI-pixel radius default,
 an off-stop 31-pixel value, and the four margin clamps.
 `DirectionIndicatorRadiusScaleTest` covers the 41 ordered radius stops, the center
 default, nearest-stop projection and clamped endpoint indices.
-`DirectionIndicatorPositionMigrationTest` covers the real handler migration of
-the legacy visibility boolean under
-[same-version shape normalization](../../architecture/config/revisioning.md#same-version-shape-normalization),
-including present-position precedence and guarded writeback.
+`DirectionIndicatorPositionMigrationTest` checks that the handler migrates
+the old switch to `CROSSHAIR` when enabled and `OFF` when disabled in both
+same-version and older files. An explicit `SCREEN_EDGE` wins over a disabled
+switch during [normalization and guarded writeback](../../architecture/config/revisioning.md#same-version-shape-normalization).
+Without the old switch, loading and saving that choice without edits leaves
+a same-version file unchanged.
 
 The transformation and recovery contracts remain owned by
 [configuration revisioning](../../architecture/config/revisioning.md#ordered-migration-and-writeback).
@@ -65,13 +67,13 @@ covers owning-field fallback, explicit values, unlimited mode and compatibility
 APIs.
 
 `SpatialSelectorSettingsTest` checks that new settings and older snapshot
-constructors use `FREE`. Missing, `null` and unknown modes also give `FREE`.
-The test checks that a snapshot retains the chosen mode and that the JSON
-uses its uppercase name.
+constructors use `FULL_MAPPING` in **Ping Key Only**. Missing, `null` and
+unknown modes also give `FULL_MAPPING`. The test checks that a snapshot
+retains the chosen mode and that the JSON uses its uppercase name.
 `ConfigHandlerPersistenceTest` checks that loading a file without the mode
-leaves its bytes intact and that reloading a saved `FULL_MAPPING` choice
-preserves it. `ConfigHandlerResetTest` checks that a reset restores `FREE` in
-memory, on disk and after reloading.
+leaves its bytes intact and that a saved `FREE` choice survives a reload.
+`ConfigHandlerResetTest` checks that resetting from `FREE` restores
+`FULL_MAPPING` in memory, on disk and after reloading.
 
 `WheelControlModeConfigTest` covers **Wheel Controls** and **Allow Hover to
 Open Submenus**. It checks each mode's click use and effective hover

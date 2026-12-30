@@ -81,7 +81,7 @@ A cue is active from its start time until the next cue begins or its script
 ends. Times in both tables are milliseconds since the client began playback.
 The three New Year scripts and `UNDEFINED` end at 10,000 ms. `RICKROLL` ends
 at 8,000 ms. The client resolves each cue as `easter_egg.pingforit.<cue>` in
-its [selected language](../../../README.md#languages). The
+its selected language. The
 [HUD line](../rendering/hud_marker.md#easter-egg-line) can sit above the
 ordinary rows or temporarily replace them. The New Year and fallback scripts
 leave the ordinary rows visible.

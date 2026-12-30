@@ -156,7 +156,7 @@ made during the delay still apply to that hold. Enabling compatibility can still
 | `spatialSelector.gestureSkipHoldMillis` | number, milliseconds | Minimum continuous physical hold before the optional gesture shortcut may qualify, independent of the ordinary long-press threshold. |
 | `spatialSelector.virtualPointerSensitivity` | number, multiplier | Scales virtual pointer movement in radial menus and inventory lists. Values outside the supported range are clamped to its endpoints. The client keeps legal decimal values exactly, even between slider stops. See [how the wheel uses sensitivity and raw movement](../architecture/picking/wheel.md#headless-spatial-menu-model). |
 | `spatialSelector.deadzone` | number, GUI pixels | Radial center deadzone. Its effective maximum is the lower of the preference's absolute maximum and the current `spatialSelector.stroke`, so the two distances may coincide. A deadzone value above that maximum, whether loaded or edited, is lowered to it. Raising the stroke later does not restore the earlier deadzone. |
-| `spatialSelector.stroke` | number, GUI pixels | Radius of the outer circle for radial dwell, turns and [clicks on branches with actions](../architecture/picking/wheel.md#radial-clicks). In `PING_KEY_ONLY`, [inventory side gestures](../architecture/picking/wheel.md#moving-toward-back-or-forward) measure both deadzone and stroke from the panel edge. |
+| `spatialSelector.stroke` | number, GUI pixels | Radius of the outer circle for radial dwell, turns and [clicks on branches with actions](../architecture/picking/wheel.md#radial-clicks). For [inventory side controls](../architecture/picking/wheel.md#moving-toward-back-or-forward) in `PING_KEY_ONLY`, this sets the hover radius in `FREE` and the distance required for dwell in `FULL_MAPPING`. |
 | `spatialSelector.dwellMillis` | integer, milliseconds | Entry Dwell for opening a submenu by hover. A value outside the supported interval clamps to its endpoints. Any legal value inside it is retained exactly rather than rounded, including one that does not coincide with an editing stop. [Configuration UI](../UI/settings-screen.md#input-interaction-controls) owns the displayed unit and slider projection of this stored value. |
 | `spatialSelector.gestureSelectionModeEnabled` | boolean | Gesture awareness, disabled by default. Enables [turn and retrace shortcuts](../architecture/picking/wheel.md#headless-spatial-menu-model) in `PING_KEY_ONLY`. It is independent of `spatialSelector.gestureSkipHoldEnabled`, which only opens the root selector early. |
 | `spatialSelector.rootDistance` | number, GUI pixels | Visual root-menu distance from the center. Its effective minimum is the higher of its absolute minimum and the current `spatialSelector.stroke`. A loaded or edited value below that minimum is raised to it. Raising the stroke later raises a shorter distance to the new minimum, and lowering the stroke does not shorten an already legal distance. It does not change the deadzone or entry stroke. |
@@ -172,7 +172,7 @@ made during the delay still apply to that hold. Enabling compatibility can still
 | `spatialSelector.highContrastEnabled` | boolean | Local toggle for [high-contrast center guides](../architecture/picking/wheel.md#native-selector-presentation), disabled by default. |
 | `spatialSelector.preciseCapturePeriodTicks` | positive integer, ticks | Live candidate capture period for the Precise branch while it is active. |
 | `spatialSelector.contentIntentEnabled` | boolean | Whether Details offers Ping Type menus for properties and inventory rows. When disabled, confirming a selectable property or row requests the Attention annotation without changing the whole-marker Ping Type. |
-| `spatialSelector.inventoryInteractionMode` | `FREE` or `FULL_MAPPING` | [How the pointer selects a row](../architecture/picking/wheel.md#interaction-modes). `FREE` selects the row under the pointer. In `FULL_MAPPING`, the screen spans the list from the first row at the top to the last at the bottom. New and reset configurations use `FREE`. A missing, `null` or unknown value also selects `FREE`. |
+| `spatialSelector.inventoryInteractionMode` | `FREE` or `FULL_MAPPING` | [How the pointer selects a row](../architecture/picking/wheel.md#interaction-modes). `FREE` selects the row under the pointer. In `FULL_MAPPING`, the screen spans the list from the first row at the top to the last at the bottom. New and reset configurations use `FULL_MAPPING`. In `PING_KEY_ONLY`, a missing, `null` or unknown value also selects `FULL_MAPPING`. A saved `FREE` choice is retained. |
 | `spatialSelector.inventoryEdgeScrollRate` | number, multiplier | Scales [automatic scrolling in Free](../architecture/picking/wheel.md#free-edge-scrolling). At 1× the list scrolls at the base speed. |
 | `spatialSelector.inventoryWheelSensitivity` | number, multiplier | Sets how far the mouse wheel moves the list in Free. At 1×, one slow wheel step moves one row. |
 | `spatialSelector.inventoryWheelAcceleration` | number, percent | Sets how much farther a fast wheel step can scroll in Free. `0` turns acceleration off. At `100`, a fast step can scroll up to twice as far as a slow one. The client keeps fractional percentages between slider stops. |
@@ -418,13 +418,14 @@ sent. A successful local save is not a server acknowledgement. See
 
 ### Direction-indicator safe area
 
-`directionIndicatorPosition` selects the off-screen pointer mode. `OFF` draws
-none. `CROSSHAIR` places each arrow on its target's bearing at the requested
-radius, without drawing a ring. If the arrow's outline-inclusive bounds or the
-icon's painted bounds would enter a fixed margin from any viewport edge,
-measured in logical GUI pixels, that pointer retracts along its own bearing just
-enough to fit. This margin is independent of the `SCREEN_EDGE` settings. Window
-resizing and GUI Scale changes do not edit the configured radius.
+`directionIndicatorPosition` selects the off-screen pointer mode and defaults
+to `CROSSHAIR`. `OFF` draws none. `CROSSHAIR` places each arrow on its target's
+bearing at the requested radius, without drawing a ring. If the arrow's
+outline-inclusive bounds or the icon's painted bounds would enter a fixed
+margin from any viewport edge, measured in logical GUI pixels, that pointer
+retracts along its own bearing just enough to fit. This margin is independent
+of the `SCREEN_EDGE` settings. Window resizing and GUI Scale changes do not
+edit the configured radius.
 
 At the resolved radius, the icon stays between the crosshair and arrow if their
 painted bounds fit. Otherwise it sits beyond the tip on the same bearing. Both
@@ -437,10 +438,10 @@ outside that clip. Their geometry submission, flush boundaries, overlap order
 and depth behavior are owned by
 [marker HUD batching](../architecture/rendering/hud_batching.md).
 
-`SCREEN_EDGE`, the default mode, anchors the arrow at its own safe-area boundary
-on the original bearing. Its companion icon uses the usual inward offset when
-that leaves enough space. Otherwise it moves farther inward just enough to keep
-the painted boundaries separate, so the arrow outline does not cover the icon.
+`SCREEN_EDGE` anchors the arrow at its own safe-area boundary on the original
+bearing. Its companion icon uses the usual inward offset when that leaves
+enough space. Otherwise it moves farther inward just enough to keep the painted
+boundaries separate, so the arrow outline does not cover the icon.
 
 In `CROSSHAIR` and `SCREEN_EDGE`, a target in front of the camera is indicated
 only while its projected position lies outside the complete viewport. A target
@@ -474,12 +475,12 @@ covered. Insets use logical GUI coordinates that follow GUI Scale. The
 render-time per-axis limit still applies.
 
 When `directionIndicatorPosition` is absent, the legacy
-`directionIndicatorVisible` value selects `OFF` for `false` and `SCREEN_EDGE`
-for `true`. A present `directionIndicatorPosition` takes precedence: `null` or
-an unknown enum name uses the default, while a value that cannot be decoded as
-an enum follows normal invalid-file recovery. Existing side insets within the
-allowed range are retained. Ordinary client validation clamps out-of-range
-values.
+`directionIndicatorVisible` value selects `OFF` for `false` and `CROSSHAIR`
+for `true` or `null`. A present `directionIndicatorPosition` takes precedence,
+including an explicit `SCREEN_EDGE` choice. A `null` or unknown position uses
+the default. A value that cannot be decoded as an enum follows normal
+invalid-file recovery. During validation, the client leaves in-range insets
+unchanged and clamps the rest.
 
 The [configuration UI](../UI/settings-screen.md) owns which file fields have
 interactive controls. `blockDisplayPolicy` is derived transient state, not a

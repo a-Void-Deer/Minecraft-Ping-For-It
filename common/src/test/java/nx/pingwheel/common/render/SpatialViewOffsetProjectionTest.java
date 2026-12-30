@@ -460,15 +460,18 @@ class SpatialViewOffsetProjectionTest {
 			"the open list centers on its active origin");
 		assertEquals(GUI_HEIGHT / 2.0, listLayout.centerY() + offset.y(), 1.0e-9);
 
-		double forward = session.snapshot().inventory().direction().forward() == InventoryListModel.Side.RIGHT
-			? 1.0 : -1.0;
-		session.moveGui(forward * 200.0, 0.0, 2 * DURATION);
+		session.constrainPointer(new SpatialController.Viewport((int) GUI_WIDTH, (int) GUI_HEIGHT, offset.x(), offset.y()), DURATION);
+		assertEquals(InventoryListModel.Side.RIGHT, session.snapshot().inventory().direction().forward());
+		session.moveGui(GEOMETRY.width() / 2 + session.snapshot().settings().stroke() / 2.0, 0, 2 * DURATION);
+		assertFalse(session.isItemActive());
+		session.tick(2 * DURATION + session.snapshot().settings().dwellMillis());
+		assertTrue(session.isItemActive());
 		var itemOrigin = SpatialOverlayRenderer.activeOrigin(session.snapshot().radial());
 		assertNotNull(itemOrigin);
 		var itemView = session.snapshot().inventoryView();
 		var itemMenu = session.snapshot().radial().menus().getLast();
-		assertEquals(itemView.selectedRowCenterY() + GEOMETRY.childClearance(), itemOrigin.y(), 1.0e-9,
-			"the item menu sits one clearance below the logical selected row");
+		assertEquals(itemView.selectedRowCenterY(), itemOrigin.y(), 1.0e-9,
+			"the item menu shares the logical selected row's height");
 		assertEquals(itemView.selectedRowCenterY(), itemMenu.parentOrigin().y(), 1.0e-9,
 			"the logical selected row remains the return anchor");
 		assertEquals(itemView.axisX(), itemMenu.parentOrigin().x(), 1.0e-9);
@@ -481,9 +484,9 @@ class SpatialViewOffsetProjectionTest {
 		SpatialOverlayRenderer.sampleViewOffset(offset, itemOrigin, 3 * DURATION, false);
 		assertEquals(0.0, itemOrigin.x() + offset.x(), 1.0e-9, "the item menu origin is centered");
 		assertEquals(0.0, itemOrigin.y() + offset.y(), 1.0e-9);
-		assertEquals(GUI_HEIGHT / 2.0 - GEOMETRY.childClearance(), itemLayout.rowCenterY(selected) + offset.y(), 1.0e-9,
-			"the selected row stays one clearance above the centered item menu");
-		assertEquals(GUI_WIDTH / 2.0 - forward * (GEOMETRY.width() / 2.0 + GEOMETRY.childClearance()),
+		assertEquals(GUI_HEIGHT / 2.0, itemLayout.rowCenterY(selected) + offset.y(), 1.0e-9,
+			"the selected row stays level with the centered item menu");
+		assertEquals(GUI_WIDTH / 2.0 - (GEOMETRY.width() / 2.0 + GEOMETRY.childClearance()),
 			itemLayout.centerX() + offset.x(), 1.0e-9,
 			"the list keeps its logical displacement from the centered item menu");
 	}
@@ -518,9 +521,24 @@ class SpatialViewOffsetProjectionTest {
 			face ? Optional.of(BlockFace.NORTH) : Optional.empty(), Optional.of(new WorldVector(1, 2, 3)));
 	}
 
-	private static SpatialSelectorSettings.Snapshot settings() {
-		return new SpatialSelectorSettings.Snapshot(30, 90, 120, 140, false, 250, true, false,
-			1, new BigDecimal("1.5"), 130, 50, true);
+	private static SpatialSelectorSettings.@NotNull Snapshot settings() {
+		@NotNull SpatialSelectorSettings preferences = new SpatialSelectorSettings();
+		preferences.setStroke(90);
+		preferences.setDeadzone(30);
+		preferences.setDwellMillis(120);
+		preferences.setRootDistance(140);
+		preferences.setBackGestureAwarenessDisabled(false);
+		preferences.setHoverMillis(250);
+		preferences.setShowTrail(true);
+		preferences.setReduceMotion(false);
+		preferences.setPreciseCapturePeriodTicks(1);
+		preferences.setSubmenuRadiusScale(new BigDecimal("1.5"));
+		preferences.setTrailLength(130);
+		preferences.setTrailOpacity(50);
+		preferences.setContentIntentEnabled(true);
+		// In Free, a half stroke enters the Intent hover area.
+		preferences.setInventoryInteractionMode(InventoryInteractionMode.FREE);
+		return preferences.snapshot();
 	}
 
 	private static SpatialSelectorSession.ContentFence fence(SpatialSelectorSession.CapturedTarget target) {
