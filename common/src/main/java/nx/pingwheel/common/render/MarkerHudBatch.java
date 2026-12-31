@@ -11,19 +11,23 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FormattedCharSequence;
+import nx.pingwheel.common.diagnostics.Diagnostics;
 import nx.pingwheel.common.render.CrosshairIndicatorBatch.TexturedType;
 import nx.pingwheel.common.render.RocketTexture.Icon;
+import org.apache.logging.log4j.Level;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.StringJoiner;
 
 import static java.util.Objects.requireNonNull;
 
@@ -249,16 +253,93 @@ final class MarkerHudBatch implements MarkerPrimitives, AutoCloseable {
 
 		MeshData combine(ByteBufferBuilder storage) {
 			if (parts.size() == 1) return parts.removeFirst();
-			var format = material.type.format();
-			var mode = VertexFormat.Mode.QUADS;
-			var state = new MeshData.DrawState(format, vertices, mode.indexCount(vertices), mode,
+			@NotNull var format = material.type.format();
+			@NotNull var mode = VertexFormat.Mode.QUADS;
+			@NotNull var state = new MeshData.DrawState(format, vertices, mode.indexCount(vertices), mode,
 				VertexFormat.IndexType.least(vertices));
 			// Reserve before taking any buffer views: a growth can move the entire arena.
-			storage.reserve(vertices * format.getVertexSize());
-			var combined = new MeshData(requireNonNull(storage.build()), state);
-			var bytes = combined.vertexBuffer();
-			for (var part : parts) bytes.put(part.vertexBuffer());
+			int stride = format.getVertexSize();
+			int reservedBytes = vertices * stride;
+			storage.reserve(reservedBytes);
+			@NotNull var combined = new MeshData(requireNonNull(storage.build()), state);
+			@NotNull var bytes = combined.vertexBuffer();
+			int startPosition = bytes.position();
+			int partIndex = 0;
+			int priorVertices = 0;
+			for (@NotNull var part : parts) {
+				@NotNull var source = part.vertexBuffer();
+				if (source.remaining() > bytes.remaining()) {
+					final int index = partIndex;
+					final int previousVertices = priorVertices;
+					Diagnostics.client().atDebug().report(Level.DEBUG, "marker-hud/combine", "insufficient-space",
+						"The next marker HUD mesh needs more bytes than remain in the combined buffer. The copy will proceed.",
+						() -> describeCombineCapacity(source, bytes, startPosition, previousVertices, index,
+							stride, reservedBytes, format, part),
+						null);
+				}
+				bytes.put(source);
+				priorVertices += part.drawState().vertexCount();
+				partIndex++;
+			}
 			return combined;
+		}
+
+		private @NotNull String describeCombineCapacity(@NotNull ByteBuffer source, @NotNull ByteBuffer destination,
+			int startPosition, int priorVertices, int partIndex, int stride, int reservedBytes,
+			@NotNull VertexFormat format, @NotNull MeshData part) {
+			@NotNull var partState = part.drawState();
+			@NotNull var partFormat = partState.format();
+			int partVertices = partState.vertexCount();
+			int partStride = partFormat.getVertexSize();
+			int partMask = partFormat.getElementsMask();
+			int allocationMask = format.getElementsMask();
+			int srcRemaining = source.remaining();
+			int dstPosition = destination.position();
+			int dstLimit = destination.limit();
+			int dstRemaining = destination.remaining();
+			long expectedBytes = (long)partVertices * partStride;
+			long partBudgetBytes = (long)partVertices * stride;
+			long partDeltaBytes = (long)srcRemaining - expectedBytes;
+			long partBudgetDeltaBytes = (long)srcRemaining - partBudgetBytes;
+			long priorActualBytes = (long)dstPosition - startPosition;
+			long priorExpectedBytes = (long)priorVertices * stride;
+			long priorDeltaBytes = priorActualBytes - priorExpectedBytes;
+			int shortfallBytes = srcRemaining - dstRemaining;
+			@NotNull StringJoiner analysis = new StringJoiner(",").setEmptyValue("no-observed-mismatch");
+			if (priorDeltaBytes > 0) analysis.add("earlier-parts-over-budget");
+			else if (priorDeltaBytes < 0) analysis.add("earlier-parts-under-budget");
+			if (partDeltaBytes > 0) analysis.add("part-size-mismatch-over");
+			else if (partDeltaBytes < 0) analysis.add("part-size-mismatch-under");
+			if (partBudgetDeltaBytes > 0) analysis.add("part-over-budget");
+			else if (partBudgetDeltaBytes < 0) analysis.add("part-under-budget");
+			if (stride != partStride || allocationMask != partMask) analysis.add("format-mismatch");
+			if (dstLimit != reservedBytes) analysis.add("destination-limit-mismatch");
+			if (startPosition != 0) analysis.add("destination-start-offset");
+			return "analysis=" + analysis + " shortfallBytes=" + shortfallBytes
+				+ " layer=" + layer + " category=" + laneCategory() + " tint=" + material.tint
+				+ " partIndex=" + partIndex + " partCount=" + parts.size() + " vertices=" + vertices
+				+ " stride=" + stride + " mask=" + allocationMask + " reservedBytes=" + reservedBytes
+				+ " dstStartPosition=" + startPosition + " priorVertices=" + priorVertices
+				+ " priorActualBytes=" + priorActualBytes + " priorExpectedBytes=" + priorExpectedBytes
+				+ " priorDeltaBytes=" + priorDeltaBytes + " partVertices=" + partVertices
+				+ " partMode=" + partState.mode().name() + " partStride=" + partStride
+				+ " partMask=" + partMask + " expectedBytes=" + expectedBytes
+				+ " partBudgetBytes=" + partBudgetBytes + " partDeltaBytes=" + partDeltaBytes
+				+ " partBudgetDeltaBytes=" + partBudgetDeltaBytes
+				+ " srcPosition=" + source.position() + " srcLimit=" + source.limit()
+				+ " srcCapacity=" + source.capacity() + " srcRemaining=" + srcRemaining
+				+ " dstPosition=" + dstPosition + " dstLimit=" + dstLimit
+				+ " dstCapacity=" + destination.capacity() + " dstRemaining=" + dstRemaining;
+		}
+
+		private @NotNull String laneCategory() {
+			@NotNull RenderType type = material.type;
+			if (type == ROCKET) return "rocket";
+			if (type == CrosshairIndicatorBatch.ICONS) return "hud-icon";
+			if (type == CrosshairIndicatorBatch.ARROWS) return "arrow";
+			if (type == RenderType.gui()) return "gui";
+			if (type instanceof TexturedType) return "textured";
+			return "other";
 		}
 	}
 
