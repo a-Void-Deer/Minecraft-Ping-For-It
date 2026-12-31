@@ -322,11 +322,30 @@ full tint, and the direct path's matching rim around the body.
 
 `MarkerHudBatchTest` uses a recording font to check that separated label rows can
 share submissions, while a glyph extending under a later translucent background
-keeps its place in the draw order. It also checks font pages, portrait layers,
-transformed vertices, pending host work and disposal of unsubmitted geometry. A
-large run of off-screen glyphs checks that private buffer reuse retains every
-quad with a single host flush. Interleaved native items, text and a portrait check
-submission order with and without backplates.
+keeps its place in the draw order at equal or nearer background depths. It also
+checks font pages, portrait layers, transformed vertices, pending host work and
+disposal of unsubmitted geometry. A large run of off-screen glyphs checks that
+private buffer reuse retains every quad with a single host flush. Interleaved
+native items, text and a portrait check submission order with and without
+backplates.
+
+The fixture also gives the builder a different layout from the one declared by
+the font page. Two equivalent 51-byte layouts merge into one mesh. The test
+reads back positions, colors, texture coordinates and light values in draw order.
+It checks depth sorting with a nonzero `POSITION` byte offset, including a
+three-quad case where the position ends at the last byte of each vertex. The
+two equally distant quads keep their order ahead of the nearer quad.
+
+Layouts A and B share an element mask and stride but differ in attribute
+offsets. The sequence `A A B B A` produces three submissions with 8, 8 and 4
+vertices. The recorder checks paint order, the texture coordinates of B and a
+single host flush before the first submission. In a separate three-fragment
+case, the second submission throws. The test checks that the original exception
+propagates, the third fragment stays unsubmitted, closing replays no work and
+the depth test, comparison function and write mask are restored.
+
+These CPU checks simulate layout changes. They leave live Iris rendering, GPU
+output, performance, malformed byte lengths and diagnostic output unverified.
 
 `RenderColorPolicyTest` covers RGB-only inversion with alpha retention and checks
 that translucent backplates darken the marker tint without swapping color
