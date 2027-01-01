@@ -25,6 +25,31 @@ private submission, so earlier GUI work stays behind the markers. Subsequent
 private submissions need no extra GUI flush. A native item painter can still
 flush the host independently.
 
+## Mesh format compatibility
+
+Within a layer and material, the queue combines consecutive fragments that share
+the same draw mode and complete vertex layout, including attribute offsets and
+stride (bytes per vertex). The combined mesh uses the fragments' actual format
+for both allocation and drawing. [D0014](../../decisions/D0014-marker-hud-mesh-formats.md)
+explains how a builder can produce a different format from the one declared by
+the render type.
+
+Each fragment must contain complete `QUADS`, have a usable position attribute
+and supply exactly its own vertex count × stride bytes. If a fragment fails
+these checks or its material disallows combining consecutive geometry, the queue
+submits earlier work and then submits the original mesh separately. A layout
+change within a group splits it at that boundary. Compatible fragments on each
+side can still share a submission in paint order. Quad sorting reads positions
+by byte offset even when the stride is not a multiple of four.
+
+At `DEEP` and `DEBUG`, [client diagnostics](../logging.md#who-reports-a-failure)
+record why a mesh required separate submission or a group split, with the
+relevant layout and size information. Ordinary markers and inventory Tracking
+record each reason independently. A reason is reported once while it persists.
+It can be reported again after a pass with meshes completes without that reason.
+Compatible fragments need no such report, whether submitted alone or combined
+with others that share the same extended layout.
+
 ## Order and coverage
 
 When a near label's translucent background overlaps a far label's glyph, the

@@ -160,7 +160,7 @@ public final class InventoryTrackingRenderer {
 		var attempt = new DrawAttempt();
 		var draw = new MarkerHudDraw(submitMesh, DrawContext::renderGuiItemModel);
 		boolean drawn = false;
-		try (var batch = new MarkerHudBatch(graphics, draw, depth)) {
+		try (var batch = new MarkerHudBatch(graphics, draw, depth, MarkerHudBatchDiagnostics.TRACKING)) {
 			var context = new DrawContext(graphics, draw, framebufferScale, batch);
 			for (@NotNull MarkerLines marker : hud.tracking) {
 				@NotNull @Unmodifiable List<@NotNull TrackingRow> rows = hud.trackingRows(marker);

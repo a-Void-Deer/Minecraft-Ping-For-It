@@ -5,19 +5,20 @@ import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormatElement;
-import com.mojang.blaze3d.vertex.VertexSorting;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FormattedCharSequence;
 import nx.pingwheel.common.render.CrosshairIndicatorBatch.TexturedType;
+import nx.pingwheel.common.render.MarkerHudBatchDiagnostics.Reason;
 import nx.pingwheel.common.render.RocketTexture.Icon;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -38,6 +39,7 @@ final class MarkerHudBatch implements MarkerPrimitives, AutoCloseable {
 	private final GuiGraphics graphics;
 	private final CrosshairIndicatorBatch.MeshSubmitter submit;
 	private final MarkerHudPass pass;
+	private final @NotNull MarkerHudBatchDiagnostics diagnostics;
 	private final Matrix4f fractionalPose = new Matrix4f();
 	private final Map<ResourceLocation, RenderType> portraits = new HashMap<>();
 	private final List<Map<Material, Lane>> layers = new ArrayList<>();
@@ -45,12 +47,20 @@ final class MarkerHudBatch implements MarkerPrimitives, AutoCloseable {
 	private @Nullable Run run;
 	private @Nullable Tiles tiles;
 	private int queuedVertices;
+	private boolean hadMesh;
 	private boolean closed;
 
-	MarkerHudBatch(GuiGraphics graphics, CrosshairIndicatorBatch.MeshSubmitter submit, CrosshairIndicatorBatch.DepthAccess depth) {
+	MarkerHudBatch(@NotNull GuiGraphics graphics, CrosshairIndicatorBatch.@NotNull MeshSubmitter submit,
+		CrosshairIndicatorBatch.@NotNull DepthAccess depth) {
+		this(graphics, submit, depth, MarkerHudBatchDiagnostics.MARKERS);
+	}
+
+	MarkerHudBatch(@NotNull GuiGraphics graphics, CrosshairIndicatorBatch.@NotNull MeshSubmitter submit,
+		CrosshairIndicatorBatch.@NotNull DepthAccess depth, @NotNull MarkerHudBatchDiagnostics diagnostics) {
 		this.graphics = graphics;
 		this.submit = submit;
 		this.pass = new MarkerHudPass(depth);
+		this.diagnostics = diagnostics;
 	}
 
 	void beginSlot() {
@@ -141,24 +151,43 @@ final class MarkerHudBatch implements MarkerPrimitives, AutoCloseable {
 		}
 	}
 
-	private void finishRun(Run current) {
+	private void finishRun(@NotNull Run current) {
 		@Nullable MeshData mesh = current.vertices.build();
 		if (mesh == null) return;
-		var state = mesh.drawState();
-		if (state.mode() != VertexFormat.Mode.QUADS || state.vertexCount() % 4 != 0
-			|| !current.material.type.canConsolidateConsecutiveGeometry()) {
-			// An unfamiliar font primitive is a hard boundary, not a quad to concatenate.
-			try (mesh) {
-				drain();
-				draw(current.material, mesh);
+		hadMesh = true;
+		@NotNull var state = mesh.drawState();
+		@NotNull var bytes = mesh.vertexBuffer();
+		int actualBytes = bytes.remaining();
+		@NotNull Reason reason;
+		boolean sortable = false;
+		if (state.mode() != VertexFormat.Mode.QUADS) reason = Reason.NON_QUADS;
+		else if (state.vertexCount() % 4 != 0) reason = Reason.INCOMPLETE_QUAD;
+		else {
+			boolean consolidate = current.material.type.canConsolidateConsecutiveGeometry();
+			// A builder can extend the nominal render type format. Validate the actual mesh before reading positions.
+			@NotNull var format = state.format();
+			int stride = format.getVertexSize(), position = format.getOffset(VertexFormatElement.POSITION);
+			boolean validPosition = stride > 0 && position >= 0 && position <= stride - VertexFormatElement.POSITION.byteSize();
+			boolean validLength = state.vertexCount() > 0 && (long)state.vertexCount() * stride == actualBytes;
+			sortable = validPosition && validLength;
+			if (!consolidate) reason = Reason.NON_CONSOLIDATING;
+			else if (!validPosition) reason = Reason.INVALID_POSITION;
+			else if (!validLength) reason = Reason.BYTE_COUNT;
+			else {
+				if (tiles == null) tiles = new Tiles(graphics.guiWidth(), graphics.guiHeight());
+				tiles.append(current.material, mesh, bytes, stride, position);
+				queuedVertices += state.vertexCount();
+				// Bound the private arena between complete runs, never splitting a glyph or effect.
+				if (queuedVertices >= MAX_QUEUED_VERTICES) drain();
+				return;
 			}
-			return;
 		}
-		if (tiles == null) tiles = new Tiles(graphics.guiWidth(), graphics.guiHeight());
-		tiles.append(current.material, mesh);
-		queuedVertices += state.vertexCount();
-		// Bound the private arena between complete runs, never splitting a glyph or effect.
-		if (queuedVertices >= MAX_QUEUED_VERTICES) drain();
+		// Preserve the original mesh as a hard boundary. Its quad centers may not be readable either.
+		try (mesh) {
+			diagnostics.separate(reason, state, actualBytes);
+			drain();
+			draw(current.material, mesh, sortable);
+		}
 	}
 
 	void submit() {
@@ -170,11 +199,7 @@ final class MarkerHudBatch implements MarkerPrimitives, AutoCloseable {
 		if (layers.isEmpty()) return;
 		try {
 			for (var layer : layers) {
-				for (var lane : layer.values()) {
-					try (var mesh = lane.combine(requireNonNull(storage))) {
-						draw(lane.material, mesh);
-					}
-				}
+				for (@NotNull var lane : layer.values()) lane.drawSegments();
 			}
 		} catch (RuntimeException | LinkageError | AssertionError failure) {
 			// Automatic drains can run inside another marker's label or before its item.
@@ -189,10 +214,9 @@ final class MarkerHudBatch implements MarkerPrimitives, AutoCloseable {
 		}
 	}
 
-	private void draw(Material material, MeshData mesh) {
+	private void draw(@NotNull Material material, @NotNull MeshData mesh, boolean sortable) {
 		pass.begin(graphics);
-		// The HUD projection uses ORTHOGRAPHIC_Z. Equal-depth glyphs keep their emission order.
-		if (material.type.sortOnUpload()) mesh.sortQuads(requireNonNull(storage), VertexSorting.ORTHOGRAPHIC_Z);
+		if (sortable && material.type.sortOnUpload()) MarkerHudQuadSorting.sort(mesh, requireNonNull(storage));
 		submit.submit(material.type, mesh, material.tint);
 	}
 
@@ -214,6 +238,7 @@ final class MarkerHudBatch implements MarkerPrimitives, AutoCloseable {
 			run = null;
 			tiles = null;
 			dropQueue();
+			if (hadMesh) diagnostics.endPass();
 		} finally {
 			try {
 				if (arena != null) arena.close();
@@ -236,29 +261,60 @@ final class MarkerHudBatch implements MarkerPrimitives, AutoCloseable {
 	}
 
 	@NotNullByDefault
-	private static final class Lane {
-		private final Material material;
+	private final class Lane {
+		private final @NotNull Material material;
 		private final int layer;
-		private final List<MeshData> parts = new ArrayList<>(1);
-		private int vertices;
+		private final @NotNull List<@NotNull MeshData> parts = new ArrayList<>(1);
 
-		Lane(Material material, int layer) {
+		Lane(@NotNull Material material, int layer) {
 			this.material = material;
 			this.layer = layer;
 		}
 
-		MeshData combine(ByteBufferBuilder storage) {
-			if (parts.size() == 1) return parts.removeFirst();
-			var format = material.type.format();
-			var mode = VertexFormat.Mode.QUADS;
-			var state = new MeshData.DrawState(format, vertices, mode.indexCount(vertices), mode,
+		void drawSegments() {
+			// Only adjacent compatible parts can share a submission, even when a later layout repeats.
+			@NotNull var previous = parts.getFirst().drawState();
+			int start = 0, vertices = previous.vertexCount();
+			for (int i = 1; i < parts.size(); i++) {
+				@NotNull var next = parts.get(i).drawState();
+				if (!compatible(previous, next)) {
+					diagnostics.split(previous, next, i, parts.size());
+					drawSegment(start, i, vertices);
+					start = i;
+					vertices = 0;
+				}
+				vertices = Math.addExact(vertices, next.vertexCount());
+				previous = next;
+			}
+			drawSegment(start, parts.size(), vertices);
+		}
+
+		private static boolean compatible(MeshData.@NotNull DrawState previous, MeshData.@NotNull DrawState next) {
+			@NotNull var a = previous.format();
+			@NotNull var b = next.format();
+			// VertexFormat.equals checks stride, mask, names and offsets, but not the ordered elements.
+			return previous.mode() == next.mode() && (a == b || a.equals(b) && a.getElements().equals(b.getElements()));
+		}
+
+		private void drawSegment(int start, int end, int vertices) {
+			@NotNull var first = parts.get(start);
+			if (end == start + 1) {
+				draw(material, first, true);
+				return;
+			}
+			@NotNull var format = first.drawState().format();
+			@NotNull var mode = first.drawState().mode();
+			int byteCount = Math.multiplyExact(vertices, format.getVertexSize());
+			@NotNull var state = new MeshData.DrawState(format, vertices, mode.indexCount(vertices), mode,
 				VertexFormat.IndexType.least(vertices));
 			// Reserve before taking any buffer views: a growth can move the entire arena.
-			storage.reserve(vertices * format.getVertexSize());
-			var combined = new MeshData(requireNonNull(storage.build()), state);
-			var bytes = combined.vertexBuffer();
-			for (var part : parts) bytes.put(part.vertexBuffer());
-			return combined;
+			@NotNull var arena = requireNonNull(storage);
+			arena.reserve(byteCount);
+			try (@NotNull var combined = new MeshData(requireNonNull(arena.build()), state)) {
+				@NotNull var bytes = combined.vertexBuffer();
+				for (int i = start; i < end; i++) bytes.put(parts.get(i).vertexBuffer());
+				draw(material, combined, true);
+			}
 		}
 	}
 
@@ -277,12 +333,11 @@ final class MarkerHudBatch implements MarkerPrimitives, AutoCloseable {
 			last = new Lane[columns * rows];
 		}
 
-		void append(Material material, MeshData mesh) {
-			var format = mesh.drawState().format();
-			var bytes = mesh.vertexBuffer();
+		void append(@NotNull Material material, @NotNull MeshData mesh, @NotNull ByteBuffer bytes, int stride, int position) {
 			float minX = Float.POSITIVE_INFINITY, minY = Float.POSITIVE_INFINITY;
 			float maxX = Float.NEGATIVE_INFINITY, maxY = Float.NEGATIVE_INFINITY;
-			for (int i = format.getOffset(VertexFormatElement.POSITION); i < bytes.limit(); i += format.getVertexSize()) {
+			for (int base = bytes.position(); base < bytes.limit(); base += stride) {
+				int i = base + position;
 				float x = bytes.getFloat(i), y = bytes.getFloat(i + 4);
 				if (!Float.isFinite(x) || !Float.isFinite(y)) {
 					minX = minY = Float.NEGATIVE_INFINITY;
@@ -323,7 +378,6 @@ final class MarkerHudBatch implements MarkerPrimitives, AutoCloseable {
 				lanes.put(material, lane);
 			}
 			lane.parts.add(mesh);
-			lane.vertices += mesh.drawState().vertexCount();
 			return lane;
 		}
 	}
